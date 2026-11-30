@@ -26,7 +26,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
 - Detect config root, systemd service and actual `ExecStart`/working directory.
 - Capability probing for installed/custom builds (version probe alone does not establish node support).
-- Safe config validation in an isolated disposable runtime; the normal WaterWall config-launch path is not a dry-run.
+- [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
 - Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
 - Preserve unmanaged services/configs.
 
