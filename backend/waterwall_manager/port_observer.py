@@ -84,6 +84,9 @@ def _collect_socket_tables(proc_root: Path) -> dict[str, dict[str, Any]]:
         content = _read_table(proc_root / "net" / filename)
         if content is None:
             continue
+        lines = content.splitlines()
+        if not lines or not lines[0].strip().startswith("sl "):
+            continue
         parsed = _parse_socket_table(content, protocol)
         result[protocol]["families"][family] = True
         result[protocol]["ports"].update(parsed)
