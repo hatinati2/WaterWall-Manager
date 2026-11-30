@@ -241,7 +241,7 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
     def add_warning(path: str, message: str) -> None:
         warnings.append(_issue(path, message))
 
-    for key in sorted(set(request) - {"client_config", "server_config", "pairs"}):
+    for key in sorted(set(request) - {"client_config", "server_config", "pairs", "client_endpoint", "server_endpoint"}):
         add_warning(
             key,
             "Unknown pair-request field is ignored; the submitted data is not modified.",
