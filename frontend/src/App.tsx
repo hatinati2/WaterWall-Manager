@@ -44,6 +44,47 @@ type CoreValidation = {
   message: string;
 };
 
+type SchemaField = {
+  type?: string | string[];
+  const?: unknown;
+  enum?: unknown[];
+  default?: unknown;
+  description?: string;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  oneOf?: SchemaField[];
+  properties?: Record<string, SchemaField>;
+  items?: { properties?: Record<string, SchemaField>; type?: string; items?: SchemaField };
+  "x-waterwall-defaults"?: Record<string, unknown>;
+};
+
+type NodeSchema = {
+  properties: Record<string, SchemaField>;
+  required?: string[];
+  "x-waterwall": {
+    node_type: string;
+    documentation_version: number;
+    schema_status: string;
+    runtime_support: string;
+    paired_node?: string;
+  };
+};
+
+type NodeValidation = {
+  valid: boolean;
+  node_type: string;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  documentation_version: number;
+  schema_status: string;
+  runtime_validation_required: boolean;
+  message: string;
+};
+
 const coreSample = JSON.stringify({
   configs: ["configs/server.json"],
   log: {
@@ -68,6 +109,112 @@ const coreSample = JSON.stringify({
   },
 }, null, 2);
 
+function createNodeExample(nodeType: string): string {
+  const examples: Record<string, unknown> = {
+    TcpListener: {
+      name: "tcp-entry",
+      type: "TcpListener",
+      settings: { address: "0.0.0.0", port: 7589 },
+      next: "outbound",
+    },
+    UdpListener: {
+      name: "udp-entry",
+      type: "UdpListener",
+      settings: { address: "0.0.0.0", port: 7589 },
+      next: "outbound",
+    },
+    TcpConnector: {
+      name: "tcp-outbound",
+      type: "TcpConnector",
+      settings: { address: "91.107.144.214", port: 7591 },
+    },
+    UdpConnector: {
+      name: "udp-outbound",
+      type: "UdpConnector",
+      settings: { address: "91.107.144.214", port: 7591 },
+    },
+    EncryptionClient: {
+      name: "encryption-client",
+      type: "EncryptionClient",
+      settings: { algorithm: "chacha20-poly1305", password: "CHANGE_ME_32_BYTES_MAX" },
+      next: "transport",
+    },
+    EncryptionServer: {
+      name: "encryption-server",
+      type: "EncryptionServer",
+      settings: { algorithm: "chacha20-poly1305", password: "CHANGE_ME_32_BYTES_MAX" },
+      next: "service",
+    },
+    MuxClient: {
+      name: "mux-client",
+      type: "MuxClient",
+      settings: { mode: "counter", "connection-capacity": 128 },
+      next: "transport",
+    },
+    MuxServer: {
+      name: "mux-server",
+      type: "MuxServer",
+      settings: {},
+      next: "service",
+    },
+    HeaderClient: {
+      name: "header-client",
+      type: "HeaderClient",
+      settings: { data: "src_context->port" },
+      next: "transport",
+    },
+    HeaderServer: {
+      name: "header-server",
+      type: "HeaderServer",
+      settings: { override: "dest_context->port" },
+      next: "service",
+    },
+  };
+  return JSON.stringify(examples[nodeType] ?? { name: "new-node", type: nodeType, settings: {} }, null, 2);
+}
+
+function schemaFieldType(field: SchemaField): string {
+  if (Array.isArray(field.type)) return field.type.join(" | ");
+  if (field.type) return field.type;
+  if (field.oneOf) {
+    const types = [...new Set(field.oneOf.map((item) => schemaFieldType(item)))];
+    return types.join(" | ");
+  }
+  return field.properties || field.items?.properties ? "object" : "value";
+}
+
+function schemaNestedFieldNames(field: SchemaField): string[] {
+  const names = new Set<string>();
+  Object.keys(field.properties ?? {}).forEach((name) => names.add(name));
+  Object.keys(field.items?.properties ?? {}).forEach((name) => names.add(name));
+  field.oneOf?.forEach((item) => {
+    Object.keys(item.properties ?? {}).forEach((name) => names.add(name));
+    Object.keys(item.items?.properties ?? {}).forEach((name) => names.add(name));
+  });
+  return [...names];
+}
+
+function schemaFieldSummary(field: SchemaField): string[] {
+  const details: string[] = [];
+  if (field.enum) details.push(`Allowed: ${field.enum.map(String).join(", ")}`);
+  if (field.minimum !== undefined || field.maximum !== undefined) {
+    details.push(`Range: ${field.minimum ?? "−∞"} to ${field.maximum ?? "+∞"}`);
+  }
+  if (field.minLength !== undefined || field.maxLength !== undefined) {
+    details.push(`Length: ${field.minLength ?? 0} to ${field.maxLength ?? "unbounded"}`);
+  }
+  if (field.minItems !== undefined || field.maxItems !== undefined) {
+    details.push(`Items: ${field.minItems ?? 0} to ${field.maxItems ?? "unbounded"}`);
+  }
+  if (field.default !== undefined) details.push(`Default: ${JSON.stringify(field.default)}`);
+  const nested = schemaNestedFieldNames(field);
+  if (nested.length > 0) details.push(`Nested fields: ${nested.join(", ")}`);
+  if (field["x-waterwall-defaults"]) {
+    details.push(`Defaults by mode: ${JSON.stringify(field["x-waterwall-defaults"])}`);
+  }
+  return details;
+}
+
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
@@ -89,6 +236,13 @@ function App() {
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
+  const [selectedNode, setSelectedNode] = useState("");
+  const [selectedNodeSchema, setSelectedNodeSchema] = useState<NodeSchema | null>(null);
+  const [nodeSchemaLoading, setNodeSchemaLoading] = useState(false);
+  const [nodeSchemaError, setNodeSchemaError] = useState("");
+  const [nodeDraft, setNodeDraft] = useState("");
+  const [nodeValidation, setNodeValidation] = useState<NodeValidation | null>(null);
+  const [nodeValidating, setNodeValidating] = useState(false);
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -141,6 +295,54 @@ function App() {
   }, [catalogNodes, family, query]);
 
   const selectedSection = sections.find((section) => section.title === activePage);
+
+  async function openNodeSchema(nodeType: string) {
+    setSelectedNode(nodeType);
+    setSelectedNodeSchema(null);
+    setNodeSchemaError("");
+    setNodeValidation(null);
+    setNodeDraft(createNodeExample(nodeType));
+    setNodeSchemaLoading(true);
+    try {
+      const response = await fetch(`/api/catalog/schemas/${encodeURIComponent(nodeType)}`);
+      if (!response.ok) throw new Error(`Schema API returned ${response.status}`);
+      setSelectedNodeSchema((await response.json()) as NodeSchema);
+    } catch (error) {
+      setNodeSchemaError(error instanceof Error ? error.message : "Node schema unavailable");
+    } finally {
+      setNodeSchemaLoading(false);
+    }
+  }
+
+  async function validateNodeDraft() {
+    setNodeValidation(null);
+    setNodeSchemaError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(nodeDraft) as unknown;
+    } catch (error) {
+      setNodeSchemaError(error instanceof Error ? error.message : "Invalid JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setNodeSchemaError("A node configuration must be a JSON object.");
+      return;
+    }
+    setNodeValidating(true);
+    try {
+      const response = await fetch(`/api/validate/node/${encodeURIComponent(selectedNode)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      if (!response.ok) throw new Error(`Node validator returned ${response.status}`);
+      setNodeValidation((await response.json()) as NodeValidation);
+    } catch (error) {
+      setNodeSchemaError(error instanceof Error ? error.message : "Node validation unavailable");
+    } finally {
+      setNodeValidating(false);
+    }
+  }
 
   async function validateCoreDraft() {
     setCoreValidation(null);
@@ -306,12 +508,136 @@ function App() {
                     <p className="node-description">{node.description}</p>
                     {node.paired_node && <div className="node-pair">Paired with <b>{node.paired_node}</b></div>}
                     <a href={node.documentation_url} target="_blank" rel="noreferrer">Official node reference <ArrowRight size={12} /></a>
+                    {node.schema_status === "reference-extracted" ? (
+                      <button className="schema-open-button" onClick={() => void openNodeSchema(node.type)}>
+                        Inspect fields and JSON <ArrowRight size={12} />
+                      </button>
+                    ) : (
+                      <span className="schema-unavailable">Per-node schema not extracted yet</span>
+                    )}
                   </article>
                 ))}
                 {!catalogLoading && !catalogError && filteredNodes.length === 0 && <div className="empty-state">No nodes match this filter.</div>}
               </div>
+              {selectedNode && (
+                <section className="node-schema-workbench">
+                  <div className="node-schema-heading">
+                    <div>
+                      <div className="eyebrow">REFERENCE SCHEMA WORKBENCH</div>
+                      <h2>{selectedNode}</h2>
+                      <p>
+                        Documentation v{selectedNodeSchema?.["x-waterwall"].documentation_version ?? "—"}
+                        {selectedNodeSchema?.["x-waterwall"].paired_node
+                          ? ` · Paired with ${selectedNodeSchema["x-waterwall"].paired_node}`
+                          : ""}
+                      </p>
+                    </div>
+                    <button className="secondary-button" onClick={() => {
+                      setSelectedNode("");
+                      setSelectedNodeSchema(null);
+                      setNodeValidation(null);
+                      setNodeSchemaError("");
+                    }}>Close</button>
+                  </div>
+                  {nodeSchemaLoading && <div className="empty-state">Loading reference schema…</div>}
+                  {nodeSchemaError && <div className="validation-error"><XCircle size={16} /><div><strong>Schema / validation error</strong><p>{nodeSchemaError}</p></div></div>}
+                  {selectedNodeSchema && (
+                    <>
+                      <div className="node-schema-meta">
+                        <span>Top-level required: <b>{selectedNodeSchema.required?.join(", ") || "none"}</b></span>
+                        <span>Settings required: <b>{selectedNodeSchema.properties.settings?.required?.join(", ") || "none / optional"}</b></span>
+                        <span className="runtime-note-inline">Runtime probe still required</span>
+                      </div>
+                      <div className="node-fields-grid">
+                        {Object.entries(selectedNodeSchema.properties.settings?.properties ?? {}).map(([fieldName, field]) => {
+                          const required = selectedNodeSchema.properties.settings?.required?.includes(fieldName) ?? false;
+                          return (
+                            <article className="node-field-card" key={fieldName}>
+                              <div className="node-field-head">
+                                <code>settings.{fieldName}</code>
+                                <span className={required ? "field-required" : "field-optional"}>{required ? "REQUIRED" : "OPTIONAL"}</span>
+                              </div>
+                              <div className="node-field-type">{schemaFieldType(field)}</div>
+                              {field.description && <p>{field.description}</p>}
+                              {schemaFieldSummary(field).map((detail) => <div className="node-field-detail" key={detail}>{detail}</div>)}
+                            </article>
+                          );
+                        })}
+                      </div>
+                      <div className="node-config-grid">
+                        <div className="core-editor-panel">
+                          <div className="editor-label"><TerminalSquare size={15} /> {selectedNode} JSON <span>EXPERT JSON</span></div>
+                          <textarea
+                            className="json-editor node-json-editor"
+                            aria-label="Node JSON editor"
+                            spellCheck={false}
+                            value={nodeDraft}
+                            onChange={(event) => {
+                              setNodeDraft(event.target.value);
+                              setNodeValidation(null);
+                              setNodeSchemaError("");
+                            }}
+                          />
+                          <div className="core-editor-actions">
+                            <button className="primary-button" onClick={() => void validateNodeDraft()} disabled={nodeValidating}>
+                              <CheckCircle2 size={15} /> {nodeValidating ? "Validating..." : "Validate node"}
+                            </button>
+                            <button className="secondary-button" onClick={() => {
+                              setNodeDraft(createNodeExample(selectedNode));
+                              setNodeValidation(null);
+                              setNodeSchemaError("");
+                            }}>Reset example</button>
+                          </div>
+                        </div>
+                        <aside className="validation-panel">
+                          <div className="validation-title">Node validation report</div>
+                          {!nodeValidation && !nodeSchemaError && (
+                            <div className="validation-empty">
+                              <CircleHelp size={22} />
+                              <p>Review the documented options, edit the JSON, then run schema and cross-field validation.</p>
+                            </div>
+                          )}
+                          {nodeValidation && (
+                            <>
+                              <div className={`validation-state ${nodeValidation.valid ? "valid" : "invalid"}`}>
+                                {nodeValidation.valid ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                                <strong>{nodeValidation.valid ? "Reference checks passed" : "Validation errors found"}</strong>
+                              </div>
+                              <p className="validation-message">{nodeValidation.message}</p>
+                              {nodeValidation.errors.length > 0 && (
+                                <div className="validation-list">
+                                  <h3><XCircle size={14} /> Errors ({nodeValidation.errors.length})</h3>
+                                  {nodeValidation.errors.map((item, index) => (
+                                    <div className="validation-item error" key={`${item.path}-${index}`}>
+                                      <code>{item.path}</code><span>{item.message}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {nodeValidation.warnings.length > 0 && (
+                                <div className="validation-list">
+                                  <h3><AlertTriangle size={14} /> Warnings ({nodeValidation.warnings.length})</h3>
+                                  {nodeValidation.warnings.map((item, index) => (
+                                    <div className="validation-item warning" key={`${item.path}-${index}`}>
+                                      <code>{item.path}</code><span>{item.message}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {nodeValidation.runtime_validation_required && (
+                                <div className="runtime-note">This confirms reference-schema compatibility only. The installed WaterWall binary has not been probed.</div>
+                              )}
+                            </>
+                          )}
+                        </aside>
+                      </div>
+                      <p className="core-editor-footnote">This workbench does not save or deploy. Unknown keys are preserved in Expert JSON; live changes wait for authenticated deployment, backup and rollback.</p>
+                    </>
+                  )}
+                </section>
+              )}
               <p className="catalog-footnote">
-                Inventory is sourced from the official WaterWall documentation. A node is not ready for visual configuration or deployment until its exact settings schema and support by the installed core are verified.
+                Inventory is sourced from the official WaterWall documentation. A node is not ready for deployment until its exact settings schema and support by the installed core are verified.
               </p>
             </>
           )}
