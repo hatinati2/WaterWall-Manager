@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import os
 import re
-import resource
 import sys
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - non-POSIX development hosts
+    resource = None  # type: ignore[assignment]
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -192,6 +196,8 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
 
 
 def _process_limits() -> dict[str, Any]:
+    if resource is None:
+        return {"open_file_limit": None, "open_file_limit_unlimited": None}
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     except (AttributeError, OSError, ValueError):
