@@ -23,6 +23,24 @@ def completed(
     )
 
 
+def service_properties(
+    unit: str,
+    *,
+    description: str = "",
+    active_state: str = "active",
+    exec_start: str = "",
+) -> str:
+    return (
+        f"Id={unit}\n"
+        f"Description={description}\n"
+        "LoadState=loaded\n"
+        f"ActiveState={active_state}\n"
+        "SubState=running\n"
+        "UnitFileState=enabled\n"
+        f"ExecStart={exec_start}\n"
+    )
+
+
 def test_discovery_reads_matching_service_properties_without_executing_execstart(
     monkeypatch,
 ) -> None:
@@ -41,20 +59,15 @@ def test_discovery_reads_matching_service_properties_without_executing_execstart
             return completed("waterwall.service enabled enabled\n")
         if args[0] == "show":
             return completed(
-                "Id=waterwall.service\n"
-                "Description=WaterWall core tunnel\n"
-                "LoadState=loaded\n"
-                "ActiveState=active\n"
-                "SubState=running\n"
-                "UnitFileState=enabled\n"
-                "FragmentPath=/etc/systemd/system/waterwall.service\n"
-                "DropInPaths=\n"
-                "WorkingDirectory=/opt/waterwall\n"
-                "User=root\n"
-                "Group=root\n"
-                "ExecStart={ path=/usr/local/bin/Waterwall ; "
-                "argv[]=/usr/local/bin/Waterwall --config:/etc/waterwall/nodes.json "
-                "--password=do-not-disclose ; ignore_errors=no }\n"
+                service_properties(
+                    "waterwall.service",
+                    description="WaterWall core tunnel",
+                    exec_start=(
+                        "{ path=/usr/local/bin/Waterwall ; "
+                        "argv[]=/usr/local/bin/Waterwall --config:/etc/waterwall/nodes.json "
+                        "--password=do-not-disclose ; ignore_errors=no }"
+                    ),
+                )
             )
         raise AssertionError(f"Unexpected systemctl operation: {args}")
 
@@ -74,15 +87,11 @@ def test_discovery_reads_matching_service_properties_without_executing_execstart
     assert service["unit"] == "waterwall.service"
     assert service["active_state"] == "active"
     assert service["binary_path"] == "/usr/local/bin/Waterwall"
-    assert service["working_directory"] == "/opt/waterwall"
     assert service["config_path"] == "/etc/waterwall/nodes.json"
     assert service["config_root"] == "/etc/waterwall"
+    assert service["match_reason"] == "unit_name"
     assert "do-not-disclose" not in str(result)
-    assert all(
-        call[0] in {"list-units", "list-unit-files", "show"}
-        for call in calls
-    )
-    assert all(call[0] != "ExecStart" for call in calls)
+    assert all(call[0] in {"list-units", "list-unit-files", "show"} for call in calls)
 
 
 def test_discovery_can_find_a_service_by_description(monkeypatch) -> None:
@@ -99,8 +108,11 @@ def test_discovery_can_find_a_service_by_description(monkeypatch) -> None:
             return completed("")
         if args[0] == "show":
             return completed(
-                "Id=custom-core.service\n"
-                "Description=WaterWall production instance\n"
+                service_properties(
+                    "custom-core.service",
+                    description="WaterWall production instance",
+                    active_state="inactive",
+                )
             )
         raise AssertionError(args)
 
@@ -116,6 +128,70 @@ def test_discovery_can_find_a_service_by_description(monkeypatch) -> None:
     assert result["status"] == "found"
     assert result["services"][0]["unit"] == "custom-core.service"
     assert result["services"][0]["active_state"] == "inactive"
+    assert result["services"][0]["match_reason"] == "description"
+
+
+def test_discovery_finds_custom_unit_by_executable_path_with_batched_show(
+    monkeypatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(
+        _systemctl: Path,
+        args: list[str],
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        if args[0] == "list-units":
+            return completed(
+                "ssh.service loaded active running OpenSSH server\n"
+                "custom-core.service loaded active running Generic core service\n"
+            )
+        if args[0] == "list-unit-files":
+            return completed(
+                "ssh.service enabled enabled\n"
+                "custom-core.service enabled enabled\n"
+            )
+        if args[0] == "show":
+            assert "ssh.service" in args
+            assert "custom-core.service" in args
+            return completed(
+                service_properties(
+                    "ssh.service",
+                    description="OpenSSH server",
+                    exec_start="{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D ; ignore_errors=no }",
+                )
+                + "\n"
+                + service_properties(
+                    "custom-core.service",
+                    description="Generic core service",
+                    exec_start=(
+                        "{ path=/opt/waterwall/bin/core ; "
+                        "argv[]=/opt/waterwall/bin/core --config:/etc/core/nodes.json "
+                        "--password=private-value ; ignore_errors=no }"
+                    ),
+                )
+            )
+        raise AssertionError(args)
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(service_discovery, "_run_systemctl", fake_run)
+
+    result = service_discovery.discover_waterwall_services()
+
+    assert result["status"] == "found"
+    assert len(result["services"]) == 1
+    service = result["services"][0]
+    assert service["unit"] == "custom-core.service"
+    assert service["binary_path"] == "/opt/waterwall/bin/core"
+    assert service["config_path"] == "/etc/core/nodes.json"
+    assert service["match_reason"] == "executable_path"
+    assert "private-value" not in str(result)
+    show_calls = [call for call in calls if call[0] == "show"]
+    assert len(show_calls) == 1
 
 
 def test_discovery_reports_no_matching_units(monkeypatch) -> None:
@@ -123,12 +199,19 @@ def test_discovery_reports_no_matching_units(monkeypatch) -> None:
         _systemctl: Path,
         args: list[str],
     ) -> subprocess.CompletedProcess[str]:
-        output = (
-            "ssh.service loaded active running OpenSSH server\n"
-            if args[0] == "list-units"
-            else ""
-        )
-        return completed(output)
+        if args[0] == "list-units":
+            return completed("ssh.service loaded active running OpenSSH server\n")
+        if args[0] == "list-unit-files":
+            return completed("ssh.service enabled enabled\n")
+        if args[0] == "show":
+            return completed(
+                service_properties(
+                    "ssh.service",
+                    description="OpenSSH server",
+                    exec_start="{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D ; ignore_errors=no }",
+                )
+            )
+        raise AssertionError(args)
 
     monkeypatch.setattr(
         service_discovery,
@@ -141,6 +224,54 @@ def test_discovery_reports_no_matching_units(monkeypatch) -> None:
 
     assert result["status"] == "not_found"
     assert result["services"] == []
+    assert result["scan"]["complete"] is True
+
+
+def test_discovery_reports_partial_when_custom_scan_is_truncated(monkeypatch) -> None:
+    unit_names = [f"service-{index:03d}.service" for index in range(70)]
+
+    def fake_run(
+        _systemctl: Path,
+        args: list[str],
+    ) -> subprocess.CompletedProcess[str]:
+        if args[0] == "list-units":
+            return completed(
+                "".join(
+                    f"{unit} loaded inactive dead Generic service\n"
+                    for unit in unit_names
+                )
+            )
+        if args[0] == "list-unit-files":
+            return completed("")
+        if args[0] == "show":
+            names = [name for name in args if name.endswith(".service")]
+            return completed(
+                "\n".join(
+                    service_properties(
+                        unit,
+                        description="Generic service",
+                        active_state="inactive",
+                        exec_start="{ path=/usr/sbin/example ; argv[]=/usr/sbin/example ; ignore_errors=no }",
+                    )
+                    for unit in names
+                )
+            )
+        raise AssertionError(args)
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(service_discovery, "_run_systemctl", fake_run)
+
+    result = service_discovery.discover_waterwall_services()
+
+    assert result["status"] == "partial"
+    assert result["services"] == []
+    assert result["scan"]["candidate_units"] == 70
+    assert result["scan"]["custom_units_scanned"] == 64
+    assert result["scan"]["complete"] is False
 
 
 def test_discovery_fails_closed_when_systemctl_is_missing(monkeypatch) -> None:
@@ -150,6 +281,7 @@ def test_discovery_fails_closed_when_systemctl_is_missing(monkeypatch) -> None:
 
     assert result["status"] == "unavailable"
     assert result["available"] is False
+    assert result["read_only"] is True
     assert result["services"] == []
 
 
