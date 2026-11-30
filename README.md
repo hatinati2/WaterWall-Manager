@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API and Node Catalog page are implemented. Authentication, live host controls, deployment, and complete per-node settings schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog page, and Core Settings JSON validation page are implemented. Authentication, live host controls, deployment, and complete per-node settings schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -60,7 +60,7 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/nodes/{node_type}` — one node reference.
 - `GET /api/catalog/legacy` — historical/unlisted node names, kept separate from the current inventory.
 - `GET /api/catalog/core-settings` — process-wide `core.json` settings reference.
-- `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings.
+- `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings. The Core Settings page provides an expert JSON editor and validation report; it does not save or deploy.
 
 These endpoints expose public reference metadata only. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
