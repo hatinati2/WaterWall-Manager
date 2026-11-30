@@ -35,11 +35,11 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. It is not yet a complete executable settings schema.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 10 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
-Until a node's schema is verified:
+Until a node's schema is extracted and tested:
 - show it as catalogued but not visually configurable;
 - permit it only in Expert JSON mode;
 - preserve original JSON without lossy rewriting;
@@ -47,3 +47,19 @@ Until a node's schema is verified:
 - do not claim it is deployable until the target host capability probe passes.
 
 The graph model must distinguish stream, datagram, packet and control paths. Packet nodes cannot be inserted into a normal TCP chain solely because the UI can display them.
+
+
+## First extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| TcpListener | 154 |
+| TcpConnector | 156 |
+| UdpListener | 158 |
+| UdpConnector | 164 |
+| EncryptionClient / EncryptionServer | 154 |
+| MuxClient / MuxServer | 163 |
+| HeaderClient | 155 |
+| HeaderServer | 154 |
+
+These are separate per-node documentation versions. The schema files preserve unknown JSON keys for Expert mode and include conditional/semantic validation notes where JSON Schema alone cannot express the WaterWall parser rule. Passing local schema validation does not establish support in a custom or installed binary.
