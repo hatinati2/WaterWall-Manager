@@ -88,6 +88,38 @@ type NodeValidation = {
   message: string;
 };
 
+type GraphValidation = {
+  valid: boolean;
+  config_name: string | null;
+  node_count: number;
+  chain_heads: string[];
+  schema_nodes_checked: number;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  runtime_validation_required: boolean;
+  message: string;
+};
+
+const configSample = JSON.stringify({
+  name: "simple-tcp-forward",
+  author: "waterwall-user",
+  "config-version": 1,
+  "core-minimum-version": 0,
+  nodes: [
+    {
+      name: "listen-local",
+      type: "TcpListener",
+      settings: { address: "127.0.0.1", port: 8080, nodelay: true },
+      next: "connect-example",
+    },
+    {
+      name: "connect-example",
+      type: "TcpConnector",
+      settings: { address: "example.com", port: 80 },
+    },
+  ],
+}, null, 2);
+
 const coreSample = JSON.stringify({
   configs: ["configs/server.json"],
   log: {
@@ -320,6 +352,10 @@ function App() {
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
   const [coreDraft, setCoreDraft] = useState(coreSample);
+  const [graphDraft, setGraphDraft] = useState(configSample);
+  const [graphValidation, setGraphValidation] = useState<GraphValidation | null>(null);
+  const [graphValidationError, setGraphValidationError] = useState("");
+  const [graphValidating, setGraphValidating] = useState(false);
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -428,6 +464,36 @@ function App() {
       setNodeSchemaError(error instanceof Error ? error.message : "Node validation unavailable");
     } finally {
       setNodeValidating(false);
+    }
+  }
+
+  async function validateConfigDraft() {
+    setGraphValidation(null);
+    setGraphValidationError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(graphDraft) as unknown;
+    } catch (error) {
+      setGraphValidationError(error instanceof Error ? error.message : "Invalid JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setGraphValidationError("The WaterWall config root must be a JSON object.");
+      return;
+    }
+    setGraphValidating(true);
+    try {
+      const response = await fetch("/api/validate/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      if (!response.ok) throw new Error(`Graph validator returned ${response.status}`);
+      setGraphValidation((await response.json()) as GraphValidation);
+    } catch (error) {
+      setGraphValidationError(error instanceof Error ? error.message : "Graph validation unavailable");
+    } finally {
+      setGraphValidating(false);
     }
   }
 
@@ -840,7 +906,107 @@ function App() {
             </section>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Node Catalog" && activePage !== "Core Settings" && (
+          {activePage === "Tunnel Builder" && (
+            <section className="core-editor graph-editor">
+              <div className="core-editor-heading">
+                <div>
+                  <h2>WaterWall node graph</h2>
+                  <p>Full config-file JSON with nodes[], named next links and Router branch targets.</p>
+                </div>
+                <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">
+                  Graph and deployment rules <ArrowRight size={13} />
+                </a>
+              </div>
+              <div className="graph-summary">
+                <div><strong>{catalogTotal}</strong><span>documented node types</span></div>
+                <div><strong>{catalogNodes.filter((node) => node.schema_status === "reference-extracted").length}</strong><span>node schemas available</span></div>
+                <div><strong>{graphValidation?.schema_nodes_checked ?? "—"}</strong><span>schemas checked in this graph</span></div>
+                <div><strong>{graphValidation?.chain_heads.length ?? "—"}</strong><span>detected chain heads</span></div>
+              </div>
+              <div className="core-editor-grid">
+                <div className="core-editor-panel">
+                  <div className="editor-label"><GitBranch size={15} /> config.json <span>WATERWALL NODES[]</span></div>
+                  <textarea
+                    className="json-editor"
+                    aria-label="WaterWall config graph editor"
+                    spellCheck={false}
+                    value={graphDraft}
+                    onChange={(event) => {
+                      setGraphDraft(event.target.value);
+                      setGraphValidation(null);
+                      setGraphValidationError("");
+                    }}
+                  />
+                  <div className="core-editor-actions">
+                    <button className="primary-button" onClick={validateConfigDraft} disabled={graphValidating}>
+                      <CheckCircle2 size={15} /> {graphValidating ? "Validating..." : "Validate graph"}
+                    </button>
+                    <button className="secondary-button" onClick={() => {
+                      setGraphDraft(configSample);
+                      setGraphValidation(null);
+                      setGraphValidationError("");
+                    }}>
+                      Reset TCP sample
+                    </button>
+                  </div>
+                </div>
+                <aside className="validation-panel">
+                  <div className="validation-title">Graph validation report</div>
+                  {!graphValidation && !graphValidationError && (
+                    <div className="validation-empty">
+                      <GitBranch size={22} />
+                      <p>Checks duplicate names, missing next/Router targets, disconnected middle nodes, chain heads, terminal nodes and cycles.</p>
+                    </div>
+                  )}
+                  {graphValidationError && (
+                    <div className="validation-error">
+                      <XCircle size={17} />
+                      <div><strong>Could not validate</strong><p>{graphValidationError}</p></div>
+                    </div>
+                  )}
+                  {graphValidation && (
+                    <>
+                      <div className={`validation-state ${graphValidation.valid ? "valid" : "invalid"}`}>
+                        {graphValidation.valid ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                        <strong>{graphValidation.valid ? "Graph checks passed" : "Graph errors found"}</strong>
+                      </div>
+                      <p className="validation-message">{graphValidation.message}</p>
+                      <div className="graph-head-list">
+                        <span>Chain heads</span>
+                        <b>{graphValidation.chain_heads.join(", ") || "Not confirmed"}</b>
+                      </div>
+                      {graphValidation.errors.length > 0 && (
+                        <div className="validation-list">
+                          <h3><XCircle size={14} /> Errors ({graphValidation.errors.length})</h3>
+                          {graphValidation.errors.map((item, index) => (
+                            <div className="validation-item error" key={`${item.path}-${index}`}>
+                              <code>{item.path}</code><span>{item.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {graphValidation.warnings.length > 0 && (
+                        <div className="validation-list">
+                          <h3><AlertTriangle size={14} /> Warnings ({graphValidation.warnings.length})</h3>
+                          {graphValidation.warnings.map((item, index) => (
+                            <div className="validation-item warning" key={`${item.path}-${index}`}>
+                              <code>{item.path}</code><span>{item.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {graphValidation.runtime_validation_required && (
+                        <div className="runtime-note">This checks the documented graph and available schemas only. It does not execute WaterWall or validate the config with the installed binary.</div>
+                      )}
+                    </>
+                  )}
+                </aside>
+              </div>
+              <p className="core-editor-footnote">The graph editor is currently JSON-based. It does not save, deploy or restart services. Visual drag-and-drop, two-server config generation and runtime capability checks are the next builder milestones.</p>
+            </section>
+          )}
+
+          {activePage !== "Dashboard" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>
