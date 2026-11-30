@@ -1,6 +1,7 @@
 # WaterWall core.json — global runtime options
 
-Source: https://radkesvat.github.io/WaterWall-Docs/docs/getting-started/tutorial-part1
+Source: https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/01-getting-started/tutorial-part1.mdx  
+Documentation version: 165
 
 This is separate from the per-chain node configuration. The core file controls process-wide logging, worker count, memory profile, MTU defaults, Linux tuning, shared DNS and the list of node config files. The panel must therefore include a dedicated **Core Settings** page in addition to the visual Tunnel Builder.
 
@@ -38,12 +39,20 @@ The UI must explain that these settings can affect all chains in the process. It
 
 ## DNS
 
-- `domain-strategy`: prefer-ipv4, prefer-ipv6, only-ipv4, only-ipv6, accept-dns-returned-order.
+- `domain-strategy`: prefer-ipv4, prefer-ipv6, only-ipv4, only-ipv6, accept-dns-returned-order; legacy integer values 0–4 are also accepted.
 - Resolver timing/cache: `timeout-ms` (1000), `max-timeout-ms` (5000), `tries` (5), `query-cache-max-ttl` (1800).
 - `flags`: integer bitmask, one name, array of names, or boolean object. Default flags are edns and stayopen. Supported names include usevc/use-vc/tcp, primary, igntc/ignore-truncated, norecurse/no-recurse, stayopen/stay-open, no-search, no-aliases, nocheckresp/no-check-response, edns, no-default-server/no-dflt-svr and dns0x20.
 - `server-failover.retry-chance` (10, 0–65535) and `retry-delay-ms` (5000, 0 or greater).
-- Optional resolver behavior: `ndots` (0–15), `udp-port` and `tcp-port` (1–65535), `socket-send-buffer-size`, `socket-receive-buffer-size` (positive), `edns-packet-size` (1–65535), `udp-max-queries` (0 or greater), and `rotate` (boolean).
-- Search/source options: `domains` (non-empty strings), `lookups` (b, f, bf or fb), `resolvconf-path`, `hosts-path`, `sortlist`, and `servers` (non-empty string or array of strings).
+- Optional resolver behavior: `ndots` (0–15), `udp-port` and `tcp-port` (1–65535), `socket-send-buffer-size` and `socket-receive-buffer-size` (positive), `edns-packet-size` (1–65535), `udp-max-queries` (0 or greater), and `rotate` (boolean). When omitted, c-ares/OS defaults apply; no fixed WaterWall defaults are assumed for these fields.
+- Search/source options: `domains` (non-empty array of non-empty strings), `lookups` (`b`, `f`, `bf`, or `fb`, without repeated characters), `resolvconf-path`, `hosts-path`, `sortlist`, and `servers` (non-empty CSV-style string or non-empty array of strings; array items must not contain commas).
+
+The actual logger object shape is `log.path` plus four named objects: `log.internal`, `log.core`, `log.network`, and `log.dns`. Each named object has `loglevel`, `file`, and `console`. The catalog file models these by logger name; it must not serialize them as a JSON array.
+
+The default for `misc.lwip-max-tcp-flows` in documentation version 165 is **655360**. The default `misc.tcp-stack-receive-budget` is selected by `ram-profile`; it is not a fixed 32 MiB value.
+
+`dns.flags` defaults to `["edns", "stayopen"]`. An explicit flags value replaces that entire set. Supported forms are a non-negative numeric bitmask, one flag name, an array of names, or a boolean object. The target runtime must confirm numeric bitmask values.
+
+`windows-kill-switch` is a Windows packed-launcher feature gated by `WW_ENABLE_WINDOWS_KILL_SWITCH=ON`; when multiple eligible TUN devices exist, exactly one must own the protected uplink through `settings.windows-kill-switch-owner`.
 
 ## Core UI requirements
 
