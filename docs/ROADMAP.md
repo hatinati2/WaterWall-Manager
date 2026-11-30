@@ -9,6 +9,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
 - [ ] Add security scanning and dependency review.
 - [x] Add global core.json settings reference and machine-readable inventory.
+- [x] Add read-only backend APIs for node/core catalogs, summary, family filtering and node lookup.
+- [x] Connect the frontend Node Catalog page to the backend API instead of a static JSON import.
 
 ## Phase 1 — installation and admin security
 - Ubuntu installer with dependency checks and non-destructive preflight.
