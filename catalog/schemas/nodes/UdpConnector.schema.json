@@ -14,20 +14,9 @@
       "type": "object",
       "properties": {
         "address": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            {
-              "type": "string",
-              "enum": [
-                "src_context->address",
-                "dest_context->address"
-              ]
-            }
-          ]
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         },
         "port": {
           "oneOf": [
@@ -60,20 +49,9 @@
             "type": "object",
             "properties": {
               "address": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "src_context->address",
-                      "dest_context->address"
-                    ]
-                  }
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
               },
               "port": {
                 "oneOf": [
@@ -121,20 +99,9 @@
             "type": "object",
             "properties": {
               "address": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "src_context->address",
-                      "dest_context->address"
-                    ]
-                  }
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
               },
               "port": {
                 "oneOf": [
@@ -180,18 +147,6 @@
             "packet"
           ],
           "default": "connection"
-        },
-        "nodelay": {
-          "type": "boolean",
-          "default": true
-        },
-        "linger-on-normal-close": {
-          "type": "boolean",
-          "default": true
-        },
-        "fastopen": {
-          "type": "boolean",
-          "default": false
         },
         "large-send-buffer": {
           "oneOf": [
