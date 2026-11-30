@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Cpu, Database,
   GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, TerminalSquare, XCircle,
@@ -586,7 +586,7 @@ const sections = [
   { icon: Database, title: "Backups", detail: "Snapshots, diffs and rollback" },
 ];
 
-function App() {
+function DashboardApp() {
   const [health, setHealth] = useState<Health | null>(null);
   const [apiError, setApiError] = useState("");
   const [runtimeProbe, setRuntimeProbe] = useState<RuntimeProbeResult | null>(null);
@@ -630,7 +630,7 @@ function App() {
   const [family, setFamily] = useState("all");
 
   useEffect(() => {
-    fetch("/api/health")
+    panelFetch("/api/health")
       .then(async (response) => {
         if (!response.ok) throw new Error(`API returned ${response.status}`);
         return (await response.json()) as Health;
@@ -642,7 +642,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/catalog/nodes?page_size=100")
+    panelFetch("/api/catalog/nodes?page_size=100")
       .then(async (response) => {
         if (!response.ok) throw new Error(`Catalog API returned ${response.status}`);
         return (await response.json()) as CatalogResponse;
@@ -686,7 +686,7 @@ function App() {
     setNodeDraft(createNodeExample(nodeType));
     setNodeSchemaLoading(true);
     try {
-      const response = await fetch(`/api/catalog/schemas/${encodeURIComponent(nodeType)}`);
+      const response = await panelFetch(`/api/catalog/schemas/${encodeURIComponent(nodeType)}`);
       if (!response.ok) throw new Error(`Schema API returned ${response.status}`);
       setSelectedNodeSchema((await response.json()) as NodeSchema);
     } catch (error) {
@@ -712,7 +712,7 @@ function App() {
     }
     setNodeValidating(true);
     try {
-      const response = await fetch(`/api/validate/node/${encodeURIComponent(selectedNode)}`, {
+      const response = await panelFetch(`/api/validate/node/${encodeURIComponent(selectedNode)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
@@ -742,7 +742,7 @@ function App() {
     }
     setGraphValidating(true);
     try {
-      const response = await fetch("/api/validate/config", {
+      const response = await panelFetch("/api/validate/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
@@ -772,7 +772,7 @@ function App() {
     }
     setPairValidating(true);
     try {
-      const response = await fetch("/api/validate/pair", {
+      const response = await panelFetch("/api/validate/pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
@@ -802,7 +802,7 @@ function App() {
     }
     setPairCompiling(true);
     try {
-      const response = await fetch("/api/compile/pair", {
+      const response = await panelFetch("/api/compile/pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
@@ -874,7 +874,7 @@ function App() {
     };
     setTopologyBuilding(true);
     try {
-      const response = await fetch("/api/build/topology", {
+      const response = await panelFetch("/api/build/topology", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
@@ -895,7 +895,7 @@ function App() {
     setRuntimeValidationError("");
     setRuntimeValidating(true);
     try {
-      const response = await fetch("/api/runtime/validate-pair", {
+      const response = await panelFetch("/api/runtime/validate-pair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -916,7 +916,7 @@ function App() {
     setRuntimeProbeError("");
     setRuntimeProbing(true);
     try {
-      const response = await fetch("/api/runtime/probe", { method: "POST" });
+      const response = await panelFetch("/api/runtime/probe", { method: "POST" });
       if (!response.ok) throw new Error(`Runtime probe returned ${response.status}`);
       setRuntimeProbe((await response.json()) as RuntimeProbeResult);
     } catch (error) {
@@ -942,7 +942,7 @@ function App() {
     }
     setCoreValidating(true);
     try {
-      const response = await fetch("/api/validate/core", {
+      const response = await panelFetch("/api/validate/core", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
@@ -1912,6 +1912,126 @@ function App() {
       </section>
     </main>
   );
+}
+
+
+
+
+function panelBasePath(): string {
+  return window.location.pathname.replace(/\/+$/, "");
+}
+
+function panelApi(path: string): string {
+  return panelBasePath() + path;
+}
+
+function panelFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers ?? {});
+  const method = (init.method ?? "GET").toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const csrf = document.cookie
+      .split("; ")
+      .find((item) => item.startsWith("wwm_csrf="))
+      ?.slice("wwm_csrf=".length);
+    if (csrf) headers.set("X-CSRF-Token", decodeURIComponent(csrf));
+  }
+  return fetch(panelApi(path), { ...init, headers, credentials: "same-origin" });
+}
+
+function App() {
+  const [checking, setChecking] = useState(true);
+  const [configured, setConfigured] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch(panelApi("/api/auth/status"), { credentials: "same-origin" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Cannot reach the panel login service.");
+        return response.json();
+      })
+      .then((state: { configured: boolean; authenticated: boolean }) => {
+        if (!active) return;
+        setConfigured(state.configured);
+        setAuthenticated(state.authenticated);
+        setChecking(false);
+      })
+      .catch((error: Error) => {
+        if (!active) return;
+        setLoginError(error.message);
+        setChecking(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setLoginError("");
+    try {
+      const response = await fetch(panelApi("/api/auth/login"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail ?? "Login failed.");
+      setConfigured(true);
+      setAuthenticated(true);
+      setPassword("");
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Login failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (checking) {
+    return <main className="auth-screen"><div className="auth-card">Opening WaterWall Manager…</div></main>;
+  }
+
+  if (!configured || !authenticated) {
+    return (
+      <main className="auth-screen">
+        <form className="auth-card" onSubmit={submitLogin}>
+          <div className="auth-mark"><LockKeyhole size={22} /></div>
+          <h1>WaterWall Manager</h1>
+          <p>Sign in with the administrator account created during installation.</p>
+          {!configured && <div className="auth-error">This panel has not been configured by the installer.</div>}
+          <label htmlFor="admin-username">Username</label>
+          <input
+            id="admin-username"
+            autoComplete="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            required
+            disabled={!configured || submitting}
+          />
+          <label htmlFor="admin-password">Password</label>
+          <input
+            id="admin-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+            disabled={!configured || submitting}
+          />
+          {loginError && <div className="auth-error">{loginError}</div>}
+          <button type="submit" className="primary-button" disabled={!configured || submitting}>
+            {submitting ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
+      </main>
+    );
+  }
+
+  return <DashboardApp />;
 }
 
 export default App;
