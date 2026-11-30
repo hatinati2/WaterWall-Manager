@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Cpu, Database,
-  GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, XCircle,
+  GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, TerminalSquare, XCircle,
   SlidersHorizontal
 } from "lucide-react";
 
