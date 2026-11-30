@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog page, and Core Settings JSON validation page are implemented. Authentication, live host controls, deployment, and complete per-node settings schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node and full-graph validators, and the first dual-endpoint pair validator are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). Authentication, local Agents, full protocol-specific pair checks, runtime capability probing, config generation, deployment, and complete per-node schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -21,6 +21,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Security model and HTTP warning](docs/SECURITY.md)
 - [WaterWall core.json settings](docs/CORE-SETTINGS.md)
 - [WaterWall node catalog](docs/NODE-CATALOG.md)
+- [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
 - [Development roadmap](docs/ROADMAP.md)
 
 ## Repository layout
@@ -64,8 +65,9 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/schemas` and `GET /api/catalog/schemas/{node_type}` — list or retrieve extracted, versioned per-node JSON Schemas.
 - `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics.
 - `POST /api/validate/config` — validate a full WaterWall config file: duplicate names, `next` references, Router branch targets, documented chain heads/ends, disconnected nodes and cycles. Available node schemas are applied per node.
+- `POST /api/validate/pair` — validate client and server config graphs together and compare explicitly mapped Encryption, Mux, Header and other currently catalogued client/server node pairs.
 
-The Tunnel Builder page now contains a full `nodes[]` config editor and graph validation report. It does not save, deploy or restart services.
+The Tunnel Builder page contains a full `nodes[]` config editor and graph validation report. The API also supports explicit two-endpoint node pairing. Neither flow saves, deploys or restarts services.
 
 The first 20 extracted node schemas cover TCP/UDP listeners and connectors, Encryption, Mux, Header, SOCKS5, VLESS, Trojan, HTTP and TLS client/server nodes. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary.
 
