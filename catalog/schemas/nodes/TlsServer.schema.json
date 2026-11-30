@@ -176,8 +176,7 @@
                 "first-application-records": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 1024,
-                  "default": 8
+                  "maximum": 1024
                 }
               },
               "required": [
@@ -320,14 +319,6 @@
               "fallback"
             ]
           }
-        },
-        {
-          "not": {
-            "required": [
-              "select-alpns",
-              "alpns"
-            ]
-          }
         }
       ],
       "additionalProperties": true,
@@ -335,7 +326,8 @@
         "min-version must be less than or equal to max-version.",
         "ALPN selection values may be empty (disable selection); select-alpns and legacy alpns are mutually exclusive.",
         "session-cache values: none, off, builtin or builtin:SIZE; shared is unsupported.",
-        "TLS 1.3 record shaping probability total may not exceed 100; it is experimental."
+        "TLS 1.3 record shaping probability total may not exceed 100; it is experimental.",
+        "If both legacy alpns and select-alpns are present, both must not be non-empty; use select-alpns for new configs."
       ]
     },
     "next": {
