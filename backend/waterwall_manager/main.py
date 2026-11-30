@@ -1,6 +1,6 @@
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request\nfrom fastapi.responses import JSONResponse\nfrom waterwall_manager import auth as admin_auth
 
 from waterwall_manager import __version__
 from waterwall_manager.catalog_service import (
@@ -33,6 +33,86 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+
+_PUBLIC_AUTH_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login"}
+
+
+@app.middleware("http")
+async def require_single_admin(request: Request, call_next):
+    """Protect every API route except liveness and the explicit login surface."""
+    path = request.url.path
+    if not path.startswith("/api/") or path in _PUBLIC_AUTH_PATHS:
+        return await call_next(request)
+    if not admin_auth.auth_ready():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Admin authentication is not provisioned; do not expose this panel."},
+        )
+    session = request.cookies.get(admin_auth.SESSION_COOKIE)
+    if not admin_auth.validate_session(session):
+        return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not admin_auth.csrf_valid(
+        request.cookies.get(admin_auth.CSRF_COOKIE),
+        request.headers.get("x-csrf-token"),
+    ):
+        return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+    return await call_next(request)
+
+
+@app.get("/api/auth/status", tags=["authentication"])
+async def auth_status() -> dict:
+    """Expose whether installer-provisioned single-admin authentication is ready."""
+    return admin_auth.public_auth_state()
+
+
+@app.post("/api/auth/login", tags=["authentication"])
+async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
+    """Authenticate the only local administrator; public registration is not provided."""
+    if not admin_auth.auth_ready():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Admin authentication is not provisioned; do not expose this panel."},
+        )
+    client_key = request.client.host if request.client else "unknown"
+    if not admin_auth.login_allowed(client_key):
+        return JSONResponse(status_code=429, content={"detail": "Too many login attempts"})
+    password = body.get("password")
+    if not isinstance(password, str) or not admin_auth.verify_password(
+        password, __import__("os").environ.get("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH")
+    ):
+        admin_auth.record_failed_login(client_key)
+        return JSONResponse(status_code=401, content={"detail": "Invalid credentials"})
+    admin_auth.clear_login_attempts(client_key)
+    session, csrf = admin_auth.issue_session()
+    response = JSONResponse(content={"authenticated": True, "csrf_token": csrf})
+    response.set_cookie(
+        admin_auth.SESSION_COOKIE,
+        session,
+        max_age=admin_auth.SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=False,
+        samesite="strict",
+        path="/",
+    )
+    response.set_cookie(
+        admin_auth.CSRF_COOKIE,
+        csrf,
+        max_age=admin_auth.SESSION_TTL_SECONDS,
+        httponly=False,
+        secure=False,
+        samesite="strict",
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/logout", tags=["authentication"])
+async def auth_logout() -> JSONResponse:
+    response = JSONResponse(content={"authenticated": False})
+    response.delete_cookie(admin_auth.SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    response.delete_cookie(admin_auth.CSRF_COOKIE, path="/", httponly=False, samesite="strict")
+    return response
 
 
 @app.get("/api/health", tags=["system"])
