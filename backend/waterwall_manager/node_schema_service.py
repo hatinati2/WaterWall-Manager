@@ -1,0 +1,250 @@
+"""Versioned JSON Schemas and validation for WaterWall node configurations.
+
+Schemas are extracted from the official per-node documentation. Passing this
+validator does not prove that the local WaterWall binary includes that node or
+supports the requested feature; the runtime capability probe is a separate gate.
+"""
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+from waterwall_manager.catalog_service import CatalogError, get_node_catalog
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+NODE_SCHEMA_DIR = REPOSITORY_ROOT / "catalog" / "schemas" / "nodes"
+NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+SUPPORTED_SCHEMA_TYPES = {
+    "TcpListener",
+    "UdpListener",
+    "TcpConnector",
+    "UdpConnector",
+    "EncryptionClient",
+    "EncryptionServer",
+    "MuxClient",
+    "MuxServer",
+    "HeaderClient",
+    "HeaderServer",
+}
+
+
+class NodeSchemaError(RuntimeError):
+    """Raised when a checked-in node schema cannot be loaded or validated."""
+
+
+def _safe_schema_path(node_type: str) -> Path:
+    if not NODE_TYPE_PATTERN.fullmatch(node_type):
+        raise NodeSchemaError("Invalid WaterWall node type identifier")
+    return NODE_SCHEMA_DIR / f"{node_type}.schema.json"
+
+
+@lru_cache(maxsize=64)
+def get_node_schema(node_type: str) -> dict[str, Any] | None:
+    path = _safe_schema_path(node_type)
+    if not path.is_file():
+        return None
+    try:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise NodeSchemaError(f"Unable to load schema for {node_type}") from exc
+    if not isinstance(schema, dict) or schema.get("x-waterwall", {}).get("node_type") != node_type:
+        raise NodeSchemaError(f"Schema identity mismatch for {node_type}")
+    try:
+        Draft202012Validator.check_schema(schema)
+    except Exception as exc:  # jsonschema.SchemaError; keep the boundary defensive.
+        raise NodeSchemaError(f"Invalid JSON Schema for {node_type}") from exc
+    return schema
+
+
+def list_node_schemas() -> dict[str, Any]:
+    try:
+        nodes = get_node_catalog()["nodes"]
+    except CatalogError as exc:
+        raise NodeSchemaError("WaterWall node catalog is unavailable") from exc
+
+    items: list[dict[str, Any]] = []
+    for node in nodes:
+        node_type = node["type"]
+        schema = get_node_schema(node_type)
+        if schema is None:
+            continue
+        metadata = schema.get("x-waterwall", {})
+        items.append(
+            {
+                "type": node_type,
+                "family": node["family"],
+                "paired_node": metadata.get("paired_node", node.get("paired_node")),
+                "documentation_version": metadata.get("documentation_version"),
+                "schema_status": metadata.get("schema_status", "unknown"),
+                "runtime_support": metadata.get("runtime_support", "must-probe-installed-build"),
+                "schema_url": f"/api/catalog/schemas/{node_type}",
+            }
+        )
+    return {
+        "items": items,
+        "schema_count": len(items),
+        "catalog_node_count": len(nodes),
+        "runtime_probe_required": True,
+    }
+
+
+def _issue(path: list[Any], message: str) -> dict[str, str]:
+    location = ".".join(str(part) for part in path) or "$"
+    return {"path": location, "message": message}
+
+
+def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    settings = config.get("settings")
+    if not isinstance(settings, dict):
+        return errors
+
+    def add(path: str, message: str) -> None:
+        errors.append({"path": path, "message": message})
+
+    if node_type in {"TcpListener", "UdpListener"}:
+        port_range = settings.get("port-range")
+        if (
+            isinstance(port_range, list)
+            and len(port_range) == 2
+            and all(type(value) is int for value in port_range)
+            and port_range[0] > port_range[1]
+        ):
+            add("settings.port-range", "The first port must be less than or equal to the second port.")
+
+    if node_type in {"TcpConnector", "UdpConnector"}:
+        destination_sets = []
+        for key in ("addresses", "adresses"):
+            value = settings.get(key)
+            if isinstance(value, list):
+                destination_sets.extend((f"settings.{key}[{index}]", item) for index, item in enumerate(value))
+        if node_type == "UdpConnector":
+            candidates = [("settings.port", settings.get("port"))]
+            candidates.extend((f"{path}.port", item.get("port")) for path, item in destination_sets if isinstance(item, dict))
+            for path, value in candidates:
+                if isinstance(value, str) and value.isdigit() and not 1 <= int(value) <= 65535:
+                    add(path, "Numeric UDP port strings must be in the range 1 through 65535.")
+                if isinstance(value, str):
+                    match = re.fullmatch(r"random\((\d+),(\d+)\)", value)
+                    if match:
+                        lower, upper = map(int, match.groups())
+                        if not (1 <= lower <= upper <= 65535):
+                            add(path, "random(min,max) requires 1 <= min <= max <= 65535.")
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict) and dns.get("resolve") is True:
+            mode = dns.get("mode", "native")
+            if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                add("settings.dns-behaviour", "Native mode uses core DNS and rejects servers and dns-next.")
+            if mode == "direct" and "servers" not in dns:
+                add("settings.dns-behaviour.servers", "Direct mode requires one or more DNS server endpoints.")
+            if mode == "chain":
+                if "servers" not in dns:
+                    add("settings.dns-behaviour.servers", "Chain mode requires DNS server endpoints.")
+                if not dns.get("dns-next"):
+                    add("settings.dns-behaviour.dns-next", "Chain mode requires the name of a separate DNS branch.")
+            servers = dns.get("servers")
+            if isinstance(servers, list):
+                for index, endpoint in enumerate(servers):
+                    if not isinstance(endpoint, str) or not endpoint.strip():
+                        add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint must be a non-empty string.")
+                    elif not re.fullmatch(r"(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?", endpoint):
+                        add(f"settings.dns-behaviour.servers[{index}]", "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
+                    elif ":" in endpoint and endpoint.rsplit(":", 1)[-1].isdigit():
+                        port = int(endpoint.rsplit(":", 1)[-1])
+                        if not 1 <= port <= 65535:
+                            add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint port must be between 1 and 65535.")
+
+    if node_type in {"EncryptionClient", "EncryptionServer"}:
+        password = settings.get("password")
+        iterations = settings.get("kdf-iterations", 12000)
+        packet_mode = settings.get("packet-mode", False)
+        salt = settings.get("salt", "waterwall-encryption")
+        if isinstance(salt, str) and len(salt.encode("utf-8")) > 32:
+            add("settings.salt", "Salt must be at most 32 UTF-8 bytes.")
+        if isinstance(password, str) and packet_mode is False and type(iterations) is int and iterations > 1:
+            if len(password.encode("utf-8")) > 32:
+                add("settings.password", "On normal lines with more than one KDF iteration, password must be at most 32 UTF-8 bytes.")
+
+    if node_type in {"MuxClient", "MuxServer"}:
+        pause = settings.get("parent-write-buffer-pause-threshold", 134217728)
+        resume = settings.get("parent-write-buffer-resume-threshold", 4194304)
+        limit = settings.get("parent-write-buffer-limit", 536870912)
+        if all(type(value) is int for value in (pause, resume, limit)):
+            if not (0 <= resume < pause < limit):
+                add(
+                    "settings.parent-write-buffer-*",
+                    "Effective values must satisfy 0 <= resume threshold < pause threshold < hard limit.",
+                )
+        child_limit = settings.get("child-buffer-limit", 134217728)
+        child_resume = settings.get("child-buffer-resume-threshold", 524288)
+        if type(child_limit) is int and type(child_resume) is int and child_resume > child_limit:
+            add(
+                "settings.child-buffer-resume-threshold",
+                "The child resume threshold is capped to child-buffer-limit; choose a value no greater than the limit.",
+            )
+
+    if node_type == "MuxServer":
+        initial = settings.get("initial-child-idle-timeout-ms", 10000)
+        active = settings.get("active-child-idle-timeout-ms", 300000)
+        if type(initial) is int and type(active) is int and active < initial:
+            add("settings.active-child-idle-timeout-ms", "Active idle timeout must be at least the initial idle timeout.")
+        high = settings.get("memory-high-watermark-percent", 85)
+        low = settings.get("memory-low-watermark-percent", 80)
+        if type(high) is int and type(low) is int and low >= high:
+            add("settings.memory-low-watermark-percent", "Memory low watermark must be lower than the high watermark.")
+        max_children = settings.get("max-children", 10000)
+        max_live = settings.get("max-live-children", 0)
+        if type(max_children) is int and type(max_live) is int and max_live != 0 and max_children > max_live:
+            add("settings.max-children", "max-children cannot exceed a non-zero max-live-children limit.")
+
+    return errors
+
+
+def validate_node_config(node_type: str, config: dict[str, Any]) -> dict[str, Any]:
+    schema = get_node_schema(node_type)
+    if schema is None:
+        raise KeyError(node_type)
+
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    errors = [
+        _issue(list(error.absolute_path), error.message)
+        for error in validator.iter_errors(config)
+    ]
+    errors.extend(_semantic_checks(node_type, config))
+
+    allowed_root = set(schema.get("properties", {}))
+    warnings: list[dict[str, str]] = []
+    for key in sorted(set(config) - allowed_root):
+        warnings.append(
+            _issue([key], "Unknown top-level key is preserved; confirm support in the installed WaterWall build.")
+        )
+    settings_schema = schema.get("properties", {}).get("settings", {})
+    allowed_settings = set(settings_schema.get("properties", {}))
+    node_settings = config.get("settings")
+    if isinstance(node_settings, dict):
+        for key in sorted(set(node_settings) - allowed_settings):
+            warnings.append(
+                _issue(["settings", key], "Unknown setting is preserved for Expert JSON; confirm runtime support.")
+            )
+
+    errors.sort(key=lambda item: (item["path"], item["message"]))
+    warnings.sort(key=lambda item: (item["path"], item["message"]))
+    return {
+        "valid": not errors,
+        "node_type": node_type,
+        "errors": errors,
+        "warnings": warnings,
+        "documentation_version": schema.get("x-waterwall", {}).get("documentation_version"),
+        "schema_status": schema.get("x-waterwall", {}).get("schema_status"),
+        "runtime_validation_required": True,
+        "message": (
+            "Reference schema checks passed. The installed WaterWall binary still needs a capability/runtime validation."
+            if not errors
+            else "The node configuration contains reference-schema or semantic validation errors."
+        ),
+    }
