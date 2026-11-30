@@ -129,3 +129,19 @@ def test_root_cgroup_path_is_not_accepted_as_a_service_group(tmp_path) -> None:
 
     assert _resolve_service_cgroup("/", root) is None
     assert collect_service_cgroup_metrics("/", root)["status"] == "unavailable"
+
+
+def test_zero_pids_limit_is_valid_cgroup_limit(tmp_path) -> None:
+    root, service = service_group(tmp_path)
+    write(service / "pids.max", "0\n")
+    write(service / "pids.current", "0\n")
+
+    result = collect_service_cgroup_metrics(
+        "/system.slice/waterwall.service",
+        root,
+    )
+
+    assert result["processes"]["limit_available"] is True
+    assert result["processes"]["limit"] == 0
+    assert result["processes"]["current"] == 0
+    assert result["status"] == "complete"
