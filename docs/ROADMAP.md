@@ -16,6 +16,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 1 — installation and admin security
 - Ubuntu installer with dependency checks and non-destructive preflight.
+- [x] Add a reusable interactive HTTP panel-port prompt for the installer; it reads from /dev/tty, validates 1024-65535 and checks IPv4/IPv6 bind availability. The complete installer remains pending.
 - First-run setup: one admin username/password, TOTP, random secret path and configurable HTTP port (default 18765).
 - Public and VPN reachability plus firewall preview.
 - Sessions, CSRF, Origin/Host checks, rate limits and audit log.
