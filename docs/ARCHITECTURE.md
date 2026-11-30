@@ -61,3 +61,21 @@ Multi-host deployment uses prepare, commit and verify phases. Partial failures m
 Default port is 18765 and is configurable. The listener/firewall must permit both public and VPN access as requested. Generate a random 256-bit secret path on first setup; do not put it in query strings, analytics, external asset URLs or referrers. Redact it from logs. Incorrect paths return 404; rotation invalidates old paths and sessions.
 
 HTTP cookies cannot rely on the Secure attribute while the panel is served over HTTP. Use HttpOnly, SameSite=Strict, short session lifetimes, CSRF protection, strict Origin/Host checks and TOTP. These controls do not encrypt HTTP traffic.
+
+
+## Runtime discovery and validation boundary
+
+The local runtime probe checks only a configured absolute `WATERWALL_BINARY` path
+or a small fixed list of conventional install locations. It resolves the path,
+checks file type, execute permission, ownership and writable bits, then invokes
+the canonical executable with `--version` only. No shell is used and no path or
+command is accepted from the HTTP request.
+
+A successful version response confirms the executable identity/version string,
+not node availability or configuration compatibility. The current official CLI
+documents version and config-input launch options but no validation-only mode.
+A normal config launch continues into runtime setup, node graph construction,
+node startup and socket manager startup; on Linux it may also attempt host TCP,
+BBR and splice tuning. Until a disposable isolated runtime validator exists, the
+Manager must not run a real user config on a live host merely to test whether it
+parses.
