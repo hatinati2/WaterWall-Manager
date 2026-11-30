@@ -47,3 +47,12 @@ The inspector:
 - Does not write configs, launch WaterWall, or start/stop/restart/reload any service.
 
 The report is an informational summary, not a deployment approval. It also runs the existing graph/reference-schema validator against the bounded node list, but returns only valid/invalid status and counts; raw error messages and node labels are withheld. A truncated file is marked incomplete. Reference schemas cover only the checked-in catalog snapshot, and a passing graph check does not prove that the installed WaterWall binary supports the nodes or that the tunnel starts/connects. HTTP still exposes the report in transit; use the trusted VPN posture described above.
+
+
+## Read-only host metrics
+
+The authenticated dashboard can request a point-in-time host/Manager resource snapshot. The endpoint reads bounded procfs files and the current process's cgroup-v2 files only. It launches no commands, has no polling loop, and does not read other process command lines, environment variables, network addresses or service identities.
+
+Reported values include host RAM/load/uptime, the Manager service cgroup's CPU quota and memory usage/limit when exposed, and the Manager process's RSS, thread count and open-file-descriptor count/limit. Cgroup paths are taken from the Manager process's own `/proc/self/cgroup` entry and checked to remain under `/sys/fs/cgroup`. Missing procfs/cgroup controllers produce partial or unavailable fields rather than guessed values.
+
+The cgroup figures are for the Manager service itself, not the WaterWall service. The snapshot is not a time series and does not calculate CPU utilization or throughput. No WaterWall process is inspected or controlled.
