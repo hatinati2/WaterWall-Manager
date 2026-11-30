@@ -165,6 +165,65 @@
               "weight": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "nodelay": {
+                "type": "boolean"
+              },
+              "fastopen": {
+                "type": "boolean"
+              },
+              "large-send-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "large-recv-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "fwmark": {
+                "type": "integer"
+              },
+              "interface": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source-ip": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dns-behaviour": {
+                "type": "object",
+                "properties": {
+                  "strategy": {
+                    "type": "string",
+                    "enum": [
+                      "core-settings",
+                      "accept-dns-returned-order",
+                      "prefer-ipv4",
+                      "prefer-ipv6",
+                      "only-ipv4",
+                      "only-ipv6"
+                    ]
+                  }
+                },
+                "required": [
+                  "strategy"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
