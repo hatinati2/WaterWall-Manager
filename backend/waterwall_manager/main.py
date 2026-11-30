@@ -27,6 +27,7 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
+from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.service_discovery import (
@@ -338,6 +339,28 @@ def runtime_service_config(unit: str = Query(..., min_length=1, max_length=255))
         raise HTTPException(status_code=404, detail="The requested WaterWall service was not discovered.")
 
     return inspect_service_config(service)
+
+
+@app.get("/api/runtime/services/ports", tags=["runtime"])
+def runtime_service_ports(unit: str = Query(..., min_length=1, max_length=255)) -> dict[str, Any]:
+    """Observe configured listener ports in procfs without probing or binding sockets."""
+    if not UNIT_NAME_PATTERN.fullmatch(unit):
+        raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
+
+    discovery = discover_waterwall_services()
+    service = next(
+        (
+            item
+            for item in discovery.get("services", [])
+            if item.get("unit") == unit and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="The requested WaterWall service was not discovered.")
+
+    config_report = inspect_service_config(service)
+    return observe_listener_ports(config_report)
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
