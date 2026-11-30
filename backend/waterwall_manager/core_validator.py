@@ -189,7 +189,10 @@ def validate_core_config(config: dict[str, Any]) -> dict[str, Any]:
             if "flags" in dns:
                 flags = dns["flags"]
                 if type(flags) is int:
-                    pass  # Numeric masks are checked by the target runtime for supported bits.
+                    if flags < 0:
+                        error("dns.flags", "Numeric bitmasks must be non-negative.")
+                    else:
+                        warning("dns.flags", "Supported numeric c-ares flag bits are confirmed by the target runtime.")
                 elif isinstance(flags, str):
                     if flags not in DNS_FLAGS:
                         error("dns.flags", "Unknown c-ares flag name.")
@@ -223,8 +226,10 @@ def validate_core_config(config: dict[str, Any]) -> dict[str, Any]:
                         error("dns.servers", "Array entries must not contain commas; use one server per item.")
                 else:
                     error("dns.servers", "Must be a non-empty string or array of strings.")
-            if "lookups" in dns and dns["lookups"] not in {"b", "f", "bf", "fb"}:
-                error("dns.lookups", "Use b, f, bf, or fb without repeating a source.")
+            if "lookups" in dns:
+                lookups = dns["lookups"]
+                if not isinstance(lookups, str) or lookups not in {"b", "f", "bf", "fb"}:
+                    error("dns.lookups", "Use b, f, bf, or fb without repeating a source.")
             for key in ("resolvconf-path", "hosts-path", "sortlist"):
                 if key in dns and (not isinstance(dns[key], str) or not dns[key].strip()):
                     error(f"dns.{key}", "Must be a non-empty string.")
