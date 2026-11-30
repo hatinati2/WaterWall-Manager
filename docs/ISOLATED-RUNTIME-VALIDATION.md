@@ -33,13 +33,13 @@ The validator runs only the documented config-input launch form against the
 temporary core.json. It waits for the official startup marker
 "Core: starting workers" (emitted after the node manager has started its
 configured graphs), then checks that WaterWall remains alive briefly while
-socket-manager startup completes. The sandbox process is then stopped and
+WaterWall stays alive for the observation window. The CLI does not expose a distinct positive socket-manager readiness signal. The sandbox process is then stopped and
 all temporary files are deleted. Output is bounded and not returned to the
 caller, so passwords or parser context are not echoed through the API.
 
 ## Result meanings
 
-- startup_passed: both endpoint processes reached the startup marker and
+- startup_window_passed: both endpoint processes reached the startup marker and
   survived the post-marker grace window in their isolated sandboxes.
 - rejected: one or both exited before the startup marker, or exceeded
   the diagnostic output limit.
@@ -54,7 +54,7 @@ A passed result verifies parsing, graph construction, node-manager startup and
 the initial socket-manager startup window for the detected WaterWall version.
 It does not prove peer reachability, DNS success, external address binding,
 firewall access, host port availability, end-to-end data transfer, throughput
-or production readiness. Because it runs without host networking, destination
+or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
 connectors must not be interpreted as connection-tested.
 
 ## API
