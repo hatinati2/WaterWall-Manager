@@ -197,6 +197,7 @@ def collect_service_cgroup_metrics(
     cpu_complete = cpu_limit_valid and "usage_usec" in cpu_stats
     result["cpu"] = {
         "available": cpu_available,
+        "quota_available": cpu_limit_valid,
         "quota_cores": round(quota_cores, 3) if quota_cores is not None else None,
         "period_us": period_us,
         **cpu_values,
