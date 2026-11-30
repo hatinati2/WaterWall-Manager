@@ -1577,7 +1577,7 @@ function App() {
                                     : runtimeValidation.reason ?? "No runtime version available"}
                                 </p>
                               </div>
-                              <span className={`runtime-state-pill ${runtimeValidation.status === "startup_passed" ? "ready" : "unknown"}`}>
+                              <span className={`runtime-state-pill ${runtimeValidation.status === "startup_window_passed" ? "ready" : "unknown"}`}>
                                 {runtimeValidation.status.replaceAll("_", " ")}
                               </span>
                             </div>
@@ -1599,7 +1599,7 @@ function App() {
                                     <strong>{role === "client" ? "Client endpoint" : "Server endpoint"}</strong>
                                     <span>{result.message}</span>
                                   </div>
-                                  <div className={`runtime-result-status ${result.status === "startup_passed" ? "passed" : "not-passed"}`}>
+                                  <div className={`runtime-result-status ${result.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
                                     {result.status.replaceAll("_", " ")}
                                     <small>{result.duration_ms} ms</small>
                                   </div>
