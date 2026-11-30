@@ -3,7 +3,6 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 
 from waterwall_manager import __version__
-from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.catalog_service import (
     CatalogError,
     get_catalog_node,
@@ -12,6 +11,7 @@ from waterwall_manager.catalog_service import (
     get_legacy_nodes,
     list_catalog_nodes,
 )
+from waterwall_manager.core_validator import validate_core_config
 
 app = FastAPI(
     title="WaterWall Manager API",
