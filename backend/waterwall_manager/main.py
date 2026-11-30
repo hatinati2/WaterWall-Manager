@@ -22,6 +22,7 @@ from waterwall_manager.node_schema_service import (
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
@@ -182,3 +183,10 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
 def runtime_probe() -> dict[str, Any]:
     """Probe the local WaterWall executable using only its documented --version option."""
     return probe_waterwall_binary()
+
+
+
+@app.post("/api/runtime/validate-pair", tags=["runtime"])
+def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
+    """Run both endpoint configs in disposable, networkless Linux sandboxes."""
+    return validate_runtime_pair(body)

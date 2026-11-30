@@ -386,3 +386,90 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .runtime-probe-metadata { grid-template-columns:1fr; }
   .runtime-probe-report-heading { flex-direction:column; }
 }
+
+
+/* Disposable networkless WaterWall runtime validation */
+.runtime-validation-actions {
+  margin-top:12px;
+  padding:11px;
+  border:1px solid #2a3c50;
+  border-radius:8px;
+  background:#101a27;
+}
+.runtime-validation-actions button {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+}
+.runtime-validation-actions p {
+  margin:7px 0 0;
+  color:#8799b0;
+  font-size:9px;
+  line-height:1.55;
+}
+.runtime-validation-report {
+  margin-top:10px;
+  padding:12px;
+  border:1px solid #2b3a4d;
+  border-radius:8px;
+  background:#101925;
+}
+.runtime-report-message {
+  color:#b5c3d4;
+  font-size:10px;
+  line-height:1.6;
+  margin:10px 0;
+}
+.runtime-isolation-summary {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin:10px 0;
+}
+.runtime-isolation-summary span {
+  padding:5px 7px;
+  border:1px solid #2e514d;
+  border-radius:5px;
+  color:#91d8c4;
+  background:#152a29;
+  font-size:8px;
+}
+.runtime-endpoint-result {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 0;
+  border-top:1px solid #293648;
+}
+.runtime-endpoint-result > div:first-child {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.runtime-endpoint-result strong { color:#d5e0ed; font-size:10px; }
+.runtime-endpoint-result span { color:#8d9eb3; font-size:9px; line-height:1.5; overflow-wrap:anywhere; }
+.runtime-result-status {
+  flex:0 0 auto;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:4px;
+  color:#d6b77e;
+  font-size:9px;
+  text-transform:uppercase;
+}
+.runtime-result-status.passed { color:#8edbc3; }
+.runtime-result-status small { color:#7f90a6; font-size:8px; }
+.runtime-limitations {
+  margin:10px 0 0;
+  padding-left:16px;
+  color:#8495aa;
+  font-size:8px;
+  line-height:1.65;
+}
+@media (max-width:500px) {
+  .runtime-validation-report { padding:9px; }
+  .runtime-endpoint-result { align-items:flex-start; }
+}
