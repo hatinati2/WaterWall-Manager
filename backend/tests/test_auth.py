@@ -6,10 +6,13 @@ from waterwall_manager import auth
 from waterwall_manager.main import app
 
 client = TestClient(app)
+PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
 
 
 def provision(monkeypatch, password="a-very-long-admin-password-2026"):
+    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_user")
     monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password(password))
+    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
     monkeypatch.setenv(
         "WATERWALL_MANAGER_SESSION_SECRET",
         base64.urlsafe_b64encode(b"x" * 48).decode("ascii"),
@@ -31,51 +34,78 @@ def test_password_hash_uses_scrypt_and_rejects_short_password():
 
 
 def test_auth_is_fail_closed_when_not_provisioned(monkeypatch):
+    client.cookies.clear()
+    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
+    monkeypatch.delenv("WATERWALL_MANAGER_ADMIN_USERNAME", raising=False)
     monkeypatch.delenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", raising=False)
     monkeypatch.delenv("WATERWALL_MANAGER_SESSION_SECRET", raising=False)
-    assert client.get("/api/health").status_code == 200
-    assert client.get("/api/auth/status").json()["configured"] is False
-    assert client.get("/api/catalog/nodes").status_code == 503
-    assert client.post("/api/auth/login", json={"password": "anything"}).status_code == 503
+    assert client.get(f"{PANEL_PATH}/api/health").status_code == 200
+    assert client.get(f"{PANEL_PATH}/api/auth/status").json()["configured"] is False
+    assert client.get(f"{PANEL_PATH}/api/catalog/nodes").status_code == 503
+    assert client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": "anything"},
+    ).status_code == 503
 
 
-def test_login_sets_http_only_session_and_csrf_cookie(monkeypatch):
+def test_panel_is_only_accessible_through_the_installer_generated_path(monkeypatch):
+    provision(monkeypatch)
+    client.cookies.clear()
+    assert client.get("/api/catalog/nodes").status_code == 404
+    assert client.get(PANEL_PATH).status_code == 307
+    assert client.get(f"{PANEL_PATH}/").status_code == 404
+
+
+def test_login_requires_both_installer_username_and_password(monkeypatch):
     password = provision(monkeypatch)
-    response = client.post("/api/auth/login", json={"password": password})
+    client.cookies.clear()
+    wrong_user = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "another_user", "password": password},
+    )
+    assert wrong_user.status_code == 401
+    response = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": password},
+    )
     assert response.status_code == 200
     assert response.json()["authenticated"] is True
     assert response.cookies.get("wwm_session")
     assert response.cookies.get("wwm_csrf")
     assert "httponly" in response.headers["set-cookie"].lower()
     assert "samesite=strict" in response.headers["set-cookie"].lower()
+    assert f"path={PANEL_PATH}/" in response.headers["set-cookie"].lower()
 
 
 def test_api_requires_session_and_csrf_for_mutations(monkeypatch):
     password = provision(monkeypatch)
     client.cookies.clear()
-    assert client.get("/api/catalog/nodes").status_code == 401
-    login = client.post("/api/auth/login", json={"password": password})
+    assert client.get(f"{PANEL_PATH}/api/catalog/nodes").status_code == 401
+    login = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": password},
+    )
     csrf = login.json()["csrf_token"]
-    assert client.get("/api/catalog/nodes").status_code == 200
-    assert client.post("/api/validate/core", json={}).status_code == 403
+    assert client.get(f"{PANEL_PATH}/api/catalog/nodes").status_code == 200
+    assert client.post(f"{PANEL_PATH}/api/validate/core", json={}).status_code == 403
     response = client.post(
-        "/api/validate/core", json={}, headers={"x-csrf-token": csrf}
+        f"{PANEL_PATH}/api/validate/core", json={}, headers={"x-csrf-token": csrf}
     )
     assert response.status_code == 200
 
 
 def test_failed_login_is_rate_limited(monkeypatch):
-    monkeypatch.setenv(
-        "WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password("a-very-long-admin-password")
-    )
-    monkeypatch.setenv(
-        "WATERWALL_MANAGER_SESSION_SECRET",
-        base64.urlsafe_b64encode(b"y" * 48).decode("ascii"),
-    )
+    provision(monkeypatch)
     client.cookies.clear()
     for _ in range(5):
-        assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
-    assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 429
+        assert client.post(
+            f"{PANEL_PATH}/api/auth/login",
+            json={"username": "admin_user", "password": "wrong"},
+        ).status_code == 401
+    assert client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": "wrong"},
+    ).status_code == 429
 
 
 def test_session_signature_and_expiry_are_checked(monkeypatch):
