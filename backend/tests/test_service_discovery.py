@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from waterwall_manager import main as manager_main
 from waterwall_manager import service_discovery
 from waterwall_manager.main import app
+from waterwall_manager.service_discovery import _systemd_hardening_summary
 
 client = TestClient(app)
 
@@ -338,3 +339,53 @@ def test_runtime_service_discovery_api_is_read_only(monkeypatch) -> None:
     assert response.status_code == 200
     response_payload = response.json()
     assert all(response_payload.get(key) == value for key, value in payload.items())
+
+
+def test_systemd_hardening_summary_projects_only_known_properties() -> None:
+    result = _systemd_hardening_summary(
+        {
+            "NoNewPrivileges": "yes",
+            "PrivateTmp": "yes",
+            "PrivateDevices": "no",
+            "ProtectSystem": "strict",
+            "ProtectHome": "read-only",
+            "ProtectKernelTunables": "yes",
+            "ProtectKernelModules": "yes",
+            "ProtectControlGroups": "yes",
+            "RestrictSUIDSGID": "yes",
+            "LockPersonality": "yes",
+            "MemoryDenyWriteExecute": "yes",
+            "PrivateNetwork": "no",
+            "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
+            "ExecStart": "--password=never-return-this",
+        }
+    )
+
+    assert result["available"] is True
+    assert result["checks"]["no_new_privileges"] is True
+    assert result["checks"]["private_tmp"] is True
+    assert result["checks"]["private_devices"] is False
+    assert result["protect_system"] == "strict"
+    assert result["protect_home"] == "read-only"
+    assert result["restrict_address_families"] == ["AF_INET", "AF_INET6", "AF_UNIX"]
+    assert result["checked_count"] == 10
+    assert result["enabled_count"] == 8
+    assert result["disabled_count"] == 2
+    assert "never-return-this" not in str(result)
+
+
+def test_systemd_hardening_summary_marks_unknown_values_without_guessing() -> None:
+    result = _systemd_hardening_summary(
+        {
+            "NoNewPrivileges": "unknown-value",
+            "ProtectSystem": "unexpected",
+            "ProtectHome": "unexpected",
+            "RestrictAddressFamilies": "AF_INET ; /bin/sh",
+        }
+    )
+
+    assert result["available"] is False
+    assert result["checks"]["no_new_privileges"] is None
+    assert result["protect_system"] is None
+    assert result["protect_home"] is None
+    assert result["restrict_address_families"] == ["AF_INET"]
