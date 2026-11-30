@@ -35,12 +35,14 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Extract SOCKS5, VLESS and Trojan client/server schemas with local/database authentication rules.
 - [x] Extract HTTP and TLS client/server schemas, including HTTP/1.1 split mode, WebSocket, TLS versions, ALPN, ECH, fragmentation and record shaping.
 - Schema tests against official examples.
+- [x] Add full config-graph validation for duplicate names, missing `next`/Router targets, chain heads/ends, disconnected nodes and cycles.
 - Stream/datagram/packet/control graph type system.
 - Client/server pair validation and binary-version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets: TCP forward, TCP+AEAD, TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges.
 
 ## Phase 4 — visual tunnel builder
+- [x] Add JSON-based full-config editor and graph validation report to the Tunnel Builder.
 - Full documented node palette.
 - Drag/drop graph editor, branches, named references and compatibility diagnostics.
 - Dynamic forms with exact defaults, ranges, conditional settings and help.
