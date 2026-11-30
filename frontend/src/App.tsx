@@ -145,6 +145,7 @@ type ServiceCgroupMetrics = {
   cgroup_version: string | null;
   cpu: {
     available: boolean;
+    quota_available: boolean;
     quota_cores: number | null;
     period_us: number | null;
     usage_usec?: number;
@@ -1586,7 +1587,7 @@ function DashboardApp() {
                                     </span>
                                   </div>
                                   <div className="runtime-config-summary">
-                                    <div><strong>{report.cpu.quota_cores == null ? report.cpu.available ? "∞" : "—" : report.cpu.quota_cores}</strong><span>CPU quota · cores</span></div>
+                                    <div><strong>{report.cpu.quota_available ? report.cpu.quota_cores == null ? "∞" : report.cpu.quota_cores : "—"}</strong><span>CPU quota · cores</span></div>
                                     <div><strong>{formatDurationUsec(report.cpu.usage_usec)}</strong><span>Cumulative CPU</span></div>
                                     <div><strong>{report.memory.usage_percent != null ? `${report.memory.usage_percent.toFixed(1)}%` : "—"}</strong><span>Memory limit used</span></div>
                                     <div><strong>{report.processes.current ?? "—"}</strong><span>Tasks in cgroup</span></div>
