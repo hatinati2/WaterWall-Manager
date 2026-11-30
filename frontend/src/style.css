@@ -691,3 +691,22 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .runtime-config-graph-state.valid { color:#83d9bf; }
 .runtime-config-graph-state.invalid { color:#e4a0a5; }
 .runtime-config-graph-state.unknown { color:#d5bb8b; }
+
+
+/* Read-only host and Manager resource snapshot */
+.host-metrics-report .runtime-probe-report-heading p { max-width:620px; }
+.host-metrics-summary {
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  margin-top:14px;
+}
+.host-metrics-summary strong { font-size:15px; }
+.host-metrics-details {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  margin-top:10px;
+}
+.host-metrics-details > div { min-width:0; }
+.host-metrics-details code { overflow-wrap:anywhere; }
+@media (max-width:750px) {
+  .host-metrics-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .host-metrics-details { grid-template-columns:1fr; }
+}
