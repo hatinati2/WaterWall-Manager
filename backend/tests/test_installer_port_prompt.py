@@ -1,0 +1,120 @@
+import os
+import pty
+import select
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+SCRIPT = Path(__file__).parents[2] / "scripts" / "lib" / "panel-port.sh"
+
+
+def bash_result(command: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", f'source "$1"; shift; {command}', "panel-port-test", str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+
+
+def test_panel_port_validation_enforces_unprivileged_range_and_digits() -> None:
+    for value in ("1024", "18765", "65535", "018765"):
+        result = bash_result('wm_valid_panel_http_port "$1"', value)
+        assert result.returncode == 0
+
+    for value in ("", "80", "443", "1023", "65536", "123456", "abc", "18 765", "-1"):
+        result = bash_result('wm_valid_panel_http_port "$1"', value)
+        assert result.returncode != 0
+
+
+def test_port_availability_detects_an_existing_wildcard_listener() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("0.0.0.0", 0))
+        port = listener.getsockname()[1]
+        result = bash_result('wm_panel_http_port_available "$1"', str(port))
+
+    assert result.returncode != 0
+
+
+def test_port_availability_accepts_an_unused_port() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    result = bash_result('wm_panel_http_port_available "$1"', str(port))
+
+    assert result.returncode == 0
+
+
+def test_prompt_reads_from_controlling_terminal_and_retries_invalid_values() -> None:
+    pid, master_fd = pty.fork()
+    if pid == 0:
+        # Simulate a piped installer: stdin is not the terminal, while /dev/tty
+        # remains available for interactive input.
+        os.close(0)
+        os.open(os.devnull, os.O_RDONLY)
+        os.execv(
+            "/bin/bash",
+            [
+                "/bin/bash",
+                "-c",
+                (
+                    'source "$1"; '
+                    'wm_panel_http_port_available() { [[ "$1" == "23145" ]]; }; '
+                    "wm_prompt_panel_http_port"
+                ),
+                "panel-port-pty-test",
+                str(SCRIPT),
+            ],
+        )
+
+    transcript = bytearray()
+    sent = False
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master_fd], [], [], 0.1)
+            if ready:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                transcript.extend(chunk)
+                if b"HTTP panel TCP port" in transcript and not sent:
+                    os.write(master_fd, b"80\n99999\n23145\n")
+                    sent = True
+
+            waited, status = os.waitpid(pid, os.WNOHANG)
+            if waited == pid:
+                pid = -1
+                assert os.waitstatus_to_exitcode(status) == 0
+                break
+        else:
+            raise AssertionError("The interactive port prompt timed out")
+    finally:
+        if pid > 0:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+        os.close(master_fd)
+
+    output = transcript.decode(errors="replace")
+    assert sent is True
+    assert "Enter a whole TCP port" in output
+    assert "23145" in output
+
+
+def test_prompt_fails_closed_without_a_controlling_terminal() -> None:
+    result = bash_result("wm_prompt_panel_http_port")
+
+    assert result.returncode == 2
+    assert "no controlling terminal" in result.stderr
