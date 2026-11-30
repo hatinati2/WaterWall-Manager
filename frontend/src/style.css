@@ -195,3 +195,10 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .node-schema-heading { align-items:flex-start; }
   .node-json-editor { min-height:300px; }
 }
+
+
+/* Official conditional and cross-field guidance shown in the node schema workbench */
+.schema-validation-notes { margin:12px 0 15px; border:1px solid #5b492d; border-left:3px solid #c79d58; border-radius:8px; background:#211d18; padding:11px 14px; }
+.schema-validation-notes strong { display:block; color:#e4c28c; font-size:10px; margin-bottom:7px; }
+.schema-validation-notes ul { margin:0; padding-left:17px; color:#c2b397; font-size:9px; line-height:1.65; }
+.schema-validation-notes li+li { margin-top:4px; }
