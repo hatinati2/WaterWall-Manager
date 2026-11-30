@@ -115,3 +115,49 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 }
 
 .node-description { color:#9aa9bd; font-size:10px; line-height:1.55; min-height:46px; margin:9px 0 0; }
+
+
+/* Core settings JSON editor and validation report */
+.core-editor { border:1px solid #273449; border-radius:12px; background:rgba(16,24,36,.78); padding:18px; }
+.core-editor-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:15px; }
+.core-editor-heading h2 { margin:0; font-size:15px; font-weight:650; }
+.core-editor-heading p { color:#8393a9; font-size:11px; margin:6px 0 0; }
+.core-editor-heading a { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; color:#8ccfbd; text-decoration:none; font-size:10px; }
+.core-editor-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(270px,.85fr); gap:13px; align-items:stretch; }
+.core-editor-panel,.validation-panel { min-width:0; border:1px solid #2a374b; border-radius:9px; background:#101824; padding:13px; }
+.editor-label { display:flex; align-items:center; gap:8px; color:#b8c5d6; font-size:11px; font-weight:650; margin-bottom:10px; }
+.editor-label svg { color:#72d3bb; }
+.editor-label span { margin-left:auto; color:#8393a9; font-size:8px; letter-spacing:1px; border:1px solid #35445a; border-radius:4px; padding:4px 5px; }
+.json-editor { display:block; width:100%; min-height:520px; resize:vertical; border:1px solid #26364b; border-radius:7px; background:#0b121d; color:#d5e5f4; padding:13px; outline:none; font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace; tab-size:2; }
+.json-editor:focus { border-color:#53b99f; box-shadow:0 0 0 2px rgba(83,185,159,.09); }
+.core-editor-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:11px; }
+.core-editor-actions .primary-button { cursor:pointer; }
+.secondary-button { border:1px solid #34445a; border-radius:8px; background:#1b2737; color:#b8c6d8; padding:9px 12px; font-size:11px; cursor:pointer; }
+.secondary-button:hover { border-color:#50647e; background:#222f42; }
+.validation-panel { padding:15px; }
+.validation-title { color:#e0e9f4; font-size:12px; font-weight:650; padding-bottom:12px; border-bottom:1px solid #273448; }
+.validation-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:220px; text-align:center; color:#7f91a9; gap:12px; }
+.validation-empty svg { color:#60748f; }
+.validation-empty p { max-width:270px; margin:0; font-size:11px; line-height:1.6; }
+.validation-error { display:flex; align-items:flex-start; gap:9px; margin-top:14px; padding:11px; border:1px solid #75434b; border-radius:8px; background:#2a1b22; color:#f09aa1; }
+.validation-error strong { font-size:11px; }
+.validation-error p { color:#caa7ae; font-size:10px; line-height:1.55; margin:4px 0 0; overflow-wrap:anywhere; }
+.validation-state { display:flex; align-items:center; gap:9px; margin-top:14px; padding:11px; border-radius:8px; font-size:11px; }
+.validation-state.valid { color:#84dfc5; background:#17342f; border:1px solid #32665b; }
+.validation-state.invalid { color:#f0a0a5; background:#321d24; border:1px solid #75434b; }
+.validation-message { color:#96a7bd; font-size:10px; line-height:1.6; margin:10px 0 0; }
+.validation-list { margin-top:15px; }
+.validation-list h3 { display:flex; align-items:center; gap:7px; color:#e0a2a3; font-size:10px; margin:0 0 8px; }
+.validation-list h3 svg { color:inherit; }
+.validation-list:has(.warning) h3 { color:#e2c18c; }
+.validation-item { display:flex; flex-direction:column; gap:4px; padding:8px 9px; margin-top:6px; border-radius:6px; font-size:9px; line-height:1.5; }
+.validation-item code { font:10px ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+.validation-item span { color:#aab8ca; overflow-wrap:anywhere; }
+.validation-item.error { background:#2a1b22; border-left:2px solid #ca737d; }
+.validation-item.error code { color:#f0a1a7; }
+.validation-item.warning { background:#2a251b; border-left:2px solid #c79d58; }
+.validation-item.warning code { color:#e6c58e; }
+.runtime-note { margin-top:15px; padding:10px; border:1px solid #5b492d; border-radius:7px; background:#211d18; color:#c5b18d; font-size:9px; line-height:1.6; }
+.core-editor-footnote { color:#78899f; font-size:10px; line-height:1.6; margin:13px 2px 0; }
+@media (max-width:900px) { .core-editor-grid { grid-template-columns:1fr; } .json-editor { min-height:420px; } }
+@media (max-width:600px) { .core-editor { padding:12px; } .core-editor-heading { flex-direction:column; } .json-editor { min-height:340px; } }
