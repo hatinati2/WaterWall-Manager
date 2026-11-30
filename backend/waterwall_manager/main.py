@@ -21,6 +21,7 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
+from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -163,3 +164,13 @@ async def compile_pair(body: dict[str, Any]) -> dict[str, Any]:
         return compile_config_pair(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Config pair compiler is unavailable") from exc
+
+
+
+@app.post("/api/build/topology", tags=["builder"])
+async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
+    """Generate and compile two generic TCP tunnel configs from a high-level blueprint."""
+    try:
+        return build_topology(body)
+    except ConfigCompileError as exc:
+        raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc

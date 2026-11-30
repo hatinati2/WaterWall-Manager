@@ -213,3 +213,86 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .graph-head-list span { color:#8191a8; font-size:9px; text-transform:uppercase; letter-spacing:.6px; }
 .graph-head-list b { color:#d5e0ed; font-size:10px; font-weight:600; overflow-wrap:anywhere; }
 @media (max-width:700px) { .graph-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+
+/* High-level two-endpoint topology blueprint */
+.topology-builder-block {
+  border:1px solid #2b3a4f;
+  border-radius:12px;
+  background:rgba(15,23,35,.88);
+  padding:17px;
+  margin:0 0 20px;
+}
+.topology-builder-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1.15fr) minmax(270px,.85fr);
+  gap:13px;
+  align-items:stretch;
+}
+.topology-form-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:15px;
+}
+.topology-form-group {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  padding:12px;
+  border:1px solid #26364a;
+  border-radius:8px;
+  background:#0d1622;
+}
+.topology-form-group.full { grid-column:1/-1; }
+.topology-form-group h3 {
+  color:#79d3bc;
+  font-size:10px;
+  font-weight:700;
+  letter-spacing:.8px;
+  text-transform:uppercase;
+  margin:0 0 2px;
+}
+.topology-field {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  color:#94a5ba;
+  font-size:9px;
+  line-height:1.4;
+}
+.topology-field input,.topology-field select {
+  width:100%;
+  min-width:0;
+  color:#dce7f3;
+  background:#141f2e;
+  border:1px solid #304158;
+  border-radius:6px;
+  padding:9px 10px;
+  font:inherit;
+  font-size:10px;
+  outline:none;
+}
+.topology-field input:focus,.topology-field select:focus { border-color:#55b99f; }
+.topology-inline-fields {
+  display:grid;
+  grid-template-columns:1.2fr 1fr .8fr;
+  gap:9px;
+}
+.topology-hint {
+  color:#8c9db1;
+  font-size:9px;
+  line-height:1.6;
+  margin:0;
+}
+.topology-builder-block .core-editor-actions { margin-top:13px; }
+@media (max-width:950px) {
+  .topology-builder-grid { grid-template-columns:1fr; }
+}
+@media (max-width:650px) {
+  .topology-form-grid { grid-template-columns:1fr; }
+  .topology-form-group.full { grid-column:auto; }
+  .topology-inline-fields { grid-template-columns:1fr; }
+  .topology-builder-block { padding:11px; }
+}
