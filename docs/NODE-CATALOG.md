@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 10 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 16 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -63,3 +63,17 @@ The graph model must distinguish stream, datagram, packet and control paths. Pac
 | HeaderServer | 154 |
 
 These are separate per-node documentation versions. The schema files preserve unknown JSON keys for Expert mode and include conditional/semantic validation notes where JSON Schema alone cannot express the WaterWall parser rule. Passing local schema validation does not establish support in a custom or installed binary.
+
+
+## Second extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| Socks5Client | 159 |
+| Socks5Server | 162 |
+| VlessClient | 165 |
+| VlessServer | 159 |
+| TrojanClient | 163 |
+| TrojanServer | 158 |
+
+This batch adds protocol command selection, final destination aliases, proxy-side DNS policy, paired SOCKS credentials, SOCKS server no-auth or AuthenticationClient mode, UUID/password local-user modes, database authentication references, fallback controls and TCP/UDP enablement constraints. Pair references and AuthenticationClient existence still need graph-wide configuration validation; these per-node schemas cannot establish those cross-node references alone.
