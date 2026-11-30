@@ -172,15 +172,42 @@ def test_compiler_rejects_path_like_endpoint_ids() -> None:
     assert any(item["path"] == "client_endpoint.id" for item in result["errors"])
 
 
-def test_compiler_requires_at_least_one_explicit_node_pair() -> None:
+def test_compiler_accepts_plain_tcp_graphs_without_optional_pair_nodes() -> None:
     request = compile_request()
+    request["client_config"]["nodes"] = [
+        {
+            "name": "listener-a",
+            "type": "TcpListener",
+            "settings": {"address": "0.0.0.0", "port": 8080},
+            "next": "connector-a",
+        },
+        {
+            "name": "connector-a",
+            "type": "TcpConnector",
+            "settings": {"address": "198.51.100.40", "port": 8081},
+        },
+    ]
+    request["server_config"]["nodes"] = [
+        {
+            "name": "listener-b",
+            "type": "TcpListener",
+            "settings": {"address": "0.0.0.0", "port": 8081},
+            "next": "connector-b",
+        },
+        {
+            "name": "connector-b",
+            "type": "TcpConnector",
+            "settings": {"address": "127.0.0.1", "port": 443},
+        },
+    ]
     request["pairs"] = []
 
     result = compile_config_pair(request)
 
-    assert result["compiled"] is False
-    assert result["artifacts"] is None
-    assert any(item["path"] == "pairs" for item in result["errors"])
+    assert result["compiled"] is True
+    assert result["pair_manifest"] == []
+    assert result["artifacts"]["client"]["config"]["nodes"][0]["type"] == "TcpListener"
+    assert result["artifacts"]["server"]["config"]["nodes"][0]["type"] == "TcpListener"
 
 
 def test_compiler_does_not_mutate_input_documents() -> None:
