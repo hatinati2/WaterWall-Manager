@@ -296,3 +296,93 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .topology-inline-fields { grid-template-columns:1fr; }
   .topology-builder-block { padding:11px; }
 }
+
+
+/* Safe local WaterWall runtime discovery */
+.runtime-stat-card .stat-foot {
+  overflow-wrap:anywhere;
+  line-height:1.45;
+  min-height:28px;
+}
+.runtime-probe-button {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  margin-top:10px;
+  padding:7px 9px;
+  border:1px solid #32675d;
+  border-radius:6px;
+  background:#17342f;
+  color:#8fe0c8;
+  font:inherit;
+  font-size:9px;
+  font-weight:650;
+  cursor:pointer;
+}
+.runtime-probe-button:hover { border-color:#58b79f; background:#1b4038; color:#b5f0df; }
+.runtime-probe-button:disabled { opacity:.58; cursor:wait; }
+.runtime-probe-error { color:#e7a1a5; font-size:9px; line-height:1.5; margin:7px 0 0; }
+.runtime-probe-report {
+  margin:16px 0 25px;
+  padding:17px;
+  border:1px solid #29394e;
+  border-radius:11px;
+  background:rgba(15,23,35,.86);
+}
+.runtime-probe-report-heading {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:15px;
+  padding-bottom:13px;
+  border-bottom:1px solid #273449;
+}
+.runtime-probe-report-heading h2 { margin:0; font-size:15px; font-weight:650; }
+.runtime-probe-report-heading p { color:#8b9bb1; font-size:10px; line-height:1.55; margin:6px 0 0; }
+.runtime-state-pill {
+  flex:0 0 auto;
+  border:1px solid #4e5e72;
+  border-radius:6px;
+  background:#202d3e;
+  color:#c0ccdc;
+  padding:6px 8px;
+  font-size:8px;
+  letter-spacing:.6px;
+  text-transform:uppercase;
+}
+.runtime-state-pill.ready { border-color:#32665b; background:#17342f; color:#84dfc5; }
+.runtime-probe-metadata {
+  display:grid;
+  grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));
+  gap:9px;
+  margin-top:13px;
+}
+.runtime-probe-metadata > div {
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  min-width:0;
+  padding:10px;
+  border:1px solid #29384d;
+  border-radius:7px;
+  background:#141e2c;
+}
+.runtime-probe-metadata span { color:#8191a8; font-size:8px; text-transform:uppercase; letter-spacing:.6px; }
+.runtime-probe-metadata code,.runtime-probe-metadata strong { color:#d5e0ed; font-size:10px; font-weight:600; overflow-wrap:anywhere; }
+.runtime-validation-boundary {
+  margin-top:14px;
+  padding:11px 13px;
+  border:1px solid #5b492d;
+  border-left:3px solid #c79d58;
+  border-radius:7px;
+  background:#211d18;
+}
+.runtime-validation-boundary strong { color:#e4c28c; font-size:10px; }
+.runtime-validation-boundary p { color:#c2b397; font-size:9px; line-height:1.65; margin:6px 0 0; overflow-wrap:anywhere; }
+.runtime-validation-boundary code { color:#f0d7a8; }
+@media (max-width:750px) { .runtime-probe-metadata { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:500px) {
+  .runtime-probe-report { padding:11px; }
+  .runtime-probe-metadata { grid-template-columns:1fr; }
+  .runtime-probe-report-heading { flex-direction:column; }
+}
