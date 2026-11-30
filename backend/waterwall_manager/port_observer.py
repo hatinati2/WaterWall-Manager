@@ -325,6 +325,7 @@ def observe_listener_ports(
             "truncated": truncated,
             "warnings": [
                 "A port present in the socket table may belong to this WaterWall service or another local process; owner attribution is deliberately not attempted.",
+                "The comparison uses port numbers only and does not prove that the local bind address matches the configured address.",
                 "A port not observed is not guaranteed to be free; the snapshot covers only the Manager process's current network namespace.",
                 "No socket is bound or tested. The report is observational and can become stale immediately after collection.",
             ],
