@@ -115,9 +115,9 @@ def test_observer_handles_listener_port_arrays_and_ranges(tmp_path) -> None:
         "0: 00000000:1F41 00000000:0000 0A 00000000:00000000\n"
         "1: 00000000:1F49 00000000:0000 0A 00000000:00000000\n",
     )
-    write_table(tmp_path, "tcp6", "header\n")
-    write_table(tmp_path, "udp", "header\n")
-    write_table(tmp_path, "udp6", "header\n")
+    write_table(tmp_path, "tcp6", "sl local_address rem_address st tx_queue rx_queue\n")
+    write_table(tmp_path, "udp", "sl local_address rem_address st tx_queue rx_queue\n")
+    write_table(tmp_path, "udp6", "sl local_address rem_address st tx_queue rx_queue\n")
 
     result = observe_listener_ports(
         config_report(
@@ -199,3 +199,11 @@ def test_non_listener_nodes_are_not_treated_as_bind_sockets(tmp_path) -> None:
     assert result["listeners"] == []
     assert result["summary"]["listeners_checked"] == 0
     assert result["status"] == "partial"
+
+
+def test_invalid_socket_table_header_is_unavailable_not_empty(tmp_path) -> None:
+    write_table(tmp_path, "tcp", "not a proc socket table\n")
+    snapshot = _collect_socket_tables(tmp_path)
+
+    assert snapshot["tcp"]["status"] == "unavailable"
+    assert snapshot["tcp"]["ports"] == set()
