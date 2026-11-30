@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "MuxServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "keepalive": {
+          "type": "boolean",
+          "default": true
+        },
+        "parent-write-buffer-pause-threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 134217728
+        },
+        "parent-write-buffer-resume-threshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 4194304
+        },
+        "parent-write-buffer-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 536870912
+        },
+        "child-buffer-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 134217728
+        },
+        "child-buffer-resume-threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 524288
+        },
+        "parent-buffer-limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 536870912
+        },
+        "max-children": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000
+        },
+        "max-live-children": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "initial-child-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000
+        },
+        "active-child-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300000
+        },
+        "memory-high-watermark-percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "default": 85
+        },
+        "memory-low-watermark-percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "default": 80
+        },
+        "memory-reserve": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "memory-fallback-max-live-children": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "detached-buffer-limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detached-child-limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "log-main-line-stats": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "For every parent, 0 <= parent-write-buffer-resume-threshold < parent-write-buffer-pause-threshold < parent-write-buffer-limit.",
+        "active-child-idle-timeout-ms must be greater than or equal to initial-child-idle-timeout-ms.",
+        "memory-low-watermark-percent must be lower than memory-high-watermark-percent.",
+        "max-children must not exceed max-live-children when max-live-children is nonzero.",
+        "memory-reserve, memory-fallback-max-live-children, detached limits have RAM-profile-dependent defaults."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "MuxServer",
+    "documentation_version": 163,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/MuxServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "MuxClient"
+  }
+}
