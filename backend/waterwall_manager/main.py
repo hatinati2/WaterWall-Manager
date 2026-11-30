@@ -17,6 +17,7 @@ from waterwall_manager.catalog_service import (
 )
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
@@ -27,7 +28,10 @@ from waterwall_manager.node_schema_service import (
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
-from waterwall_manager.service_discovery import discover_waterwall_services
+from waterwall_manager.service_discovery import (
+    UNIT_NAME_PATTERN,
+    discover_waterwall_services,
+)
 from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
@@ -306,6 +310,27 @@ def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
 def runtime_services() -> dict[str, Any]:
     """Discover WaterWall systemd units using read-only metadata queries only."""
     return discover_waterwall_services()
+
+
+@app.get("/api/runtime/services/config", tags=["runtime"])
+def runtime_service_config(unit: str = Query(..., min_length=1, max_length=255)) -> dict[str, Any]:
+    """Inspect one discovered service's config files without exposing secrets."""
+    if not UNIT_NAME_PATTERN.fullmatch(unit):
+        raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
+
+    discovery = discover_waterwall_services()
+    service = next(
+        (
+            item
+            for item in discovery.get("services", [])
+            if item.get("unit") == unit and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="The requested WaterWall service was not discovered.")
+
+    return inspect_service_config(service)
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
