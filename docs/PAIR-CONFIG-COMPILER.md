@@ -1,0 +1,183 @@
+# Generic two-endpoint config compiler
+
+The compiler prepares a pair of WaterWall config files for **any two user-selected
+endpoints**. It has no country, region, provider, datacenter, or fixed-server
+assumptions.
+
+The terms `client` and `server` identify WaterWall protocol roles and node types.
+They do not identify a geographic direction. For example, an administrator may
+name the two endpoints `edge-a` and `edge-b`; the same compiler works with any
+other user-defined IDs.
+
+## What it does today
+
+- Accepts two complete WaterWall config documents (`client_config` and
+  `server_config`) plus endpoint IDs/labels.
+- Validates both graphs and all explicitly declared client/server node pairs.
+- Requires explicit mappings for recognized paired node types present in either
+  document. A plain TCP graph with no paired protocol nodes may use an empty
+  `pairs` array.
+- Makes documented Encryption defaults explicit on both sides.
+- Canonicalizes supported Encryption algorithm aliases and the legacy `method`
+  key to `algorithm`.
+- Returns two normalized JSON artifacts, suggested file names, SHA-256 digests,
+  a pair manifest, normalizations, warnings, and validation results.
+- Does not mutate the submitted objects, write to disk, connect to either
+  endpoint, or deploy/restart WaterWall.
+
+This is a compiler for **two supplied config graphs**, not yet a high-level
+wizard that invents an entire topology from a short sentence or automatically
+chooses arbitrary WaterWall nodes. The visual drag-and-drop graph editor and
+automatic topology generation remain future work.
+
+## API
+
+```http
+POST /api/compile/pair
+Content-Type: application/json
+```
+
+Request shape:
+
+```json
+{
+  "client_endpoint": {
+    "id": "edge-a",
+    "label": "My first endpoint"
+  },
+  "server_endpoint": {
+    "id": "edge-b",
+    "label": "My second endpoint"
+  },
+  "client_config": {
+    "name": "edge-a-client",
+    "config-version": 1,
+    "nodes": [
+      {
+        "name": "listener",
+        "type": "TcpListener",
+        "settings": {
+          "address": "0.0.0.0",
+          "port": 8443
+        },
+        "next": "encrypt-out"
+      },
+      {
+        "name": "encrypt-out",
+        "type": "EncryptionClient",
+        "settings": {
+          "password": "PUT_THE_SAME_SECRET_ON_BOTH_SIDES"
+        },
+        "next": "relay"
+      },
+      {
+        "name": "relay",
+        "type": "TcpConnector",
+        "settings": {
+          "address": "203.0.113.20",
+          "port": 9443
+        }
+      }
+    ]
+  },
+  "server_config": {
+    "name": "edge-b-server",
+    "config-version": 1,
+    "nodes": [
+      {
+        "name": "listener",
+        "type": "TcpListener",
+        "settings": {
+          "address": "0.0.0.0",
+          "port": 9443
+        },
+        "next": "encrypt-in"
+      },
+      {
+        "name": "encrypt-in",
+        "type": "EncryptionServer",
+        "settings": {
+          "password": "PUT_THE_SAME_SECRET_ON_BOTH_SIDES"
+        },
+        "next": "service"
+      },
+      {
+        "name": "service",
+        "type": "TcpConnector",
+        "settings": {
+          "address": "127.0.0.1",
+          "port": 443
+        }
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "client_node": "encrypt-out",
+      "server_node": "encrypt-in"
+    }
+  ]
+}
+```
+
+The example IPs are documentation placeholders. The secret is a placeholder too;
+replace it with a strong shared secret in your own private request. Endpoint IDs
+must be 1-63 lowercase letters/digits/dots/underscores/hyphens and cannot contain
+slashes or path traversal. The optional display label is 1-80 characters.
+
+## Output
+
+When validation passes, `compiled` is true and `artifacts.client` and
+`artifacts.server` each contain:
+
+- The endpoint ID and display label.
+- A generated file name such as `waterwall-client-edge-a.json`.
+- A SHA-256 digest of the canonical JSON representation.
+- The normalized WaterWall config document itself.
+
+When validation fails, `compiled` is false and `artifacts` is null. The response
+contains errors and warnings, but validation messages do not echo password
+values. A request may contain no explicit pairs when neither graph includes any
+recognized pairable node. Any recognized client/server pair in either graph must
+still be mapped explicitly.
+
+## Normalization rules
+
+For each explicitly mapped `EncryptionClient`/`EncryptionServer` pair, the
+compiler resolves documented defaults and writes the effective values explicitly
+on both sides:
+
+| Setting | Default / normalization |
+|---|---|
+| `packet-mode` | `false` |
+| `salt` | `waterwall-encryption` |
+| `kdf-iterations` | `12000` |
+| `algorithm` in stream mode | `chacha20-poly1305` |
+| `algorithm` in packet mode | `xchacha20-poly1305` |
+| `max-frame-size` in stream mode | `16356` |
+
+Known stream aliases such as `chacha20poly1305` are normalized to their canonical
+algorithm name. The legacy `method` alias is emitted as `algorithm`. Numeric
+algorithm enum values are preserved as supplied and still require validation
+against each installed binary.
+
+A differing explicit `max-frame-size` remains unchanged on each side and is
+reported as a warning; the compiler does not silently overwrite an operator's
+choice. Packet mode omits the stream-only frame-size default.
+
+Mux performance settings are not forced to be identical. Header wire-format
+compatibility is checked where the validator has documented rules. TLS, HTTP,
+SOCKS5, VLESS, and Trojan currently have explicit node-type pairing checks, but
+not every protocol-specific cross-side setting is compared yet.
+
+## Security and deployment boundary
+
+The returned config artifacts contain the full config documents, including
+Encryption passwords and other configured credentials. Keep the response and
+downloaded files private. Do not paste real secrets into public issues or logs.
+
+This endpoint does not write any file, contact an endpoint, validate a remote
+WaterWall binary, or deploy. Before using an artifact, review both documents and
+validate each with the exact WaterWall binary installed on its target host.
+Runtime capability detection, staged deployment, backups, health checks and
+rollback are still required before remote apply is enabled.
