@@ -41,7 +41,10 @@
               "type": "integer"
             }
           ],
-          "default": "chacha20-poly1305"
+          "x-waterwall-defaults": {
+            "normal_lines": "chacha20-poly1305",
+            "packet_mode": "xchacha20-poly1305"
+          }
         },
         "method": {
           "description": "Compatibility alias used only when algorithm is absent.",
