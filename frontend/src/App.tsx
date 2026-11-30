@@ -100,6 +100,24 @@ type GraphValidation = {
   message: string;
 };
 
+type PairValidation = {
+  valid: boolean;
+  pair_count: number;
+  pair_checks: Array<{
+    client_node: string;
+    server_node: string;
+    client_type: string;
+    server_type: string;
+    checks: string[];
+  }>;
+  client_graph: GraphValidation | null;
+  server_graph: GraphValidation | null;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  runtime_validation_required: boolean;
+  message: string;
+};
+
 const configSample = JSON.stringify({
   name: "simple-tcp-forward",
   author: "waterwall-user",
@@ -117,6 +135,98 @@ const configSample = JSON.stringify({
       type: "TcpConnector",
       settings: { address: "example.com", port: 80 },
     },
+  ],
+}, null, 2);
+
+const pairSample = JSON.stringify({
+  client_config: {
+    name: "iran-entry",
+    author: "waterwall-manager",
+    "config-version": 1,
+    nodes: [
+      {
+        name: "entry",
+        type: "TcpListener",
+        settings: { address: "0.0.0.0", port: 7589 },
+        next: "header-out",
+      },
+      {
+        name: "header-out",
+        type: "HeaderClient",
+        settings: { data: "src_context->port" },
+        next: "mux-out",
+      },
+      {
+        name: "mux-out",
+        type: "MuxClient",
+        settings: { mode: "counter", "connection-capacity": 128 },
+        next: "encrypt-out",
+      },
+      {
+        name: "encrypt-out",
+        type: "EncryptionClient",
+        settings: {
+          algorithm: "chacha20-poly1305",
+          password: "REPLACE_WITH_32_BYTE_KEY",
+          salt: "tunnel-a",
+          "kdf-iterations": 12000,
+          "max-frame-size": 16356,
+        },
+        next: "relay",
+      },
+      {
+        name: "relay",
+        type: "TcpConnector",
+        settings: { address: "198.51.100.20", port: 7591 },
+      },
+    ],
+  },
+  server_config: {
+    name: "germany-exit",
+    author: "waterwall-manager",
+    "config-version": 1,
+    nodes: [
+      {
+        name: "entry",
+        type: "TcpListener",
+        settings: { address: "0.0.0.0", port: 7591 },
+        next: "encrypt-in",
+      },
+      {
+        name: "encrypt-in",
+        type: "EncryptionServer",
+        settings: {
+          algorithm: "chacha20-poly1305",
+          password: "REPLACE_WITH_32_BYTE_KEY",
+          salt: "tunnel-a",
+          "kdf-iterations": 12000,
+          "max-frame-size": 16356,
+        },
+        next: "mux-in",
+      },
+      {
+        name: "mux-in",
+        type: "MuxServer",
+        settings: { keepalive: true, "max-children": 10000 },
+        next: "header-in",
+      },
+      {
+        name: "header-in",
+        type: "HeaderServer",
+        settings: { override: "dest_context->port" },
+        next: "service",
+      },
+      {
+        name: "service",
+        type: "TcpConnector",
+        settings: { address: "127.0.0.1", port: 443 },
+      },
+    ],
+  },
+  pairs: [
+    { client_node: "encrypt-out", server_node: "encrypt-in" },
+    { client_node: "mux-out", server_node: "mux-in" },
+    { client_node: "header-out", server_node: "header-in" },
   ],
 }, null, 2);
 
@@ -356,6 +466,10 @@ function App() {
   const [graphValidation, setGraphValidation] = useState<GraphValidation | null>(null);
   const [graphValidationError, setGraphValidationError] = useState("");
   const [graphValidating, setGraphValidating] = useState(false);
+  const [pairDraft, setPairDraft] = useState(pairSample);
+  const [pairValidation, setPairValidation] = useState<PairValidation | null>(null);
+  const [pairValidationError, setPairValidationError] = useState("");
+  const [pairValidating, setPairValidating] = useState(false);
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -494,6 +608,36 @@ function App() {
       setGraphValidationError(error instanceof Error ? error.message : "Graph validation unavailable");
     } finally {
       setGraphValidating(false);
+    }
+  }
+
+  async function validatePairDraft() {
+    setPairValidation(null);
+    setPairValidationError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(pairDraft) as unknown;
+    } catch (error) {
+      setPairValidationError(error instanceof Error ? error.message : "Invalid JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setPairValidationError("The pair-validation request root must be a JSON object.");
+      return;
+    }
+    setPairValidating(true);
+    try {
+      const response = await fetch("/api/validate/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      if (!response.ok) throw new Error(`Pair validator returned ${response.status}`);
+      setPairValidation((await response.json()) as PairValidation);
+    } catch (error) {
+      setPairValidationError(error instanceof Error ? error.message : "Pair validation unavailable");
+    } finally {
+      setPairValidating(false);
     }
   }
 
@@ -1002,7 +1146,102 @@ function App() {
                   )}
                 </aside>
               </div>
-              <p className="core-editor-footnote">The graph editor is currently JSON-based. It does not save, deploy or restart services. Visual drag-and-drop, two-server config generation and runtime capability checks are the next builder milestones.</p>
+              <div className="pair-validation-block">
+                <div className="core-editor-heading">
+                  <div>
+                    <h2>Two-endpoint pair validation</h2>
+                    <p>Submit both WaterWall config documents and explicitly map each client node to its server peer.</p>
+                  </div>
+                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/DUAL-ENDPOINT-VALIDATION.md" target="_blank" rel="noreferrer">
+                    Pair rules and API <ArrowRight size={13} />
+                  </a>
+                </div>
+                <div className="core-editor-grid">
+                  <div className="core-editor-panel">
+                    <div className="editor-label"><Network size={15} /> client + server JSON <span>PAIR REQUEST</span></div>
+                    <textarea
+                      className="json-editor"
+                      aria-label="Two-endpoint pair validation request"
+                      spellCheck={false}
+                      value={pairDraft}
+                      onChange={(event) => {
+                        setPairDraft(event.target.value);
+                        setPairValidation(null);
+                        setPairValidationError("");
+                      }}
+                    />
+                    <div className="core-editor-actions">
+                      <button className="primary-button" onClick={validatePairDraft} disabled={pairValidating}>
+                        <ShieldCheck size={15} /> {pairValidating ? "Validating both sides..." : "Validate both endpoints"}
+                      </button>
+                      <button className="secondary-button" onClick={() => {
+                        setPairDraft(pairSample);
+                        setPairValidation(null);
+                        setPairValidationError("");
+                      }}>
+                        Reset paired sample
+                      </button>
+                    </div>
+                  </div>
+                  <aside className="validation-panel">
+                    <div className="validation-title">Two-endpoint validation report</div>
+                    {!pairValidation && !pairValidationError && (
+                      <div className="validation-empty">
+                        <Network size={22} />
+                        <p>Checks both local graphs, explicit client/server node mappings, Encryption settings and Header wire-mode compatibility.</p>
+                      </div>
+                    )}
+                    {pairValidationError && (
+                      <div className="validation-error">
+                        <XCircle size={17} />
+                        <div><strong>Could not validate</strong><p>{pairValidationError}</p></div>
+                      </div>
+                    )}
+                    {pairValidation && (
+                      <>
+                        <div className={`validation-state ${pairValidation.valid ? "valid" : "invalid"}`}>
+                          {pairValidation.valid ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                          <strong>{pairValidation.valid ? "Pair checks passed" : "Pair errors found"}</strong>
+                        </div>
+                        <p className="validation-message">{pairValidation.message}</p>
+                        <div className="graph-head-list">
+                          <span>Matched node pairs</span><b>{pairValidation.pair_count}</b>
+                        </div>
+                        {pairValidation.pair_checks.map((item) => (
+                          <div className="validation-item" key={`${item.client_node}-${item.server_node}`}>
+                            <code>{item.client_node} ↔ {item.server_node}</code>
+                            <span>{item.client_type} / {item.server_type}</span>
+                          </div>
+                        ))}
+                        {pairValidation.errors.length > 0 && (
+                          <div className="validation-list">
+                            <h3><XCircle size={14} /> Errors ({pairValidation.errors.length})</h3>
+                            {pairValidation.errors.map((item, index) => (
+                              <div className="validation-item error" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {pairValidation.warnings.length > 0 && (
+                          <div className="validation-list">
+                            <h3><AlertTriangle size={14} /> Warnings ({pairValidation.warnings.length})</h3>
+                            {pairValidation.warnings.map((item, index) => (
+                              <div className="validation-item warning" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {pairValidation.runtime_validation_required && (
+                          <div className="runtime-note">Both files still need validation with their exact installed WaterWall binaries. This page does not save or deploy either config.</div>
+                        )}
+                      </>
+                    )}
+                  </aside>
+                </div>
+              </div>
+              <p className="core-editor-footnote">The builder is JSON-based. Graph and pair validation do not save, deploy or restart services. Runtime capability probing, paired config generation and visual drag-and-drop remain future steps.</p>
             </section>
           )}
 
