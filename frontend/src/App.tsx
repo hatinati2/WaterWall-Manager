@@ -58,6 +58,7 @@ type SchemaField = {
   maxItems?: number;
   oneOf?: SchemaField[];
   properties?: Record<string, SchemaField>;
+  required?: string[];
   items?: { properties?: Record<string, SchemaField>; type?: string; items?: SchemaField };
   "x-waterwall-defaults"?: Record<string, unknown>;
 };
