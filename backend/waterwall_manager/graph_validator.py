@@ -1,0 +1,301 @@
+"""Validate complete WaterWall node config graphs.
+
+This validator follows the published config-file shape and chain rules. It does
+not execute WaterWall and does not infer that a custom binary supports a node.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+from waterwall_manager.catalog_service import CatalogError, get_node_catalog
+from waterwall_manager.node_schema_service import (
+    NodeSchemaError,
+    validate_node_config,
+)
+
+CONFIG_FIELDS = {
+    "name",
+    "author",
+    "config-version",
+    "core-minimum-version",
+    "encrypted",
+    "nodes",
+    "variables",
+}
+
+# The docs inventory describes these as chain heads or control-chain heads.
+EXPLICIT_HEADS = {
+    "TcpListener",
+    "UdpListener",
+    "TcpUdpListener",
+    "TunDevice",
+    "RawSocket",
+    "HintConnectionIN",
+    "HintPacketIN",
+    "AuthenticationClient",
+    "TesterClient",
+    "UdpStatelessSocket",
+}
+
+EXPLICIT_ENDS = {
+    "TcpConnector",
+    "UdpConnector",
+    "TcpUdpConnector",
+    "AuthenticationServer",
+    "BlackHole",
+    "TesterServer",
+    "APIServer",
+}
+
+
+class GraphValidationError(RuntimeError):
+    """Raised when the node inventory is unavailable for graph checks."""
+
+
+def _issue(path: str, message: str) -> dict[str, str]:
+    return {"path": path, "message": message}
+
+
+def _is_head(node_type: str, placement: str) -> bool:
+    return node_type in EXPLICIT_HEADS or "chain head" in placement.casefold() or "head of" in placement.casefold()
+
+
+def _is_end(node_type: str, placement: str) -> bool:
+    lowered = placement.casefold()
+    return (
+        node_type in EXPLICIT_ENDS
+        or "chain end" in lowered
+        or "terminal node" in lowered
+        or "terminal sink" in lowered
+        or lowered.startswith("end of")
+        or "end of a " in lowered
+    )
+
+
+def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
+    """Extract documented named targets from Router rules."""
+    if node.get("type") not in {"Router", "SniffRouter"}:
+        return []
+    settings = node.get("settings")
+    if not isinstance(settings, dict):
+        return []
+    rules = settings.get("rules")
+    if not isinstance(rules, list):
+        return []
+    targets: list[tuple[str, str]] = []
+    for index, rule in enumerate(rules):
+        if isinstance(rule, dict) and isinstance(rule.get("target"), str) and rule["target"]:
+            targets.append((f"settings.rules[{index}].target", rule["target"]))
+    return targets
+
+
+def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
+    """Validate node names, references, chain heads/ends, cycles and known node schemas."""
+    try:
+        catalog = get_node_catalog()
+    except CatalogError as exc:
+        raise GraphValidationError("WaterWall node catalog is unavailable") from exc
+
+    errors: list[dict[str, str]] = []
+    warnings: list[dict[str, str]] = []
+
+    def error(path: str, message: str) -> None:
+        errors.append(_issue(path, message))
+
+    def warning(path: str, message: str) -> None:
+        warnings.append(_issue(path, message))
+
+    for key in sorted(set(document) - CONFIG_FIELDS):
+        warning(key, "Unknown config-file field is preserved; confirm support in the installed WaterWall build.")
+
+    nodes = document.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        return {
+            "valid": False,
+            "config_name": document.get("name") if isinstance(document.get("name"), str) else None,
+            "node_count": 0,
+            "errors": [_issue("nodes", "A WaterWall config must contain a non-empty nodes array.")],
+            "warnings": warnings,
+            "schema_nodes_checked": 0,
+            "runtime_validation_required": True,
+            "message": "The config file does not contain a valid node graph.",
+        }
+
+    inventory = {item["type"]: item for item in catalog["nodes"]}
+    by_name: dict[str, dict[str, Any]] = {}
+    positions: dict[str, int] = {}
+    duplicate_names: set[str] = set()
+
+    for index, node in enumerate(nodes):
+        path = f"nodes[{index}]"
+        if not isinstance(node, dict):
+            error(path, "Every nodes entry must be an object.")
+            continue
+        name = node.get("name")
+        node_type = node.get("type")
+        if not isinstance(name, str) or not name.strip():
+            error(f"{path}.name", "Every node must have a non-empty name.")
+            continue
+        if name in by_name:
+            duplicate_names.add(name)
+            error(f"{path}.name", f"Duplicate node name: {name}.")
+            continue
+        by_name[name] = node
+        positions[name] = index
+        if not isinstance(node_type, str) or not node_type:
+            error(f"{path}.type", "Every node must have a non-empty type.")
+            continue
+        if node_type not in inventory:
+            warning(
+                f"{path}.type",
+                f"{node_type} is not in the current public node inventory; the node object is preserved but cannot be schema-checked.",
+            )
+        elif node_type == "Template":
+            error(f"{path}.type", "Template is a developer scaffold, not an end-user runtime node.")
+        else:
+            try:
+                result = validate_node_config(node_type, node)
+            except KeyError:
+                # The node is catalogued but its exact reference schema has not
+                # been extracted yet. Keep graph validation available.
+                warning(
+                    f"{path}.type",
+                    f"No extracted field schema is available for {node_type}; only graph references are checked.",
+                )
+            except NodeSchemaError as exc:
+                error(f"{path}.type", f"Reference schema validation failed: {exc}")
+            else:
+                for issue in result["errors"]:
+                    issue_path = issue["path"]
+                    suffix = "" if issue_path == "$" else f".{issue_path}"
+                    error(path + suffix, issue["message"])
+                for issue in result["warnings"]:
+                    issue_path = issue["path"]
+                    suffix = "" if issue_path == "$" else f".{issue_path}"
+                    warning(path + suffix, issue["message"])
+
+    if not by_name:
+        errors.append(_issue("nodes", "No node with a valid name was found."))
+
+    # Build edges from the ordinary next pointer and the documented Router
+    # rule targets. The graph remains directed, as WaterWall's chain graph is.
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    incoming: dict[str, list[str]] = defaultdict(list)
+    edge_paths: dict[tuple[str, str], list[str]] = defaultdict(list)
+
+    for name, node in by_name.items():
+        index = positions[name]
+        node_type = node.get("type")
+        placement = inventory.get(node_type, {}).get("common_placement", "")
+        next_name = node.get("next")
+        if next_name is not None:
+            if not isinstance(next_name, str) or not next_name:
+                error(f"nodes[{index}].next", "next must be a non-empty node name when present.")
+            else:
+                edge_paths[(name, next_name)].append("next")
+        for field_path, target in _router_targets(node):
+            edge_paths[(name, target)].append(field_path)
+
+        if node_type in inventory and _is_end(node_type, placement) and next_name is not None:
+            warning(
+                f"nodes[{index}].next",
+                f"{node_type} is documented as a terminal node/chain end; verify this next edge is intentional.",
+            )
+
+    for (source, target), fields in edge_paths.items():
+        source_index = positions[source]
+        if target not in by_name:
+            for field in fields:
+                error(f"nodes[{source_index}].{field}", f"Target node '{target}' does not exist in this config.")
+            continue
+        if source == target:
+            for field in fields:
+                error(f"nodes[{source_index}].{field}", "A node cannot point to itself.")
+            continue
+        adjacency[source].append(target)
+        incoming[target].append(source)
+
+    heads: list[str] = []
+    for name, node in by_name.items():
+        node_type = node.get("type")
+        placement = inventory.get(node_type, {}).get("common_placement", "")
+        if _is_head(node_type, placement):
+            heads.append(name)
+        elif not incoming.get(name):
+            error(
+                f"nodes[{positions[name]}]",
+                "Node is not connected from another node and is not documented as a chain head.",
+            )
+
+    if not heads:
+        error("nodes", "A config must contain at least one documented chain head.")
+
+    for name, node in by_name.items():
+        node_type = node.get("type")
+        placement = inventory.get(node_type, {}).get("common_placement", "")
+        is_end = _is_end(node_type, placement)
+        next_name = node.get("next")
+        if not is_end and next_name is None and not _router_targets(node):
+            error(
+                f"nodes[{positions[name]}].next",
+                f"{node_type} is not documented as a chain end and must continue to another node.",
+            )
+
+    # DFS finds directed cycles, including cycles introduced by Router branches.
+    color: dict[str, int] = {}
+    stack: list[str] = []
+    cycle_keys: set[tuple[str, ...]] = set()
+
+    def visit(name: str) -> None:
+        color[name] = 1
+        stack.append(name)
+        for target in adjacency.get(name, []):
+            if color.get(target, 0) == 0:
+                visit(target)
+            elif color.get(target) == 1:
+                start = stack.index(target)
+                cycle = tuple(stack[start:] + [target])
+                if cycle not in cycle_keys:
+                    cycle_keys.add(cycle)
+                    error(
+                        f"nodes[{positions[name]}]",
+                        "Circular chain detected: " + " -> ".join(cycle),
+                    )
+        stack.pop()
+        color[name] = 2
+
+    for name in by_name:
+        if color.get(name, 0) == 0:
+            visit(name)
+
+    schema_checked = sum(
+        1
+        for node in nodes
+        if isinstance(node, dict)
+        and isinstance(node.get("type"), str)
+        and node.get("type") in inventory
+        and any(
+            item["path"] == f"nodes[{positions.get(node.get('name'), -1)}].type"
+            and "No extracted field schema" in item["message"]
+            for item in warnings
+        ) is False
+    )
+
+    errors.sort(key=lambda item: (item["path"], item["message"]))
+    warnings.sort(key=lambda item: (item["path"], item["message"]))
+    return {
+        "valid": not errors,
+        "config_name": document.get("name") if isinstance(document.get("name"), str) else None,
+        "node_count": len(nodes),
+        "chain_heads": sorted(heads),
+        "schema_nodes_checked": schema_checked,
+        "errors": errors,
+        "warnings": warnings,
+        "runtime_validation_required": True,
+        "message": (
+            "Graph and available reference-schema checks passed. Validate the complete config with the exact installed WaterWall binary before deployment."
+            if not errors
+            else "The WaterWall config graph contains validation errors."
+        ),
+    }
