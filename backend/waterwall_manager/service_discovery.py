@@ -17,12 +17,21 @@ SYSTEMCTL_CANDIDATES = (Path("/usr/bin/systemctl"), Path("/bin/systemctl"))
 COMMAND_TIMEOUT_SECONDS = 4.0
 MAX_COMMAND_OUTPUT = 512 * 1024
 MAX_DISCOVERED_UNITS = 32
+MAX_CUSTOM_SCAN_UNITS = 64
+SYSTEMCTL_SHOW_BATCH_SIZE = 64
 UNIT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]*\.service$")
 PROPERTY_NAMES = (
     "Id", "Names", "Description", "LoadState", "ActiveState", "SubState",
     "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart",
     "WorkingDirectory", "User", "Group",
 )
+ACTIVE_STATE_PRIORITY = {
+    "active": 0,
+    "activating": 1,
+    "reloading": 2,
+    "inactive": 3,
+    "failed": 4,
+}
 
 
 def _find_systemctl(candidates: Sequence[Path] = SYSTEMCTL_CANDIDATES) -> Path | None:
@@ -60,7 +69,7 @@ def _run_systemctl(systemctl: Path, args: Sequence[str]) -> subprocess.Completed
 
 
 def _parse_list_units(output: str) -> dict[str, dict[str, str]]:
-    """Read unit name, state columns and description from list-units output."""
+    """Read all service names and state columns from list-units output."""
     found: dict[str, dict[str, str]] = {}
     for line in output[:MAX_COMMAND_OUTPUT].splitlines():
         fields = line.split(None, 4)
@@ -70,8 +79,6 @@ def _parse_list_units(output: str) -> dict[str, dict[str, str]]:
         if not UNIT_NAME_PATTERN.fullmatch(unit):
             continue
         description = fields[4] if len(fields) == 5 else ""
-        if "waterwall" not in unit.casefold() and "waterwall" not in description.casefold():
-            continue
         found[unit] = {
             "description": description[:240],
             "load_state": fields[1][:32],
@@ -82,16 +89,13 @@ def _parse_list_units(output: str) -> dict[str, dict[str, str]]:
 
 
 def _parse_list_unit_files(output: str, found: dict[str, dict[str, str]]) -> None:
+    """Add installed service files not already present in list-units output."""
     for line in output[:MAX_COMMAND_OUTPUT].splitlines():
         fields = line.split()
         if len(fields) < 2:
             continue
         unit = fields[0]
-        if (
-            UNIT_NAME_PATTERN.fullmatch(unit)
-            and "waterwall" in unit.casefold()
-            and unit not in found
-        ):
+        if UNIT_NAME_PATTERN.fullmatch(unit) and unit not in found:
             found[unit] = {
                 "description": "",
                 "load_state": "unknown",
@@ -101,13 +105,31 @@ def _parse_list_unit_files(output: str, found: dict[str, dict[str, str]]) -> Non
             }
 
 
-def _parse_properties(output: str) -> dict[str, str]:
-    properties: dict[str, str] = {}
+def _parse_multi_properties(output: str) -> dict[str, dict[str, str]]:
+    """Parse systemctl show output for multiple units, keyed by Id and valid Names."""
+    result: dict[str, dict[str, str]] = {}
+    current: dict[str, str] = {}
+
+    def store_current() -> None:
+        unit_id = current.get("Id")
+        if not unit_id:
+            return
+        result[unit_id] = dict(current)
+        for alias in current.get("Names", "").split():
+            if UNIT_NAME_PATTERN.fullmatch(alias):
+                result.setdefault(alias, current.copy())
+
     for line in output[:MAX_COMMAND_OUTPUT].splitlines():
         key, separator, value = line.partition("=")
-        if separator and key in PROPERTY_NAMES:
-            properties[key] = value.strip()
-    return properties
+        if not separator:
+            continue
+        if key == "Id":
+            store_current()
+            current = {}
+        if key in PROPERTY_NAMES:
+            current[key] = value.strip()
+    store_current()
+    return result
 
 
 def _decode_systemd_escapes(value: str) -> str:
@@ -154,10 +176,34 @@ def _extract_execstart_paths(exec_start: str) -> tuple[str | None, str | None]:
     return binary_path, _absolute_path(config_value)
 
 
+def _waterwall_match_reason(
+    unit: str,
+    discovered: Mapping[str, str],
+    properties: Mapping[str, str],
+) -> str | None:
+    """Identify WaterWall using unit metadata without exposing raw command arguments."""
+    if "waterwall" in unit.casefold():
+        return "unit_name"
+    description = properties.get("Description") or discovered.get("description", "")
+    if "waterwall" in description.casefold():
+        return "description"
+
+    exec_start = properties.get("ExecStart", "")
+    binary_path, config_path = _extract_execstart_paths(exec_start)
+    if binary_path and "waterwall" in binary_path.casefold():
+        return "executable_path"
+    if config_path and "waterwall" in config_path.casefold():
+        return "config_path"
+    if "waterwall" in exec_start.casefold():
+        return "execstart_metadata"
+    return None
+
+
 def _service_summary(
     unit: str,
     discovered: Mapping[str, str],
     properties: Mapping[str, str],
+    match_reason: str,
 ) -> dict[str, Any]:
     binary_path, config_path = _extract_execstart_paths(properties.get("ExecStart", ""))
     dropins = properties.get("DropInPaths", "")
@@ -188,21 +234,23 @@ def _service_summary(
         "binary_path": binary_path,
         "config_path": config_path,
         "config_root": str(Path(config_path).parent) if config_path else None,
+        "match_reason": match_reason,
         "inspection_status": "read",
     }
 
 
 def discover_waterwall_services() -> dict[str, Any]:
-    """Discover matching systemd units with metadata-only systemctl calls."""
+    """Discover WaterWall services by unit labels and a bounded ExecStart metadata scan."""
     systemctl = _find_systemctl()
     if systemctl is None:
         return {
             "status": "unavailable",
             "available": False,
+            "read_only": True,
             "reason": "A trusted systemctl executable was not found in /usr/bin or /bin.",
             "services": [],
             "limitations": [
-                "Only system services whose unit name or description identifies WaterWall are discovered."
+                "Only system services can be discovered; user-level service managers are not queried."
             ],
         }
 
@@ -222,77 +270,128 @@ def discover_waterwall_services() -> dict[str, Any]:
         return {
             "status": "unavailable",
             "available": False,
+            "read_only": True,
             "reason": "systemctl could not complete its read-only discovery query.",
             "services": [],
-            "limitations": ["No WaterWall service was changed or executed."],
+            "limitations": ["No privilege escalation or fallback command is attempted."],
         }
 
     if listed.returncode != 0 and unit_files.returncode != 0:
         return {
             "status": "unavailable",
             "available": False,
+            "read_only": True,
             "reason": "The system service manager could not be queried by this account.",
             "services": [],
             "limitations": ["No privilege escalation or fallback command is attempted."],
         }
 
-    candidates = _parse_list_units(listed.stdout if listed.returncode == 0 else "")
+    all_units = _parse_list_units(listed.stdout if listed.returncode == 0 else "")
     if unit_files.returncode == 0:
-        _parse_list_unit_files(unit_files.stdout, candidates)
+        _parse_list_unit_files(unit_files.stdout, all_units)
 
-    services: list[dict[str, Any]] = []
-    failures = 0
-    for unit in sorted(candidates)[:MAX_DISCOVERED_UNITS]:
+    direct_units = [
+        unit
+        for unit, metadata in all_units.items()
+        if "waterwall" in unit.casefold()
+        or "waterwall" in metadata.get("description", "").casefold()
+    ]
+    direct_units.sort(key=str.casefold)
+
+    other_units = [unit for unit in all_units if unit not in set(direct_units)]
+    other_units.sort(
+        key=lambda unit: (
+            ACTIVE_STATE_PRIORITY.get(all_units[unit].get("active_state", ""), 5),
+            unit.casefold(),
+        )
+    )
+    custom_units = other_units[:MAX_CUSTOM_SCAN_UNITS]
+    scan_truncated = len(other_units) > MAX_CUSTOM_SCAN_UNITS
+    direct_truncated = len(direct_units) > MAX_DISCOVERED_UNITS
+    inspection_units = (
+        direct_units[:MAX_DISCOVERED_UNITS] + custom_units
+    )
+
+    properties_by_unit: dict[str, dict[str, str]] = {}
+    failed_units: set[str] = set()
+    for start in range(0, len(inspection_units), SYSTEMCTL_SHOW_BATCH_SIZE):
+        batch = inspection_units[start : start + SYSTEMCTL_SHOW_BATCH_SIZE]
         try:
             shown = _run_systemctl(
                 systemctl,
-                ["show", "--no-pager", f"--property={','.join(PROPERTY_NAMES)}", unit],
+                [
+                    "show",
+                    "--no-pager",
+                    f"--property={','.join(PROPERTY_NAMES)}",
+                    *batch,
+                ],
             )
         except (OSError, subprocess.TimeoutExpired):
-            shown = None
-        if shown is None or shown.returncode != 0:
-            failures += 1
-            services.append(
-                {
-                    "unit": unit,
-                    "description": candidates[unit].get("description", ""),
-                    "active_state": candidates[unit].get("active_state", "unknown"),
-                    "sub_state": candidates[unit].get("sub_state", "unknown"),
-                    "inspection_status": "unavailable",
-                }
-            )
+            failed_units.update(batch)
+            continue
+        if shown.returncode != 0:
+            failed_units.update(batch)
+            continue
+        parsed = _parse_multi_properties(shown.stdout)
+        properties_by_unit.update(parsed)
+        for unit in batch:
+            if unit not in properties_by_unit:
+                failed_units.add(unit)
+
+    services: list[dict[str, Any]] = []
+    for unit in inspection_units:
+        if unit in failed_units:
+            continue
+        properties = properties_by_unit.get(unit)
+        if properties is None:
+            continue
+        match_reason = _waterwall_match_reason(unit, all_units[unit], properties)
+        if match_reason is None:
             continue
         services.append(
-            _service_summary(unit, candidates[unit], _parse_properties(shown.stdout))
+            _service_summary(unit, all_units[unit], properties, match_reason)
         )
 
-    if len(candidates) > MAX_DISCOVERED_UNITS:
-        services.append(
-            {
-                "unit": None,
-                "inspection_status": "truncated",
-                "description": (
-                    f"Only the first {MAX_DISCOVERED_UNITS} matching units were inspected."
-                ),
-            }
+    services = services[:MAX_DISCOVERED_UNITS]
+    truncated = scan_truncated or direct_truncated
+    had_failures = bool(failed_units)
+    status = (
+        "partial"
+        if truncated or had_failures
+        else "found"
+        if services
+        else "not_found"
+    )
+    scan_complete = not scan_truncated
+    message = (
+        f"Discovered {len(services)} matching systemd service unit(s)."
+        if services
+        else (
+            "No match found in the inspected service units; the configured scan limit was reached."
+            if scan_truncated
+            else "No WaterWall-related systemd service was found."
         )
+    )
+    if had_failures:
+        message += " Some unit metadata queries were unavailable."
 
-    status = "not_found" if not candidates else "partial" if failures else "found"
-    count = min(len(candidates), MAX_DISCOVERED_UNITS)
     return {
         "status": status,
         "available": True,
-        "services": services,
-        "message": (
-            "No WaterWall-related systemd service was found."
-            if not candidates
-            else f"Discovered {count} matching systemd service unit(s)."
-        ),
         "read_only": True,
+        "services": services,
+        "message": message,
+        "scan": {
+            "candidate_units": len(all_units),
+            "custom_units_scanned": len(custom_units),
+            "max_custom_units": MAX_CUSTOM_SCAN_UNITS,
+            "complete": scan_complete,
+        },
         "limitations": [
-            "A custom-named service without WaterWall in its description may not be discovered.",
-            "ExecStart is parsed as metadata only and is never executed; raw arguments are omitted.",
-            "A config path is shown only when a clear absolute --config or -c argument is present.",
+            "Unit-name and description matches are prioritized before the bounded command-metadata scan.",
+            "At most 64 other system service units are inspected for an executable/config path containing WaterWall.",
+            "ExecStart is parsed as metadata only and is never executed; raw command arguments are never returned.",
+            "A renamed binary and config path with no WaterWall marker cannot be identified automatically.",
             "WaterWall config contents are not read and no service is changed.",
         ],
     }
