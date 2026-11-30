@@ -10,11 +10,10 @@ from pathlib import Path
 from waterwall_manager.auth import verify_password
 
 SCRIPT = Path(__file__).parents[2] / "scripts" / "lib" / "admin-setup.sh"
-PORT_SCRIPT = Path(__file__).parents[2] / "scripts" / "lib" / "panel-port.sh"
 PASSWORD = "correct horse battery"
 
 
-def test_installer_prompts_for_port_username_and_password(tmp_path):
+def test_installer_prompts_for_one_admin_and_writes_private_environment(tmp_path):
     env_file = tmp_path / "waterwall-manager.env"
     pid, master_fd = pty.fork()
     if pid == 0:
@@ -25,18 +24,16 @@ def test_installer_prompts_for_port_username_and_password(tmp_path):
             [
                 "/bin/bash",
                 "-c",
-                'source "$1"; source "$2"; wm_panel_http_port_available() { return 0; }; wm_prompt_panel_install_settings && wm_write_admin_environment "$3" && printf "\nPROMPT_OK:%s:%s:%s\n" "$WM_PANEL_HTTP_PORT" "$WM_ADMIN_USERNAME" "$WM_PANEL_BASE_PATH"',
+                'source "$1"; wm_prompt_panel_http_port() { printf "23145"; }; wm_prompt_panel_install_settings && wm_write_admin_environment "$2" && printf "\nPROMPT_OK:%s:%s:%s\n" "$WM_PANEL_HTTP_PORT" "$WM_ADMIN_USERNAME" "$WM_PANEL_BASE_PATH"',
                 "admin-setup-pty-test",
-                str(PORT_SCRIPT),
                 str(SCRIPT),
                 str(env_file),
             ],
         )
 
     transcript = bytearray()
-    sent_port = False
     sent_username = False
-    password_prompts = 0
+    password_stage = 0
     completed = False
     try:
         deadline = time.monotonic() + 10
@@ -51,18 +48,15 @@ def test_installer_prompts_for_port_username_and_password(tmp_path):
                     break
                 transcript.extend(chunk)
                 visible = transcript.decode(errors="replace")
-                if "HTTP panel TCP port" in visible and not sent_port:
-                    os.write(master_fd, b"23145\n")
-                    sent_port = True
                 if "Panel admin username" in visible and not sent_username:
                     os.write(master_fd, b"admin_user\n")
                     sent_username = True
-                if "Panel admin password" in visible and password_prompts == 0:
+                if "Repeat panel admin password" in visible and password_stage == 1:
                     os.write(master_fd, PASSWORD.encode() + b"\n")
-                    password_prompts = 1
-                if "Repeat panel admin password" in visible and password_prompts == 1:
+                    password_stage = 2
+                elif "Panel admin password" in visible and password_stage == 0:
                     os.write(master_fd, PASSWORD.encode() + b"\n")
-                    password_prompts = 2
+                    password_stage = 1
 
             waited, status = os.waitpid(pid, os.WNOHANG)
             if waited == pid:
@@ -70,7 +64,7 @@ def test_installer_prompts_for_port_username_and_password(tmp_path):
                 assert os.waitstatus_to_exitcode(status) == 0
                 completed = True
                 break
-        assert completed, "combined panel setup prompt did not finish"
+        assert completed, "admin credential prompt did not finish"
     finally:
         if pid > 0:
             try:
@@ -84,8 +78,8 @@ def test_installer_prompts_for_port_username_and_password(tmp_path):
         os.close(master_fd)
 
     output = transcript.decode(errors="replace")
-    assert sent_port and sent_username
-    assert password_prompts == 2
+    assert sent_username
+    assert password_stage == 2
     assert "PROMPT_OK:23145:admin_user:" in output
     assert PASSWORD not in output
     assert env_file.exists()
