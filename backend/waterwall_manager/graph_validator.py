@@ -243,13 +243,18 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         node_type = node.get("type")
         inventory_entry = inventory.get(node_type) if isinstance(node_type, str) else None
         placement = inventory_entry.get("common_placement", "") if inventory_entry else ""
-        if inventory_entry is None:
+        if _is_head(node_type, placement):
+            heads.append(name)
+            if inventory_entry is None:
+                warning(
+                    f"nodes[{positions[name]}].type",
+                    "This legacy/custom chain-head type is recognized by its documented role but has no current public schema.",
+                )
+        elif inventory_entry is None:
             warning(
                 f"nodes[{positions[name]}].type",
                 "Custom node placement cannot be classified from the public inventory; head/terminal checks are skipped for this node.",
             )
-        elif _is_head(node_type, placement):
-            heads.append(name)
         elif not incoming.get(name):
             error(
                 f"nodes[{positions[name]}]",
