@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator
 from fastapi.testclient import TestClient
 
@@ -9,6 +10,7 @@ from waterwall_manager.node_schema_service import (
     get_node_schema,
     list_node_schemas,
     validate_node_config,
+    NodeSchemaError,
 )
 
 client = TestClient(app)
@@ -193,5 +195,7 @@ def test_node_schema_and_validation_http_endpoints() -> None:
     assert validation.json()["runtime_validation_required"] is True
 
 
-def test_unknown_node_schema_returns_no_schema() -> None:
-    assert get_node_schema("../TcpListener") is None
+def test_unknown_or_unsafe_node_schema_is_rejected() -> None:
+    with pytest.raises(NodeSchemaError):
+        get_node_schema("../TcpListener")
+    assert get_node_schema("UnknownNode") is None
