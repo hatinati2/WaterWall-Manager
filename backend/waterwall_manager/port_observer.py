@@ -234,6 +234,7 @@ def observe_listener_ports(
                 item["host"]
                 for item in addresses[:16]
                 if isinstance(item, dict)
+                and item.get("field") in {"address", "host", "listen-address", "local-address", "bind-address"}
                 and isinstance(item.get("host"), str)
             ] if isinstance(addresses, list) else []
 
