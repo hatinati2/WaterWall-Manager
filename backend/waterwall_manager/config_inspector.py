@@ -41,6 +41,7 @@ ADDRESS_KEYS = {
 }
 PORT_KEYS = {
     "port",
+    "ports",
     "listen-port",
     "local-port",
     "remote-port",
@@ -51,6 +52,8 @@ PORT_KEYS = {
 TOKEN_KEYS = {"network", "protocol", "mode", "transport"}
 BOOLEAN_KEYS = {"udp", "enable-udp", "enabled", "reuse-port"}
 INTEGER_KEYS = {"mtu"}
+PORT_RANGE_KEYS = {"port-range"}
+MAX_PORT_VALUES_PER_FIELD = 256
 
 
 class _ConfigReadError(Exception):
@@ -217,7 +220,7 @@ def _safe_settings(settings: Any) -> dict[str, Any]:
 
     safe: dict[str, Any] = {}
     addresses: list[dict[str, str]] = []
-    ports: list[dict[str, int]] = []
+    ports: list[dict[str, Any]] = []
     protocols: dict[str, str] = {}
     flags: dict[str, bool] = {}
     integers: dict[str, int] = {}
@@ -232,6 +235,21 @@ def _safe_settings(settings: Any) -> dict[str, Any]:
                 addresses.append({"field": key, "host": host})
         elif key in PORT_KEYS and type(value) is int and 1 <= value <= 65535:
             ports.append({"field": key, "port": value})
+        elif key in PORT_KEYS and isinstance(value, list):
+            valid_ports = [
+                port for port in value[:MAX_PORT_VALUES_PER_FIELD]
+                if type(port) is int and 1 <= port <= 65535
+            ]
+            if valid_ports:
+                ports.append({"field": key, "ports": valid_ports})
+        elif key in PORT_RANGE_KEYS and isinstance(value, list) and len(value) == 2:
+            lower, upper = value
+            if (
+                type(lower) is int
+                and type(upper) is int
+                and 1 <= lower <= upper <= 65535
+            ):
+                ports.append({"field": key, "range": [lower, upper]})
         elif key in TOKEN_KEYS and isinstance(value, str) and SAFE_SETTING_TOKEN.fullmatch(value):
             protocols[key] = value
         elif key in BOOLEAN_KEYS and type(value) is bool:
