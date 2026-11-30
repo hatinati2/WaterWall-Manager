@@ -20,7 +20,7 @@ The local Agent communicates with remote Agents through a separate authenticated
 - api: authenticated routes and typed request/response models.
 - auth: one administrator, Argon2id password hash, TOTP, sessions, CSRF/origin validation and throttling.
 - catalog: versioned node metadata, settings schemas and compatibility constraints.
-- builder: graph model, stream/datagram/packet type checking, config compiler and JSON editor.
+- builder: config-file graph validation, stream/datagram/packet type checking, config compiler, JSON editor and visual node builder.
 - runtime: binary discovery, version/capability probe, config validation, systemd lifecycle and health checks.
 - agents: enrollment, unique peer identity, encrypted RPC and command authorization.
 - tunnels/servers: local and peer inventory, tunnel lifecycle and deployment state.
@@ -34,6 +34,12 @@ The official WaterWall documentation publishes a broad configurable-node invento
 Each schema must record exact setting names, JSON types, defaults, required/conditional fields, bounds, accepted data model (stream/datagram/packet/control), placement constraints, client/server pair, documentation URL and WaterWall version/build verified. Custom WaterWall builds may disable node types, so the installed binary must be probed before deployment.
 
 Unknown JSON keys are preserved only in Expert JSON mode; the UI must never silently discard fields. A catalog entry does not imply runtime support.
+
+## Config graph validation
+
+The current non-mutating graph validator follows the published `nodes[]` config shape. It checks unique names, references from `next`, Router rule targets, documented chain-head/terminal placement, disconnected middle nodes and directed cycles. It applies extracted per-node schemas where available; the other catalogued nodes receive graph-level checks and an explicit schema-coverage warning. Legacy/custom node placements are not rejected solely because their field schema is unavailable.
+
+Passing this manager-side check is not a WaterWall runtime validation. The exact installed binary/build must still be probed and asked to validate the staged config before deployment.
 
 ## Safe configuration deployment
 
