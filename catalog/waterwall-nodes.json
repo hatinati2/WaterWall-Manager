@@ -731,8 +731,10 @@
       "common_placement": "Before a transport/proxy destination.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Socks5Client.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/Socks5Client.schema.json",
+      "schema_documentation_version": 159
     },
     {
       "type": "Socks5Server",
@@ -742,8 +744,10 @@
       "common_placement": "TCP-only after `TcpListener`; `udp: true` requires a preceding dynamic UDP provider, normally `TcpUdpListener`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Socks5Server.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/Socks5Server.schema.json",
+      "schema_documentation_version": 162
     },
     {
       "type": "SoftIpLimiter",
@@ -922,8 +926,10 @@
       "common_placement": "Paired with `TrojanServer`, usually inside TLS.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TrojanClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TrojanClient.schema.json",
+      "schema_documentation_version": 163
     },
     {
       "type": "TrojanServer",
@@ -933,8 +939,10 @@
       "common_placement": "Paired with `TrojanClient`, usually inside TLS.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TrojanServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TrojanServer.schema.json",
+      "schema_documentation_version": 158
     },
     {
       "type": "TunDevice",
@@ -1014,8 +1022,10 @@
       "common_placement": "Paired with `VlessServer`, often inside TLS/Reality transport.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/VlessClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/VlessClient.schema.json",
+      "schema_documentation_version": 165
     },
     {
       "type": "VlessServer",
@@ -1025,8 +1035,10 @@
       "common_placement": "Paired with `VlessClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/VlessServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/VlessServer.schema.json",
+      "schema_documentation_version": 159
     },
     {
       "type": "VmessClient",
