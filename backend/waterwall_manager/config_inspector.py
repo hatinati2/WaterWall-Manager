@@ -561,6 +561,21 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
         base_result["warnings"].append(
             "No referenced node config file was read. Check file permissions and configured paths."
         )
+    if graphs_invalid:
+        base_result["warnings"].append(
+            f"Graph validation found {graph_errors} error(s); raw messages and node labels are withheld."
+        )
+    if graphs_unavailable:
+        base_result["warnings"].append(
+            f"Graph validation was unavailable for {graphs_unavailable} readable file(s)."
+        )
+    if graph_warnings:
+        base_result["warnings"].append(
+            f"Reference validation produced {graph_warnings} warning(s); only counts are shown."
+        )
+    base_result["warnings"].append(
+        "Graph checks use the checked-in reference schemas and do not prove support in the installed WaterWall binary or tunnel connectivity."
+    )
     base_result["warnings"].append(
         "Only allowlisted address, port and non-secret transport fields are shown. Node names and credentials are not returned."
     )
