@@ -73,12 +73,12 @@ def _is_end(node_type: Any, placement: str) -> bool:
     return (
         isinstance(node_type, str)
         and (
-        node_type in EXPLICIT_ENDS
-        or "chain end" in lowered
-        or "terminal node" in lowered
-        or "terminal sink" in lowered
-        or lowered.startswith("end of")
-        or "end of a " in lowered
+            node_type in EXPLICIT_ENDS
+            or "chain end" in lowered
+            or "terminal node" in lowered
+            or "terminal sink" in lowered
+            or lowered.startswith("end of")
+            or "end of a " in lowered
         )
     )
 
