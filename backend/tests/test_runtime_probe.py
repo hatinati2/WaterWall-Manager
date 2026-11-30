@@ -1,33 +1,10 @@
-import base64
-
 from fastapi.testclient import TestClient
 
-from waterwall_manager import auth, runtime_probe
+from waterwall_manager import runtime_probe
 from waterwall_manager.main import app
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 
 client = TestClient(app)
-PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
-
-
-def login_api(monkeypatch):
-    password = "local-test-admin-password"
-    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_test")
-    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password(password))
-    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
-    monkeypatch.setenv(
-        "WATERWALL_MANAGER_SESSION_SECRET",
-        base64.urlsafe_b64encode(b"p" * 48).decode("ascii"),
-    )
-    client.cookies.clear()
-    response = client.post(
-        f"{PANEL_PATH}/api/auth/login",
-        json={"username": "admin_test", "password": password},
-    )
-    assert response.status_code == 200
-    return response.json()["csrf_token"]
-
-
 def write_fake_binary(
     tmp_path,
     body: str = "printf 'Waterwall version 1.46.96\\n'\n",
@@ -142,14 +119,12 @@ def test_probe_times_out_and_kills_the_probe_process_group(tmp_path, monkeypatch
 
 
 def test_runtime_probe_http_endpoint_uses_only_server_configuration(monkeypatch) -> None:
-    csrf = login_api(monkeypatch)
     monkeypatch.delenv("WATERWALL_BINARY", raising=False)
     monkeypatch.setattr(runtime_probe, "DEFAULT_BINARY_CANDIDATES", ())
 
     response = client.post(
-        f"{PANEL_PATH}/api/runtime/probe",
+        "/api/runtime/probe",
         json={"binary_path": "/tmp/untrusted-user-binary", "command": "anything"},
-        headers={"x-csrf-token": csrf},
     )
 
     assert response.status_code == 200
