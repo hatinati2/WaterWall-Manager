@@ -148,14 +148,17 @@ type HostMetrics = {
   cgroup?: {
     available: boolean;
     version: string | null;
+    cpu_quota_available: boolean;
     cpu_quota_cores: number | null;
     effective_cpu_cores: number | null;
     cpu_period_us: number | null;
+    memory_metrics_available: boolean;
     memory_limit_bytes: number | null;
     memory_current_bytes: number | null;
     memory_usage_percent: number | null;
   };
   manager_process?: {
+    available?: boolean;
     vmrss_bytes?: number | null;
     vmsize_bytes?: number | null;
     threads?: number | null;
@@ -1281,6 +1284,11 @@ function DashboardApp() {
                     <h2>Host and Manager resources</h2>
                     <p>Point-in-time procfs and cgroup-v2 metrics. No commands are run and no service state is changed.</p>
                   </div>
+                  {hostMetrics && (
+                    <span className={`runtime-state-pill ${hostMetrics.status === "complete" ? "ready" : "unknown"}`}>
+                      {hostMetrics.status.replaceAll("_", " ")}
+                    </span>
+                  )}
                   <button
                     className="runtime-probe-button"
                     onClick={() => void refreshHostMetrics()}
@@ -1302,10 +1310,11 @@ function DashboardApp() {
                     <div className="runtime-probe-metadata host-metrics-details">
                       <div><span>Host RAM</span><code>{formatBytes(hostMetrics.host?.memory_used_bytes)} / {formatBytes(hostMetrics.host?.memory_total_bytes)}</code></div>
                       <div><span>Host RAM available</span><code>{formatBytes(hostMetrics.host?.memory_available_bytes)}</code></div>
-                      <div><span>Manager cgroup CPU</span><code>{hostMetrics.cgroup?.available ? `${hostMetrics.cgroup.effective_cpu_cores ?? "—"} cores` : "Not exposed"}</code></div>
-                      <div><span>Manager cgroup CPU quota</span><code>{hostMetrics.cgroup?.cpu_quota_cores != null ? `${hostMetrics.cgroup.cpu_quota_cores} cores` : "Unlimited / unavailable"}</code></div>
-                      <div><span>Manager cgroup RAM</span><code>{hostMetrics.cgroup?.available ? `${formatBytes(hostMetrics.cgroup.memory_current_bytes)} / ${formatBytes(hostMetrics.cgroup.memory_limit_bytes)}` : "Not exposed"}</code></div>
-                      <div><span>Manager process RSS</span><code>{formatBytes(hostMetrics.manager_process?.vmrss_bytes)}</code></div>
+                      <div><span>Host load · 1 / 5 / 15 min</span><code>{hostMetrics.host?.load_average_1m_5m_15m?.map((value) => value.toFixed(2)).join(" / ") ?? "—"}</code></div>
+                      <div><span>Manager cgroup CPU</span><code>{hostMetrics.cgroup?.cpu_quota_available ? `${hostMetrics.cgroup.effective_cpu_cores ?? "—"} cores effective` : "Not exposed"}</code></div>
+                      <div><span>Manager cgroup CPU quota</span><code>{hostMetrics.cgroup?.cpu_quota_available ? hostMetrics.cgroup.cpu_quota_cores == null ? "Unlimited" : `${hostMetrics.cgroup.cpu_quota_cores} cores` : "Not exposed"}</code></div>
+                      <div><span>Manager cgroup RAM</span><code>{hostMetrics.cgroup?.memory_metrics_available ? `${formatBytes(hostMetrics.cgroup.memory_current_bytes)} / ${hostMetrics.cgroup.memory_limit_bytes == null ? "unlimited" : formatBytes(hostMetrics.cgroup.memory_limit_bytes)}` : "Not exposed"}</code></div>
+                      <div><span>Manager process RSS</span><code>{hostMetrics.manager_process?.available ? formatBytes(hostMetrics.manager_process.vmrss_bytes) : "Not exposed"}</code></div>
                       <div><span>Manager process threads</span><code>{hostMetrics.manager_process?.threads ?? "—"}</code></div>
                       <div><span>Manager open file descriptors</span><code>{hostMetrics.manager_process?.open_file_descriptors ?? "—"} / {hostMetrics.manager_process?.open_file_limit_unlimited ? "unlimited" : hostMetrics.manager_process?.open_file_limit ?? "—"}</code></div>
                     </div>
