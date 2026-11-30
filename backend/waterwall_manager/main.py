@@ -1,6 +1,6 @@
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request\nfrom fastapi.responses import JSONResponse\nfrom waterwall_manager import auth as admin_auth
+from fastapi import FastAPI, HTTPException, Query, Request\nfrom fastapi.responses import JSONResponse, RedirectResponse\nfrom waterwall_manager import auth as admin_auth
 
 from waterwall_manager import __version__
 from waterwall_manager.catalog_service import (
@@ -40,51 +40,69 @@ _PUBLIC_AUTH_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login"}
 
 @app.middleware("http")
 async def require_single_admin(request: Request, call_next):
-    """Protect every API route except liveness and the explicit login surface."""
-    path = request.url.path
-    if not path.startswith("/api/") or path in _PUBLIC_AUTH_PATHS:
+    """Serve the panel only below its installer-generated secret path."""
+    base_path = admin_auth.get_base_path()
+    if base_path is None:
+        if request.url.path == "/api/health":
+            return await call_next(request)
+        return JSONResponse(status_code=503, content={"detail": "Panel is not provisioned."})
+
+    incoming_path = request.scope["path"]
+    if incoming_path == base_path:
+        return RedirectResponse(url=f"{base_path}/", status_code=307)
+    if not incoming_path.startswith(base_path + "/"):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+    # Strip the external secret prefix so the existing FastAPI routes and SPA
+    # fallback can remain simple and independent from the randomly generated URL.
+    request.scope["path"] = incoming_path[len(base_path):] or "/"
+    request.scope["root_path"] = base_path
+
+    if not request.scope["path"].startswith("/api/"):
         return await call_next(request)
-    if not admin_auth.auth_ready():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Admin authentication is not provisioned; do not expose this panel."},
-        )
-    session = request.cookies.get(admin_auth.SESSION_COOKIE)
-    if not admin_auth.validate_session(session):
-        return JSONResponse(status_code=401, content={"detail": "Authentication required"})
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and not admin_auth.csrf_valid(
-        request.cookies.get(admin_auth.CSRF_COOKIE),
-        request.headers.get("x-csrf-token"),
-    ):
-        return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+    if request.scope["path"] not in _PUBLIC_AUTH_PATHS:
+        if not admin_auth.auth_ready():
+            return JSONResponse(status_code=503, content={"detail": "Panel authentication is not provisioned."})
+        if not admin_auth.validate_session(request.cookies.get(admin_auth.SESSION_COOKIE)):
+            return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and not admin_auth.csrf_valid(
+            request.cookies.get(admin_auth.CSRF_COOKIE),
+            request.headers.get("x-csrf-token"),
+        ):
+            return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
     return await call_next(request)
 
 
 @app.get("/api/auth/status", tags=["authentication"])
-async def auth_status() -> dict:
-    """Expose whether installer-provisioned single-admin authentication is ready."""
-    return admin_auth.public_auth_state()
+async def auth_status(request: Request) -> dict:
+    """Return whether the configured admin is logged in."""
+    return admin_auth.public_auth_state(
+        authenticated=admin_auth.validate_session(
+            request.cookies.get(admin_auth.SESSION_COOKIE)
+        )
+    )
 
 
 @app.post("/api/auth/login", tags=["authentication"])
 async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
-    """Authenticate the only local administrator; public registration is not provided."""
+    """Authenticate the one administrator provisioned by the installer."""
     if not admin_auth.auth_ready():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Admin authentication is not provisioned; do not expose this panel."},
-        )
+        return JSONResponse(status_code=503, content={"detail": "Panel authentication is not provisioned."})
     client_key = request.client.host if request.client else "unknown"
     if not admin_auth.login_allowed(client_key):
         return JSONResponse(status_code=429, content={"detail": "Too many login attempts"})
+    username = body.get("username")
     password = body.get("password")
-    if not isinstance(password, str) or not admin_auth.verify_password(
-        password, __import__("os").environ.get("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH")
+    if (
+        not isinstance(username, str)
+        or not isinstance(password, str)
+        or not admin_auth.verify_credentials(username, password)
     ):
         admin_auth.record_failed_login(client_key)
-        return JSONResponse(status_code=401, content={"detail": "Invalid credentials"})
+        return JSONResponse(status_code=401, content={"detail": "Invalid username or password"})
     admin_auth.clear_login_attempts(client_key)
     session, csrf = admin_auth.issue_session()
+    cookie_path = f"{admin_auth.get_base_path()}/"
     response = JSONResponse(content={"authenticated": True, "csrf_token": csrf})
     response.set_cookie(
         admin_auth.SESSION_COOKIE,
@@ -93,7 +111,7 @@ async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
         httponly=True,
         secure=False,
         samesite="strict",
-        path="/",
+        path=cookie_path,
     )
     response.set_cookie(
         admin_auth.CSRF_COOKIE,
@@ -102,7 +120,7 @@ async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
         httponly=False,
         secure=False,
         samesite="strict",
-        path="/",
+        path=cookie_path,
     )
     return response
 
@@ -110,8 +128,13 @@ async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
 @app.post("/api/auth/logout", tags=["authentication"])
 async def auth_logout() -> JSONResponse:
     response = JSONResponse(content={"authenticated": False})
-    response.delete_cookie(admin_auth.SESSION_COOKIE, path="/", httponly=True, samesite="strict")
-    response.delete_cookie(admin_auth.CSRF_COOKIE, path="/", httponly=False, samesite="strict")
+    cookie_path = f"{admin_auth.get_base_path()}/"
+    response.delete_cookie(
+        admin_auth.SESSION_COOKIE, path=cookie_path, httponly=True, samesite="strict"
+    )
+    response.delete_cookie(
+        admin_auth.CSRF_COOKIE, path=cookie_path, httponly=False, samesite="strict"
+    )
     return response
 
 
