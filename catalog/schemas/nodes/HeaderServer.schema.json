@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "HeaderServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "override": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->port",
+                "line->dest_ctx->port",
+                "dest_context->protocol",
+                "line->dest_ctx->protocol",
+                "line-mark",
+                "proxy-protocol->source-fields"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "override"
+      ],
+      "additionalProperties": true
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "HeaderServer",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HeaderServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "HeaderClient",
+    "notes": [
+      "Must have a previous chain node. The next node must accept the payload kind selected by override."
+    ]
+  }
+}
