@@ -19,6 +19,7 @@ from waterwall_manager.config_compiler import ConfigCompileError, compile_config
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
+from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -304,6 +305,12 @@ def runtime_probe() -> dict[str, Any]:
 def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Run both endpoint configs in disposable, networkless Linux sandboxes."""
     return validate_runtime_pair(body)
+
+
+@app.get("/api/runtime/host-metrics", tags=["runtime"])
+def runtime_host_metrics() -> dict[str, Any]:
+    """Return a read-only point-in-time host and Manager-process resource snapshot."""
+    return collect_host_metrics()
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
