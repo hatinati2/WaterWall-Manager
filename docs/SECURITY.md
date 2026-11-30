@@ -63,3 +63,12 @@ The cgroup figures are for the Manager service itself, not the WaterWall service
 For a systemd-discovered WaterWall service, the panel can compare redacted `TcpListener`/`UdpListener` port settings with the current network namespace's `/proc/net/tcp`, `tcp6`, `udp`, and `udp6` tables. TCP entries are counted only in the kernel LISTEN state; UDP entries are reported when a local UDP socket has a nonzero port. Port lists and bounded port ranges are supported.
 
 The operation does not bind or probe a socket, execute a command, enumerate PIDs, or inspect process file descriptors/command lines. It returns only the configured listener node index/type, sanitized bind host, configured port(s), and whether a matching port number was observed in the socket table. It deliberately does not attribute ownership or compare the exact local bind address. An observed port may belong to WaterWall itself or another process; an unobserved port is not a guarantee of availability. The result is a momentary observation of the Manager's network namespace and can become stale immediately.
+
+
+## Read-only WaterWall service cgroup metrics
+
+For an already discovered WaterWall systemd service, the panel can request a point-in-time read of its systemd-provided `ControlGroup` directory under the cgroup-v2 mount. The unit is rediscovered on each request; the browser supplies only the systemd unit name and cannot choose a cgroup path.
+
+The metrics endpoint reads a fixed allowlist of cgroup accounting files only: `cpu.max`, `cpu.stat`, `memory.max`, `memory.current`, `memory.peak`, `memory.events`, `pids.max`, and `pids.current`. It validates the ControlGroup path, rejects traversal and paths outside `/sys/fs/cgroup`, and opens the final cgroup files without following symlinks. No process enumeration, PID lookup, command-line/environment inspection, subprocess, socket operation or service lifecycle action is performed.
+
+The returned values describe the systemd service cgroup and its descendants. CPU usage and throttling counters are cumulative; a single snapshot is not a CPU utilization percentage. Memory/task counters are reported only when their cgroup files can be read; missing controller data produces a partial/unavailable status rather than zero or an inferred unlimited value. Unlimited limits are distinguished from unavailable limits.
