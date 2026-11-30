@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "MuxClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "timer",
+            "counter",
+            "fixed-connections-count"
+          ]
+        },
+        "connection-duration-ms": {
+          "type": "integer",
+          "minimum": 61
+        },
+        "connection-capacity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "per-worker-connections-count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parent-write-buffer-pause-threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 134217728
+        },
+        "parent-write-buffer-resume-threshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 4194304
+        },
+        "parent-write-buffer-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 536870912
+        },
+        "max-children": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000
+        },
+        "child-buffer-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 134217728
+        },
+        "child-buffer-resume-threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 524288
+        },
+        "parent-buffer-limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 536870912
+        },
+        "detached-buffer-limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detached-child-limit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "log-main-line-stats": {
+          "type": "boolean",
+          "default": false
+        },
+        "keepalive": {
+          "type": "boolean",
+          "default": true
+        },
+        "ping-interval": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 15000
+        },
+        "tolerance-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 45000
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "timer"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection-duration-ms"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "counter"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "connection-capacity"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "fixed-connections-count"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "per-worker-connections-count"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "For every parent, 0 <= parent-write-buffer-resume-threshold < parent-write-buffer-pause-threshold < parent-write-buffer-limit.",
+        "child-buffer-resume-threshold must be > 0 and is capped to child-buffer-limit.",
+        "ping-interval and tolerance-ms are positive integer milliseconds. Both are validated even when keepalive is false.",
+        "detached-buffer-limit and detached-child-limit default from core misc.ram-profile when omitted."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "MuxClient",
+    "documentation_version": 163,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/MuxClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Must be paired with MuxServer over a reliable stream transport. mode-specific settings are conditionally required."
+    ]
+  }
+}
