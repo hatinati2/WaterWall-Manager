@@ -1,0 +1,197 @@
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from fastapi.testclient import TestClient
+
+from waterwall_manager.main import app
+from waterwall_manager.node_schema_service import (
+    get_node_schema,
+    list_node_schemas,
+    validate_node_config,
+)
+
+client = TestClient(app)
+
+SCHEMA_NODE_TYPES = {
+    "TcpListener",
+    "UdpListener",
+    "TcpConnector",
+    "UdpConnector",
+    "EncryptionClient",
+    "EncryptionServer",
+    "MuxClient",
+    "MuxServer",
+    "HeaderClient",
+    "HeaderServer",
+}
+
+
+def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    schema_paths = sorted((root / "catalog" / "schemas" / "nodes").glob("*.schema.json"))
+    assert {path.name.removesuffix(".schema.json") for path in schema_paths} == SCHEMA_NODE_TYPES
+    for path in schema_paths:
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        assert schema["x-waterwall"]["node_type"] == path.name.removesuffix(".schema.json")
+        assert schema["x-waterwall"]["runtime_support"] == "must-probe-installed-build"
+
+
+def test_schema_catalog_lists_first_ten_reference_extractions() -> None:
+    result = list_node_schemas()
+    assert result["schema_count"] == 10
+    assert result["catalog_node_count"] == 95
+    assert result["runtime_probe_required"] is True
+    assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
+
+
+def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
+    valid = {
+        "name": "entry",
+        "type": "TcpListener",
+        "settings": {"address": "0.0.0.0", "port": 7589},
+        "next": "outbound",
+    }
+    assert validate_node_config("TcpListener", valid)["valid"] is True
+
+    invalid = {
+        "name": "entry",
+        "type": "TcpListener",
+        "settings": {"address": "0.0.0.0", "port-range": [9000, 8000]},
+        "next": "outbound",
+    }
+    result = validate_node_config("TcpListener", invalid)
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.port-range" for item in result["errors"])
+
+
+def test_tcp_connector_accepts_destination_context_tokens() -> None:
+    config = {
+        "name": "outbound",
+        "type": "TcpConnector",
+        "settings": {
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "nodelay": True,
+        },
+    }
+    assert validate_node_config("TcpConnector", config)["valid"] is True
+
+
+def test_udp_connector_rejects_invalid_random_port_range() -> None:
+    config = {
+        "name": "udp-out",
+        "type": "UdpConnector",
+        "settings": {
+            "address": "1.1.1.1",
+            "port": "random(9000,8000)",
+        },
+    }
+    result = validate_node_config("UdpConnector", config)
+    assert result["valid"] is False
+    assert any("random(min,max)" in item["message"] for item in result["errors"])
+
+
+def test_encryption_schema_enforces_password_utf8_byte_limit() -> None:
+    config = {
+        "name": "enc-client",
+        "type": "EncryptionClient",
+        "settings": {"password": "p" * 33, "kdf-iterations": 12000},
+        "next": "carrier",
+    }
+    result = validate_node_config("EncryptionClient", config)
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.password" for item in result["errors"])
+
+
+def test_mux_client_requires_setting_for_selected_mode() -> None:
+    config = {
+        "name": "mux",
+        "type": "MuxClient",
+        "settings": {"mode": "counter"},
+        "next": "carrier",
+    }
+    result = validate_node_config("MuxClient", config)
+    assert result["valid"] is False
+    assert any("connection-capacity" in item["message"] for item in result["errors"])
+
+    config["settings"]["connection-capacity"] = 128
+    assert validate_node_config("MuxClient", config)["valid"] is True
+
+
+def test_mux_server_checks_idle_and_memory_watermark_relationships() -> None:
+    config = {
+        "name": "mux-server",
+        "type": "MuxServer",
+        "settings": {
+            "initial-child-idle-timeout-ms": 10000,
+            "active-child-idle-timeout-ms": 5000,
+            "memory-high-watermark-percent": 80,
+            "memory-low-watermark-percent": 85,
+        },
+        "next": "outbound",
+    }
+    result = validate_node_config("MuxServer", config)
+    assert result["valid"] is False
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.active-child-idle-timeout-ms" in paths
+    assert "settings.memory-low-watermark-percent" in paths
+
+
+def test_header_client_requires_frontend_ip_for_proxy_protocol() -> None:
+    config = {
+        "name": "header",
+        "type": "HeaderClient",
+        "settings": {"data": "proxy-protocol-v2"},
+        "next": "carrier",
+    }
+    result = validate_node_config("HeaderClient", config)
+    assert result["valid"] is False
+    assert any("frontend-ipv4" in item["message"] for item in result["errors"])
+
+    config["settings"]["frontend-ipv4"] = "192.0.2.10"
+    assert validate_node_config("HeaderClient", config)["valid"] is True
+
+
+def test_unknown_node_settings_are_preserved_with_warning() -> None:
+    config = {
+        "name": "entry",
+        "type": "TcpListener",
+        "settings": {
+            "address": "127.0.0.1",
+            "port": 8000,
+            "future-setting": "preserve-me",
+        },
+        "next": "outbound",
+    }
+    result = validate_node_config("TcpListener", config)
+    assert result["valid"] is True
+    assert any(item["path"] == "settings.future-setting" for item in result["warnings"])
+
+
+def test_node_schema_and_validation_http_endpoints() -> None:
+    listing = client.get("/api/catalog/schemas")
+    assert listing.status_code == 200
+    assert listing.json()["schema_count"] == 10
+
+    schema = client.get("/api/catalog/schemas/HeaderClient")
+    assert schema.status_code == 200
+    assert schema.json()["x-waterwall"]["documentation_version"] == 155
+
+    validation = client.post(
+        "/api/validate/node/TcpListener",
+        json={
+            "name": "entry",
+            "type": "TcpListener",
+            "settings": {"address": "0.0.0.0", "port": 7589},
+            "next": "outbound",
+        },
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    assert validation.json()["runtime_validation_required"] is True
+
+
+def test_unknown_node_schema_returns_no_schema() -> None:
+    assert get_node_schema("../TcpListener") is None
