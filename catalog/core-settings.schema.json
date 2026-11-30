@@ -1,8 +1,8 @@
 {
   "schema_name": "WaterWall core.json settings inventory",
   "snapshot_date": "2026-11-30",
-  "source": "https://radkesvat.github.io/WaterWall-Docs/docs/getting-started/tutorial-part1",
-  "note": "Reference snapshot. Validate bounds/defaults against the exact installed WaterWall version/build. Relative paths are resolved from WaterWall process working directory, not from the core file directory.",
+  "source": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/01-getting-started/tutorial-part1.mdx",
+  "note": "Reference snapshot from WaterWall-Docs core settings documentation version 165. Confirm runtime support against the exact installed WaterWall build. Paths in core.json are resolved from the process working directory.",
   "required": [
     "configs"
   ],
@@ -11,12 +11,16 @@
       "type": "array<string>",
       "min_items": 1,
       "required": true,
+      "item_constraints": {
+        "non_empty_string": true
+      },
       "description": "Node config files loaded by the process."
     },
     "windows-kill-switch": {
       "type": "boolean",
       "default": false,
-      "platform": "Windows packed launcher with WW_ENABLE_WINDOWS_KILL_SWITCH=ON"
+      "platform": "Windows packed launcher with WW_ENABLE_WINDOWS_KILL_SWITCH=ON",
+      "condition": "Requires an eligible owned TunDevice; when several qualify, exactly one must set settings.windows-kill-switch-owner=true."
     },
     "log": {
       "type": "object",
@@ -34,11 +38,11 @@
   "log": {
     "path": {
       "type": "string",
-      "default": "log/"
+      "default": "log/",
+      "description": "Base directory for logger files."
     },
-    "loggers": [
-      {
-        "name": "internal",
+    "loggers": {
+      "internal": {
         "loglevel": {
           "type": "string",
           "default": "INFO",
@@ -50,7 +54,8 @@
             "ERROR",
             "FATAL",
             "SILENT"
-          ]
+          ],
+          "case_insensitive": true
         },
         "file": {
           "type": "string",
@@ -61,8 +66,7 @@
           "default": true
         }
       },
-      {
-        "name": "core",
+      "core": {
         "loglevel": {
           "type": "string",
           "default": "INFO",
@@ -74,7 +78,8 @@
             "ERROR",
             "FATAL",
             "SILENT"
-          ]
+          ],
+          "case_insensitive": true
         },
         "file": {
           "type": "string",
@@ -85,8 +90,7 @@
           "default": true
         }
       },
-      {
-        "name": "network",
+      "network": {
         "loglevel": {
           "type": "string",
           "default": "INFO",
@@ -98,7 +102,8 @@
             "ERROR",
             "FATAL",
             "SILENT"
-          ]
+          ],
+          "case_insensitive": true
         },
         "file": {
           "type": "string",
@@ -109,8 +114,7 @@
           "default": true
         }
       },
-      {
-        "name": "dns",
+      "dns": {
         "loglevel": {
           "type": "string",
           "default": "INFO",
@@ -122,7 +126,8 @@
             "ERROR",
             "FATAL",
             "SILENT"
-          ]
+          ],
+          "case_insensitive": true
         },
         "file": {
           "type": "string",
@@ -133,15 +138,13 @@
           "default": true
         }
       }
-    ]
+    }
   },
   "misc": {
     "workers": {
       "type": "integer",
       "default": "online logical CPU count",
-      "min": 0,
-      "max": 254,
-      "notes": "0/negative falls back to CPU count; above 254 is capped."
+      "normalization": "0 or negative falls back to CPU core count; values above 254 are capped to 254. Wrong JSON types are rejected."
     },
     "ram-profile": {
       "type": [
@@ -149,12 +152,14 @@
         "integer"
       ],
       "default": "server",
-      "enum": [
+      "string_values": [
         "server",
         "client",
         "client-larger",
         "minimal",
-        "ultralow",
+        "ultralow"
+      ],
+      "legacy_integer_values": [
         0,
         1,
         2,
@@ -162,7 +167,8 @@
         4,
         5,
         6
-      ]
+      ],
+      "notes": "String matching is case-insensitive; numeric values are accepted for compatibility."
     },
     "mtu": {
       "type": "integer",
@@ -180,18 +186,19 @@
     },
     "tcp-stack-receive-budget": {
       "type": "integer",
-      "default": 33554432,
-      "values": "0 or 65536..1073741824"
+      "default": "RAM-profile dependent",
+      "values": "0 or 65536..1073741824",
+      "notes": "Per-worker shared userspace TCP receive-window target; separate from host tcp-tune and lwIP allocation budget."
     },
     "lwip-memory-budget": {
       "type": "integer",
       "default": 536870912,
       "min": 1048576,
-      "max": "platform SIZE_MAX and signed 64-bit ceiling"
+      "max": "min(platform SIZE_MAX, 9223372036854775807)"
     },
     "lwip-max-tcp-flows": {
       "type": "integer",
-      "default": 65536,
+      "default": 655360,
       "min": 1,
       "max": 4294967295
     },
@@ -237,7 +244,10 @@
   },
   "dns": {
     "domain-strategy": {
-      "type": "string",
+      "type": [
+        "string",
+        "integer"
+      ],
       "default": "prefer-ipv4",
       "enum": [
         "prefer-ipv4",
@@ -245,7 +255,15 @@
         "only-ipv4",
         "only-ipv6",
         "accept-dns-returned-order"
-      ]
+      ],
+      "legacy_integer_values": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "notes": "String matching is case-insensitive. Legacy mapping: 0=accept order, 1=prefer IPv4, 2=prefer IPv6, 3=only IPv4, 4=only IPv6."
     },
     "timeout-ms": {
       "type": "integer",
@@ -297,7 +315,8 @@
         "no-default-server",
         "no-dflt-svr",
         "dns0x20"
-      ]
+      ],
+      "notes": "An explicit value replaces the entire default set. Numeric bitmasks may contain only supported c-ares flag bits."
     },
     "server-failover": {
       "retry-chance": {
@@ -319,35 +338,31 @@
     },
     "udp-port": {
       "type": "integer",
-      "default": 53,
       "min": 1,
       "max": 65535
     },
     "tcp-port": {
       "type": "integer",
-      "default": 53,
       "min": 1,
       "max": 65535
     },
     "socket-send-buffer-size": {
       "type": "integer",
-      "default": 262144,
-      "min": 1
+      "min": 1,
+      "notes": "Optional; when omitted, c-ares/OS defaults apply."
     },
     "socket-receive-buffer-size": {
       "type": "integer",
-      "default": 262144,
-      "min": 1
+      "min": 1,
+      "notes": "Optional; when omitted, c-ares/OS defaults apply."
     },
     "edns-packet-size": {
       "type": "integer",
-      "default": 1232,
       "min": 1,
       "max": 65535
     },
     "udp-max-queries": {
       "type": "integer",
-      "default": 0,
       "min": 0
     },
     "rotate": {
@@ -355,7 +370,10 @@
     },
     "domains": {
       "type": "array<string>",
-      "min_items": 1
+      "min_items": 1,
+      "array_item_constraints": {
+        "non_empty_string": true
+      }
     },
     "lookups": {
       "type": "string",
@@ -364,7 +382,8 @@
         "f",
         "bf",
         "fb"
-      ]
+      ],
+      "notes": "b=DNS, f=hosts file; characters may not repeat."
     },
     "resolvconf-path": {
       "type": "string",
@@ -383,7 +402,15 @@
         "string",
         "array<string>"
       ],
-      "min_items": 1
+      "min_items": 1,
+      "array_item_constraints": {
+        "non_empty_string": true,
+        "must_not_contain": ","
+      },
+      "string_constraints": {
+        "non_empty": true
+      },
+      "notes": "A string uses c-ares CSV syntax; array entries are joined with commas and therefore must not themselves contain commas."
     }
   },
   "related_node_setting": {
@@ -391,5 +418,6 @@
       "type": "boolean",
       "condition": "When windows-kill-switch is enabled and multiple TUN devices qualify, exactly one eligible device may own the protected uplink."
     }
-  }
+  },
+  "documentation_version": 165
 }
