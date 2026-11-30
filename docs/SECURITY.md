@@ -22,7 +22,7 @@ Recommended operational posture:
 
 ## Installer secrets
 
-The installer should write the username, password hash, random path and session signing secret to a root-owned environment file with mode 0600. It must not print or log the password or hash. The full panel URL is displayed to the operator at the end of installation. Secret-path values must be redacted from access and error logs.
+The installer writes the username, password hash, random path, panel port and session signing secret to a root-owned environment file. Its directory is mode 0750 and the file is mode 0640, owned by root and readable by the dedicated Manager service group; the service account cannot modify it. The installer must not print or log the password or hash. The full panel URL template and admin username are displayed to the operator at the end of installation; the password is not displayed. Secret-path values must be redacted from access and error logs.
 
 ## Agent security
 
