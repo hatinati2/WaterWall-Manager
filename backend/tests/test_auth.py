@@ -1,18 +1,20 @@
 import base64
 
-import pytest\n\nfrom fastapi.testclient import TestClient
+import pytest
+from fastapi.testclient import TestClient
 
 from waterwall_manager import auth
 from waterwall_manager.main import app
 
 client = TestClient(app, follow_redirects=False)
+PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
 
 
 @pytest.fixture(autouse=True)
 def enforce_auth_middleware(monkeypatch):
     monkeypatch.setattr(app.state, "_test_auth_bypass", False, raising=False)
     auth._login_attempts.clear()
-PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
+    client.cookies.clear()
 
 
 def provision(monkeypatch, password="a-very-long-admin-password-2026"):
@@ -40,7 +42,6 @@ def test_password_hash_uses_scrypt_and_rejects_short_password():
 
 
 def test_auth_is_fail_closed_when_not_provisioned(monkeypatch):
-    client.cookies.clear()
     monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
     monkeypatch.delenv("WATERWALL_MANAGER_ADMIN_USERNAME", raising=False)
     monkeypatch.delenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", raising=False)
@@ -56,15 +57,15 @@ def test_auth_is_fail_closed_when_not_provisioned(monkeypatch):
 
 def test_panel_is_only_accessible_through_the_installer_generated_path(monkeypatch):
     provision(monkeypatch)
-    client.cookies.clear()
     assert client.get("/api/catalog/nodes").status_code == 404
-    assert client.get(PANEL_PATH).status_code == 307
+    response = client.get(PANEL_PATH)
+    assert response.status_code == 307
+    assert response.headers["location"] == f"{PANEL_PATH}/"
     assert client.get(f"{PANEL_PATH}/").status_code == 404
 
 
 def test_login_requires_both_installer_username_and_password(monkeypatch):
     password = provision(monkeypatch)
-    client.cookies.clear()
     wrong_user = client.post(
         f"{PANEL_PATH}/api/auth/login",
         json={"username": "another_user", "password": password},
@@ -85,7 +86,6 @@ def test_login_requires_both_installer_username_and_password(monkeypatch):
 
 def test_api_requires_session_and_csrf_for_mutations(monkeypatch):
     password = provision(monkeypatch)
-    client.cookies.clear()
     assert client.get(f"{PANEL_PATH}/api/catalog/nodes").status_code == 401
     login = client.post(
         f"{PANEL_PATH}/api/auth/login",
@@ -102,7 +102,6 @@ def test_api_requires_session_and_csrf_for_mutations(monkeypatch):
 
 def test_failed_login_is_rate_limited(monkeypatch):
     provision(monkeypatch)
-    client.cookies.clear()
     for _ in range(5):
         assert client.post(
             f"{PANEL_PATH}/api/auth/login",
