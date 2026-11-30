@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). The backend single-admin login, secret-path checks and frontend login screen are under active development; installer integration is not finished. Local Agents, full protocol-specific pair checks, runtime capability probing, remote deployment and complete per-node schemas remain outstanding. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). The single-admin login, random panel path, Ubuntu one-line installer, and dedicated HTTP systemd service are implemented in code. The installer still needs a controlled live-host acceptance test. Local Agents, full protocol-specific pair checks, runtime capability probing, remote deployment and complete per-node schemas remain outstanding. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -19,6 +19,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Product scope and capability requirements](docs/PRODUCT-SCOPE.md)
 - [Architecture and safe deployment](docs/ARCHITECTURE.md)
 - [Security model and HTTP warning](docs/SECURITY.md)
+- [Ubuntu one-line installation](docs/INSTALLATION.md)
 - [WaterWall core.json settings](docs/CORE-SETTINGS.md)
 - [WaterWall node catalog](docs/NODE-CATALOG.md)
 - [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
@@ -31,6 +32,19 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - `frontend/` — React + TypeScript web interface.
 - `catalog/` — documented WaterWall node inventory and verified node schemas as they are added.
 - `docs/` — product scope, architecture, security and implementation roadmap.
+
+
+## Ubuntu installation
+
+After the installer change is merged into \`main\`, install on Ubuntu 24.04 or newer using an interactive terminal:
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+\`\`\`
+
+The installer asks for a TCP port, one admin username and one password (hidden input + confirmation), then generates the random URL path. The panel is HTTP-only and is served at \`http://SERVER_IP:PORT/RANDOM_PATH\`. Read [Installation](docs/INSTALLATION.md) and [Security](docs/SECURITY.md) before exposing it.
+
+This installs the Manager panel service only; it does not install or alter WaterWall, existing tunnels, or ports 80/443. A live VPS acceptance test is still outstanding.
 
 ## Local development
 
