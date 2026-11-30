@@ -77,6 +77,14 @@ type RuntimeConfigFile = {
   node_types: Array<{ type: string; count: number }>;
   nodes: RuntimeConfigNode[];
   truncated: boolean;
+  graph_validation: {
+    checked: boolean;
+    complete: boolean;
+    valid: boolean | null;
+    errors: number;
+    warnings: number;
+    schema_nodes_checked: number;
+  };
 };
 
 type RuntimeConfigInspection = {
@@ -95,6 +103,12 @@ type RuntimeConfigInspection = {
     node_types: Array<{ type: string; count: number }>;
     listeners: number;
     connectors: number;
+    graphs_checked: number;
+    graphs_valid: number;
+    graphs_invalid: number;
+    graphs_unavailable: number;
+    graph_errors: number;
+    graph_warnings: number;
   };
   complete?: boolean;
   warnings: string[];
@@ -834,10 +848,10 @@ function DashboardApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
       });
-      if (!response.ok) throw new Error(`Graph validator returned ${response.status}`);
+      if (!response.ok) throw new Error(`Structure validator returned ${response.status}`);
       setGraphValidation((await response.json()) as GraphValidation);
     } catch (error) {
-      setGraphValidationError(error instanceof Error ? error.message : "Graph validation unavailable");
+      setGraphValidationError(error instanceof Error ? error.message : "Structure validation unavailable");
     } finally {
       setGraphValidating(false);
     }
@@ -1312,11 +1326,24 @@ function DashboardApp() {
                                     <div><strong>{report.summary.listeners}</strong><span>Listeners</span></div>
                                     <div><strong>{report.summary.connectors}</strong><span>Connectors</span></div>
                                   </div>
+                                  <div className="runtime-config-graph-summary">
+                                    <strong>Graph checks</strong>
+                                    <span>{report.summary.graphs_valid} valid · {report.summary.graphs_invalid} invalid · {report.summary.graphs_unavailable} unavailable</span>
+                                    <span>{report.summary.graph_errors} errors · {report.summary.graph_warnings} warnings · {report.files.reduce((total, file) => total + file.graph_validation.schema_nodes_checked, 0)} schemas checked</span>
+                                  </div>
                                   {report.files.map((file) => (
                                     <div className="runtime-config-file" key={file.index}>
                                       <div className="runtime-config-file-heading">
                                         <strong>Node config {file.index}</strong>
                                         <span>{file.status.replaceAll("_", " ")} · {file.node_count} nodes · {file.edge_count} links</span>
+                                      </div>
+                                      <div className={`runtime-config-graph-state ${file.graph_validation.valid === true && file.graph_validation.complete ? "valid" : file.graph_validation.valid === false && file.graph_validation.complete ? "invalid" : "unknown"}`}>
+                                        {file.graph_validation.checked
+                                          ? file.graph_validation.complete
+                                            ? file.graph_validation.valid ? "Structure valid" : `Structure errors · ${file.graph_validation.errors} errors`
+                                            : "Graph check partial"
+                                          : "Graph check unavailable"}
+                                        {file.graph_validation.warnings > 0 && ` · ${file.graph_validation.warnings} warnings`}
                                       </div>
                                       {file.nodes.map((node) => (
                                         <div className="runtime-config-node" key={`${file.index}-${node.index}`}>
@@ -1949,7 +1976,7 @@ function DashboardApp() {
                   </div>
                 </div>
                 <aside className="validation-panel">
-                  <div className="validation-title">Graph validation report</div>
+                  <div className="validation-title">Structure validation report</div>
                   {!graphValidation && !graphValidationError && (
                     <div className="validation-empty">
                       <GitBranch size={22} />

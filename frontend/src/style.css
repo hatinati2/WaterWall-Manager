@@ -662,3 +662,32 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .runtime-config-file-heading,
   .runtime-config-node-heading { flex-direction:column; }
 }
+
+
+.runtime-config-graph-summary {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:7px 12px;
+  margin:-3px 0 11px;
+  padding:8px 10px;
+  border:1px solid #2d3e53;
+  border-radius:6px;
+  background:#121d2a;
+}
+.runtime-config-graph-summary strong {
+  color:#c8d8e8;
+  font-size:9px;
+}
+.runtime-config-graph-summary span {
+  color:#8498ae;
+  font-size:8px;
+}
+.runtime-config-graph-state {
+  margin-top:7px;
+  color:#92a2b7;
+  font-size:8px;
+}
+.runtime-config-graph-state.valid { color:#83d9bf; }
+.runtime-config-graph-state.invalid { color:#e4a0a5; }
+.runtime-config-graph-state.unknown { color:#d5bb8b; }
