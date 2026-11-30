@@ -30,6 +30,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 3 — catalog and config engine
 - Exact settings schemas for every public documented node.
+- [x] JSON Schema meta-validation and cross-field tests for the first 10 extracted node schemas.
 - Schema tests against official examples.
 - Stream/datagram/packet/control graph type system.
 - Client/server pair validation and binary-version gates.
