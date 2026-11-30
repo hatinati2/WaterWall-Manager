@@ -19,6 +19,7 @@ from waterwall_manager.node_schema_service import (
     list_node_schemas,
     validate_node_config,
 )
+from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -143,3 +144,12 @@ async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
 
 
 
+
+
+@app.post("/api/validate/pair", tags=["validation"])
+async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate two WaterWall config graphs and explicit cross-endpoint node pairs."""
+    try:
+        return validate_config_pair(body)
+    except PairValidationError as exc:
+        raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc

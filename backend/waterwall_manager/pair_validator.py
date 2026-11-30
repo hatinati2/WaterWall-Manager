@@ -1,0 +1,448 @@
+"""Cross-check the two ends of a WaterWall tunnel without changing either host.
+
+This is a documentation-level validator. It verifies both local graph documents
+and explicitly mapped client/server node pairs; it never writes or deploys files.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from waterwall_manager.graph_validator import (
+    GraphValidationError,
+    validate_config_graph,
+)
+
+CLIENT_SERVER_PAIRS = {
+    "EncryptionClient": "EncryptionServer",
+    "MuxClient": "MuxServer",
+    "HeaderClient": "HeaderServer",
+    "TlsClient": "TlsServer",
+    "HttpClient": "HttpServer",
+    "Socks5Client": "Socks5Server",
+    "VlessClient": "VlessServer",
+    "TrojanClient": "TrojanServer",
+}
+
+ALGORITHM_ALIASES = {
+    "chacha20-poly1305": "chacha20-poly1305",
+    "chacha20poly1305": "chacha20-poly1305",
+    "chacha20": "chacha20-poly1305",
+    "chacha": "chacha20-poly1305",
+    "aes-gcm": "aes-256-gcm",
+    "aes256gcm": "aes-256-gcm",
+    "aes-256-gcm": "aes-256-gcm",
+    "aes256-gcm": "aes-256-gcm",
+    "xchacha20-poly1305": "xchacha20-poly1305",
+}
+
+HEADER_PORT_DATA = {
+    "src_context->port",
+    "line->src_ctx->port",
+}
+HEADER_PROXY_DATA = {
+    "proxy-protocol",
+    "proxy-protocol-v1",
+    "proxy-protocol-v2",
+}
+HEADER_DEST_PORT_OVERRIDE = {
+    "dest_context->port",
+    "line->dest_ctx->port",
+}
+HEADER_PROXY_OVERRIDE = "proxy-protocol->source-fields"
+
+
+class PairValidationError(RuntimeError):
+    """Raised when a pair-validation dependency is unavailable."""
+
+
+def _issue(path: str, message: str) -> dict[str, str]:
+    return {"path": path, "message": message}
+
+
+def _named_nodes(document: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
+    nodes = document.get("nodes")
+    if not isinstance(nodes, list):
+        return {}, {}
+
+    by_name: dict[str, dict[str, Any]] = {}
+    positions: dict[str, int] = {}
+    for index, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            continue
+        name = node.get("name")
+        if isinstance(name, str) and name and name not in by_name:
+            by_name[name] = node
+            positions[name] = index
+    return by_name, positions
+
+
+def _effective_algorithm(settings: dict[str, Any], packet_mode: bool) -> Any:
+    value = settings.get("algorithm", settings.get("method"))
+    if value is None:
+        return "xchacha20-poly1305" if packet_mode else "chacha20-poly1305"
+    if isinstance(value, str):
+        normalized = value.casefold()
+        return ALGORITHM_ALIASES.get(normalized, normalized)
+    return value
+
+
+def _check_encryption_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        return ["node-level schema validation reports missing or invalid settings"]
+
+    checks = [
+        "password",
+        "salt",
+        "kdf-iterations",
+    ]
+    defaults = {
+        "salt": "waterwall-encryption",
+        "kdf-iterations": 12000,
+    }
+    for field in checks:
+        client_value = client_settings.get(field, defaults.get(field))
+        server_value = server_settings.get(field, defaults.get(field))
+        if client_value is not None and server_value is not None and client_value != server_value:
+            add_error(
+                f"{path}.{field}",
+                f"EncryptionClient and EncryptionServer must use the same {field}.",
+            )
+
+    client_packet = client_settings.get("packet-mode", False)
+    server_packet = server_settings.get("packet-mode", False)
+    if client_packet != server_packet:
+        add_error(
+            f"{path}.packet-mode",
+            "EncryptionClient and EncryptionServer must use the same packet-mode value.",
+        )
+
+    client_algorithm = _effective_algorithm(client_settings, client_packet is True)
+    server_algorithm = _effective_algorithm(server_settings, server_packet is True)
+    if client_algorithm != server_algorithm:
+        add_error(
+            f"{path}.algorithm",
+            "The effective encryption algorithms are not compatible.",
+        )
+    elif type(client_algorithm) is int:
+        add_warning(
+            f"{path}.algorithm",
+            "A numeric algorithm enum matched on both sides; confirm its meaning in both installed builds.",
+        )
+
+    if client_packet is True:
+        for side, settings in (
+            ("client", client_settings),
+            ("server", server_settings),
+        ):
+            algorithm = settings.get("algorithm", settings.get("method"))
+            if isinstance(algorithm, str) and algorithm.casefold() != "xchacha20-poly1305":
+                add_error(
+                    f"{path}.{side}.algorithm",
+                    "Packet mode accepts only xchacha20-poly1305.",
+                )
+            if "max-frame-size" in settings:
+                add_error(
+                    f"{path}.{side}.max-frame-size",
+                    "max-frame-size is a stream-mode setting and must be omitted in packet mode.",
+                )
+    else:
+        client_frame = client_settings.get("max-frame-size", 16356)
+        server_frame = server_settings.get("max-frame-size", 16356)
+        if client_frame != server_frame:
+            add_warning(
+                f"{path}.max-frame-size",
+                "The values differ. WaterWall recommends matching max-frame-size; a receiver "
+                "rejects encrypted records larger than its configured limit.",
+            )
+
+    return [
+        "shared password, salt and KDF iterations",
+        "packet-mode and effective AEAD algorithm",
+        "stream frame-size compatibility",
+    ]
+
+
+def _check_header_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        return ["node-level schema validation reports missing or invalid settings"]
+
+    data = client_settings.get("data")
+    override = server_settings.get("override")
+
+    expected_override: str | None = None
+    if isinstance(data, int) and not isinstance(data, bool):
+        expected_override = "waterwall-port-header"
+    elif isinstance(data, str):
+        normalized = data.casefold()
+        if normalized in HEADER_PORT_DATA:
+            expected_override = "waterwall-port-header"
+        elif normalized in HEADER_PROXY_DATA:
+            expected_override = "proxy-protocol"
+
+    if expected_override == "waterwall-port-header":
+        if not isinstance(override, str) or override not in HEADER_DEST_PORT_OVERRIDE:
+            add_error(
+                f"{path}.override",
+                "A WaterWall port header requires HeaderServer override "
+                "dest_context->port (or its documented alias).",
+            )
+    elif expected_override == "proxy-protocol":
+        if override != HEADER_PROXY_OVERRIDE:
+            add_error(
+                f"{path}.override",
+                "A PROXY protocol HeaderClient requires HeaderServer override "
+                "proxy-protocol->source-fields.",
+            )
+    else:
+        add_warning(
+            f"{path}.data",
+            "This HeaderClient data mode has no automatic compatibility rule in this "
+            "validator; verify the receiver's expected wire format manually.",
+        )
+
+    return ["HeaderClient data mode versus HeaderServer override"]
+
+
+def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
+    """Validate client/server config graphs and explicitly declared node pairs.
+
+    Request shape:
+      {
+        "client_config": { ... WaterWall config ... },
+        "server_config": { ... WaterWall config ... },
+        "pairs": [
+          {"client_node": "enc-out", "server_node": "enc-in"}
+        ]
+      }
+    """
+    errors: list[dict[str, str]] = []
+    warnings: list[dict[str, str]] = []
+    pair_checks: list[dict[str, Any]] = []
+
+    def add_error(path: str, message: str) -> None:
+        errors.append(_issue(path, message))
+
+    def add_warning(path: str, message: str) -> None:
+        warnings.append(_issue(path, message))
+
+    for key in sorted(set(request) - {"client_config", "server_config", "pairs"}):
+        add_warning(
+            key,
+            "Unknown pair-request field is ignored; the submitted data is not modified.",
+        )
+
+    client_document = request.get("client_config")
+    server_document = request.get("server_config")
+    if not isinstance(client_document, dict):
+        add_error("client_config", "A client_config WaterWall document is required.")
+        client_graph = None
+        client_nodes: dict[str, dict[str, Any]] = {}
+        client_positions: dict[str, int] = {}
+    else:
+        try:
+            client_graph = validate_config_graph(client_document)
+        except GraphValidationError as exc:
+            raise PairValidationError("Client graph validation is unavailable") from exc
+        client_nodes, client_positions = _named_nodes(client_document)
+        for item in client_graph["errors"]:
+            add_error(f"client_config.{item['path']}", item["message"])
+        for item in client_graph["warnings"]:
+            add_warning(f"client_config.{item['path']}", item["message"])
+
+    if not isinstance(server_document, dict):
+        add_error("server_config", "A server_config WaterWall document is required.")
+        server_graph = None
+        server_nodes: dict[str, dict[str, Any]] = {}
+        server_positions: dict[str, int] = {}
+    else:
+        try:
+            server_graph = validate_config_graph(server_document)
+        except GraphValidationError as exc:
+            raise PairValidationError("Server graph validation is unavailable") from exc
+        server_nodes, server_positions = _named_nodes(server_document)
+        for item in server_graph["errors"]:
+            add_error(f"server_config.{item['path']}", item["message"])
+        for item in server_graph["warnings"]:
+            add_warning(f"server_config.{item['path']}", item["message"])
+
+    declared_pairs = request.get("pairs", [])
+    if not isinstance(declared_pairs, list):
+        add_error("pairs", "pairs must be an array of client_node/server_node objects.")
+        declared_pairs = []
+
+    used_clients: set[str] = set()
+    used_servers: set[str] = set()
+
+    for index, pair in enumerate(declared_pairs):
+        path = f"pairs[{index}]"
+        if not isinstance(pair, dict):
+            add_error(path, "Every pair entry must be an object.")
+            continue
+
+        client_name = pair.get("client_node")
+        server_name = pair.get("server_node")
+        if not isinstance(client_name, str) or not client_name:
+            add_error(f"{path}.client_node", "A non-empty client_node name is required.")
+            continue
+        if not isinstance(server_name, str) or not server_name:
+            add_error(f"{path}.server_node", "A non-empty server_node name is required.")
+            continue
+        if client_name in used_clients:
+            add_error(f"{path}.client_node", "A client node can be mapped only once.")
+            continue
+        if server_name in used_servers:
+            add_error(f"{path}.server_node", "A server node can be mapped only once.")
+            continue
+
+        client_node = client_nodes.get(client_name)
+        server_node = server_nodes.get(server_name)
+        if client_node is None:
+            add_error(
+                f"{path}.client_node",
+                f"Client node '{client_name}' does not exist in client_config.",
+            )
+            continue
+        if server_node is None:
+            add_error(
+                f"{path}.server_node",
+                f"Server node '{server_name}' does not exist in server_config.",
+            )
+            continue
+
+        client_type = client_node.get("type")
+        server_type = server_node.get("type")
+        expected_server_type = (
+            CLIENT_SERVER_PAIRS.get(client_type)
+            if isinstance(client_type, str)
+            else None
+        )
+        if expected_server_type is None:
+            add_error(
+                f"{path}.client_node",
+                f"{client_type!r} is not a supported client-side pair type.",
+            )
+            continue
+        if server_type != expected_server_type:
+            add_error(
+                f"{path}.server_node",
+                f"{client_type} must pair with {expected_server_type}, not {server_type!r}.",
+            )
+            continue
+
+        used_clients.add(client_name)
+        used_servers.add(server_name)
+        client_index = client_positions.get(client_name, -1)
+        server_index = server_positions.get(server_name, -1)
+        pair_path = (
+            f"client_config.nodes[{client_index}]"
+            f"<->{server_name}@server_config.nodes[{server_index}]"
+        )
+
+        checks: list[str]
+        if client_type == "EncryptionClient":
+            checks = _check_encryption_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "HeaderClient":
+            checks = _check_header_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "MuxClient":
+            checks = ["client/server node pairing"]
+            add_warning(
+                pair_path,
+                "Mux settings are not required to be identical. Confirm that the path "
+                "between MuxClient and MuxServer uses a reliable stream transport.",
+            )
+        else:
+            checks = ["client/server node type pairing"]
+            add_warning(
+                pair_path,
+                f"Only the documented {client_type}/{server_type} type pairing is checked; "
+                "protocol-specific cross-side settings are not yet compared.",
+            )
+
+        pair_checks.append(
+            {
+                "client_node": client_name,
+                "server_node": server_name,
+                "client_type": client_type,
+                "server_type": server_type,
+                "checks": checks,
+            }
+        )
+
+    if isinstance(client_document, dict):
+        for name, node in client_nodes.items():
+            node_type = node.get("type")
+            if (
+                isinstance(node_type, str)
+                and node_type in CLIENT_SERVER_PAIRS
+                and name not in used_clients
+            ):
+                index = client_positions[name]
+                add_error(
+                    f"client_config.nodes[{index}]",
+                    f"{node_type} requires an explicit pair mapping in pairs[].",
+                )
+
+    if isinstance(server_document, dict):
+        expected_server_types = set(CLIENT_SERVER_PAIRS.values())
+        for name, node in server_nodes.items():
+            node_type = node.get("type")
+            if (
+                isinstance(node_type, str)
+                and node_type in expected_server_types
+                and name not in used_servers
+            ):
+                index = server_positions[name]
+                add_error(
+                    f"server_config.nodes[{index}]",
+                    f"{node_type} requires an explicit pair mapping in pairs[].",
+                )
+
+    errors.sort(key=lambda item: (item["path"], item["message"]))
+    warnings.sort(key=lambda item: (item["path"], item["message"]))
+    graph_valid = bool(client_graph and client_graph["valid"] and server_graph and server_graph["valid"])
+    valid = graph_valid and not errors
+
+    return {
+        "valid": valid,
+        "pair_count": len(pair_checks),
+        "pair_checks": pair_checks,
+        "client_graph": client_graph,
+        "server_graph": server_graph,
+        "errors": errors,
+        "warnings": warnings,
+        "runtime_validation_required": True,
+        "message": (
+            "Both config graphs and the implemented node-pair checks passed. Validate both "
+            "documents with the exact installed WaterWall builds before deployment."
+            if valid
+            else "The two-endpoint configuration contains graph or pair-validation errors."
+        ),
+    }

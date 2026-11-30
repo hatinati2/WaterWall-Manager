@@ -117,6 +117,54 @@ def test_encryption_schema_enforces_password_utf8_byte_limit() -> None:
     assert any(item["path"] == "settings.password" for item in result["errors"])
 
 
+def test_encryption_packet_mode_accepts_xchacha20_poly1305() -> None:
+    config = {
+        "name": "packet-encryption",
+        "type": "EncryptionClient",
+        "settings": {
+            "packet-mode": True,
+            "algorithm": "xchacha20-poly1305",
+            "password": "packet-secret",
+        },
+        "next": "packet-carrier",
+    }
+    result = validate_node_config("EncryptionClient", config)
+    assert result["valid"] is True
+
+
+def test_encryption_packet_mode_rejects_stream_settings() -> None:
+    config = {
+        "name": "packet-encryption",
+        "type": "EncryptionClient",
+        "settings": {
+            "packet-mode": True,
+            "algorithm": "chacha20-poly1305",
+            "password": "packet-secret",
+            "max-frame-size": 4096,
+        },
+        "next": "packet-carrier",
+    }
+    result = validate_node_config("EncryptionClient", config)
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.algorithm" in paths
+    assert "settings.max-frame-size" in paths
+
+
+def test_encryption_xchacha_is_rejected_outside_packet_mode() -> None:
+    config = {
+        "name": "stream-encryption",
+        "type": "EncryptionClient",
+        "settings": {
+            "algorithm": "xchacha20-poly1305",
+            "password": "stream-secret",
+        },
+        "next": "stream-carrier",
+    }
+    result = validate_node_config("EncryptionClient", config)
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.algorithm" for item in result["errors"])
+
+
 def test_mux_client_requires_setting_for_selected_mode() -> None:
     config = {
         "name": "mux",

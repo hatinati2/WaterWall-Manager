@@ -1,0 +1,131 @@
+# Two-endpoint pair validation
+
+The pair validator checks two separate WaterWall config documents together. It is
+read-only: it does not generate files, write to either server, or restart a service.
+
+## API
+
+```http
+POST /api/validate/pair
+Content-Type: application/json
+```
+
+Request shape:
+
+```json
+{
+  "client_config": {
+    "name": "client-side",
+    "nodes": [
+      {
+        "name": "encrypt-out",
+        "type": "EncryptionClient",
+        "settings": {
+          "algorithm": "chacha20-poly1305",
+          "password": "REPLACE_WITH_THE_SAME_SECRET_ON_BOTH_SIDES"
+        },
+        "next": "relay"
+      },
+      {
+        "name": "relay",
+        "type": "TcpConnector",
+        "settings": {
+          "address": "198.51.100.20",
+          "port": 7591
+        }
+      }
+    ]
+  },
+  "server_config": {
+    "name": "server-side",
+    "nodes": [
+      {
+        "name": "encrypt-in",
+        "type": "EncryptionServer",
+        "settings": {
+          "algorithm": "chacha20-poly1305",
+          "password": "REPLACE_WITH_THE_SAME_SECRET_ON_BOTH_SIDES"
+        },
+        "next": "service"
+      },
+      {
+        "name": "service",
+        "type": "TcpConnector",
+        "settings": {
+          "address": "127.0.0.1",
+          "port": 443
+        }
+      }
+    ]
+  },
+  "pairs": [
+    {
+      "client_node": "encrypt-out",
+      "server_node": "encrypt-in"
+    }
+  ]
+}
+```
+
+The example secret is a placeholder. Do not copy real tunnel credentials into
+tickets, screenshots, or shared examples.
+
+Each pair must be declared explicitly by node name. The validator does not infer a
+pair from array position, node order, or similar-looking names. A client node and a
+server node can each appear in at most one pair. Every recognized pairable node in
+the submitted client/server documents must be mapped.
+
+## Checks currently implemented
+
+The following client/server node pairs are recognized:
+
+| Client-side node | Server-side node | Pair checks |
+|---|---|---|
+| `EncryptionClient` | `EncryptionServer` | Shared password, salt, KDF iterations, packet mode and effective algorithm |
+| `MuxClient` | `MuxServer` | Explicit node-type pairing; does not force Mux tuning values to be identical |
+| `HeaderClient` | `HeaderServer` | WaterWall port-header and PROXY protocol mode compatibility |
+| `TlsClient` | `TlsServer` | Node-type pairing only |
+| `HttpClient` | `HttpServer` | Node-type pairing only |
+| `Socks5Client` | `Socks5Server` | Node-type pairing only |
+| `VlessClient` | `VlessServer` | Node-type pairing only |
+| `TrojanClient` | `TrojanServer` | Node-type pairing only |
+
+For Encryption, supported stream algorithm aliases are canonicalized before
+comparison. Packet mode must agree on both ends. Different `max-frame-size` values
+produce a warning rather than a hard error because the docs describe matching as
+the normal configuration; a receiver rejects records above its configured limit.
+
+For Header nodes, `src_context->port` (and its documented alias), or a numeric
+WaterWall port header, must be consumed by `HeaderServer` in
+`dest_context->port` mode. PROXY protocol v1/v2 must be consumed by
+`proxy-protocol->source-fields`. Other HeaderClient data modes are reported as
+manual-review warnings.
+
+MuxClient and MuxServer use a shared framing protocol, but their tuning settings
+are not required to be identical. The transport between them must be a reliable
+stream path; this endpoint reports that requirement as a warning because it does
+not yet prove the complete transport topology.
+
+For TLS, HTTP, SOCKS5, VLESS and Trojan, this version checks the explicit
+client/server node type pairing only. It does not yet compare all protocol-specific
+cross-side settings, credentials, authentication references, certificates, or
+fallback rules.
+
+## Result and safety boundary
+
+The response includes the graph-validation report for both config files, the
+explicit pair checks, errors, warnings, and `runtime_validation_required: true`.
+Passwords and other setting values are never copied into validation messages.
+
+Passing this endpoint means only that the graph checks and the implemented pair
+checks passed. It does **not** prove that the two installed WaterWall binaries
+support the same node/settings versions, that the real network path is reachable,
+or that a deployed tunnel will pass traffic. Before deployment, both documents
+must be validated against their exact installed WaterWall binaries and tested
+without replacing the currently active tunnel.
+
+Official references:
+- [EncryptionServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionServer)
+- [MuxClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient)
+- [HeaderClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderClient)
+- [HeaderServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderServer)
