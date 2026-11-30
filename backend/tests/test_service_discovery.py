@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from waterwall_manager import main as manager_main
 from waterwall_manager import service_discovery
 from waterwall_manager.main import app
 
@@ -323,7 +324,7 @@ def test_runtime_service_discovery_api_is_read_only(monkeypatch) -> None:
         "read_only": True,
     }
     monkeypatch.setattr(
-        service_discovery,
+        manager_main,
         "discover_waterwall_services",
         lambda: payload,
     )
