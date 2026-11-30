@@ -57,11 +57,12 @@ def test_installer_prompts_for_port_username_and_password(tmp_path):
                 if "Panel admin username" in visible and not sent_username:
                     os.write(master_fd, b"admin_user\n")
                     sent_username = True
-                if "Panel admin password" in visible:
-                    current_count = visible.count("Panel admin password")
-                    while password_prompts < current_count and password_prompts < 2:
-                        os.write(master_fd, PASSWORD.encode() + b"\n")
-                        password_prompts += 1
+                if "Panel admin password" in visible and password_prompts == 0:
+                    os.write(master_fd, PASSWORD.encode() + b"\n")
+                    password_prompts = 1
+                if "Repeat panel admin password" in visible and password_prompts == 1:
+                    os.write(master_fd, PASSWORD.encode() + b"\n")
+                    password_prompts = 2
 
             waited, status = os.waitpid(pid, os.WNOHANG)
             if waited == pid:
