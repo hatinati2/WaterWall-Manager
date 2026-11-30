@@ -120,6 +120,16 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     for key in sorted(set(document) - CONFIG_FIELDS):
         warning(key, "Unknown config-file field is preserved; confirm support in the installed WaterWall build.")
 
+    if not isinstance(document.get("name"), str) or not document["name"].strip():
+        error("name", "The config file must have a non-empty name.")
+    for key in ("config-version", "core-minimum-version"):
+        if key in document and (type(document[key]) is not int or document[key] < 0):
+            error(key, "Must be a non-negative integer.")
+    if "encrypted" in document and type(document["encrypted"]) is not bool:
+        error("encrypted", "Must be a JSON boolean.")
+    if "variables" in document and not isinstance(document["variables"], dict):
+        error("variables", "Must be an object.")
+
     nodes = document.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         return {
@@ -201,7 +211,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         inventory_entry = inventory.get(node_type) if isinstance(node_type, str) else None
         placement = inventory_entry.get("common_placement", "") if inventory_entry else ""
         next_name = node.get("next")
-        if next_name is not None:
+        if "next" in node:
             if not isinstance(next_name, str) or not next_name:
                 error(f"nodes[{index}].next", "next must be a non-empty node name when present.")
             else:
@@ -209,7 +219,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         for field_path, target in _router_targets(node):
             edge_paths[(name, target)].append(field_path)
 
-        if inventory_entry is not None and _is_end(node_type, placement) and next_name is not None:
+        if inventory_entry is not None and _is_end(node_type, placement) and "next" in node:
             warning(
                 f"nodes[{index}].next",
                 f"{node_type} is documented as a terminal node/chain end; verify this next edge is intentional.",
@@ -263,38 +273,46 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         placement = inventory_entry.get("common_placement", "")
         is_end = _is_end(node_type, placement)
         next_name = node.get("next")
-        if not is_end and next_name is None and not _router_targets(node):
+        if not is_end and "next" not in node:
             error(
                 f"nodes[{positions[name]}].next",
                 f"{node_type} is not documented as a chain end and must continue to another node.",
             )
 
-    # DFS finds directed cycles, including cycles introduced by Router branches.
+    # Iterative DFS finds directed cycles, including cycles introduced by Router
+    # branches, without risking Python recursion depth on larger configs.
     color: dict[str, int] = {}
-    stack: list[str] = []
     cycle_keys: set[tuple[str, ...]] = set()
 
-    def visit(name: str) -> None:
-        color[name] = 1
-        stack.append(name)
-        for target in adjacency.get(name, []):
-            if color.get(target, 0) == 0:
-                visit(target)
-            elif color.get(target) == 1:
-                start = stack.index(target)
-                cycle = tuple(stack[start:] + [target])
+    for root in by_name:
+        if color.get(root, 0) != 0:
+            continue
+        path = [root]
+        color[root] = 1
+        frames: list[tuple[str, Any]] = [(root, iter(adjacency.get(root, [])))]
+        while frames:
+            current, targets = frames[-1]
+            target = next(targets, None)
+            if target is None:
+                frames.pop()
+                path.pop()
+                color[current] = 2
+                continue
+            state = color.get(target, 0)
+            if state == 0:
+                color[target] = 1
+                path.append(target)
+                frames.append((target, iter(adjacency.get(target, []))))
+            elif state == 1:
+                cycle_start = path.index(target)
+                cycle = tuple(path[cycle_start:] + [target])
                 if cycle not in cycle_keys:
                     cycle_keys.add(cycle)
                     error(
-                        f"nodes[{positions[name]}]",
+                        f"nodes[{positions[current]}]",
                         "Circular chain detected: " + " -> ".join(cycle),
                     )
-        stack.pop()
-        color[name] = 2
 
-    for name in by_name:
-        if color.get(name, 0) == 0:
-            visit(name)
 
     errors.sort(key=lambda item: (item["path"], item["message"]))
     warnings.sort(key=lambda item: (item["path"], item["message"]))
