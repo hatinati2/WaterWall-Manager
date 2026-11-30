@@ -23,7 +23,7 @@ UNIT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]*\.service$")
 PROPERTY_NAMES = (
     "Id", "Names", "Description", "LoadState", "ActiveState", "SubState",
     "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart",
-    "WorkingDirectory", "User", "Group",
+    "WorkingDirectory", "User", "Group", "ControlGroup",
 )
 ACTIVE_STATE_PRIORITY = {
     "active": 0,
@@ -231,6 +231,7 @@ def _service_summary(
         "user": (properties.get("User") or "")[:128] or None,
         "group": (properties.get("Group") or "")[:128] or None,
         "working_directory": _absolute_path(properties.get("WorkingDirectory")),
+        "control_group": _absolute_path(properties.get("ControlGroup")),
         "binary_path": binary_path,
         "config_path": config_path,
         "config_root": str(Path(config_path).parent) if config_path else None,
