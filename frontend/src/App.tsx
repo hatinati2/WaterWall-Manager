@@ -170,6 +170,62 @@ function createNodeExample(nodeType: string): string {
       settings: { override: "dest_context->port" },
       next: "service",
     },
+    Socks5Client: {
+      name: "socks-client",
+      type: "Socks5Client",
+      settings: {
+        address: "dest_context->address",
+        port: "dest_context->port",
+        user: "CHANGE_ME_USER",
+        pass: "CHANGE_ME_PASSWORD",
+        protocol: "tcp",
+      },
+      next: "carrier",
+    },
+    Socks5Server: {
+      name: "socks-server",
+      type: "Socks5Server",
+      settings: { "auth-client-node-name": "auth-service", connect: true, udp: false },
+      next: "outbound",
+    },
+    VlessClient: {
+      name: "vless-client",
+      type: "VlessClient",
+      settings: {
+        uuid: "8b6a2f6d-2f4d-4c62-9e45-22e0a4b9d1c3",
+        address: "dest_context->address",
+        port: "dest_context->port",
+        protocol: "tcp",
+      },
+      next: "carrier",
+    },
+    VlessServer: {
+      name: "vless-server",
+      type: "VlessServer",
+      settings: {
+        uuids: ["8b6a2f6d-2f4d-4c62-9e45-22e0a4b9d1c3"],
+        connect: true,
+        udp: true,
+      },
+      next: "outbound",
+    },
+    TrojanClient: {
+      name: "trojan-client",
+      type: "TrojanClient",
+      settings: {
+        password: "CHANGE_ME_TROJAN_PASSWORD",
+        "target-address": "dest_context->address",
+        port: "dest_context->port",
+        protocol: "tcp",
+      },
+      next: "tls",
+    },
+    TrojanServer: {
+      name: "trojan-server",
+      type: "TrojanServer",
+      settings: { password: "CHANGE_ME_TROJAN_PASSWORD", connect: true, udp: true },
+      next: "outbound",
+    },
   };
   return JSON.stringify(examples[nodeType] ?? { name: "new-node", type: nodeType, settings: {} }, null, 2);
 }
