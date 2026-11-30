@@ -95,36 +95,3 @@ def test_port_observation_api_rejects_undiscovered_services(monkeypatch) -> None
     )
 
     assert response.status_code == 404
-
-
-def test_port_observation_api_rejects_undiscovered_services(monkeypatch) -> None:
-    monkeypatch.setattr(
-        manager_main,
-        "discover_waterwall_services",
-        lambda: {
-            "services": [
-                {
-                    "unit": "waterwall.service",
-                    "inspection_status": "unavailable",
-                    "config_path": "/etc/shadow",
-                }
-            ]
-        },
-    )
-    monkeypatch.setattr(
-        manager_main,
-        "inspect_service_config",
-        lambda *_: (_ for _ in ()).throw(AssertionError("config must not be read")),
-    )
-    monkeypatch.setattr(
-        manager_main,
-        "observe_listener_ports",
-        lambda *_: (_ for _ in ()).throw(AssertionError("observer must not run")),
-    )
-
-    response = client.get(
-        "/api/runtime/services/ports",
-        params={"unit": "waterwall.service"},
-    )
-
-    assert response.status_code == 404
