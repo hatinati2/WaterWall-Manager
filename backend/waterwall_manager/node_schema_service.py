@@ -31,6 +31,12 @@ SUPPORTED_SCHEMA_TYPES = {
     "MuxServer",
     "HeaderClient",
     "HeaderServer",
+    "Socks5Client",
+    "Socks5Server",
+    "VlessClient",
+    "VlessServer",
+    "TrojanClient",
+    "TrojanServer",
 }
 
 
@@ -176,6 +182,123 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                             add(f"settings.dns-behaviour.servers[{index}]", "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
                         if port_text is not None and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
                             add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint port must be between 1 and 65535.")
+
+    if node_type == "Socks5Client":
+        address_aliases = [key for key in ("address", "target-address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.address", "Configure exactly one of address, target-address, or target.")
+        user_aliases = [key for key in ("user", "username") if key in settings]
+        pass_aliases = [key for key in ("pass", "password") if key in settings]
+        if len(user_aliases) > 1:
+            add("settings.user", "Use only one of user or username.")
+        if len(pass_aliases) > 1:
+            add("settings.pass", "Use only one of pass or password.")
+        if bool(user_aliases) != bool(pass_aliases):
+            add("settings.credentials", "SOCKS username and password must be configured together.")
+        for key in user_aliases + pass_aliases:
+            value = settings.get(key)
+            if isinstance(value, str) and len(value.encode("utf-8")) > 255:
+                add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
+
+    if node_type in {"VlessClient", "TrojanClient"}:
+        address_aliases = [key for key in ("target-address", "address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.target-address", "Configure exactly one target address alias.")
+        if node_type == "VlessClient":
+            uuid_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+            if len(uuid_aliases) != 1:
+                add("settings.uuid", "Configure exactly one of uuid, id, or user-id.")
+        if node_type == "TrojanClient":
+            password_aliases = [key for key in ("password", "pass", "sha224", "password-sha224", "password_sha224") if key in settings]
+            if len(password_aliases) != 1:
+                add("settings.password", "Configure exactly one raw password alias or one SHA224 alias.")
+            if password_aliases:
+                alias = password_aliases[0]
+                value = settings.get(alias)
+                if isinstance(value, str) and alias in {"password", "pass"} and not value.strip():
+                    add(f"settings.{alias}", "Trojan password must not be empty.")
+        if "protocol" in settings and "proto" in settings:
+            add("settings.protocol", "Use only one of protocol or its compatibility alias proto.")
+
+    if node_type in {"Socks5Client", "VlessClient", "TrojanClient"}:
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict) and dns.get("resolve") is True:
+            mode = dns.get("mode", "native")
+            if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                add("settings.dns-behaviour", "Native mode uses core DNS and rejects servers and dns-next.")
+            if mode == "direct":
+                if "servers" not in dns:
+                    add("settings.dns-behaviour.servers", "Direct mode requires one or more DNS server endpoints.")
+                if "dns-next" in dns:
+                    add("settings.dns-behaviour.dns-next", "dns-next is only valid for chain mode.")
+            if mode == "chain" and "servers" not in dns:
+                add("settings.dns-behaviour.servers", "Chain mode requires DNS server endpoints.")
+            servers = dns.get("servers")
+            if isinstance(servers, list):
+                for index, endpoint in enumerate(servers):
+                    path = f"settings.dns-behaviour.servers[{index}]"
+                    if not isinstance(endpoint, str) or not endpoint.strip():
+                        add(path, "DNS endpoint must be a non-empty string.")
+                        continue
+                    host = endpoint
+                    port_text = None
+                    if endpoint.startswith("["):
+                        closing = endpoint.find("]")
+                        if closing < 0:
+                            host = ""
+                        else:
+                            host = endpoint[1:closing]
+                            suffix = endpoint[closing + 1 :]
+                            if suffix:
+                                if not suffix.startswith(":"):
+                                    host = ""
+                                else:
+                                    port_text = suffix[1:]
+                    elif endpoint.count(":") == 1:
+                        host, port_text = endpoint.rsplit(":", 1)
+                    try:
+                        ipaddress.ip_address(host)
+                    except ValueError:
+                        add(path, "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
+                    if port_text is not None and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
+                        add(path, "DNS endpoint port must be between 1 and 65535.")
+
+    if node_type in {"Socks5Server", "VlessServer", "TrojanServer"}:
+        if node_type == "Socks5Server":
+            auth_client = settings.get("auth-client-node-name")
+            no_auth = settings.get("no-auth") is True
+            if bool(auth_client) == no_auth:
+                add("settings.authentication", "Choose authenticated mode with auth-client-node-name or set no-auth=true, but not both.")
+            connect = settings.get("connect", True)
+            udp = settings.get("udp", False)
+        else:
+            auth_key = "auth-client-node-name"
+            auth_local_keys = (
+                ("uuid", "id", "uuids", "users", "clients")
+                if node_type == "VlessServer"
+                else ("password", "pass", "passwords", "users", "clients")
+            )
+            auth_sources = [key for key in auth_local_keys if key in settings]
+            auth_client = settings.get(auth_key)
+            if bool(auth_client) == bool(auth_sources):
+                add("settings.authentication", "Choose exactly one authentication mode: auth-client-node-name or local credentials.")
+            if len(auth_sources) > 1:
+                add("settings.authentication", "Configure only one local authentication source.")
+            connect = settings.get("connect", True)
+            udp = settings.get("udp", True)
+        if connect is False and udp is False:
+            add("settings.connect", "At least one of connect or udp must be enabled.")
+
+    if node_type == "TrojanServer":
+        local_users = settings.get("users", settings.get("clients"))
+        if isinstance(local_users, list):
+            for index, user in enumerate(local_users):
+                if isinstance(user, str) and not user:
+                    add(f"settings.users[{index}]", "Trojan user password must not be empty.")
+                if isinstance(user, dict):
+                    values = [user.get(key) for key in ("password", "pass") if key in user]
+                    if len(values) != 1 or not isinstance(values[0], str) or not values[0]:
+                        add(f"settings.users[{index}]", "Each user object must provide one non-empty password or pass value.")
 
     if node_type in {"EncryptionClient", "EncryptionServer"}:
         password = settings.get("password")
