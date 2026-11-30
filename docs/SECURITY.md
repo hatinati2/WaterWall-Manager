@@ -72,3 +72,10 @@ For an already discovered WaterWall systemd service, the panel can request a poi
 The metrics endpoint reads a fixed allowlist of cgroup accounting files only: `cpu.max`, `cpu.stat`, `memory.max`, `memory.current`, `memory.peak`, `memory.events`, `pids.max`, and `pids.current`. It validates the ControlGroup path, rejects traversal and paths outside `/sys/fs/cgroup`, and opens the final cgroup files without following symlinks. No process enumeration, PID lookup, command-line/environment inspection, subprocess, socket operation or service lifecycle action is performed.
 
 The returned values describe the systemd service cgroup and its descendants. CPU usage and throttling counters are cumulative; a single snapshot is not a CPU utilization percentage. CPU, memory and task limits are the local values configured on that exact cgroup; parent slice limits are not aggregated and are not represented as an effective service-wide quota. Memory/task counters are reported only when their cgroup files can be read; missing controller data produces a partial/unavailable status rather than zero or an inferred unlimited value. Unlimited limits are distinguished from unavailable limits.
+
+
+## Read-only systemd service isolation properties
+
+The WaterWall service discovery view includes an allowlist-only projection of selected `systemctl show` properties: `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem`, `ProtectHome`, kernel protection toggles, `RestrictSUIDSGID`, `LockPersonality`, `MemoryDenyWriteExecute`, `PrivateNetwork`, and `RestrictAddressFamilies`.
+
+The panel reports the values exposed by systemd as enabled, disabled, or unknown. Unknown/missing values are not guessed. It does not expose raw unit files, arbitrary `ExecStart` arguments, environment variables, or capability lists, and it does not execute `systemd-analyze security` or change the unit. This is a property summary only, not a security score, audit certification, or proof that a setting is effective for every runtime path. Whether a setting is appropriate depends on the WaterWall deployment's requirements.
