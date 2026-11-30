@@ -1,7 +1,9 @@
+import os
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from waterwall_manager import auth as admin_auth
 
 from waterwall_manager import __version__
@@ -297,3 +299,29 @@ def runtime_probe() -> dict[str, Any]:
 def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Run both endpoint configs in disposable, networkless Linux sandboxes."""
     return validate_runtime_pair(body)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def frontend_file(full_path: str = ""):
+    """Serve the built single-page frontend below the secret panel URL path."""
+    configured_dir = os.environ.get("WATERWALL_MANAGER_FRONTEND_DIR")
+    frontend_dir = (
+        Path(configured_dir).resolve()
+        if configured_dir
+        else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    )
+    index_file = frontend_dir / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Panel frontend is not installed")
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    requested_file = (frontend_dir / full_path).resolve()
+    try:
+        requested_file.relative_to(frontend_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Not found") from exc
+
+    if full_path and requested_file.is_file():
+        return FileResponse(requested_file)
+    return FileResponse(index_file)
