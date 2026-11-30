@@ -30,6 +30,7 @@ from waterwall_manager.pair_validator import PairValidationError, validate_confi
 from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
+from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
 from waterwall_manager.service_discovery import (
     UNIT_NAME_PATTERN,
     discover_waterwall_services,
@@ -318,6 +319,27 @@ def runtime_host_metrics() -> dict[str, Any]:
 def runtime_services() -> dict[str, Any]:
     """Discover WaterWall systemd units using read-only metadata queries only."""
     return discover_waterwall_services()
+
+
+@app.get("/api/runtime/services/metrics", tags=["runtime"])
+def runtime_service_metrics(unit: str = Query(..., min_length=1, max_length=255)) -> dict[str, Any]:
+    """Return read-only cgroup-v2 resource counters for one discovered WaterWall service."""
+    if not UNIT_NAME_PATTERN.fullmatch(unit):
+        raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
+
+    discovery = discover_waterwall_services()
+    service = next(
+        (
+            item
+            for item in discovery.get("services", [])
+            if item.get("unit") == unit and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="The requested WaterWall service was not discovered.")
+
+    return collect_service_cgroup_metrics(service.get("control_group"))
 
 
 @app.get("/api/runtime/services/config", tags=["runtime"])
