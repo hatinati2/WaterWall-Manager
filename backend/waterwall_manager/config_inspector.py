@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
+
 MAX_JSON_FILE_BYTES = 1024 * 1024
 MAX_TOTAL_JSON_BYTES = 4 * 1024 * 1024
 MAX_CONFIG_FILES = 16
@@ -280,6 +282,36 @@ def _summarize_node(node: Any, index: int) -> dict[str, Any] | None:
     }
 
 
+def _graph_validation_summary(
+    document: dict[str, Any],
+    nodes: list[Any],
+    truncated: bool,
+) -> dict[str, Any]:
+    """Run the graph/schema validator but return counts only, never raw issues."""
+    validation_document = dict(document)
+    validation_document["nodes"] = nodes[:MAX_NODES_PER_FILE]
+    try:
+        validation = validate_config_graph(validation_document)
+    except GraphValidationError:
+        return {
+            "checked": False,
+            "complete": not truncated,
+            "valid": None,
+            "errors": 0,
+            "warnings": 0,
+            "schema_nodes_checked": 0,
+        }
+
+    return {
+        "checked": True,
+        "complete": not truncated,
+        "valid": validation["valid"] if not truncated else None,
+        "errors": len(validation.get("errors", [])),
+        "warnings": len(validation.get("warnings", [])),
+        "schema_nodes_checked": validation.get("schema_nodes_checked", 0),
+    }
+
+
 def _inspect_node_file(
     reference_index: int,
     path: Path,
@@ -298,6 +330,8 @@ def _inspect_node_file(
         raw_nodes = parsed.get("nodes")
         if not isinstance(raw_nodes, list):
             raise _ConfigReadError("missing_nodes_array")
+        truncated = len(raw_nodes) > MAX_NODES_PER_FILE
+        graph_validation = _graph_validation_summary(parsed, raw_nodes, truncated)
         nodes: list[dict[str, Any]] = []
         for index, raw_node in enumerate(raw_nodes[:MAX_NODES_PER_FILE], start=1):
             summary = _summarize_node(raw_node, index)
@@ -313,11 +347,11 @@ def _inspect_node_file(
             # has_next is useful internally for graph statistics but labels never leave the inspector.
             node.pop("has_next", None)
 
-        truncated = len(raw_nodes) > MAX_NODES_PER_FILE
         return (
             {
                 "index": reference_index,
                 "status": "partial" if truncated else "read",
+                "graph_validation": graph_validation,
                 "node_count": len(nodes),
                 "edge_count": edge_count,
                 "node_types": [
@@ -339,6 +373,14 @@ def _inspect_node_file(
                 "node_types": [],
                 "nodes": [],
                 "truncated": False,
+                "graph_validation": {
+                    "checked": False,
+                    "complete": False,
+                    "valid": None,
+                    "errors": 0,
+                    "warnings": 0,
+                    "schema_nodes_checked": 0,
+                },
             },
             len(data),
         )
@@ -366,6 +408,12 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
             "node_types": [],
             "listeners": 0,
             "connectors": 0,
+            "graphs_checked": 0,
+            "graphs_valid": 0,
+            "graphs_invalid": 0,
+            "graphs_unavailable": 0,
+            "graph_errors": 0,
+            "graph_warnings": 0,
         },
         "warnings": [],
     }
@@ -446,6 +494,20 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
 
     listeners = sum(1 for node in all_nodes if node["kind"] == "listener")
     connectors = sum(1 for node in all_nodes if node["kind"] == "connector")
+    graph_results = [item.get("graph_validation", {}) for item in read_files]
+    graphs_checked = sum(1 for graph in graph_results if graph.get("checked"))
+    graphs_valid = sum(
+        1 for graph in graph_results
+        if graph.get("checked") and graph.get("complete") and graph.get("valid") is True
+    )
+    graphs_invalid = sum(
+        1 for graph in graph_results
+        if graph.get("checked") and graph.get("complete") and graph.get("valid") is False
+    )
+    graphs_unavailable = len(graph_results) - graphs_checked
+    graph_errors = sum(graph.get("errors", 0) for graph in graph_results)
+    graph_warnings = sum(graph.get("warnings", 0) for graph in graph_results)
+
     failed_files = len(files) - len(read_files)
     truncated = refs_truncated or any(item["truncated"] for item in files)
     complete = failed_files == 0 and not truncated and len(files) == len(config_refs)
@@ -467,6 +529,12 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
                 ],
                 "listeners": listeners,
                 "connectors": connectors,
+                "graphs_checked": graphs_checked,
+                "graphs_valid": graphs_valid,
+                "graphs_invalid": graphs_invalid,
+                "graphs_unavailable": graphs_unavailable,
+                "graph_errors": graph_errors,
+                "graph_warnings": graph_warnings,
             },
             "complete": complete,
             "warnings": [],
