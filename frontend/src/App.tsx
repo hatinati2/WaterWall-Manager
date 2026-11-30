@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Cpu, Database,
-  GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, TerminalSquare, XCircle,
+  FileSearch, GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, TerminalSquare, XCircle,
   SlidersHorizontal
 } from "lucide-react";
 
@@ -53,6 +53,51 @@ type RuntimeServiceSummary = {
   config_root?: string | null;
   inspection_status: string;
   match_reason?: string;
+};
+
+type RuntimeConfigNode = {
+  index: number;
+  type: string;
+  kind: string;
+  role: string;
+  settings: {
+    addresses?: Array<{ field: string; host: string }>;
+    ports?: Array<{ field: string; port: number }>;
+    protocols?: Record<string, string>;
+    flags?: Record<string, boolean>;
+    numeric?: Record<string, number>;
+  };
+};
+
+type RuntimeConfigFile = {
+  index: number;
+  status: string;
+  node_count: number;
+  edge_count: number;
+  node_types: Array<{ type: string; count: number }>;
+  nodes: RuntimeConfigNode[];
+  truncated: boolean;
+};
+
+type RuntimeConfigInspection = {
+  unit: string | null;
+  status: string;
+  available: boolean;
+  read_only: boolean;
+  secrets_redacted: boolean;
+  core_config: string | null;
+  files: RuntimeConfigFile[];
+  summary: {
+    files_referenced: number;
+    files_read: number;
+    nodes: number;
+    edge_count: number;
+    node_types: Array<{ type: string; count: number }>;
+    listeners: number;
+    connectors: number;
+  };
+  complete?: boolean;
+  warnings: string[];
 };
 
 type RuntimeServiceDiscovery = {
@@ -630,6 +675,9 @@ function DashboardApp() {
   const [runtimeServices, setRuntimeServices] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeServicesError, setRuntimeServicesError] = useState("");
   const [runtimeServicesLoading, setRuntimeServicesLoading] = useState(false);
+  const [runtimeConfigReports, setRuntimeConfigReports] = useState<Record<string, RuntimeConfigInspection>>({});
+  const [runtimeConfigErrors, setRuntimeConfigErrors] = useState<Record<string, string>>({});
+  const [runtimeConfigLoading, setRuntimeConfigLoading] = useState<string | null>(null);
   const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
@@ -981,6 +1029,25 @@ function DashboardApp() {
     }
   }
 
+  async function inspectRuntimeServiceConfig(unit: string) {
+    setRuntimeConfigLoading(unit);
+    setRuntimeConfigErrors((previous) => ({ ...previous, [unit]: "" }));
+    try {
+      const query = new URLSearchParams({ unit });
+      const response = await panelFetch(`/api/runtime/services/config?${query.toString()}`);
+      const payload = (await response.json()) as RuntimeConfigInspection & { detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? `Config inspection returned ${response.status}`);
+      setRuntimeConfigReports((previous) => ({ ...previous, [unit]: payload }));
+    } catch (error) {
+      setRuntimeConfigErrors((previous) => ({
+        ...previous,
+        [unit]: error instanceof Error ? error.message : "Config inspection unavailable",
+      }));
+    } finally {
+      setRuntimeConfigLoading(null);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -1209,6 +1276,81 @@ function DashboardApp() {
                             {service.unit_file_state && <div><span>Enabled state</span><strong>{service.unit_file_state}</strong></div>}
                             {service.match_reason && <div><span>Detected by</span><strong>{service.match_reason.replaceAll("_", " ")}</strong></div>}
                             {service.user && <div><span>Run as user</span><strong>{service.user}</strong></div>}
+                          </div>
+                        )}
+                        {service.unit && service.config_path && (
+                          <button
+                            className="runtime-probe-button runtime-config-inspect-button"
+                            onClick={() => void inspectRuntimeServiceConfig(service.unit!)}
+                            disabled={runtimeConfigLoading === service.unit}
+                          >
+                            <FileSearch size={13} />
+                            {runtimeConfigLoading === service.unit ? "Reading config..." : "Inspect config safely"}
+                          </button>
+                        )}
+                        {service.unit && runtimeConfigErrors[service.unit] && (
+                          <div className="runtime-probe-error">{runtimeConfigErrors[service.unit]}</div>
+                        )}
+                        {service.unit && runtimeConfigReports[service.unit] && (
+                          <div className="runtime-config-report">
+                            {(() => {
+                              const report = runtimeConfigReports[service.unit!];
+                              return (
+                                <>
+                                  <div className="runtime-config-report-heading">
+                                    <div>
+                                      <strong>Redacted config inspection</strong>
+                                      <p>{report.core_config ?? "Core config"} · {report.status.replaceAll("_", " ")}</p>
+                                    </div>
+                                    <span className={`runtime-state-pill ${report.complete ? "ready" : "unknown"}`}>
+                                      {report.complete ? "Complete" : "Partial"}
+                                    </span>
+                                  </div>
+                                  <div className="runtime-config-summary">
+                                    <div><strong>{report.summary.files_read}/{report.summary.files_referenced}</strong><span>JSON files read</span></div>
+                                    <div><strong>{report.summary.nodes}</strong><span>Nodes</span></div>
+                                    <div><strong>{report.summary.listeners}</strong><span>Listeners</span></div>
+                                    <div><strong>{report.summary.connectors}</strong><span>Connectors</span></div>
+                                  </div>
+                                  {report.files.map((file) => (
+                                    <div className="runtime-config-file" key={file.index}>
+                                      <div className="runtime-config-file-heading">
+                                        <strong>Node config {file.index}</strong>
+                                        <span>{file.status.replaceAll("_", " ")} · {file.node_count} nodes · {file.edge_count} links</span>
+                                      </div>
+                                      {file.nodes.map((node) => (
+                                        <div className="runtime-config-node" key={`${file.index}-${node.index}`}>
+                                          <div className="runtime-config-node-heading">
+                                            <strong>#{node.index} · {node.type}</strong>
+                                            <span>{node.kind} · {node.role}</span>
+                                          </div>
+                                          <div className="runtime-config-safe-fields">
+                                            {node.settings.addresses?.map((address, addressIndex) => (
+                                              <div key={`a-${addressIndex}`}><span>{address.field}</span><code>{address.host}</code></div>
+                                            ))}
+                                            {node.settings.ports?.map((port, portIndex) => (
+                                              <div key={`p-${portIndex}`}><span>{port.field}</span><code>{port.port}</code></div>
+                                            ))}
+                                            {Object.entries(node.settings.protocols ?? {}).map(([key, value]) => (
+                                              <div key={key}><span>{key}</span><code>{value}</code></div>
+                                            ))}
+                                            {Object.entries(node.settings.flags ?? {}).map(([key, value]) => (
+                                              <div key={key}><span>{key}</span><code>{value ? "yes" : "no"}</code></div>
+                                            ))}
+                                            {Object.entries(node.settings.numeric ?? {}).map(([key, value]) => (
+                                              <div key={key}><span>{key}</span><code>{value}</code></div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ))}
+                                  {report.warnings.map((warning, warningIndex) => (
+                                    <p className="runtime-config-warning" key={warningIndex}>{warning}</p>
+                                  ))}
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
                       </article>
