@@ -56,3 +56,10 @@ The authenticated dashboard can request a point-in-time host/Manager resource sn
 Reported values include host RAM/load/uptime, the Manager service cgroup's CPU quota and memory usage/limit when exposed, and the Manager process's RSS, thread count and open-file-descriptor count/limit. Cgroup paths are taken from the Manager process's own `/proc/self/cgroup` entry and checked to remain under `/sys/fs/cgroup`. Missing procfs/cgroup controllers produce partial or unavailable fields rather than guessed values.
 
 The cgroup figures are for the Manager service itself, not the WaterWall service. The snapshot is not a time series and does not calculate CPU utilization or throughput. No WaterWall process is inspected or controlled.
+
+
+## Read-only listener port observation
+
+For a systemd-discovered WaterWall service, the panel can compare redacted `TcpListener`/`UdpListener` port settings with the current network namespace's `/proc/net/tcp`, `tcp6`, `udp`, and `udp6` tables. TCP entries are counted only in the kernel LISTEN state; UDP entries are reported when a local UDP socket has a nonzero port. Port lists and bounded port ranges are supported.
+
+The operation does not bind or probe a socket, execute a command, enumerate PIDs, or inspect process file descriptors/command lines. It returns only the configured listener node index/type, sanitized bind host, configured port(s), and whether a matching port number was observed in the socket table. It deliberately does not attribute ownership or compare the exact local bind address. An observed port may belong to WaterWall itself or another process; an unobserved port is not a guarantee of availability. The result is a momentary observation of the Manager's network namespace and can become stale immediately.
