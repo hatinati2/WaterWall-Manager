@@ -60,7 +60,11 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/nodes/{node_type}` — one node reference.
 - `GET /api/catalog/legacy` — historical/unlisted node names, kept separate from the current inventory.
 - `GET /api/catalog/core-settings` — process-wide `core.json` settings reference.
-- `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings. The Core Settings page provides an expert JSON editor and validation report; it does not save or deploy.
+- `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings.
+- `GET /api/catalog/schemas` and `GET /api/catalog/schemas/{node_type}` — list or retrieve extracted, versioned per-node JSON Schemas.
+- `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics. The API never writes config or restarts services.
+
+The first extracted node schemas cover TcpListener, UdpListener, TcpConnector, UdpConnector, EncryptionClient/Server, MuxClient/Server, and HeaderClient/Server. They are documentation-derived and still require validation against the exact installed WaterWall binary.
 
 These endpoints expose public reference metadata only. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
