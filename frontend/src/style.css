@@ -767,3 +767,60 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .runtime-port-report { padding:9px; }
   .runtime-port-entry-details > div { flex:1 1 100%; }
 }
+
+
+/* Read-only configured listener port observation */
+.runtime-port-report {
+  margin-top:12px;
+  padding:12px;
+  border:1px solid #35445a;
+  border-radius:8px;
+  background:rgba(10,17,27,.82);
+}
+.runtime-port-entry {
+  margin-top:9px;
+  padding:9px;
+  border:1px solid #2b3a4f;
+  border-radius:7px;
+  background:#121d2a;
+}
+.runtime-port-entry-details {
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px;
+  margin-top:8px;
+}
+.runtime-port-entry-details > div {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  min-width:110px;
+  max-width:100%;
+  border:1px solid #304258;
+  border-radius:5px;
+  padding:6px 8px;
+}
+.runtime-port-entry-details span {
+  color:#8295ac;
+  font-size:8px;
+}
+.runtime-port-entry-details code {
+  color:#c1dfd5;
+  font-size:9px;
+  overflow-wrap:anywhere;
+}
+.runtime-port-presence {
+  border:1px solid #394b60;
+  border-radius:5px;
+  padding:4px 6px;
+  color:#b5c3d5;
+  font-size:8px;
+}
+.runtime-port-presence.present { border-color:#6a5733; color:#e4c28c; background:#282218; }
+.runtime-port-presence.partial,
+.runtime-port-presence.unavailable { border-color:#5b492d; color:#d5bb8b; background:#211d18; }
+.runtime-port-presence.not_observed { color:#91a4ba; }
+@media (max-width:650px) {
+  .runtime-port-report { padding:9px; }
+  .runtime-port-entry-details > div { flex:1 1 100%; }
+}
