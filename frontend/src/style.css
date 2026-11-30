@@ -113,3 +113,5 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .catalog-toolbar select { flex:1; max-width:none; }
   .catalog-grid { grid-template-columns:1fr; }
 }
+
+.node-description { color:#9aa9bd; font-size:10px; line-height:1.55; min-height:46px; margin:9px 0 0; }
