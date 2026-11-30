@@ -157,6 +157,7 @@ type ServiceCgroupMetrics = {
   };
   memory: {
     available: boolean;
+    limit_available: boolean;
     limit_bytes: number | null;
     current_bytes: number | null;
     peak_bytes: number | null;
@@ -165,6 +166,7 @@ type ServiceCgroupMetrics = {
   };
   processes: {
     available: boolean;
+    limit_available: boolean;
     current: number | null;
     limit: number | null;
     limit_unlimited: boolean | null;
@@ -1593,11 +1595,11 @@ function DashboardApp() {
                                     <div><strong>{report.processes.current ?? "—"}</strong><span>Tasks in cgroup</span></div>
                                   </div>
                                   <div className="runtime-probe-metadata host-metrics-details">
-                                    <div><span>Service RAM</span><code>{formatBytes(report.memory.current_bytes)} / {report.memory.limit_bytes == null ? "unlimited / unavailable" : formatBytes(report.memory.limit_bytes)}</code></div>
+                                    <div><span>Service RAM</span><code>{formatBytes(report.memory.current_bytes)} / {report.memory.limit_available ? report.memory.limit_bytes == null ? "unlimited" : formatBytes(report.memory.limit_bytes) : "limit unavailable"}</code></div>
                                     <div><span>Service RAM peak</span><code>{formatBytes(report.memory.peak_bytes)}</code></div>
                                     <div><span>CPU user / system</span><code>{formatDurationUsec(report.cpu.user_usec)} / {formatDurationUsec(report.cpu.system_usec)}</code></div>
                                     <div><span>CPU throttled</span><code>{report.cpu.nr_throttled ?? "—"} periods · {formatDurationUsec(report.cpu.throttled_usec)}</code></div>
-                                    <div><span>Task limit</span><code>{report.processes.limit_unlimited ? "unlimited" : report.processes.limit ?? "unavailable"}</code></div>
+                                    <div><span>Task limit</span><code>{report.processes.limit_unlimited ? "unlimited" : report.processes.limit_available ? report.processes.limit ?? "—" : "unavailable"}</code></div>
                                     <div><span>Memory OOM kills</span><code>{report.memory.events.oom_kill ?? "—"}</code></div>
                                   </div>
                                   {report.reason && <p className="runtime-config-warning">{report.reason}</p>}
