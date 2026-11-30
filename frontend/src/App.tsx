@@ -148,12 +148,12 @@ type ServiceCgroupMetrics = {
     quota_available: boolean;
     quota_cores: number | null;
     period_us: number | null;
-    usage_usec?: number;
-    user_usec?: number;
-    system_usec?: number;
-    nr_periods?: number;
-    nr_throttled?: number;
-    throttled_usec?: number;
+    usage_usec: number | null;
+    user_usec: number | null;
+    system_usec: number | null;
+    nr_periods: number | null;
+    nr_throttled: number | null;
+    throttled_usec: number | null;
   };
   memory: {
     available: boolean;
