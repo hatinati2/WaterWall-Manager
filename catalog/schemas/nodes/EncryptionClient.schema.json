@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "EncryptionClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Shared secret; must match the opposite-side node."
+        },
+        "packet-mode": {
+          "type": "boolean",
+          "default": false
+        },
+        "algorithm": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "chacha20-poly1305",
+                "chacha20poly1305",
+                "chacha20",
+                "chacha",
+                "aes-gcm",
+                "aes256gcm",
+                "aes-256-gcm",
+                "aes256-gcm"
+              ]
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": "chacha20-poly1305"
+        },
+        "method": {
+          "description": "Compatibility alias used only when algorithm is absent.",
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "chacha20-poly1305",
+                "chacha20poly1305",
+                "chacha20",
+                "chacha",
+                "aes-gcm",
+                "aes256gcm",
+                "aes-256-gcm",
+                "aes256-gcm"
+              ]
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "salt": {
+          "type": "string",
+          "maxLength": 32,
+          "default": "waterwall-encryption",
+          "x-waterwall-byte-limit": 32
+        },
+        "kdf-iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "default": 12000
+        },
+        "max-frame-size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16356,
+          "default": 16356
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "not": {
+        "required": [
+          "algorithm",
+          "method"
+        ]
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "On normal lines with kdf-iterations > 1, password must be at most 32 bytes; JSON Schema maxLength is not equivalent to UTF-8 byte length.",
+        "salt is at most 32 bytes. algorithm and salt/password must match the paired Encryption node.",
+        "AES-GCM requires a crypto backend with AES-GCM support. Numeric algorithm enum values are accepted by the parser but must be runtime-probed.",
+        "packet-mode selects the IPv4 packet profile and defaults algorithm to xchacha20-poly1305; normal lines default to chacha20-poly1305."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "EncryptionClient",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EncryptionClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "EncryptionServer",
+    "notes": [
+      "Must have a previous chain node and is not a chain head or chain end."
+    ]
+  }
+}
