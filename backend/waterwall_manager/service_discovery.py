@@ -352,8 +352,10 @@ def discover_waterwall_services() -> dict[str, Any]:
             _service_summary(unit, all_units[unit], properties, match_reason)
         )
 
+    total_matches = len(services)
+    result_truncated = total_matches > MAX_DISCOVERED_UNITS
     services = services[:MAX_DISCOVERED_UNITS]
-    truncated = scan_truncated or direct_truncated
+    truncated = scan_truncated or direct_truncated or result_truncated
     had_failures = bool(failed_units)
     status = (
         "partial"
@@ -362,9 +364,9 @@ def discover_waterwall_services() -> dict[str, Any]:
         if services
         else "not_found"
     )
-    scan_complete = not scan_truncated
+    scan_complete = not scan_truncated and not had_failures
     message = (
-        f"Discovered {len(services)} matching systemd service unit(s)."
+        f"Discovered {total_matches} matching systemd service unit(s)."
         if services
         else (
             "No match found in the inspected service units; the configured scan limit was reached."
@@ -372,6 +374,8 @@ def discover_waterwall_services() -> dict[str, Any]:
             else "No WaterWall-related systemd service was found."
         )
     )
+    if result_truncated:
+        message += f" Only the first {MAX_DISCOVERED_UNITS} matches are shown."
     if had_failures:
         message += " Some unit metadata queries were unavailable."
 
@@ -383,6 +387,7 @@ def discover_waterwall_services() -> dict[str, Any]:
         "message": message,
         "scan": {
             "candidate_units": len(all_units),
+            "custom_units_available": len(other_units),
             "custom_units_scanned": len(custom_units),
             "max_custom_units": MAX_CUSTOM_SCAN_UNITS,
             "complete": scan_complete,
