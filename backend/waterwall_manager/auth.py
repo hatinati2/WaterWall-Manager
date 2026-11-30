@@ -31,7 +31,7 @@ def hash_password(password: str, *, salt: bytes | None = None) -> str:
         password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P
     )
     return (
-        f"scrypt$\${_SCRYPT_N}$\${_SCRYPT_R}$\${_SCRYPT_P}$"
+        f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}$"
         f"{base64.urlsafe_b64encode(salt).decode('ascii')}$"
         f"{base64.urlsafe_b64encode(digest).decode('ascii')}"
     )
