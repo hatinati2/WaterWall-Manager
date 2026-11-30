@@ -52,6 +52,7 @@ type RuntimeServiceSummary = {
   config_path?: string | null;
   config_root?: string | null;
   inspection_status: string;
+  match_reason?: string;
 };
 
 type RuntimeServiceDiscovery = {
@@ -61,6 +62,12 @@ type RuntimeServiceDiscovery = {
   message?: string;
   reason?: string;
   read_only?: boolean;
+  scan?: {
+    candidate_units: number;
+    custom_units_scanned: number;
+    max_custom_units: number;
+    complete: boolean;
+  };
   limitations?: string[];
 };
 
@@ -1173,6 +1180,12 @@ function DashboardApp() {
                           ? "Read-only inspection completed. No WaterWall service was started, stopped, restarted or reconfigured."
                           : "No service operation was performed."}
                       </p>
+                      {runtimeServices.scan && (
+                        <p>
+                          Scanned {runtimeServices.scan.custom_units_scanned} of {runtimeServices.scan.candidate_units} other service units
+                          {runtimeServices.scan.complete ? "." : " (bounded scan limit reached)."}
+                        </p>
+                      )}
                     </div>
                     {runtimeServices.services.map((service, index) => (
                       <article className="runtime-service-card" key={service.unit ?? `service-${index}`}>
@@ -1193,6 +1206,7 @@ function DashboardApp() {
                             {service.working_directory && <div><span>Working directory</span><code>{service.working_directory}</code></div>}
                             {service.fragment_path && <div><span>Unit file</span><code>{service.fragment_path}</code></div>}
                             {service.unit_file_state && <div><span>Enabled state</span><strong>{service.unit_file_state}</strong></div>}
+                            {service.match_reason && <div><span>Detected by</span><strong>{service.match_reason.replaceAll("_", " ")}</strong></div>}
                             {service.user && <div><span>Run as user</span><strong>{service.user}</strong></div>}
                           </div>
                         )}
