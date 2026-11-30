@@ -202,12 +202,10 @@ def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_bi
     assert response.json()["client"] is None
 
 
-def test_api_rejects_non_object_configs(monkeypatch) -> None:
-    csrf = login_api(monkeypatch)
+def test_api_rejects_non_object_configs() -> None:
     response = client.post(
-        f"{PANEL_PATH}/api/runtime/validate-pair",
+        "/api/runtime/validate-pair",
         json={"client_config": [], "server_config": graph("server", 9443)},
-        headers={"x-csrf-token": csrf},
     )
 
     assert response.status_code == 200
