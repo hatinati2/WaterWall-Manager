@@ -1,6 +1,8 @@
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request\nfrom fastapi.responses import JSONResponse, RedirectResponse\nfrom waterwall_manager import auth as admin_auth
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from waterwall_manager import auth as admin_auth
 
 from waterwall_manager import __version__
 from waterwall_manager.catalog_service import (
