@@ -156,7 +156,7 @@ def test_unobserved_port_is_not_reported_as_free_when_one_family_is_unavailable(
     )
 
     assert result["listeners"][0]["presence"] == "partial"
-    assert result["status"] == "no_listener_ports"
+    assert result["status"] == "partial"
 
 
 def test_unavailable_socket_tables_are_not_misreported_as_unoccupied(tmp_path) -> None:
@@ -198,7 +198,7 @@ def test_non_listener_nodes_are_not_treated_as_bind_sockets(tmp_path) -> None:
 
     assert result["listeners"] == []
     assert result["summary"]["listeners_checked"] == 0
-    assert result["status"] == "partial"
+    assert result["status"] == "no_listener_ports"
 
 
 def test_invalid_socket_table_header_is_unavailable_not_empty(tmp_path) -> None:
