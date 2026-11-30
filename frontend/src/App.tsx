@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowRight, Blocks, Cable, CircleHelp, Cpu, Database,
-  GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck,
+  Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Cpu, Database,
+  GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, XCircle,
   SlidersHorizontal
 } from "lucide-react";
 
@@ -31,6 +31,43 @@ type CatalogResponse = {
   total_pages: number;
 };
 
+type ValidationIssue = {
+  path: string;
+  message: string;
+};
+
+type CoreValidation = {
+  valid: boolean;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  runtime_validation_required: boolean;
+  message: string;
+};
+
+const coreSample = JSON.stringify({
+  configs: ["configs/server.json"],
+  log: {
+    path: "log/",
+    internal: { loglevel: "INFO", file: "internal.log", console: true },
+    core: { loglevel: "INFO", file: "core.log", console: true },
+    network: { loglevel: "INFO", file: "network.log", console: true },
+    dns: { loglevel: "INFO", file: "dns.log", console: true },
+  },
+  misc: {
+    workers: 4,
+    "ram-profile": "server",
+    mtu: 1500,
+    splice: true,
+    "tcp-tune": true,
+    "try-enabling-bbr": true,
+    "libs-path": "libs/",
+  },
+  dns: {
+    "domain-strategy": "prefer-ipv4",
+    flags: ["edns", "stayopen"],
+  },
+}, null, 2);
+
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
@@ -48,6 +85,10 @@ function App() {
   const [catalogTotal, setCatalogTotal] = useState(0);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
+  const [coreDraft, setCoreDraft] = useState(coreSample);
+  const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
+  const [coreValidationError, setCoreValidationError] = useState("");
+  const [coreValidating, setCoreValidating] = useState(false);
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -100,6 +141,36 @@ function App() {
   }, [catalogNodes, family, query]);
 
   const selectedSection = sections.find((section) => section.title === activePage);
+
+  async function validateCoreDraft() {
+    setCoreValidation(null);
+    setCoreValidationError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(coreDraft) as unknown;
+    } catch (error) {
+      setCoreValidationError(error instanceof Error ? error.message : "Invalid JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setCoreValidationError("The core.json root must be a JSON object.");
+      return;
+    }
+    setCoreValidating(true);
+    try {
+      const response = await fetch("/api/validate/core", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      if (!response.ok) throw new Error(`Validator API returned ${response.status}`);
+      setCoreValidation((await response.json()) as CoreValidation);
+    } catch (error) {
+      setCoreValidationError(error instanceof Error ? error.message : "Validation API unavailable");
+    } finally {
+      setCoreValidating(false);
+    }
+  }
 
   return (
     <main className="shell">
@@ -245,7 +316,97 @@ function App() {
             </>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Node Catalog" && (
+          {activePage === "Core Settings" && (
+            <section className="core-editor">
+              <div className="core-editor-heading">
+                <div>
+                  <h2>core.json editor</h2>
+                  <p>Process-wide logs, workers, memory tuning, DNS and config file paths.</p>
+                </div>
+                <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/CORE-SETTINGS.md" target="_blank" rel="noreferrer">
+                  Settings reference <ArrowRight size={13} />
+                </a>
+              </div>
+              <div className="core-editor-grid">
+                <div className="core-editor-panel">
+                  <div className="editor-label"><TerminalSquare size={15} /> core.json <span>STRICT JSON</span></div>
+                  <textarea
+                    className="json-editor"
+                    aria-label="core.json editor"
+                    spellCheck={false}
+                    value={coreDraft}
+                    onChange={(event) => {
+                      setCoreDraft(event.target.value);
+                      setCoreValidation(null);
+                      setCoreValidationError("");
+                    }}
+                  />
+                  <div className="core-editor-actions">
+                    <button className="primary-button" onClick={validateCoreDraft} disabled={coreValidating}>
+                      <CheckCircle2 size={15} /> {coreValidating ? "Validating..." : "Validate core.json"}
+                    </button>
+                    <button className="secondary-button" onClick={() => {
+                      setCoreDraft(coreSample);
+                      setCoreValidation(null);
+                      setCoreValidationError("");
+                    }}>
+                      Reset sample
+                    </button>
+                  </div>
+                </div>
+                <aside className="validation-panel">
+                  <div className="validation-title">Validation report</div>
+                  {!coreValidation && !coreValidationError && (
+                    <div className="validation-empty">
+                      <CircleHelp size={22} />
+                      <p>Run validation to check documented field types, ranges, enums and nested settings.</p>
+                    </div>
+                  )}
+                  {coreValidationError && (
+                    <div className="validation-error">
+                      <XCircle size={17} />
+                      <div><strong>Could not validate</strong><p>{coreValidationError}</p></div>
+                    </div>
+                  )}
+                  {coreValidation && (
+                    <>
+                      <div className={`validation-state ${coreValidation.valid ? "valid" : "invalid"}`}>
+                        {coreValidation.valid ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                        <strong>{coreValidation.valid ? "Documented checks passed" : "Validation errors found"}</strong>
+                      </div>
+                      <p className="validation-message">{coreValidation.message}</p>
+                      {coreValidation.errors.length > 0 && (
+                        <div className="validation-list">
+                          <h3><XCircle size={14} /> Errors ({coreValidation.errors.length})</h3>
+                          {coreValidation.errors.map((item, index) => (
+                            <div className="validation-item error" key={`${item.path}-${index}`}>
+                              <code>{item.path}</code><span>{item.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {coreValidation.warnings.length > 0 && (
+                        <div className="validation-list">
+                          <h3><AlertTriangle size={14} /> Warnings ({coreValidation.warnings.length})</h3>
+                          {coreValidation.warnings.map((item, index) => (
+                            <div className="validation-item warning" key={`${item.path}-${index}`}>
+                              <code>{item.path}</code><span>{item.message}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {coreValidation.runtime_validation_required && (
+                        <div className="runtime-note">This only checks documented constraints. It does not execute WaterWall or confirm support in the installed binary.</div>
+                      )}
+                    </>
+                  )}
+                </aside>
+              </div>
+              <p className="core-editor-footnote">Nothing is saved or applied to the server by this page. Deployment will be enabled only after admin authentication, config ownership checks, backup and rollback are implemented.</p>
+            </section>
+          )}
+
+          {activePage !== "Dashboard" && activePage !== "Node Catalog" && activePage !== "Core Settings" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>
