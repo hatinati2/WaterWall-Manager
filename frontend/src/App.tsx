@@ -61,6 +61,7 @@ type SchemaField = {
   required?: string[];
   items?: { properties?: Record<string, SchemaField>; type?: string; items?: SchemaField };
   "x-waterwall-defaults"?: Record<string, unknown>;
+  "x-waterwall-validation"?: string[];
 };
 
 type NodeSchema = {
@@ -72,6 +73,7 @@ type NodeSchema = {
     schema_status: string;
     runtime_support: string;
     paired_node?: string;
+    notes?: string[];
   };
 };
 
@@ -634,6 +636,26 @@ function App() {
                         <span>Settings required: <b>{selectedNodeSchema.properties.settings?.required?.join(", ") || "none / optional"}</b></span>
                         <span className="runtime-note-inline">Runtime probe still required</span>
                       </div>
+                      {(selectedNodeSchema.properties.settings?.["x-waterwall-validation"]?.length ?? 0) > 0 && (
+                        <div className="schema-validation-notes">
+                          <strong>Conditional and cross-field rules</strong>
+                          <ul>
+                            {selectedNodeSchema.properties.settings["x-waterwall-validation"]?.map((note) => (
+                              <li key={note}>{note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {(selectedNodeSchema["x-waterwall"].notes?.length ?? 0) > 0 && (
+                        <div className="schema-validation-notes">
+                          <strong>Placement and compatibility</strong>
+                          <ul>
+                            {selectedNodeSchema["x-waterwall"].notes?.map((note) => (
+                              <li key={note}>{note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       <div className="node-fields-grid">
                         {Object.entries(selectedNodeSchema.properties.settings?.properties ?? {}).map(([fieldName, field]) => {
                           const required = selectedNodeSchema.properties.settings?.required?.includes(fieldName) ?? false;
