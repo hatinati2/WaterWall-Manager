@@ -160,7 +160,9 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
 
     cpu_text = _read_text(directory / "cpu.max", limit=128)
     cpu_quota, cpu_period = _parse_cpu_max(cpu_text) if cpu_text is not None else (None, None)
-    if cpu_quota is None:
+    if cpu_period is None:
+        effective_cpu_cores = None
+    elif cpu_quota is None:
         effective_cpu_cores = float(host_cpu_count)
     else:
         effective_cpu_cores = min(float(host_cpu_count), cpu_quota)
@@ -170,32 +172,36 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
     memory_limit: int | None = None
     memory_current: int | None = None
 
+    memory_limit_valid = False
     if memory_limit_text is not None:
         raw = memory_limit_text.strip()
-        if raw.isdigit():
+        if raw == "max":
+            memory_limit_valid = True
+        elif raw.isdigit():
             parsed_limit = int(raw)
             if parsed_limit > 0:
                 memory_limit = parsed_limit
+                memory_limit_valid = True
 
+    memory_current_valid = False
     if memory_current_text is not None:
         raw = memory_current_text.strip()
         if raw.isdigit():
             memory_current = int(raw)
+            memory_current_valid = True
 
+    memory_metrics_available = memory_limit_valid and memory_current_valid
     memory_usage_percent = None
     if memory_limit is not None and memory_current is not None:
         memory_usage_percent = min(100.0, memory_current * 100.0 / memory_limit)
 
-    memory_metrics_available = (
-        memory_limit_text is not None and memory_current_text is not None
-    )
-    cgroup_files_available = cpu_text is not None or memory_limit_text is not None or memory_current_text is not None
+    cgroup_files_available = cpu_period is not None or memory_metrics_available
     return {
         "available": cgroup_files_available,
         "version": "v2",
-        "cpu_quota_available": cpu_text is not None,
+        "cpu_quota_available": cpu_period is not None,
         "cpu_quota_cores": round(cpu_quota, 3) if cpu_quota is not None else None,
-        "effective_cpu_cores": round(effective_cpu_cores, 3),
+        "effective_cpu_cores": round(effective_cpu_cores, 3) if effective_cpu_cores is not None else None,
         "cpu_period_us": cpu_period,
         "memory_metrics_available": memory_metrics_available,
         "memory_limit_bytes": memory_limit,
