@@ -287,6 +287,102 @@
               }
             }
           ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "uuid",
+                  "id"
+                ]
+              },
+              {
+                "required": [
+                  "uuid",
+                  "uuids"
+                ]
+              },
+              {
+                "required": [
+                  "uuid",
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "uuid",
+                  "clients"
+                ]
+              },
+              {
+                "required": [
+                  "uuid",
+                  "auth-client-node-name"
+                ]
+              },
+              {
+                "required": [
+                  "id",
+                  "uuids"
+                ]
+              },
+              {
+                "required": [
+                  "id",
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "id",
+                  "clients"
+                ]
+              },
+              {
+                "required": [
+                  "id",
+                  "auth-client-node-name"
+                ]
+              },
+              {
+                "required": [
+                  "uuids",
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "uuids",
+                  "clients"
+                ]
+              },
+              {
+                "required": [
+                  "uuids",
+                  "auth-client-node-name"
+                ]
+              },
+              {
+                "required": [
+                  "users",
+                  "clients"
+                ]
+              },
+              {
+                "required": [
+                  "users",
+                  "auth-client-node-name"
+                ]
+              },
+              {
+                "required": [
+                  "clients",
+                  "auth-client-node-name"
+                ]
+              }
+            ]
+          }
         }
       ],
       "x-waterwall-validation": [
