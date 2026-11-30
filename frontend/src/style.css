@@ -202,3 +202,14 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .schema-validation-notes strong { display:block; color:#e4c28c; font-size:10px; margin-bottom:7px; }
 .schema-validation-notes ul { margin:0; padding-left:17px; color:#c2b397; font-size:9px; line-height:1.65; }
 .schema-validation-notes li+li { margin-top:4px; }
+
+
+/* Full-config Tunnel Builder graph workbench */
+.graph-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+.graph-summary > div { display:flex; flex-direction:column; gap:4px; background:#141e2c; border:1px solid #273449; border-radius:8px; padding:11px 13px; }
+.graph-summary strong { color:#75d3ba; font-size:19px; font-weight:700; overflow-wrap:anywhere; }
+.graph-summary span { color:#8191a8; font-size:9px; }
+.graph-head-list { display:flex; flex-direction:column; gap:5px; padding:10px; margin-top:12px; border:1px solid #2c3c51; border-radius:7px; background:#141e2c; }
+.graph-head-list span { color:#8191a8; font-size:9px; text-transform:uppercase; letter-spacing:.6px; }
+.graph-head-list b { color:#d5e0ed; font-size:10px; font-weight:600; overflow-wrap:anywhere; }
+@media (max-width:700px) { .graph-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
