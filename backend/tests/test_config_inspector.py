@@ -55,7 +55,7 @@ def test_inspector_reads_core_and_node_files_and_returns_only_safe_fields(tmp_pa
                         "secret": "also-private",
                         "uuid": "private-uuid",
                     },
-                    "next": "connector-label",
+                    "next": "connector-secret-label",
                 },
                 {
                     "name": "connector-secret-label",
@@ -106,7 +106,7 @@ def test_inspector_reads_core_and_node_files_and_returns_only_safe_fields(tmp_pa
         "this-node-name-is-not-returned",
         "listener-secret-label",
         "connector-secret-label",
-        "connector-label",
+        "connector-secret-label",
     ):
         assert secret not in serialized
 
