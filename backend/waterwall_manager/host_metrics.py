@@ -214,7 +214,7 @@ def _process_limits() -> dict[str, Any]:
     if resource is None:
         return {"open_file_limit": None, "open_file_limit_unlimited": None}
     try:
-        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     except (AttributeError, OSError, ValueError):
         return {"open_file_limit": None, "open_file_limit_unlimited": None}
 
