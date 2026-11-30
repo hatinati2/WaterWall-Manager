@@ -150,3 +150,36 @@ def test_process_limits_are_unavailable_without_resource_module(monkeypatch) -> 
         "open_file_limit": None,
         "open_file_limit_unlimited": None,
     }
+
+
+def test_missing_cgroup_controller_files_produce_partial_snapshot(tmp_path, monkeypatch) -> None:
+    proc, cgroup, service_group = fake_proc_tree(tmp_path)
+    for name in ("cpu.max", "memory.max", "memory.current"):
+        (service_group / name).unlink()
+    monkeypatch.setattr(host_metrics.os, "cpu_count", lambda: 4)
+
+    result = host_metrics.collect_host_metrics(proc, cgroup)
+
+    assert result["status"] == "partial"
+    assert result["available"] is True
+    assert result["cgroup"]["available"] is False
+    assert result["manager_process"]["available"] is True
+
+
+def test_non_finite_load_and_uptime_values_are_rejected() -> None:
+    assert host_metrics._parse_loadavg("nan 0.2 0.3") is None
+    assert host_metrics._parse_loadavg("0.1 inf 0.3") is None
+    assert host_metrics._parse_uptime("nan 0") is None
+    assert host_metrics._parse_uptime("inf 0") is None
+
+
+def test_cgroup_cpu_controller_can_be_reported_unlimited(tmp_path, monkeypatch) -> None:
+    proc, cgroup, service_group = fake_proc_tree(tmp_path)
+    write(service_group / "cpu.max", "max 100000\n")
+    monkeypatch.setattr(host_metrics.os, "cpu_count", lambda: 6)
+
+    result = host_metrics.collect_host_metrics(proc, cgroup)
+
+    assert result["cgroup"]["cpu_quota_available"] is True
+    assert result["cgroup"]["cpu_quota_cores"] is None
+    assert result["cgroup"]["effective_cpu_cores"] == 6.0
