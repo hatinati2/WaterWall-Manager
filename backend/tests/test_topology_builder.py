@@ -137,3 +137,13 @@ def test_topology_build_http_endpoint() -> None:
     assert payload["template"] == "tcp-encrypted"
     assert payload["artifacts"]["client"]["file_name"] == "waterwall-client-source-west.json"
     assert payload["artifacts"]["server"]["file_name"] == "waterwall-server-service-hub.json"
+
+
+def test_password_byte_limit_is_not_applied_when_kdf_iterations_is_one() -> None:
+    request = blueprint()
+    request["encryption"]["password"] = "x" * 40
+    request["encryption"]["kdf_iterations"] = 1
+
+    result = build_topology(request)
+
+    assert result["built"] is True
