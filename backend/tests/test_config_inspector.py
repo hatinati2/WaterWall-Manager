@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from waterwall_manager.config_inspector import (
@@ -202,6 +201,7 @@ def test_safe_host_strips_credentials_and_rejects_non_host_values() -> None:
     assert _safe_host("https://user:password@example.org:443/path") == "example.org"
     assert _safe_host("user:password@example.org:443") == "example.org"
     assert _safe_host("2001:db8::1") == "2001:db8::1"
+    assert _safe_host("[2001:db8::1]:443") == "2001:db8::1"
     assert _safe_host("not a host with spaces") is None
     assert _safe_host("secret=value") is None
 
