@@ -46,7 +46,7 @@ def test_probe_finds_a_conventional_candidate_without_path_search(tmp_path) -> N
 
 
 def test_probe_does_not_fall_back_when_explicit_binary_path_is_invalid(tmp_path) -> None:
-    fallback = write_fake_binary(tmp_path / "fallback")
+    fallback = write_fake_binary(tmp_path)
     result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": "relative/Waterwall"},
         candidates=(fallback,),
