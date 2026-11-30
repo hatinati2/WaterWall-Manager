@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 16 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 20 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -77,3 +77,15 @@ These are separate per-node documentation versions. The schema files preserve un
 | TrojanServer | 158 |
 
 This batch adds protocol command selection, final destination aliases, proxy-side DNS policy, paired SOCKS credentials, SOCKS server no-auth or AuthenticationClient mode, UUID/password local-user modes, database authentication references, fallback controls and TCP/UDP enablement constraints. Pair references and AuthenticationClient existence still need graph-wide configuration validation; these per-node schemas cannot establish those cross-node references alone.
+
+
+## Third extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| HttpClient | 155 |
+| HttpServer | 155 |
+| TlsClient | 161 |
+| TlsServer | 157 |
+
+This batch captures HTTP/1.1 and HTTP/2 modes, h2c upgrade, WebSocket, request metadata, split upload/download pairing, TLS certificate paths and verification, version bounds, ALPN, session cache, SNI fallback, ECH options, StreamFragmenter integration and experimental TLS 1.3 record shaping. Nested and version-dependent behavior is supplemented by semantic validation. The installed binary still must be probed before deployment.
