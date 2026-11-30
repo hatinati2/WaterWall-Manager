@@ -2,15 +2,15 @@ import json
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 
 from waterwall_manager.main import app
 from waterwall_manager.node_schema_service import (
+    NodeSchemaError,
     get_node_schema,
     list_node_schemas,
     validate_node_config,
-    NodeSchemaError,
 )
 
 client = TestClient(app)
