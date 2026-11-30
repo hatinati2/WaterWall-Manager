@@ -11,6 +11,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add global core.json settings reference and machine-readable inventory.
 - [x] Add read-only backend APIs for node/core catalogs, summary, family filtering and node lookup.
 - [x] Connect the frontend Node Catalog page to the backend API instead of a static JSON import.
+- [x] Add non-mutating `core.json` validation for documented fields, ranges, enums and nested settings.
+- [x] Add an expert `core.json` editor and validation report to the Core Settings page.
 
 ## Phase 1 — installation and admin security
 - Ubuntu installer with dependency checks and non-destructive preflight.
