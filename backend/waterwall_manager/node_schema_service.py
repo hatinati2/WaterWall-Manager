@@ -289,16 +289,56 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         if connect is False and udp is False:
             add("settings.connect", "At least one of connect or udp must be enabled.")
 
+    if node_type == "VlessServer":
+        local_ids: list[str] = []
+        for key in ("uuid", "id"):
+            value = settings.get(key)
+            if isinstance(value, str):
+                local_ids.append(value.replace("-", "").casefold())
+        for key in ("uuids", "users", "clients"):
+            entries = settings.get(key)
+            if not isinstance(entries, list):
+                continue
+            for index, item in enumerate(entries):
+                value = item if isinstance(item, str) else next(
+                    (item.get(candidate) for candidate in ("uuid", "id", "user-id") if isinstance(item, dict) and candidate in item),
+                    None,
+                )
+                if not isinstance(value, str):
+                    add(f"settings.{key}[{index}]", "Each local VLESS user must provide one UUID, id, or user-id.")
+                    continue
+                canonical = value.replace("-", "").casefold()
+                if canonical in local_ids:
+                    add(f"settings.{key}[{index}]", "Duplicate VLESS UUID in local authentication entries.")
+                local_ids.append(canonical)
+
     if node_type == "TrojanServer":
+        local_passwords: list[str] = []
+        for key in ("password", "pass"):
+            value = settings.get(key)
+            if isinstance(value, str):
+                local_passwords.append(value)
+        entries = settings.get("passwords")
+        if isinstance(entries, list):
+            local_passwords.extend(value for value in entries if isinstance(value, str))
         local_users = settings.get("users", settings.get("clients"))
         if isinstance(local_users, list):
             for index, user in enumerate(local_users):
-                if isinstance(user, str) and not user:
-                    add(f"settings.users[{index}]", "Trojan user password must not be empty.")
-                if isinstance(user, dict):
+                if isinstance(user, str):
+                    if not user:
+                        add(f"settings.users[{index}]", "Trojan user password must not be empty.")
+                    else:
+                        local_passwords.append(user)
+                elif isinstance(user, dict):
                     values = [user.get(key) for key in ("password", "pass") if key in user]
                     if len(values) != 1 or not isinstance(values[0], str) or not values[0]:
                         add(f"settings.users[{index}]", "Each user object must provide one non-empty password or pass value.")
+                    else:
+                        local_passwords.append(values[0])
+        if len(local_passwords) != len(set(local_passwords)):
+            add("settings.passwords", "Duplicate local Trojan passwords are not allowed.")
+        if "sweep-interval-ms" in settings and not settings.get("auth-client-node-name"):
+            add("settings.sweep-interval-ms", "This setting is only forwarded to UserController in database authentication mode.")
 
     if node_type in {"EncryptionClient", "EncryptionServer"}:
         password = settings.get("password")
