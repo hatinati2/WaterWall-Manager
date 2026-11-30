@@ -1,31 +1,45 @@
 # WaterWall node catalog
 
-Source: https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/all-nodes
-Core: https://github.com/radkesvat/WaterWall
-Machine-readable inventory: catalog/waterwall-nodes.json
+## Source of truth
 
-The official inventory page describes public configurable nodes and notes that custom builds can disable individual node types. Therefore, a catalog entry is not proof that a particular server binary supports it.
+The catalog is synchronized from the current source documentation repository, not only from the published documentation website:
 
-## Node families
+- Repository: https://github.com/radkesvat/WaterWall-Docs
+- Inventory file: docs/02-noderefs/all-nodes.mdx
+- Inventory documentation version: 157
+- Machine-readable snapshot: catalog/waterwall-nodes.json
+- Core source: https://github.com/radkesvat/WaterWall
+
+The current source inventory contains **95 public configurable nodes**. The generated website may lag behind the source repository. Each individual node reference has its own documentation version; the inventory version must not be used as a substitute for the setting-page version.
+
+## Coverage families
 
 | Family | Coverage |
 |---|---|
 | Control/authentication | APIServer, AuthenticationClient/Server, UserController |
-| Stream I/O | TCP, TCP+UDP and UDP listeners/connectors, UdpStatelessSocket |
+| Stream I/O | TCP, TCP+UDP and UDP listeners/connectors |
 | Proxy protocols | SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, BGP4 |
-| Transports/framing | TLS, Reality, HTTP/HTTP2/h2c, WebSocket, QUIC, KCP, UDP-over-TCP |
+| Transports/framing | TLS, Reality, HTTP/HTTP2/h2c, WebSocket, QUIC, KCP, UDP-over-TCP, ENet, GNS, RTMP |
 | Encryption/obfuscation | AEAD Encryption, Obfuscator, FakeTcpHeader |
-| Multiplexing/resilience | Mux, KeepAlive, Reverse, HalfDuplex, ConnectionFisher |
-| Routing/policy | Router, SniffRouter, Bridge, SoftIpLimiter, SpeedLimit |
-| Packet/L3 | TUN, WireGuardDevice, RawSocket, packet/connection/stream bridges, IP manipulation |
-| Diagnostics | Logger, Tester, SpeedTest, Ping, PacketCounter/Generator, Disturber |
+| Multiplexing/resilience | Mux, ConnectionStripe, KeepAlive, Reverse, HalfDuplex, ConnectionFisher |
+| Routing/policy | Router, SniffRouter, Bridge, SoftIpLimiter, SpeedLimit, SynReply |
+| Packet/L3 | TUN, WireGuard client/server, raw IP, packet/connection/stream bridges, IP manipulation, Ping/Ping6 and input hints |
+| Diagnostics | Logger, Tester, SpeedTest, PacketCounter/Generator, Disturber |
 | Utilities | BlackHole, DomainResolver, StreamFragmenter, JunkDatagramSender |
 
-## Schema policy
+## Legacy or unlisted references
+
+The previous published node inventory contained UdpStatelessSocket and WireGuardDevice. They are retained separately in the machine-readable catalog as legacy/unlisted references because they do not appear in the current source All Nodes inventory. The current source documents WireGuardClient/WireGuardServer instead. The product must not automatically insert unlisted types into new graphs, but imported JSON must be preserved losslessly and validated against the target runtime.
+
+Template is a developer scaffold, not an ordinary end-user node.
+
+## Schema completeness policy
+
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. It is not yet a complete executable settings schema.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
-Until the schema is verified:
+Until a node's schema is verified:
 - show it as catalogued but not visually configurable;
 - permit it only in Expert JSON mode;
 - preserve original JSON without lossy rewriting;
