@@ -169,8 +169,10 @@
       "common_placement": "Paired with `EncryptionServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EncryptionClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/EncryptionClient.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "EncryptionServer",
@@ -180,8 +182,10 @@
       "common_placement": "Paired with `EncryptionClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EncryptionServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/EncryptionServer.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "EnetClient",
@@ -279,8 +283,10 @@
       "common_placement": "Paired with `HeaderServer` for WaterWall headers, HeaderServer PROXY source mode, or before a PROXY-aware backend.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HeaderClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/HeaderClient.schema.json",
+      "schema_documentation_version": 155
     },
     {
       "type": "HeaderServer",
@@ -290,8 +296,10 @@
       "common_placement": "Paired with `HeaderClient` or placed behind a trusted PROXY sender.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HeaderServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/HeaderServer.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "HintConnectionIN",
@@ -455,8 +463,10 @@
       "common_placement": "Paired with `MuxServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/MuxClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/MuxClient.schema.json",
+      "schema_documentation_version": 163
     },
     {
       "type": "MuxServer",
@@ -466,8 +476,10 @@
       "common_placement": "Paired with `MuxClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/MuxServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/MuxServer.schema.json",
+      "schema_documentation_version": 163
     },
     {
       "type": "ObfuscatorClient",
@@ -818,8 +830,10 @@
       "common_placement": "Chain end.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpConnector",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpConnector.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TcpConnector.schema.json",
+      "schema_documentation_version": 156
     },
     {
       "type": "TcpListener",
@@ -829,8 +843,10 @@
       "common_placement": "Chain head.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpListener.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TcpListener.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "TcpUdpConnector",
@@ -939,8 +955,10 @@
       "common_placement": "Chain end.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpConnector",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpConnector.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/UdpConnector.schema.json",
+      "schema_documentation_version": 164
     },
     {
       "type": "UdpListener",
@@ -950,8 +968,10 @@
       "common_placement": "Chain head.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpListener.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/UdpListener.schema.json",
+      "schema_documentation_version": 158
     },
     {
       "type": "UdpOverTcpClient",
