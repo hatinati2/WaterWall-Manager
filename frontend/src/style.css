@@ -836,3 +836,69 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .service-cgroup-report .runtime-config-summary strong {
   overflow-wrap:anywhere;
 }
+
+
+/* Read-only systemd service isolation metadata */
+.runtime-hardening-report {
+  margin-top:11px;
+  padding:10px;
+  border:1px solid #29394e;
+  border-radius:7px;
+  background:rgba(13,21,32,.72);
+}
+.runtime-hardening-heading {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.runtime-hardening-heading strong {
+  color:#d5e0ed;
+  font-size:9px;
+}
+.runtime-hardening-heading span {
+  color:#8395aa;
+  font-size:8px;
+}
+.runtime-hardening-grid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:7px;
+  margin-top:9px;
+}
+.runtime-hardening-grid > div {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  min-width:0;
+  border:1px solid #26374b;
+  border-radius:5px;
+  background:#131e2c;
+  padding:6px 7px;
+}
+.runtime-hardening-grid span {
+  color:#8798ad;
+  font-size:8px;
+  text-transform:capitalize;
+}
+.runtime-hardening-grid code {
+  color:#afbed1;
+  font-size:9px;
+  overflow-wrap:anywhere;
+}
+.runtime-hardening-grid code.enabled { color:#86d9bf; }
+.runtime-hardening-grid code.disabled { color:#e4b18b; }
+.runtime-hardening-grid code.unknown { color:#8d9db1; }
+.runtime-hardening-report p {
+  margin:8px 0 0;
+  color:#8798ad;
+  font-size:8px;
+  line-height:1.55;
+}
+@media (max-width:750px) {
+  .runtime-hardening-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:500px) {
+  .runtime-hardening-grid { grid-template-columns:1fr; }
+}

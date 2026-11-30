@@ -52,6 +52,16 @@ type RuntimeServiceSummary = {
   config_path?: string | null;
   config_root?: string | null;
   control_group?: string | null;
+  hardening?: {
+    available: boolean;
+    checks: Record<string, boolean | null>;
+    checked_count: number;
+    enabled_count: number;
+    disabled_count: number;
+    protect_system: string | null;
+    protect_home: string | null;
+    restrict_address_families: string[] | null;
+  };
   inspection_status: string;
   match_reason?: string;
 };
@@ -1548,6 +1558,28 @@ function DashboardApp() {
                             {service.active_state ?? service.inspection_status}
                           </span>
                         </div>
+                        {service.inspection_status === "read" && service.hardening && (
+                          <section className="runtime-hardening-report">
+                            <div className="runtime-hardening-heading">
+                              <strong>Systemd isolation properties</strong>
+                              <span>{service.hardening.checked_count} known · {service.hardening.enabled_count} enabled · {service.hardening.disabled_count} disabled</span>
+                            </div>
+                            <div className="runtime-hardening-grid">
+                              {Object.entries(service.hardening.checks).map(([key, value]) => (
+                                <div key={key}>
+                                  <span>{key.replaceAll("_", " ")}</span>
+                                  <code className={value === true ? "enabled" : value === false ? "disabled" : "unknown"}>
+                                    {value === true ? "enabled" : value === false ? "disabled" : "unknown"}
+                                  </code>
+                                </div>
+                              ))}
+                              <div><span>Protect system</span><code>{service.hardening.protect_system ?? "unknown"}</code></div>
+                              <div><span>Protect home</span><code>{service.hardening.protect_home ?? "unknown"}</code></div>
+                              <div><span>Allowed address families</span><code>{service.hardening.restrict_address_families?.join(", ") ?? "unknown"}</code></div>
+                            </div>
+                            <p>These are reported systemd settings only, not a security score or proof of effective isolation.</p>
+                          </section>
+                        )}
                         {service.inspection_status === "read" && (
                           <div className="runtime-probe-metadata">
                             {service.binary_path && <div><span>Executable</span><code>{service.binary_path}</code></div>}

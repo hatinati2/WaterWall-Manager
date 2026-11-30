@@ -24,6 +24,10 @@ PROPERTY_NAMES = (
     "Id", "Names", "Description", "LoadState", "ActiveState", "SubState",
     "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart",
     "WorkingDirectory", "User", "Group", "ControlGroup",
+    "NoNewPrivileges", "PrivateTmp", "PrivateDevices", "ProtectSystem",
+    "ProtectHome", "ProtectKernelTunables", "ProtectKernelModules",
+    "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality",
+    "MemoryDenyWriteExecute", "PrivateNetwork", "RestrictAddressFamilies",
 )
 ACTIVE_STATE_PRIORITY = {
     "active": 0,
@@ -199,6 +203,79 @@ def _waterwall_match_reason(
     return None
 
 
+def _systemd_boolean(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    normalised = value.strip().casefold()
+    if normalised in {"yes", "true", "1"}:
+        return True
+    if normalised in {"no", "false", "0"}:
+        return False
+    return None
+
+
+def _systemd_hardening_summary(properties: Mapping[str, str]) -> dict[str, Any]:
+    """Project a small, explicit allowlist of systemd isolation properties."""
+    boolean_properties = {
+        "no_new_privileges": "NoNewPrivileges",
+        "private_tmp": "PrivateTmp",
+        "private_devices": "PrivateDevices",
+        "protect_kernel_tunables": "ProtectKernelTunables",
+        "protect_kernel_modules": "ProtectKernelModules",
+        "protect_control_groups": "ProtectControlGroups",
+        "restrict_suid_sgid": "RestrictSUIDSGID",
+        "lock_personality": "LockPersonality",
+        "memory_deny_write_execute": "MemoryDenyWriteExecute",
+        "private_network": "PrivateNetwork",
+    }
+    checks = {
+        name: _systemd_boolean(properties.get(property_name))
+        for name, property_name in boolean_properties.items()
+    }
+    checked_count = sum(value is not None for value in checks.values())
+    enabled_count = sum(value is True for value in checks.values())
+    disabled_count = sum(value is False for value in checks.values())
+
+    protect_system_value = properties.get("ProtectSystem", "").strip().casefold()
+    protect_home_value = properties.get("ProtectHome", "").strip().casefold()
+    protect_system = (
+        protect_system_value
+        if protect_system_value in {"no", "yes", "full", "strict"}
+        else None
+    )
+    protect_home = (
+        protect_home_value
+        if protect_home_value in {"no", "yes", "read-only", "tmpfs"}
+        else None
+    )
+
+    raw_families = properties.get("RestrictAddressFamilies")
+    if raw_families is None:
+        address_families = None
+    elif raw_families.strip() in {"", "~"}:
+        address_families = []
+    else:
+        family_tokens = raw_families.split()
+        address_families = (
+            sorted(set(family_tokens))
+            if family_tokens
+            and all(re.fullmatch(r"AF_[A-Z0-9_]{1,32}", item) for item in family_tokens)
+            else None
+        )
+
+    available = checked_count > 0 or protect_system is not None or protect_home is not None or address_families is not None
+    return {
+        "available": available,
+        "checks": checks,
+        "checked_count": checked_count,
+        "enabled_count": enabled_count,
+        "disabled_count": disabled_count,
+        "protect_system": protect_system,
+        "protect_home": protect_home,
+        "restrict_address_families": address_families,
+    }
+
+
 def _service_summary(
     unit: str,
     discovered: Mapping[str, str],
@@ -230,6 +307,7 @@ def _service_summary(
         "drop_in_paths": drop_in_paths,
         "user": (properties.get("User") or "")[:128] or None,
         "group": (properties.get("Group") or "")[:128] or None,
+        "hardening": _systemd_hardening_summary(properties),
         "working_directory": _absolute_path(properties.get("WorkingDirectory")),
         "control_group": _absolute_path(properties.get("ControlGroup")),
         "binary_path": binary_path,
