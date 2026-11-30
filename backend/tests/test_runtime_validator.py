@@ -200,3 +200,32 @@ def test_api_rejects_non_object_configs() -> None:
 
     assert response.status_code == 200
     assert response.json()["status"] == "invalid_request"
+
+
+
+def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
+    runner = tmp_path / "fake-waterwall"
+    runner.write_text(
+        "#!/bin/sh\nprintf 'Core: starting workers ...\\n'\nsleep 4\n",
+        encoding="utf-8",
+    )
+    runner.chmod(0o700)
+    monkeypatch.setattr(runtime_validator, "STARTUP_TIMEOUT", 1.0)
+    monkeypatch.setattr(runtime_validator, "POST_STARTUP_GRACE", 0.05)
+
+    result = runtime_validator._monitor_startup([str(runner)])
+
+    assert result["status"] == "startup_passed"
+    assert result["startup_marker_seen"] is True
+
+
+def test_monitor_marks_missing_startup_marker_inconclusive(tmp_path, monkeypatch) -> None:
+    runner = tmp_path / "slow-waterwall"
+    runner.write_text("#!/bin/sh\nsleep 4\n", encoding="utf-8")
+    runner.chmod(0o700)
+    monkeypatch.setattr(runtime_validator, "STARTUP_TIMEOUT", 0.1)
+
+    result = runtime_validator._monitor_startup([str(runner)])
+
+    assert result["status"] == "startup_not_confirmed"
+    assert result["startup_marker_seen"] is False
