@@ -12,6 +12,30 @@ type Health = {
   stage: string;
 };
 
+type RuntimeProbeResult = {
+  status: string;
+  platform: { system: string; machine: string; python_platform: string };
+  binary: {
+    path?: string;
+    configured_or_candidate_path?: string;
+    size_bytes?: number;
+    mode?: string;
+    owner_uid?: number;
+  } | null;
+  probe: {
+    status: string;
+    attempted: boolean;
+    exit_code: number | null;
+    version: string | null;
+    duration_ms: number;
+    message: string;
+  };
+  capabilities: Record<string, string>;
+  runtime_validation: { available: boolean; reason: string };
+  errors: Array<{ code: string; message: string }>;
+  warnings: string[];
+};
+
 type CatalogNode = {
   type: string;
   family: string;
@@ -536,6 +560,9 @@ const sections = [
 function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [apiError, setApiError] = useState("");
+  const [runtimeProbe, setRuntimeProbe] = useState<RuntimeProbeResult | null>(null);
+  const [runtimeProbeError, setRuntimeProbeError] = useState("");
+  const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -827,6 +854,20 @@ function App() {
     }
   }
 
+  async function probeRuntime() {
+    setRuntimeProbeError("");
+    setRuntimeProbing(true);
+    try {
+      const response = await fetch("/api/runtime/probe", { method: "POST" });
+      if (!response.ok) throw new Error(`Runtime probe returned ${response.status}`);
+      setRuntimeProbe((await response.json()) as RuntimeProbeResult);
+    } catch (error) {
+      setRuntimeProbeError(error instanceof Error ? error.message : "Runtime probe unavailable");
+    } finally {
+      setRuntimeProbing(false);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -930,10 +971,22 @@ function App() {
                   <div className="stat-value">{health?.status === "ok" ? "Online" : "—"}</div>
                   <div className="stat-foot">{health ? "Local API responding" : apiError || "Waiting for API"}</div>
                 </article>
-                <article className="stat-card">
+                <article className="stat-card runtime-stat-card">
                   <div className="stat-top"><span>WATERWALL CORE</span><Network size={17} /></div>
-                  <div className="stat-value muted-value">Not probed</div>
-                  <div className="stat-foot">Runtime discovery is planned</div>
+                  <div className="stat-value muted-value">
+                    {runtimeProbe?.status === "ready"
+                      ? `v${runtimeProbe.probe.version}`
+                      : runtimeProbe
+                        ? runtimeProbe.status.replaceAll("_", " ")
+                        : "Not probed"}
+                  </div>
+                  <div className="stat-foot">
+                    {runtimeProbe?.binary?.path ?? "Local runtime has not been probed"}
+                  </div>
+                  <button className="runtime-probe-button" onClick={probeRuntime} disabled={runtimeProbing}>
+                    <TerminalSquare size={13} /> {runtimeProbing ? "Probing..." : "Probe WaterWall"}
+                  </button>
+                  {runtimeProbeError && <p className="runtime-probe-error">{runtimeProbeError}</p>}
                 </article>
                 <article className="stat-card">
                   <div className="stat-top"><span>CPU / MEMORY</span><Cpu size={17} /></div>
@@ -941,6 +994,49 @@ function App() {
                   <div className="stat-foot">Metrics adapter not connected</div>
                 </article>
               </div>
+
+              {runtimeProbe && (
+                <section className="runtime-probe-report">
+                  <div className="runtime-probe-report-heading">
+                    <div>
+                      <div className="eyebrow">LOCAL RUNTIME DISCOVERY</div>
+                      <h2>{runtimeProbe.status === "ready" ? "WaterWall executable detected" : "Runtime probe report"}</h2>
+                      <p>{runtimeProbe.platform.system} · {runtimeProbe.platform.machine} · {runtimeProbe.probe.message}</p>
+                    </div>
+                    <span className={`runtime-state-pill ${runtimeProbe.status === "ready" ? "ready" : "unknown"}`}>
+                      {runtimeProbe.status.replaceAll("_", " ")}
+                    </span>
+                  </div>
+                  {runtimeProbe.binary && (
+                    <div className="runtime-probe-metadata">
+                      <div><span>Binary path</span><code>{runtimeProbe.binary.path ?? runtimeProbe.binary.configured_or_candidate_path}</code></div>
+                      {runtimeProbe.probe.version && <div><span>Detected version</span><strong>{runtimeProbe.probe.version}</strong></div>}
+                      {runtimeProbe.binary.mode && <div><span>File mode</span><strong>{runtimeProbe.binary.mode}</strong></div>}
+                      {runtimeProbe.binary.size_bytes !== undefined && <div><span>Binary size</span><strong>{runtimeProbe.binary.size_bytes.toLocaleString()} bytes</strong></div>}
+                    </div>
+                  )}
+                  {runtimeProbe.errors.length > 0 && (
+                    <div className="validation-list">
+                      <h3><XCircle size={14} /> Discovery issues</h3>
+                      {runtimeProbe.errors.map((item, index) => (
+                        <div className="validation-item error" key={`${item.code}-${index}`}>
+                          <code>{item.code}</code><span>{item.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="runtime-validation-boundary">
+                    <strong>Config runtime validation is not enabled</strong>
+                    <p>{runtimeProbe.runtime_validation.reason}</p>
+                    <p>Node and algorithm support remain unknown. This probe ran only <code>--version</code>; it did not load a config, start a listener, or change system settings.</p>
+                  </div>
+                </section>
+              )}
+              {runtimeProbeError && (
+                <div className="validation-error">
+                  <XCircle size={17} /><div><strong>Runtime probe failed</strong><p>{runtimeProbeError}</p></div>
+                </div>
+              )}
 
               <div className="section-title"><span>MANAGEMENT MODULES</span><i /></div>
               <div className="module-grid">
