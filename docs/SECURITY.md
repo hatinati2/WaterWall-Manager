@@ -46,4 +46,4 @@ The inspector:
 - Runs with the Manager service account's existing permissions. It never uses sudo or changes file ownership/modes. A permission failure results in an unavailable/partial report, not privilege escalation.
 - Does not write configs, launch WaterWall, or start/stop/restart/reload any service.
 
-The report is an informational summary, not a validation or deployment approval. HTTP still exposes the report in transit; use the trusted VPN posture described above.
+The report is an informational summary, not a deployment approval. It also runs the existing graph/reference-schema validator against the bounded node list, but returns only valid/invalid status and counts; raw error messages and node labels are withheld. A truncated file is marked incomplete. Reference schemas cover only the checked-in catalog snapshot, and a passing graph check does not prove that the installed WaterWall binary supports the nodes or that the tunnel starts/connects. HTTP still exposes the report in transit; use the trusted VPN posture described above.
