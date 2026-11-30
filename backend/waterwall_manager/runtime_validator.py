@@ -244,7 +244,7 @@ def _monitor_startup(command: list[str]) -> dict[str, Any]:
 
             if marker_at is not None and process.poll() is None:
                 if time.monotonic() - marker_at >= POST_STARTUP_GRACE:
-                    status = "startup_passed"
+                    status = "startup_window_passed"
                     _kill_process_group(process)
                     break
 
@@ -255,14 +255,14 @@ def _monitor_startup(command: list[str]) -> dict[str, Any]:
 
         return {
             "status": status,
-            "exit_code": process.returncode,
+            "exit_code": None if status == "startup_window_passed" else process.returncode,
             "startup_marker_seen": marker_at is not None,
             "duration_ms": round((time.monotonic() - started) * 1000),
             "output_truncated": truncated,
             "message": {
-                "startup_passed": (
-                    "WaterWall parsed and started the node graph and remained alive "
-                    "through the isolated startup window."
+                "startup_window_passed": (
+                    "WaterWall reached the node-start marker and remained alive "
+                    "through the isolated observation window. The CLI exposes no separate readiness signal."
                 ),
                 "runtime_exited_before_startup": (
                     "WaterWall exited before the expected node/socket startup marker. "
@@ -450,13 +450,13 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
         role: _run_one_config(binary, bwrap, configs[role])
         for role in ("client", "server")
     }
-    passed = all(result["status"] == "startup_passed" for result in results.values())
+    passed = all(result["status"] == "startup_window_passed" for result in results.values())
     inconclusive = any(
         result["status"] in {"startup_not_confirmed", "sandbox_execution_failed"}
         for result in results.values()
     )
     return {
-        "status": "startup_passed" if passed else "inconclusive" if inconclusive else "rejected",
+        "status": "startup_window_passed" if passed else "inconclusive" if inconclusive else "rejected",
         "available": True,
         "isolation": {
             "backend": "bubblewrap",
@@ -470,7 +470,7 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
         "client": results["client"],
         "server": results["server"],
         "message": (
-            "Both endpoint configs passed the isolated startup window. This confirms parse/build/node-start/socket-startup behavior, not end-to-end connectivity."
+            "Both endpoint configs reached the node-start marker and survived the isolated observation window. This is not an end-to-end connectivity test."
             if passed
             else "At least one endpoint did not pass the isolated startup window. Review the per-endpoint status before proceeding."
         ),
@@ -478,5 +478,6 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "The endpoint runs each config in a fresh network namespace and cannot verify real peer connectivity, public bind addresses, firewall rules or host port conflicts.",
             "The config is stopped automatically after the startup window; it is not deployed or left running.",
             "This is startup/runtime validation, not a production end-to-end tunnel test.",
+            "Capabilities are dropped and /dev/net/tun is not exposed; privileged listeners and TUN/device nodes are not validated by this profile.",
         ],
     }
