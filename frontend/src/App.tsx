@@ -118,6 +118,36 @@ type PairValidation = {
   message: string;
 };
 
+type ConfigArtifact = {
+  endpoint_id: string;
+  endpoint_label: string;
+  file_name: string;
+  sha256: string;
+  config: Record<string, unknown>;
+};
+
+type PairCompileResult = {
+  compiled: boolean;
+  compiler_version: string;
+  endpoints: {
+    client: { id: string; label: string } | null;
+    server: { id: string; label: string } | null;
+  };
+  artifacts: { client: ConfigArtifact; server: ConfigArtifact } | null;
+  pair_manifest: Array<{
+    client_node: string;
+    server_node: string;
+    client_type: string;
+    server_type: string;
+  }>;
+  normalizations: Array<{ path: string; change: string }>;
+  validation: PairValidation;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  runtime_validation_required: boolean;
+  message: string;
+};
+
 const configSample = JSON.stringify({
   name: "simple-tcp-forward",
   author: "waterwall-user",
@@ -139,8 +169,10 @@ const configSample = JSON.stringify({
 }, null, 2);
 
 const pairSample = JSON.stringify({
+  client_endpoint: { id: "endpoint-a", label: "Endpoint A" },
+  server_endpoint: { id: "endpoint-b", label: "Endpoint B" },
   client_config: {
-    name: "iran-entry",
+    name: "endpoint-a-client",
     author: "waterwall-manager",
     "config-version": 1,
     nodes: [
@@ -182,7 +214,7 @@ const pairSample = JSON.stringify({
     ],
   },
   server_config: {
-    name: "germany-exit",
+    name: "endpoint-b-server",
     author: "waterwall-manager",
     "config-version": 1,
     nodes: [
@@ -470,6 +502,9 @@ function App() {
   const [pairValidation, setPairValidation] = useState<PairValidation | null>(null);
   const [pairValidationError, setPairValidationError] = useState("");
   const [pairValidating, setPairValidating] = useState(false);
+  const [pairCompileResult, setPairCompileResult] = useState<PairCompileResult | null>(null);
+  const [pairCompileError, setPairCompileError] = useState("");
+  const [pairCompiling, setPairCompiling] = useState(false);
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -639,6 +674,50 @@ function App() {
     } finally {
       setPairValidating(false);
     }
+  }
+
+  async function compilePairDraft() {
+    setPairCompileResult(null);
+    setPairCompileError("");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(pairDraft) as unknown;
+    } catch (error) {
+      setPairCompileError(error instanceof Error ? error.message : "Invalid JSON");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setPairCompileError("The pair compiler request root must be a JSON object.");
+      return;
+    }
+    setPairCompiling(true);
+    try {
+      const response = await fetch("/api/compile/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      if (!response.ok) throw new Error(`Pair compiler returned ${response.status}`);
+      setPairCompileResult((await response.json()) as PairCompileResult);
+    } catch (error) {
+      setPairCompileError(error instanceof Error ? error.message : "Pair compiler unavailable");
+    } finally {
+      setPairCompiling(false);
+    }
+  }
+
+  function downloadCompiledArtifact(artifact: ConfigArtifact) {
+    const blob = new Blob([JSON.stringify(artifact.config, null, 2) + "\\n"], {
+      type: "application/json;charset=utf-8",
+    });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = artifact.file_name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   async function validateCoreDraft() {
@@ -1149,11 +1228,11 @@ function App() {
               <div className="pair-validation-block">
                 <div className="core-editor-heading">
                   <div>
-                    <h2>Two-endpoint pair validation</h2>
-                    <p>Submit both WaterWall config documents and explicitly map each client node to its server peer.</p>
+                    <h2>Generic endpoint pair builder</h2>
+                    <p>Choose any two endpoint IDs. Client/server refer only to WaterWall node roles, not country, provider or physical location.</p>
                   </div>
-                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/DUAL-ENDPOINT-VALIDATION.md" target="_blank" rel="noreferrer">
-                    Pair rules and API <ArrowRight size={13} />
+                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/PAIR-CONFIG-COMPILER.md" target="_blank" rel="noreferrer">
+                    Compiler rules and API <ArrowRight size={13} />
                   </a>
                 </div>
                 <div className="core-editor-grid">
@@ -1168,16 +1247,23 @@ function App() {
                         setPairDraft(event.target.value);
                         setPairValidation(null);
                         setPairValidationError("");
+                        setPairCompileResult(null);
+                        setPairCompileError("");
                       }}
                     />
                     <div className="core-editor-actions">
                       <button className="primary-button" onClick={validatePairDraft} disabled={pairValidating}>
                         <ShieldCheck size={15} /> {pairValidating ? "Validating both sides..." : "Validate both endpoints"}
                       </button>
+                      <button className="primary-button" onClick={compilePairDraft} disabled={pairCompiling}>
+                        <Cable size={15} /> {pairCompiling ? "Compiling..." : "Compile two config files"}
+                      </button>
                       <button className="secondary-button" onClick={() => {
                         setPairDraft(pairSample);
                         setPairValidation(null);
                         setPairValidationError("");
+                        setPairCompileResult(null);
+                        setPairCompileError("");
                       }}>
                         Reset paired sample
                       </button>
@@ -1196,6 +1282,69 @@ function App() {
                         <XCircle size={17} />
                         <div><strong>Could not validate</strong><p>{pairValidationError}</p></div>
                       </div>
+                    )}
+                    {pairCompileError && (
+                      <div className="validation-error">
+                        <XCircle size={17} />
+                        <div><strong>Could not compile</strong><p>{pairCompileError}</p></div>
+                      </div>
+                    )}
+                    {pairCompileResult && (
+                      <>
+                        <div className={`validation-state ${pairCompileResult.compiled ? "valid" : "invalid"}`}>
+                          {pairCompileResult.compiled ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                          <strong>{pairCompileResult.compiled ? "Two config files compiled" : "Compilation stopped"}</strong>
+                        </div>
+                        <p className="validation-message">{pairCompileResult.message}</p>
+                        {pairCompileResult.artifacts && (
+                          <div className="validation-list">
+                            <h3><CheckCircle2 size={14} /> Generated artifacts</h3>
+                            {(["client", "server"] as const).map((role) => {
+                              const artifact = pairCompileResult.artifacts![role];
+                              return (
+                                <div className="validation-item" key={role}>
+                                  <code>{artifact.file_name}</code>
+                                  <span>{artifact.endpoint_label} · SHA-256 {artifact.sha256.slice(0, 16)}…</span>
+                                  <button className="secondary-button" onClick={() => downloadCompiledArtifact(artifact)}>
+                                    Download JSON
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {pairCompileResult.normalizations.length > 0 && (
+                          <div className="validation-list">
+                            <h3><CheckCircle2 size={14} /> Applied normalizations ({pairCompileResult.normalizations.length})</h3>
+                            {pairCompileResult.normalizations.map((item, index) => (
+                              <div className="validation-item" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.change}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {pairCompileResult.errors.length > 0 && (
+                          <div className="validation-list">
+                            <h3><XCircle size={14} /> Errors ({pairCompileResult.errors.length})</h3>
+                            {pairCompileResult.errors.map((item, index) => (
+                              <div className="validation-item error" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {pairCompileResult.warnings.length > 0 && (
+                          <div className="validation-list">
+                            <h3><AlertTriangle size={14} /> Warnings ({pairCompileResult.warnings.length})</h3>
+                            {pairCompileResult.warnings.map((item, index) => (
+                              <div className="validation-item warning" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="runtime-note">The compiler returns files for any two user-named endpoints. Keep downloaded configs private: they may contain shared secrets. Nothing is written to a host or deployed.</div>
+                      </>
                     )}
                     {pairValidation && (
                       <>
@@ -1241,7 +1390,7 @@ function App() {
                   </aside>
                 </div>
               </div>
-              <p className="core-editor-footnote">The builder is JSON-based. Graph and pair validation do not save, deploy or restart services. Runtime capability probing, paired config generation and visual drag-and-drop remain future steps.</p>
+              <p className="core-editor-footnote">The builder is JSON-based. The compiler returns two normalized files for any two user-named endpoints, but it does not write or deploy them. High-level topology generation, runtime capability probing and visual drag-and-drop remain future steps.</p>
             </section>
           )}
 

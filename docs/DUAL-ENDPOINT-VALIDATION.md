@@ -1,7 +1,12 @@
 # Two-endpoint pair validation
 
 The pair validator checks two separate WaterWall config documents together. It is
-read-only: it does not generate files, write to either server, or restart a service.
+read-only: it does not generate files, write to either endpoint, or restart a service.
+
+The terms `client` and `server` refer to WaterWall node/protocol roles only. They
+are not country, provider, source-geography, or fixed-host labels. Any two
+user-selected endpoints can be represented. For config generation and downloadable
+artifacts, see [the generic pair config compiler](PAIR-CONFIG-COMPILER.md).
 
 ## API
 
