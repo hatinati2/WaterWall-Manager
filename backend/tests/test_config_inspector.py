@@ -10,6 +10,7 @@ from waterwall_manager.config_inspector import (
     _safe_settings,
     inspect_service_config,
 )
+from waterwall_manager.graph_validator import validate_config_graph
 
 
 def write_json(path: Path, value: object) -> None:
@@ -83,7 +84,8 @@ def test_inspector_reads_core_and_node_files_and_returns_only_safe_fields(tmp_pa
     graph = result["files"][0]["graph_validation"]
     assert graph["checked"] is True
     assert graph["complete"] is True
-    assert graph["valid"] is True, "reference graph validation failed for the safe fixture"
+    direct_graph = validate_config_graph(json.loads(node_file.read_text(encoding="utf-8")))
+    assert graph["valid"] is True, direct_graph["errors"]
     assert result["summary"]["graphs_valid"] == 1
     assert result["files"][0]["nodes"][0]["type"] == "TcpListener"
     assert result["files"][0]["nodes"][0]["settings"]["ports"] == [
