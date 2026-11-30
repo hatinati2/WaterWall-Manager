@@ -64,6 +64,7 @@ type RuntimeServiceDiscovery = {
   read_only?: boolean;
   scan?: {
     candidate_units: number;
+    custom_units_available: number;
     custom_units_scanned: number;
     max_custom_units: number;
     complete: boolean;
@@ -1182,7 +1183,7 @@ function DashboardApp() {
                       </p>
                       {runtimeServices.scan && (
                         <p>
-                          Scanned {runtimeServices.scan.custom_units_scanned} of {runtimeServices.scan.candidate_units} other service units
+                          Scanned {runtimeServices.scan.custom_units_scanned} of {runtimeServices.scan.custom_units_available} other service units
                           {runtimeServices.scan.complete ? "." : " (bounded scan limit reached)."}
                         </p>
                       )}
