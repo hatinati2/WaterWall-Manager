@@ -30,10 +30,12 @@ def service_properties(
     description: str = "",
     active_state: str = "active",
     exec_start: str = "",
+    control_group: str = "",
 ) -> str:
     return (
         f"Id={unit}\n"
         f"Description={description}\n"
+        f"ControlGroup={control_group}\n"
         "LoadState=loaded\n"
         f"ActiveState={active_state}\n"
         "SubState=running\n"
@@ -68,6 +70,7 @@ def test_discovery_reads_matching_service_properties_without_executing_execstart
                         "argv[]=/usr/local/bin/Waterwall --config:/etc/waterwall/nodes.json "
                         "--password=do-not-disclose ; ignore_errors=no }"
                     ),
+                    control_group="/system.slice/waterwall.service",
                 )
             )
         raise AssertionError(f"Unexpected systemctl operation: {args}")
@@ -90,6 +93,7 @@ def test_discovery_reads_matching_service_properties_without_executing_execstart
     assert service["binary_path"] == "/usr/local/bin/Waterwall"
     assert service["config_path"] == "/etc/waterwall/nodes.json"
     assert service["config_root"] == "/etc/waterwall"
+    assert service["control_group"] == "/system.slice/waterwall.service"
     assert service["match_reason"] == "unit_name"
     assert "do-not-disclose" not in str(result)
     assert all(call[0] in {"list-units", "list-unit-files", "show"} for call in calls)

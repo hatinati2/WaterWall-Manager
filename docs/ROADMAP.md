@@ -40,6 +40,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
 - [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
 - [x] Compare configured TcpListener/UdpListener ports with read-only procfs socket tables; report observed/not-observed/partial without binding sockets or attributing owners.
+- [x] Read cgroup-v2 resource counters for the exact systemd-discovered WaterWall service ControlGroup (CPU quota/usage/throttling, memory current/peak/events, task count/limit); no process enumeration.
 - Safe service lifecycle, live redacted logs, WaterWall-process metrics, and precise port ownership/conflict detection.
 - Preserve unmanaged services/configs.
 
