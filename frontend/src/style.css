@@ -164,7 +164,7 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 
 
 /* Schema workbench in the WaterWall node catalog */
-.schema-open-button { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:7px 9px; border:1px solid #32675d; border-radius:6px; background:#17342f; color:#8fe0c8; font:600 9px inherit; cursor:pointer; }
+.schema-open-button { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:7px 9px; border:1px solid #32675d; border-radius:6px; background:#17342f; color:#8fe0c8; font:inherit; font-size:9px; font-weight:600; cursor:pointer; }
 .schema-open-button:hover { border-color:#58b79f; background:#1b4038; color:#b5f0df; }
 .schema-unavailable { display:block; margin-top:10px; color:#718198; font-size:9px; }
 .node-schema-workbench { margin-top:22px; border:1px solid #2a394f; border-radius:12px; background:rgba(13,21,32,.92); padding:17px; }
