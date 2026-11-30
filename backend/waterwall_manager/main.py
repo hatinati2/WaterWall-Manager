@@ -12,6 +12,7 @@ from waterwall_manager.catalog_service import (
     list_catalog_nodes,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
@@ -153,3 +154,12 @@ async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
         return validate_config_pair(body)
     except PairValidationError as exc:
         raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc
+
+
+@app.post("/api/compile/pair", tags=["compiler"])
+async def compile_pair(body: dict[str, Any]) -> dict[str, Any]:
+    """Compile and normalize two generic endpoint configs in memory; no files are written."""
+    try:
+        return compile_config_pair(body)
+    except ConfigCompileError as exc:
+        raise HTTPException(status_code=500, detail="Config pair compiler is unavailable") from exc
