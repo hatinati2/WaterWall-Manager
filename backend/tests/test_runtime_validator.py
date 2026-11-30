@@ -140,7 +140,7 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     def successful_run(binary, bwrap, config):
         calls.append((binary, bwrap, config))
         return {
-            "status": "startup_passed",
+            "status": "startup_window_passed",
             "exit_code": None,
             "startup_marker_seen": True,
             "duration_ms": 1200,
@@ -154,7 +154,7 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
 
     result = runtime_validator.validate_runtime_pair(body)
 
-    assert result["status"] == "startup_passed"
+    assert result["status"] == "startup_window_passed"
     assert len(calls) == 2
     assert "must-not-appear" not in json.dumps(result)
     assert result["isolation"]["network"].startswith("isolated")
@@ -215,7 +215,7 @@ def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -
 
     result = runtime_validator._monitor_startup([str(runner)])
 
-    assert result["status"] == "startup_passed"
+    assert result["status"] == "startup_window_passed"
     assert result["startup_marker_seen"] is True
 
 
