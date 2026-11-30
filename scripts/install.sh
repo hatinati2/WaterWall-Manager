@@ -8,12 +8,12 @@ set +x
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
 readonly REPOSITORY_BRANCH="main"
 readonly INSTALL_ROOT="/opt/waterwall-manager"
-readonly SOURCE_DIR="\${INSTALL_ROOT}/source"
-readonly VENV_DIR="\${INSTALL_ROOT}/venv"
+readonly SOURCE_DIR="${INSTALL_ROOT}/source"
+readonly VENV_DIR="${INSTALL_ROOT}/venv"
 readonly ENV_DIR="/etc/waterwall-manager"
-readonly ENV_FILE="\${ENV_DIR}/manager.env"
+readonly ENV_FILE="${ENV_DIR}/manager.env"
 readonly SERVICE_NAME="waterwall-manager.service"
-readonly SERVICE_FILE="/etc/systemd/system/\${SERVICE_NAME}"
+readonly SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
 
 log() { printf '[WaterWall Manager] %s\n' "$*"; }
 die() { printf '[WaterWall Manager] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -34,13 +34,11 @@ trap cleanup_on_error EXIT
 [[ -r /etc/os-release ]] || die "Cannot identify this operating system."
 # shellcheck disable=SC1091
 source /etc/os-release
-[[ "\${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
-dpkg --compare-versions "\${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
+[[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
+dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git; do
-  command -v "$command_name" >/dev/null 2>&1 || {
-    [[ "$command_name" == "apt-get" ]] && die "apt-get is required."
-  }
+for command_name in apt-get systemctl git getent useradd install; do
+  command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
 [[ ! -e "$INSTALL_ROOT" ]] || die "$INSTALL_ROOT already exists. The installer will not overwrite an existing installation."
