@@ -39,7 +39,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
 - [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
 - [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
-- Safe service lifecycle, live redacted logs, WaterWall-process metrics and port conflict checks.
+- [x] Compare configured TcpListener/UdpListener ports with read-only procfs socket tables; report observed/not-observed/partial without binding sockets or attributing owners.
+- Safe service lifecycle, live redacted logs, WaterWall-process metrics, and precise port ownership/conflict detection.
 - Preserve unmanaged services/configs.
 
 ## Phase 3 — catalog and config engine

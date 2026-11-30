@@ -62,7 +62,12 @@ type RuntimeConfigNode = {
   role: string;
   settings: {
     addresses?: Array<{ field: string; host: string }>;
-    ports?: Array<{ field: string; port: number }>;
+    ports?: Array<{
+      field: string;
+      port?: number;
+      ports?: number[];
+      range?: [number, number];
+    }>;
     protocols?: Record<string, string>;
     flags?: Record<string, boolean>;
     numeric?: Record<string, number>;
@@ -129,6 +134,42 @@ type RuntimeServiceDiscovery = {
     complete: boolean;
   };
   limitations?: string[];
+};
+
+type RuntimePortObservation = {
+  unit: string | null;
+  status: string;
+  available: boolean;
+  read_only: boolean;
+  owner_attribution: string;
+  listeners: Array<{
+    node_index: number | null;
+    node_type: string;
+    protocol: string;
+    bind_addresses: string[];
+    port_field: string;
+    port_kind: string;
+    configured_port: number | null;
+    configured_ports: number[] | null;
+    configured_range: [number, number] | null;
+    configured_port_count: number;
+    presence: string;
+    observed_port_count: number;
+    observed_ports: number[];
+    socket_table_status: string;
+    socket_table_families: Record<string, boolean>;
+  }>;
+  summary: {
+    listeners_checked: number;
+    listeners_with_observed_ports: number;
+    listeners_without_observed_ports: number;
+    listeners_partial: number;
+    listeners_unavailable: number;
+  };
+  socket_tables?: Record<string, { status: string; families: Record<string, boolean> }>;
+  config_complete?: boolean;
+  truncated?: boolean;
+  warnings: string[];
 };
 
 type HostMetrics = {
@@ -755,6 +796,9 @@ function DashboardApp() {
   const [runtimeConfigReports, setRuntimeConfigReports] = useState<Record<string, RuntimeConfigInspection>>({});
   const [runtimeConfigErrors, setRuntimeConfigErrors] = useState<Record<string, string>>({});
   const [runtimeConfigLoading, setRuntimeConfigLoading] = useState<string | null>(null);
+  const [runtimePortReports, setRuntimePortReports] = useState<Record<string, RuntimePortObservation>>({});
+  const [runtimePortErrors, setRuntimePortErrors] = useState<Record<string, string>>({});
+  const [runtimePortLoading, setRuntimePortLoading] = useState<string | null>(null);
   const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
@@ -1142,6 +1186,25 @@ function DashboardApp() {
     }
   }
 
+  async function observeRuntimeServicePorts(unit: string) {
+    setRuntimePortLoading(unit);
+    setRuntimePortErrors((previous) => ({ ...previous, [unit]: "" }));
+    try {
+      const query = new URLSearchParams({ unit });
+      const response = await panelFetch(`/api/runtime/services/ports?${query.toString()}`);
+      const payload = (await response.json()) as RuntimePortObservation & { detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? `Port observation returned ${response.status}`);
+      setRuntimePortReports((previous) => ({ ...previous, [unit]: payload }));
+    } catch (error) {
+      setRuntimePortErrors((previous) => ({
+        ...previous,
+        [unit]: error instanceof Error ? error.message : "Listener port observation unavailable",
+      }));
+    } finally {
+      setRuntimePortLoading(null);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -1442,6 +1505,83 @@ function DashboardApp() {
                         {service.unit && runtimeConfigErrors[service.unit] && (
                           <div className="runtime-probe-error">{runtimeConfigErrors[service.unit]}</div>
                         )}
+                        {service.unit && service.config_path && (
+                          <button
+                            className="runtime-probe-button runtime-config-inspect-button"
+                            onClick={() => void observeRuntimeServicePorts(service.unit!)}
+                            disabled={runtimePortLoading === service.unit}
+                          >
+                            <Network size={13} />
+                            {runtimePortLoading === service.unit ? "Reading socket tables..." : "Observe listener ports"}
+                          </button>
+                        )}
+                        {service.unit && runtimePortErrors[service.unit] && (
+                          <div className="runtime-probe-error">{runtimePortErrors[service.unit]}</div>
+                        )}
+                        {service.unit && runtimePortReports[service.unit] && (
+                          <div className="runtime-port-report">
+                            {(() => {
+                              const report = runtimePortReports[service.unit!];
+                              return (
+                                <>
+                                  <div className="runtime-config-report-heading">
+                                    <div>
+                                      <strong>Listener socket observation</strong>
+                                      <p>{report.status.replaceAll("_", " ")} · owner attribution not attempted</p>
+                                    </div>
+                                    <span className={`runtime-state-pill ${report.status === "complete" ? "ready" : "unknown"}`}>
+                                      {report.status.replaceAll("_", " ")}
+                                    </span>
+                                  </div>
+                                  <div className="runtime-config-summary">
+                                    <div><strong>{report.summary.listeners_checked}</strong><span>Listener ports checked</span></div>
+                                    <div><strong>{report.summary.listeners_with_observed_ports}</strong><span>Port present</span></div>
+                                    <div><strong>{report.summary.listeners_without_observed_ports}</strong><span>Not observed</span></div>
+                                    <div><strong>{report.summary.listeners_partial + report.summary.listeners_unavailable}</strong><span>Incomplete</span></div>
+                                  </div>
+                                  {report.listeners.map((item, index) => (
+                                    <div className="runtime-port-entry" key={`${item.node_index ?? index}-${item.port_field}-${index}`}>
+                                      <div className="runtime-config-node-heading">
+                                        <strong>#{item.node_index ?? "?"} · {item.node_type} · {item.protocol.toUpperCase()}</strong>
+                                        <span className={`runtime-port-presence ${item.presence}`}>
+                                          {item.presence.replaceAll("_", " ")}
+                                        </span>
+                                      </div>
+                                      <div className="runtime-port-entry-details">
+                                        {item.bind_addresses.length > 0 && (
+                                          <div><span>Configured bind address</span><code>{item.bind_addresses.join(", ")}</code></div>
+                                        )}
+                                        <div>
+                                          <span>Configured {item.port_field}</span>
+                                          <code>
+                                            {item.port_kind === "single"
+                                              ? item.configured_port
+                                              : item.port_kind === "list"
+                                                ? item.configured_ports?.join(", ")
+                                                : item.configured_range?.join("–")}
+                                          </code>
+                                        </div>
+                                        <div>
+                                          <span>Socket table</span>
+                                          <code>{item.socket_table_status.replaceAll("_", " ")}</code>
+                                        </div>
+                                        {item.observed_port_count > 0 && (
+                                          <div>
+                                            <span>Observed local port(s)</span>
+                                            <code>{item.observed_ports.join(", ")}{item.observed_port_count > item.observed_ports.length ? " …" : ""}</code>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                  {report.warnings.map((warning, warningIndex) => (
+                                    <p className="runtime-config-warning" key={warningIndex}>{warning}</p>
+                                  ))}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
                         {service.unit && runtimeConfigReports[service.unit] && (
                           <div className="runtime-config-report">
                             {(() => {
@@ -1493,7 +1633,7 @@ function DashboardApp() {
                                               <div key={`a-${addressIndex}`}><span>{address.field}</span><code>{address.host}</code></div>
                                             ))}
                                             {node.settings.ports?.map((port, portIndex) => (
-                                              <div key={`p-${portIndex}`}><span>{port.field}</span><code>{port.port}</code></div>
+                                              <div key={`p-${portIndex}`}><span>{port.field}</span><code>{port.port ?? (port.ports ? port.ports.join(", ") : port.range?.join("–") ?? "—")}</code></div>
                                             ))}
                                             {Object.entries(node.settings.protocols ?? {}).map(([key, value]) => (
                                               <div key={key}><span>{key}</span><code>{value}</code></div>

@@ -300,3 +300,20 @@ def test_invalid_graph_returns_only_validation_counts_not_node_labels(tmp_path) 
         "missing-private-node",
     ):
         assert private_value not in serialized
+
+
+def test_safe_settings_retains_only_valid_listener_port_lists_and_ranges() -> None:
+    safe = _safe_settings(
+        {
+            "ports": [53, 443, 70000, True, "8443"],
+            "port-range": [8000, 8010],
+            "password": "do-not-export",
+        }
+    )
+
+    assert safe == {
+        "ports": [
+            {"field": "ports", "ports": [53, 443]},
+            {"field": "port-range", "range": [8000, 8010]},
+        ]
+    }
