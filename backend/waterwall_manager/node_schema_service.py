@@ -128,15 +128,23 @@ def _validate_tls_record_shaping(
         if type(probability) is int:
             probability_total += probability
         padding = outcome.get("padding-bytes")
-        if isinstance(padding, list) and len(padding) == 2:
-            if all(type(value) is int for value in padding) and padding[0] > padding[1]:
-                add(f"{path}.outcomes[{index}].padding-bytes", "The minimum padding must not exceed the maximum padding.")
+        if (
+            isinstance(padding, list)
+            and len(padding) == 2
+            and all(type(value) is int for value in padding)
+            and padding[0] > padding[1]
+        ):
+            add(f"{path}.outcomes[{index}].padding-bytes", "The minimum padding must not exceed the maximum padding.")
         delay = outcome.get("delay")
         if isinstance(delay, dict):
             milliseconds = delay.get("ms")
-            if isinstance(milliseconds, list) and len(milliseconds) == 2:
-                if all(type(value) is int for value in milliseconds) and milliseconds[0] > milliseconds[1]:
-                    add(f"{path}.outcomes[{index}].delay.ms", "The minimum delay must not exceed the maximum delay.")
+            if (
+                isinstance(milliseconds, list)
+                and len(milliseconds) == 2
+                and all(type(value) is int for value in milliseconds)
+                and milliseconds[0] > milliseconds[1]
+            ):
+                add(f"{path}.outcomes[{index}].delay.ms", "The minimum delay must not exceed the maximum delay.")
     if probability_total > 100:
         add(f"{path}.outcomes", "The sum of outcome probabilities must not exceed 100.")
 
