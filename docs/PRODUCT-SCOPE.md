@@ -1,0 +1,35 @@
+# WaterWall Manager — Product Scope
+
+## Required product behavior
+
+- One administrator per installation only. No registration, public accounts, reseller roles, or multi-tenant users.
+- HTTP is mandatory by product requirement; do not silently substitute HTTPS. Public and VPN access are both supported.
+- Default panel port: 18765 (configurable). A cryptographically random secret path of at least 256 bits is generated during first setup; wrong paths return 404 and path rotation invalidates old sessions.
+- One panel and local Agent on every WaterWall server. Each host remains operable independently; linked Agents coordinate multi-host tunnels.
+- Visual chain builder (simple and advanced), full expert JSON editor, import/export, presets and a version-aware node catalog.
+- Multiple tunnels per host; safe Start/Stop/Restart, live status/logs, metrics, backups, history and rollback.
+
+## WaterWall capability families to cover
+
+1. TCP, UDP, combined TCP/UDP listeners and connectors.
+2. SOCKS5, HTTP Proxy/CONNECT, VLESS, VMess, Trojan and BGP4 adapters.
+3. TLS, Reality, HTTP/HTTP2/h2c, WebSocket, QUIC, KCP and UDP-over-TCP transports/framing.
+4. AEAD EncryptionClient/Server, Obfuscator, FakeTcpHeader, authentication and WireGuard.
+5. Mux, keepalive, reverse tunnel, connection-fisher, half-duplex and stream fragmentation.
+6. Router, SniffRouter, Bridge, IP/user limits and speed limits.
+7. TUN, raw IP, packet/datagram nodes and stream/packet bridges.
+8. Diagnostic/test nodes: logger, tester, speed test, ping, packet counter/generator and disturber.
+9. API server and authentication control-plane nodes.
+
+The full documented node inventory is stored in `catalog/waterwall-nodes.json`. Every setting must be schema-backed and validated against the installed WaterWall build before deployment. An item in the catalog is not proof that a custom runtime binary supports it.
+
+## Deployment behavior
+
+- Build both ends of a tunnel from one graph model.
+- Validate stream/datagram/packet compatibility, client/server pairs, settings and target ports.
+- Stage configuration, back up manager-owned files, atomically apply, restart the exact service, run health checks and roll back on failure.
+- Never overwrite unrelated services or existing WaterWall configurations without explicit ownership and confirmation.
+
+## Security constraints
+
+HTTP is not encrypted. A secret URL path does not replace encryption. Use a strong admin password, TOTP, rate limits, strict Origin/CSRF checks, IP restrictions where practical, and a private VPN for routine access. Agent-to-Agent traffic must use authenticated encryption independently of panel HTTP. Never commit secrets.
