@@ -149,6 +149,7 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
         "cpu_quota_cores": None,
         "effective_cpu_cores": None,
         "cpu_period_us": None,
+        "memory_metrics_available": False,
         "memory_limit_bytes": None,
         "memory_current_bytes": None,
         "memory_usage_percent": None,
@@ -185,10 +186,10 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
     if memory_limit is not None and memory_current is not None:
         memory_usage_percent = min(100.0, memory_current * 100.0 / memory_limit)
 
-    cgroup_files_available = any(
-        item is not None
-        for item in (cpu_text, memory_limit_text, memory_current_text)
+    memory_metrics_available = (
+        memory_limit_text is not None and memory_current_text is not None
     )
+    cgroup_files_available = cpu_text is not None or memory_limit_text is not None or memory_current_text is not None
     return {
         "available": cgroup_files_available,
         "version": "v2",
@@ -196,6 +197,7 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
         "cpu_quota_cores": round(cpu_quota, 3) if cpu_quota is not None else None,
         "effective_cpu_cores": round(effective_cpu_cores, 3),
         "cpu_period_us": cpu_period,
+        "memory_metrics_available": memory_metrics_available,
         "memory_limit_bytes": memory_limit,
         "memory_current_bytes": memory_current,
         "memory_usage_percent": round(memory_usage_percent, 1) if memory_usage_percent is not None else None,
@@ -264,7 +266,12 @@ def collect_host_metrics(
     process_available = process_status_text is not None and fd_count is not None
     status = (
         "complete"
-        if host_available and cgroup["available"] and process_available
+        if (
+            host_available
+            and cgroup["cpu_quota_available"]
+            and cgroup["memory_metrics_available"]
+            and process_available
+        )
         else "partial"
         if host_available
         else "unavailable"
