@@ -36,6 +36,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Detect custom-named services beyond the scan limit and expand support for templated instance metadata.
 - Capability probing for installed/custom builds (version probe alone does not establish node support).
 - [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
+- [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
 - Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
 - Preserve unmanaged services/configs.
 
