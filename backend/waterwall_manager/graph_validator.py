@@ -57,25 +57,36 @@ def _issue(path: str, message: str) -> dict[str, str]:
     return {"path": path, "message": message}
 
 
-def _is_head(node_type: str, placement: str) -> bool:
-    return node_type in EXPLICIT_HEADS or "chain head" in placement.casefold() or "head of" in placement.casefold()
+def _is_head(node_type: Any, placement: str) -> bool:
+    return (
+        isinstance(node_type, str)
+        and (
+            node_type in EXPLICIT_HEADS
+            or "chain head" in placement.casefold()
+            or "head of" in placement.casefold()
+        )
+    )
 
 
-def _is_end(node_type: str, placement: str) -> bool:
+def _is_end(node_type: Any, placement: str) -> bool:
     lowered = placement.casefold()
     return (
+        isinstance(node_type, str)
+        and (
         node_type in EXPLICIT_ENDS
         or "chain end" in lowered
         or "terminal node" in lowered
         or "terminal sink" in lowered
         or lowered.startswith("end of")
         or "end of a " in lowered
+        )
     )
 
 
 def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
     """Extract documented named targets from Router rules."""
-    if node.get("type") not in {"Router", "SniffRouter"}:
+    node_type = node.get("type")
+    if not isinstance(node_type, str) or node_type not in {"Router", "SniffRouter"}:
         return []
     settings = node.get("settings")
     if not isinstance(settings, dict):
@@ -187,7 +198,8 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     for name, node in by_name.items():
         index = positions[name]
         node_type = node.get("type")
-        placement = inventory.get(node_type, {}).get("common_placement", "")
+        inventory_entry = inventory.get(node_type) if isinstance(node_type, str) else None
+        placement = inventory_entry.get("common_placement", "") if inventory_entry else ""
         next_name = node.get("next")
         if next_name is not None:
             if not isinstance(next_name, str) or not next_name:
@@ -197,7 +209,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         for field_path, target in _router_targets(node):
             edge_paths[(name, target)].append(field_path)
 
-        if node_type in inventory and _is_end(node_type, placement) and next_name is not None:
+        if inventory_entry is not None and _is_end(node_type, placement) and next_name is not None:
             warning(
                 f"nodes[{index}].next",
                 f"{node_type} is documented as a terminal node/chain end; verify this next edge is intentional.",
@@ -219,8 +231,9 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     heads: list[str] = []
     for name, node in by_name.items():
         node_type = node.get("type")
-        placement = inventory.get(node_type, {}).get("common_placement", "")
-        if node_type not in inventory:
+        inventory_entry = inventory.get(node_type) if isinstance(node_type, str) else None
+        placement = inventory_entry.get("common_placement", "") if inventory_entry else ""
+        if inventory_entry is None:
             warning(
                 f"nodes[{positions[name]}].type",
                 "Custom node placement cannot be classified from the public inventory; head/terminal checks are skipped for this node.",
@@ -233,7 +246,10 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                 "Node is not connected from another node and is not documented as a chain head.",
             )
 
-    unknown_placements = any(node.get("type") not in inventory for node in by_name.values())
+    unknown_placements = any(
+        not isinstance(node.get("type"), str) or node.get("type") not in inventory
+        for node in by_name.values()
+    )
     if not heads and unknown_placements:
         warning("nodes", "No documented chain head was found; custom node types prevent a complete head check.")
     elif not heads:
@@ -241,9 +257,10 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
 
     for name, node in by_name.items():
         node_type = node.get("type")
-        if node_type not in inventory:
+        inventory_entry = inventory.get(node_type) if isinstance(node_type, str) else None
+        if inventory_entry is None:
             continue
-        placement = inventory.get(node_type, {}).get("common_placement", "")
+        placement = inventory_entry.get("common_placement", "")
         is_end = _is_end(node_type, placement)
         next_name = node.get("next")
         if not is_end and next_name is None and not _router_targets(node):
