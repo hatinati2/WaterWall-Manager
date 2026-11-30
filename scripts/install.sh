@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # WaterWall Manager one-line installer.
-# Usage: bash <(curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh)
+# Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 
 set -Eeuo pipefail
 set +x
