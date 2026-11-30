@@ -1,0 +1,55 @@
+from fastapi.testclient import TestClient
+
+from waterwall_manager.main import app
+
+client = TestClient(app)
+
+
+def test_catalog_summary_reports_source_and_family_counts() -> None:
+    response = client.get("/api/catalog/summary")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["node_count"] == 95
+    assert payload["family_count"] >= 8
+    assert payload["runtime_probe_required"] is True
+
+
+def test_catalog_nodes_can_be_filtered_and_paged() -> None:
+    response = client.get("/api/catalog/nodes", params={"family": "stream-io", "page_size": 2})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] >= 5
+    assert len(payload["items"]) == 2
+    assert all(item["family"] == "stream-io" for item in payload["items"])
+    assert payload["page"] == 1
+    assert payload["page_size"] == 2
+
+
+def test_catalog_node_lookup_is_case_insensitive() -> None:
+    response = client.get("/api/catalog/nodes/tcplistener")
+    assert response.status_code == 200
+    assert response.json()["type"] == "TcpListener"
+
+
+def test_unknown_catalog_node_returns_404() -> None:
+    response = client.get("/api/catalog/nodes/DefinitelyNotARealNode")
+    assert response.status_code == 404
+
+
+def test_core_settings_catalog_exposes_all_sections() -> None:
+    response = client.get("/api/catalog/core-settings")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["required"] == ["configs"]
+    assert {"configs", "log", "misc", "dns"} <= set(payload["top_level"])
+    assert "workers" in payload["misc"]
+    assert "domain-strategy" in payload["dns"]
+
+
+def test_legacy_nodes_are_separate_from_current_inventory() -> None:
+    response = client.get("/api/catalog/legacy")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    names = {item["type"] for item in items}
+    assert "UdpStatelessSocket" in names
+    assert "WireGuardDevice" in names
