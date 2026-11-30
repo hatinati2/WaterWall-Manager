@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Socks5Server"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "no-auth": {
+          "type": "boolean"
+        },
+        "ipv4": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "udp-ipv4": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "connect": {
+          "type": "boolean",
+          "default": true
+        },
+        "udp": {
+          "type": "boolean",
+          "default": false
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "sweep-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 1000
+        }
+      },
+      "required": [],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "auth-client-node-name"
+              ]
+            },
+            {
+              "properties": {
+                "no-auth": {
+                  "const": true
+                }
+              },
+              "required": [
+                "no-auth"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "udp": {
+                "const": true
+              }
+            },
+            "required": [
+              "udp"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "ipv4"
+                ]
+              },
+              {
+                "required": [
+                  "udp-ipv4"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "ipv4",
+              "udp-ipv4"
+            ]
+          }
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "username"
+                ]
+              },
+              {
+                "required": [
+                  "password"
+                ]
+              },
+              {
+                "required": [
+                  "users"
+                ]
+              },
+              {
+                "required": [
+                  "accounts"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Choose authenticated mode (auth-client-node-name) or no-auth=true; do not combine them.",
+        "If UDP is enabled, supply ipv4 or udp-ipv4 and ensure the previous chain exposes a dynamic UDP provider, normally TcpUdpListener.",
+        "At least one of connect or udp must be enabled; both default values are documented as true/false respectively.",
+        "Inline username/password/users/accounts fields are rejected by the current node parser."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Socks5Server",
+    "documentation_version": 162,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Socks5Server.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "Socks5Client",
+    "notes": [
+      "Authenticated mode uses AuthenticationClient and UserController."
+    ]
+  }
+}
