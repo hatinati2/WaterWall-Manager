@@ -203,11 +203,9 @@ def compile_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         request.get("server_endpoint"), "server_endpoint", errors
     )
 
-    pairs = request.get("pairs")
-    if not isinstance(pairs, list) or not pairs:
-        errors.append(
-            _issue("pairs", "At least one explicit client_node/server_node mapping is required.")
-        )
+    pairs = request.get("pairs", [])
+    if not isinstance(pairs, list):
+        errors.append(_issue("pairs", "pairs must be an array of explicit node mappings."))
         pairs = []
 
     pair_request = {
