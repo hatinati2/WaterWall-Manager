@@ -818,7 +818,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       });
-      if (!response.ok) throw new Error(\`Topology builder returned \${response.status}\`);
+      if (!response.ok) throw new Error(`Topology builder returned ${response.status}`);
       setTopologyBuildResult((await response.json()) as TopologyBuildResult);
     } catch (error) {
       setTopologyBuildError(error instanceof Error ? error.message : "Topology builder unavailable");
@@ -1362,7 +1362,7 @@ function App() {
                     )}
                     {topologyBuildResult && (
                       <>
-                        <div className={\`validation-state \${topologyBuildResult.built ? "valid" : "invalid"}\`}>
+                        <div className={`validation-state ${topologyBuildResult.built ? "valid" : "invalid"}`}>
                           {topologyBuildResult.built ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
                           <strong>{topologyBuildResult.built ? "Two configs generated" : "Blueprint validation failed"}</strong>
                         </div>
@@ -1398,7 +1398,7 @@ function App() {
                           <div className="validation-list">
                             <h3><XCircle size={14} /> Errors ({topologyBuildResult.errors.length})</h3>
                             {topologyBuildResult.errors.map((item, index) => (
-                              <div className="validation-item error" key={\`\${item.path}-\${index}\`}>
+                              <div className="validation-item error" key={`${item.path}-${index}`}>
                                 <code>{item.path}</code><span>{item.message}</span>
                               </div>
                             ))}
@@ -1408,7 +1408,7 @@ function App() {
                           <div className="validation-list">
                             <h3><AlertTriangle size={14} /> Warnings ({topologyBuildResult.warnings.length})</h3>
                             {topologyBuildResult.warnings.map((item, index) => (
-                              <div className="validation-item warning" key={\`\${item.path}-\${index}\`}>
+                              <div className="validation-item warning" key={`${item.path}-${index}`}>
                                 <code>{item.path}</code><span>{item.message}</span>
                               </div>
                             ))}
