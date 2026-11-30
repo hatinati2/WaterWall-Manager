@@ -1495,6 +1495,8 @@ function App() {
                         setTopologyDraft(topologyInitial);
                         setTopologyBuildResult(null);
                         setTopologyBuildError("");
+                        setRuntimeValidation(null);
+                        setRuntimeValidationError("");
                       }}>
                         Reset blueprint
                       </button>
@@ -1552,7 +1554,7 @@ function App() {
                           <button
                             className="secondary-button"
                             onClick={validateTopologyRuntime}
-                            disabled={runtimeValidating}
+                            disabled={runtimeValidating || !topologyBuildResult.artifacts}
                           >
                             <ShieldCheck size={14} />
                             {runtimeValidating ? "Checking both sandboxes..." : "Validate both with isolated WaterWall"}
