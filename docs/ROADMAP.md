@@ -1,0 +1,53 @@
+# Development roadmap
+
+Items are planned unless implemented code and tests demonstrate otherwise. The initial scaffold is not a production panel.
+
+## Phase 0 — foundation
+- [x] Confirm repository access and document product constraints.
+- [ ] Backend and frontend scaffolds.
+- [ ] Complete official node inventory snapshot.
+- [ ] CI, formatting, type checks and security scanning.
+
+## Phase 1 — installation and admin security
+- Ubuntu installer with dependency checks and non-destructive preflight.
+- First-run setup: one admin username/password, TOTP, random secret path and configurable HTTP port (default 18765).
+- Public and VPN reachability plus firewall preview.
+- Sessions, CSRF, Origin/Host checks, rate limits and audit log.
+- systemd units for panel and restricted local Agent.
+- Upgrade, backup and uninstall.
+
+## Phase 2 — host/runtime management
+- Detect WaterWall binary, version/build, config root and systemd service.
+- Capability probing for installed/custom builds.
+- Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
+- Preserve unmanaged services/configs.
+
+## Phase 3 — catalog and config engine
+- Exact settings schemas for every public documented node.
+- Schema tests against official examples.
+- Stream/datagram/packet/control graph type system.
+- Client/server pair validation and binary-version gates.
+- Lossless expert JSON import/export and round-trip tests.
+- Presets: TCP forward, TCP+AEAD, TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges.
+
+## Phase 4 — visual tunnel builder
+- Full documented node palette.
+- Drag/drop graph editor, branches, named references and compatibility diagnostics.
+- Dynamic forms with exact defaults, ranges, conditional settings and help.
+- Simple/Advanced modes and raw JSON editor.
+- Two-sided config compiler and custom-node support with validation.
+
+## Phase 5 — multi-server operations
+- Secure Agent pairing and peer inventory.
+- Multi-host prepare/commit/verify deployment and rollback.
+- Cross-host connectivity tests and partial-failure recovery.
+- Multiple independent tunnels per host.
+
+## Phase 6 — monitoring and operations
+- Throughput, connections, CPU, RAM, uptime and restart history.
+- Config history/diff, backup/restore, alerts and diagnostic bundles.
+- Integration/stress tests using isolated WaterWall processes.
+
+## Release gate
+
+A feature is not complete merely because a UI control exists. It needs a documented schema, compatibility validation, generated-config tests, runtime validation on a supported WaterWall build, and a failure/rollback test when it changes live services.
