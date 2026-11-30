@@ -848,10 +848,10 @@ function DashboardApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed),
       });
-      if (!response.ok) throw new Error(`Graph validator returned ${response.status}`);
+      if (!response.ok) throw new Error(`Structure validator returned ${response.status}`);
       setGraphValidation((await response.json()) as GraphValidation);
     } catch (error) {
-      setGraphValidationError(error instanceof Error ? error.message : "Graph validation unavailable");
+      setGraphValidationError(error instanceof Error ? error.message : "Structure validation unavailable");
     } finally {
       setGraphValidating(false);
     }
@@ -1340,7 +1340,7 @@ function DashboardApp() {
                                       <div className={`runtime-config-graph-state ${file.graph_validation.valid === true && file.graph_validation.complete ? "valid" : file.graph_validation.valid === false && file.graph_validation.complete ? "invalid" : "unknown"}`}>
                                         {file.graph_validation.checked
                                           ? file.graph_validation.complete
-                                            ? file.graph_validation.valid ? "Graph valid" : `Graph invalid · ${file.graph_validation.errors} errors`
+                                            ? file.graph_validation.valid ? "Structure valid" : `Structure errors · ${file.graph_validation.errors} errors`
                                             : "Graph check partial"
                                           : "Graph check unavailable"}
                                         {file.graph_validation.warnings > 0 && ` · ${file.graph_validation.warnings} warnings`}
@@ -1976,7 +1976,7 @@ function DashboardApp() {
                   </div>
                 </div>
                 <aside className="validation-panel">
-                  <div className="validation-title">Graph validation report</div>
+                  <div className="validation-title">Structure validation report</div>
                   {!graphValidation && !graphValidationError && (
                     <div className="validation-empty">
                       <GitBranch size={22} />
