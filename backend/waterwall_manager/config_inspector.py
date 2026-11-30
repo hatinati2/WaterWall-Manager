@@ -177,6 +177,14 @@ def _safe_host(value: Any) -> str | None:
     candidate = value.strip()
     if not candidate or any(ord(char) < 32 or char.isspace() for char in candidate):
         return None
+    # Accept a raw IPv6 literal before urlsplit, which otherwise treats the
+    # first colon as a port separator unless the literal is bracketed.
+    raw_ip = candidate[1:-1] if candidate.startswith("[") and candidate.endswith("]") else candidate
+    try:
+        return str(ipaddress.ip_address(raw_ip.split("%", 1)[0]))
+    except ValueError:
+        pass
+
     try:
         parsed = urlsplit(candidate if "://" in candidate else f"//{candidate}")
         host = parsed.hostname
@@ -275,6 +283,7 @@ def _inspect_node_file(
     path: Path,
     total_bytes_read: int,
 ) -> tuple[dict[str, Any], int]:
+    data = b""
     try:
         remaining = MAX_TOTAL_JSON_BYTES - total_bytes_read
         if remaining <= 0:
@@ -329,7 +338,7 @@ def _inspect_node_file(
                 "nodes": [],
                 "truncated": False,
             },
-            0,
+            len(data),
         )
 
 
