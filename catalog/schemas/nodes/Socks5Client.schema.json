@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Socks5Client"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "target-address": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->port",
+                "line->dest_ctx->port"
+              ]
+            }
+          ]
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "connect",
+            "udp",
+            "udp-associate",
+            "dest_context->protocol",
+            "line->dest_ctx->protocol"
+          ],
+          "default": "tcp"
+        },
+        "proto": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "connect",
+            "udp",
+            "udp-associate",
+            "dest_context->protocol",
+            "line->dest_ctx->protocol"
+          ]
+        },
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "pass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "dns-behaviour": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": false
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "direct",
+                    "chain"
+                  ],
+                  "default": "native"
+                },
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "core-settings",
+                    "accept-dns-returned-order",
+                    "prefer-ipv4",
+                    "prefer-ipv6",
+                    "only-ipv4",
+                    "only-ipv6"
+                  ]
+                },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "dns-next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "direct",
+                          "chain"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "servers"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "native"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "servers"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "dns-next"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "direct"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "DNS server endpoints must be numeric IP, IP:port, or [IPv6]:port.",
+                "For proxy client nodes, chain mode without dns-next uses the same proxy client's following transport."
+              ]
+            }
+          ]
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "port"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "address"
+              ]
+            },
+            {
+              "required": [
+                "target-address"
+              ]
+            },
+            {
+              "required": [
+                "target"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "address",
+              "target-address"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "address",
+              "target"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "target-address",
+              "target"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "protocol",
+              "proto"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "user"
+            ]
+          },
+          "then": {
+            "required": [
+              "pass"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "username"
+            ]
+          },
+          "then": {
+            "required": [
+              "password"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "pass"
+            ]
+          },
+          "then": {
+            "required": [
+              "user"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "password"
+            ]
+          },
+          "then": {
+            "required": [
+              "username"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "user",
+              "username"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "pass",
+              "password"
+            ]
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Exactly one final-target address alias is accepted: address, target-address, or target.",
+        "Use a username and password together; credentials are at most 255 UTF-8 bytes each.",
+        "If protocol and proto are both present, startup rejects the duplicate alias.",
+        "Without dns-behaviour, local resolution is disabled."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Socks5Client",
+    "documentation_version": 159,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Socks5Client.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "Socks5Server"
+  }
+}
