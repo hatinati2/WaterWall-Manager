@@ -101,7 +101,7 @@ wm_write_admin_environment() {
 # Call this after sourcing scripts/lib/panel-port.sh.
 wm_prompt_panel_install_settings() {
   if ! declare -F wm_prompt_panel_http_port >/dev/null 2>&1; then
-    printf '%s\\n' "Source scripts/lib/panel-port.sh before requesting panel settings." >&2
+    printf '%s\n' "Source scripts/lib/panel-port.sh before requesting panel settings." >&2
     return 2
   fi
   local selected_port
