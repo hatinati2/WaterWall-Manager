@@ -26,6 +26,12 @@ SCHEMA_NODE_TYPES = {
     "MuxServer",
     "HeaderClient",
     "HeaderServer",
+    "Socks5Client",
+    "Socks5Server",
+    "VlessClient",
+    "VlessServer",
+    "TrojanClient",
+    "TrojanServer",
 }
 
 
@@ -208,3 +214,121 @@ def test_legacy_weighted_destination_alias_preserves_all_documented_options() ->
         settings = schema["properties"]["settings"]["properties"]
         assert settings["adresses"]["deprecated"] is True
         assert settings["adresses"]["items"]["properties"] == settings["addresses"]["items"]["properties"]
+
+
+
+def test_socks5_client_requires_final_target_and_paired_credentials() -> None:
+    config = {
+        "name": "socks-out",
+        "type": "Socks5Client",
+        "settings": {
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "user": "proxy-user",
+        },
+        "next": "carrier",
+    }
+    result = validate_node_config("Socks5Client", config)
+    assert result["valid"] is False
+    assert any("pass" in item["message"] or "password" in item["message"] for item in result["errors"])
+
+    config["settings"]["pass"] = "proxy-password"
+    assert validate_node_config("Socks5Client", config)["valid"] is True
+
+
+def test_socks5_server_requires_auth_mode_and_udp_reply_address() -> None:
+    config = {
+        "name": "socks-entry",
+        "type": "Socks5Server",
+        "settings": {"auth-client-node-name": "auth", "udp": True},
+        "next": "outbound",
+    }
+    result = validate_node_config("Socks5Server", config)
+    assert result["valid"] is False
+    assert any("ipv4" in item["message"] for item in result["errors"])
+
+    config["settings"]["ipv4"] = "192.0.2.20"
+    assert validate_node_config("Socks5Server", config)["valid"] is True
+
+
+def test_vless_client_checks_uuid_and_target_aliases() -> None:
+    config = {
+        "name": "vless-out",
+        "type": "VlessClient",
+        "settings": {
+            "uuid": "8b6a2f6d-2f4d-4c62-9e45-22e0a4b9d1c3",
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "dest_context->protocol",
+        },
+        "next": "carrier",
+    }
+    assert validate_node_config("VlessClient", config)["valid"] is True
+    config["settings"]["uuid"] = "not-a-uuid"
+    assert validate_node_config("VlessClient", config)["valid"] is False
+
+
+def test_vless_server_enforces_local_or_database_authentication() -> None:
+    config = {
+        "name": "vless-in",
+        "type": "VlessServer",
+        "settings": {"connect": True, "udp": False},
+        "next": "outbound",
+    }
+    assert validate_node_config("VlessServer", config)["valid"] is False
+    config["settings"]["uuids"] = ["8b6a2f6d-2f4d-4c62-9e45-22e0a4b9d1c3"]
+    assert validate_node_config("VlessServer", config)["valid"] is True
+    config["settings"]["auth-client-node-name"] = "auth"
+    assert validate_node_config("VlessServer", config)["valid"] is False
+
+
+def test_trojan_client_accepts_sha224_and_requires_destination() -> None:
+    config = {
+        "name": "trojan-out",
+        "type": "TrojanClient",
+        "settings": {
+            "sha224": "a" * 56,
+            "target-address": "example.com",
+            "port": 443,
+            "protocol": "tcp",
+        },
+        "next": "tls",
+    }
+    assert validate_node_config("TrojanClient", config)["valid"] is True
+    config["settings"]["password"] = "raw-password"
+    assert validate_node_config("TrojanClient", config)["valid"] is False
+
+
+def test_trojan_server_enforces_one_authentication_source_and_transport() -> None:
+    config = {
+        "name": "trojan-in",
+        "type": "TrojanServer",
+        "settings": {"password": "shared-password", "connect": True, "udp": False},
+        "next": "outbound",
+    }
+    assert validate_node_config("TrojanServer", config)["valid"] is True
+    config["settings"]["auth-client-node-name"] = "auth"
+    assert validate_node_config("TrojanServer", config)["valid"] is False
+    config["settings"].pop("password")
+    config["settings"]["connect"] = False
+    assert validate_node_config("TrojanServer", config)["valid"] is False
+
+
+def test_proxy_dns_chain_can_use_the_same_proxy_client_transport() -> None:
+    config = {
+        "name": "vless-out",
+        "type": "VlessClient",
+        "settings": {
+            "uuid": "8b6a2f6d-2f4d-4c62-9e45-22e0a4b9d1c3",
+            "address": "example.com",
+            "port": 443,
+            "dns-behaviour": {
+                "resolve": True,
+                "mode": "chain",
+                "servers": ["203.0.113.53:53"],
+            },
+        },
+        "next": "carrier",
+    }
+    result = validate_node_config("VlessClient", config)
+    assert result["valid"] is True
