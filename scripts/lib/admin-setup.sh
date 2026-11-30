@@ -85,6 +85,7 @@ wm_write_admin_environment() {
   umask 077
   temporary="$(mktemp "${destination}.tmp.XXXXXX")" || return 1
   {
+    printf 'WATERWALL_MANAGER_PORT=%s\n' "$WM_PANEL_HTTP_PORT"
     printf 'WATERWALL_MANAGER_ADMIN_USERNAME=%s\n' "$WM_ADMIN_USERNAME"
     printf 'WATERWALL_MANAGER_ADMIN_PASSWORD_HASH=%s\n' "$WM_ADMIN_PASSWORD_HASH"
     printf 'WATERWALL_MANAGER_BASE_PATH=%s\n' "$WM_PANEL_BASE_PATH"
