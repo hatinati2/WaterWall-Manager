@@ -6,7 +6,6 @@ to the existing config compiler. It does not write files or contact hosts.
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from waterwall_manager.config_compiler import compile_config_pair
@@ -69,11 +68,18 @@ def _encryption_settings(
     errors: list[dict[str, str]],
 ) -> dict[str, Any]:
     settings = _object(value, "encryption", errors)
+    iterations = settings.get("kdf_iterations", 12000)
+    if type(iterations) is not int or not 1 <= iterations <= 1_000_000:
+        errors.append(
+            _issue("encryption.kdf_iterations", "KDF iterations must be an integer from 1 to 1000000.")
+        )
+        iterations = 12000
+
     password = settings.get("password")
     if not isinstance(password, str) or not password:
         errors.append(_issue("encryption.password", "A non-empty shared password is required."))
         password = ""
-    elif len(password.encode("utf-8")) > 32:
+    elif iterations > 1 and len(password.encode("utf-8")) > 32:
         errors.append(
             _issue(
                 "encryption.password",
@@ -86,15 +92,8 @@ def _encryption_settings(
         errors.append(_issue("encryption.salt", "Salt must be a string of at most 32 UTF-8 bytes."))
         salt = "waterwall-encryption"
 
-    iterations = settings.get("kdf_iterations", 12000)
-    if type(iterations) is not int or not 1 <= iterations <= 1_000_000:
-        errors.append(
-            _issue("encryption.kdf_iterations", "KDF iterations must be an integer from 1 to 1000000.")
-        )
-        iterations = 12000
-
     algorithm = settings.get("algorithm", "chacha20-poly1305")
-    if algorithm not in SUPPORTED_ENCRYPTION:
+    if not isinstance(algorithm, str) or algorithm not in SUPPORTED_ENCRYPTION:
         errors.append(
             _issue(
                 "encryption.algorithm",
@@ -131,7 +130,7 @@ def build_topology(request: dict[str, Any]) -> dict[str, Any]:
     """
     errors: list[dict[str, str]] = []
     template = request.get("template", "tcp-encrypted")
-    if template not in SUPPORTED_TEMPLATES:
+    if not isinstance(template, str) or template not in SUPPORTED_TEMPLATES:
         errors.append(
             _issue("template", "Choose either tcp-forward or tcp-encrypted.")
         )
