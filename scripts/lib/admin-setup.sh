@@ -3,13 +3,11 @@
 # Prompts for the one administrator and creates an HTTP panel secret path.
 
 wm_prompt_admin_settings() {
-  local had_xtrace=0 tty_fd username password confirmation
-  [[ "$-" == *x* ]] && had_xtrace=1
+  local tty_fd username password confirmation
   set +x
 
   if ! exec {tty_fd}<>/dev/tty 2>/dev/null; then
     printf '%s\n' "Cannot ask for admin credentials: no controlling terminal is available." >&2
-    if (( had_xtrace )); then set -x; fi
     return 2
   fi
 
@@ -17,8 +15,7 @@ wm_prompt_admin_settings() {
     printf '%s' "Panel admin username (3-32 letters, numbers, . _ -): " >&"$tty_fd"
     IFS= read -r username <&"$tty_fd" || {
       exec {tty_fd}>&-
-      if (( had_xtrace )); then set -x; fi
-      return 2
+        return 2
     }
     if [[ "$username" =~ ^[A-Za-z0-9_.-]{3,32}$ ]]; then
       break
@@ -30,8 +27,7 @@ wm_prompt_admin_settings() {
     printf '%s' "Panel admin password (at least 12 characters): " >&"$tty_fd"
     IFS= read -r -s password <&"$tty_fd" || {
       exec {tty_fd}>&-
-      if (( had_xtrace )); then set -x; fi
-      return 2
+        return 2
     }
     printf '\n' >&"$tty_fd"
     if (( ${#password} < 12 )); then
@@ -41,8 +37,7 @@ wm_prompt_admin_settings() {
     printf '%s' "Repeat panel admin password: " >&"$tty_fd"
     IFS= read -r -s confirmation <&"$tty_fd" || {
       exec {tty_fd}>&-
-      if (( had_xtrace )); then set -x; fi
-      return 2
+        return 2
     }
     printf '\n' >&"$tty_fd"
     if [[ "$password" == "$confirmation" ]]; then
@@ -65,7 +60,6 @@ print("scrypt$16384$8$1$" + enc(salt) + "$" + enc(digest))
   unset password confirmation
   if [[ -z "$WM_ADMIN_PASSWORD_HASH" ]]; then
     exec {tty_fd}>&-
-    if (( had_xtrace )); then set -x; fi
     printf '%s\n' "Could not hash the admin password." >&2
     return 2
   fi
@@ -74,17 +68,16 @@ print("scrypt$16384$8$1$" + enc(salt) + "$" + enc(digest))
   WM_PANEL_SESSION_SECRET="$(python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(48)).decode("ascii"))')"
   if [[ -z "$WM_PANEL_BASE_PATH" || -z "$WM_PANEL_SESSION_SECRET" ]]; then
     exec {tty_fd}>&-
-    if (( had_xtrace )); then set -x; fi
     printf '%s\n' "Could not generate panel secrets." >&2
     return 2
   fi
 
   exec {tty_fd}>&-
-  if (( had_xtrace )); then set -x; fi
   export WM_ADMIN_USERNAME WM_ADMIN_PASSWORD_HASH WM_PANEL_BASE_PATH WM_PANEL_SESSION_SECRET
 }
 
 wm_write_admin_environment() {
+  set +x
   local destination="$1" directory temporary
   [[ -n "$destination" ]] || return 2
   directory="$(dirname "$destination")"
