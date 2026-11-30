@@ -7,9 +7,12 @@ module deliberately does not attempt a config "dry run".
 from __future__ import annotations
 
 import os
+import platform
 import re
+import signal
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -40,9 +43,9 @@ DEFAULT_BINARY_CANDIDATES = (
 
 def _platform_info() -> dict[str, str]:
     return {
-        "system": os.uname().sysname if hasattr(os, "uname") else os.name,
-        "machine": os.uname().machine if hasattr(os, "uname") else "unknown",
-        "python_platform": os.name,
+        "system": platform.system(),
+        "machine": platform.machine(),
+        "python_platform": sys.platform,
     }
 
 
@@ -103,8 +106,9 @@ def _resolve_executable(candidate: Path) -> tuple[Path | None, dict[str, str] | 
 
 def _probe_version(binary: Path) -> dict[str, Any]:
     start = time.monotonic()
+    process: subprocess.Popen[str] | None = None
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             [str(binary), "--version"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -115,17 +119,28 @@ def _probe_version(binary: Path) -> dict[str, Any]:
             cwd=str(binary.parent),
             env={"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
             shell=False,
-            check=False,
-            timeout=VERSION_TIMEOUT_SECONDS,
+            start_new_session=(os.name != "nt"),
         )
+        stdout, stderr = process.communicate(timeout=VERSION_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
+        if process is not None:
+            try:
+                if os.name == "nt":
+                    process.kill()
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                process.kill()
+            stdout, stderr = process.communicate()
+        else:
+            stdout, stderr = "", ""
         return {
             "status": "timeout",
             "attempted": True,
             "exit_code": None,
             "version": None,
-            "stdout": "",
-            "stderr": "",
+            "stdout": stdout[:OUTPUT_LIMIT],
+            "stderr": stderr[:OUTPUT_LIMIT],
             "duration_ms": round((time.monotonic() - start) * 1000),
             "message": "The documented --version probe exceeded its 3-second timeout.",
         }
@@ -141,15 +156,15 @@ def _probe_version(binary: Path) -> dict[str, Any]:
             "message": "The WaterWall executable could not be started.",
         }
 
-    stdout = completed.stdout[:OUTPUT_LIMIT]
-    stderr = completed.stderr[:OUTPUT_LIMIT]
+    stdout = stdout[:OUTPUT_LIMIT]
+    stderr = stderr[:OUTPUT_LIMIT]
     match = VERSION_PATTERN.search(stdout + "\n" + stderr)
     version = match.group(1) if match else None
-    success = completed.returncode == 0 and version is not None
+    success = process.returncode == 0 and version is not None
     return {
         "status": "success" if success else "unexpected_output",
         "attempted": True,
-        "exit_code": completed.returncode,
+        "exit_code": process.returncode,
         "version": version,
         "stdout": stdout,
         "stderr": stderr,
@@ -160,7 +175,6 @@ def _probe_version(binary: Path) -> dict[str, Any]:
             else "The binary did not return a successful, recognizable WaterWall version."
         ),
     }
-
 
 def probe_waterwall_binary(
     *,
