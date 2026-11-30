@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "TcpListener"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Local bind address, including wildcard or a specific local IP."
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "port-range": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "nodelay": {
+          "type": "boolean",
+          "default": false
+        },
+        "linger-on-normal-close": {
+          "type": "boolean",
+          "default": true
+        },
+        "initial-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "large-send-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
+        },
+        "large-recv-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
+        },
+        "interface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fwmark": {
+          "type": "integer"
+        },
+        "balance-group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "balance-interval": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "multiport-backend": {
+          "type": "string",
+          "enum": [
+            "iptables",
+            "socket"
+          ]
+        },
+        "whitelist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "blacklist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "port"
+          ],
+          "not": {
+            "required": [
+              "port-range"
+            ]
+          }
+        },
+        {
+          "required": [
+            "port-range"
+          ],
+          "not": {
+            "required": [
+              "port"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Exactly one of settings.port or settings.port-range is required.",
+        "port-range is a [min,max] pair with min <= max; JSON Schema cannot compare pair elements, so the API validator checks the ordering.",
+        "For TCP listeners with MuxClient or MuxServer in the finalized chain, omitted large-send-buffer/large-recv-buffer use 16 MiB; otherwise the kernel defaults apply. UDP listener buffers default to WaterWall's large buffer."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TcpListener",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpListener.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "A TCP chain head. settings.port and settings.port-range are mutually exclusive."
+    ]
+  }
+}
