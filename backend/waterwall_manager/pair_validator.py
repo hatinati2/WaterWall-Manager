@@ -327,8 +327,7 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
 
         client_type = client_node.get("type")
         server_type = server_node.get("type")
-        expected_server_type = CLIENT_SERVER_PAIRS.get(client_type)
-        if expected_server_type is None:
+        expected_server_type = (\n            CLIENT_SERVER_PAIRS.get(client_type)\n            if isinstance(client_type, str)\n            else None\n        )\n        if expected_server_type is None:
             add_error(
                 f"{path}.client_node",
                 f"{client_type!r} is not a supported client-side pair type.",
@@ -395,8 +394,7 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
     if isinstance(client_document, dict):
         for name, node in client_nodes.items():
             node_type = node.get("type")
-            if node_type in CLIENT_SERVER_PAIRS and name not in used_clients:
-                index = client_positions[name]
+            if (\n                isinstance(node_type, str)\n                and node_type in CLIENT_SERVER_PAIRS\n                and name not in used_clients\n            ):\n                index = client_positions[name]
                 add_error(
                     f"client_config.nodes[{index}]",
                     f"{node_type} requires an explicit pair mapping in pairs[].",
@@ -406,8 +404,7 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         expected_server_types = set(CLIENT_SERVER_PAIRS.values())
         for name, node in server_nodes.items():
             node_type = node.get("type")
-            if node_type in expected_server_types and name not in used_servers:
-                index = server_positions[name]
+            if (\n                isinstance(node_type, str)\n                and node_type in expected_server_types\n                and name not in used_servers\n            ):\n                index = server_positions[name]
                 add_error(
                     f"server_config.nodes[{index}]",
                     f"{node_type} requires an explicit pair mapping in pairs[].",
