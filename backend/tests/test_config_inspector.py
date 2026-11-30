@@ -83,7 +83,7 @@ def test_inspector_reads_core_and_node_files_and_returns_only_safe_fields(tmp_pa
     graph = result["files"][0]["graph_validation"]
     assert graph["checked"] is True
     assert graph["complete"] is True
-    assert graph["valid"] is True
+    assert graph["valid"] is True, "reference graph validation failed for the safe fixture"
     assert result["summary"]["graphs_valid"] == 1
     assert result["files"][0]["nodes"][0]["type"] == "TcpListener"
     assert result["files"][0]["nodes"][0]["settings"]["ports"] == [
