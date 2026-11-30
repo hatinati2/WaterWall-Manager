@@ -1560,6 +1560,9 @@ function DashboardApp() {
                             {service.user && <div><span>Run as user</span><strong>{service.user}</strong></div>}
                           </div>
                         )}
+                        {service.unit && service.inspection_status === "read" && !service.control_group && (
+                          <p className="runtime-config-warning">systemd did not expose a ControlGroup path for this unit; service-level cgroup metrics are unavailable.</p>
+                        )}
                         {service.unit && service.control_group && (
                           <button
                             className="runtime-probe-button runtime-config-inspect-button"
@@ -1589,17 +1592,17 @@ function DashboardApp() {
                                     </span>
                                   </div>
                                   <div className="runtime-config-summary">
-                                    <div><strong>{report.cpu.quota_available ? report.cpu.quota_cores == null ? "∞" : report.cpu.quota_cores : "—"}</strong><span>CPU quota · cores</span></div>
+                                    <div><strong>{report.cpu.quota_available ? report.cpu.quota_cores == null ? "∞" : report.cpu.quota_cores : "—"}</strong><span>Local CPU quota · cores</span></div>
                                     <div><strong>{formatDurationUsec(report.cpu.usage_usec)}</strong><span>Cumulative CPU</span></div>
                                     <div><strong>{report.memory.usage_percent != null ? `${report.memory.usage_percent.toFixed(1)}%` : "—"}</strong><span>Memory limit used</span></div>
                                     <div><strong>{report.processes.current ?? "—"}</strong><span>Tasks in cgroup</span></div>
                                   </div>
                                   <div className="runtime-probe-metadata host-metrics-details">
-                                    <div><span>Service RAM</span><code>{formatBytes(report.memory.current_bytes)} / {report.memory.limit_available ? report.memory.limit_bytes == null ? "unlimited" : formatBytes(report.memory.limit_bytes) : "limit unavailable"}</code></div>
+                                    <div><span>Local cgroup RAM</span><code>{formatBytes(report.memory.current_bytes)} / {report.memory.limit_available ? report.memory.limit_bytes == null ? "unlimited" : formatBytes(report.memory.limit_bytes) : "limit unavailable"}</code></div>
                                     <div><span>Service RAM peak</span><code>{formatBytes(report.memory.peak_bytes)}</code></div>
                                     <div><span>CPU user / system</span><code>{formatDurationUsec(report.cpu.user_usec)} / {formatDurationUsec(report.cpu.system_usec)}</code></div>
                                     <div><span>CPU throttled</span><code>{report.cpu.nr_throttled ?? "—"} periods · {formatDurationUsec(report.cpu.throttled_usec)}</code></div>
-                                    <div><span>Task limit</span><code>{report.processes.limit_unlimited ? "unlimited" : report.processes.limit_available ? report.processes.limit ?? "—" : "unavailable"}</code></div>
+                                    <div><span>Local task limit</span><code>{report.processes.limit_unlimited ? "unlimited" : report.processes.limit_available ? report.processes.limit ?? "—" : "unavailable"}</code></div>
                                     <div><span>Memory OOM kills</span><code>{report.memory.events.oom_kill ?? "—"}</code></div>
                                   </div>
                                   {report.reason && <p className="runtime-config-warning">{report.reason}</p>}
