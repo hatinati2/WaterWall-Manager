@@ -1299,6 +1299,7 @@ function DashboardApp() {
                   </button>
                 </div>
                 {hostMetricsError && <p className="runtime-probe-error">{hostMetricsError}</p>}
+                {hostMetrics?.reason && <p className="runtime-probe-error">{hostMetrics.reason}</p>}
                 {hostMetrics && (
                   <>
                     <div className="runtime-config-summary host-metrics-summary">
