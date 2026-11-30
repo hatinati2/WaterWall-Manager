@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TrojanClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pass": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha224": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{56}$"
+        },
+        "password-sha224": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{56}$"
+        },
+        "password_sha224": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{56}$"
+        },
+        "target-address": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "address": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->address",
+                "line->dest_ctx->address"
+              ]
+            }
+          ]
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->port",
+                "line->dest_ctx->port"
+              ]
+            }
+          ]
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "connect",
+            "udp",
+            "udp-associate",
+            "dest_context->protocol",
+            "line->dest_ctx->protocol"
+          ],
+          "default": "tcp"
+        },
+        "proto": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "connect",
+            "udp",
+            "udp-associate",
+            "dest_context->protocol",
+            "line->dest_ctx->protocol"
+          ]
+        },
+        "first-payload-timeout-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 400
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "dns-behaviour": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": false
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "direct",
+                    "chain"
+                  ],
+                  "default": "native"
+                },
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "core-settings",
+                    "accept-dns-returned-order",
+                    "prefer-ipv4",
+                    "prefer-ipv6",
+                    "only-ipv4",
+                    "only-ipv6"
+                  ]
+                },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "dns-next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "direct",
+                          "chain"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "servers"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "native"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "servers"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "dns-next"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "direct"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "DNS server endpoints must be numeric IP, IP:port, or [IPv6]:port.",
+                "For proxy client nodes, chain mode without dns-next uses the same proxy client's following transport."
+              ]
+            }
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "password"
+              ]
+            },
+            {
+              "required": [
+                "pass"
+              ]
+            },
+            {
+              "required": [
+                "sha224"
+              ]
+            },
+            {
+              "required": [
+                "password-sha224"
+              ]
+            },
+            {
+              "required": [
+                "password_sha224"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "password",
+              "pass"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "password",
+              "sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "password",
+              "password-sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "password",
+              "password_sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "pass",
+              "sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "pass",
+              "password-sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "pass",
+              "password_sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "sha224",
+              "password-sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "sha224",
+              "password_sha224"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "password-sha224",
+              "password_sha224"
+            ]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "target-address"
+              ]
+            },
+            {
+              "required": [
+                "address"
+              ]
+            },
+            {
+              "required": [
+                "target"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "target-address",
+              "address"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "target-address",
+              "target"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "address",
+              "target"
+            ]
+          }
+        },
+        {
+          "required": [
+            "port"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "protocol",
+              "proto"
+            ]
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Use one raw password alias OR one precomputed SHA224 hex alias; never mix raw and precomputed forms.",
+        "SHA224 value is exactly 56 hexadecimal characters.",
+        "Target address and port may use destination-context tokens.",
+        "Without dns-behaviour, local resolution is disabled."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TrojanClient",
+    "documentation_version": 163,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TrojanClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "TrojanServer"
+  }
+}
