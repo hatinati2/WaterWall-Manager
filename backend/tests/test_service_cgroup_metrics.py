@@ -149,7 +149,7 @@ def test_zero_pids_limit_is_valid_cgroup_limit(tmp_path) -> None:
 
 
 def test_cgroup_accounting_reader_does_not_follow_file_symlinks(tmp_path) -> None:
-    root, service = service_group(tmp_path)
+    _root, service = service_group(tmp_path)
     outside = tmp_path / "outside-memory-current"
     write(outside, "999999999\n")
     (service / "memory.current").unlink()
@@ -159,7 +159,7 @@ def test_cgroup_accounting_reader_does_not_follow_file_symlinks(tmp_path) -> Non
 
 
 def test_cgroup_accounting_reader_bounds_file_size(tmp_path) -> None:
-    root, service = service_group(tmp_path)
+    _root, service = service_group(tmp_path)
     write(service / "cpu.stat", "usage_usec 1\n" + ("x" * 17000))
 
     assert _read_cgroup_file(service, "cpu.stat") is None
