@@ -1563,6 +1563,9 @@ function DashboardApp() {
                         {service.unit && service.inspection_status === "read" && !service.control_group && (
                           <p className="runtime-config-warning">systemd did not expose a ControlGroup path for this unit; service-level cgroup metrics are unavailable.</p>
                         )}
+                        {service.unit && service.inspection_status === "read" && !service.control_group && (
+                          <p className="runtime-config-warning">systemd did not expose a ControlGroup path for this unit; service-level cgroup metrics are unavailable.</p>
+                        )}
                         {service.unit && service.control_group && (
                           <button
                             className="runtime-probe-button runtime-config-inspect-button"
