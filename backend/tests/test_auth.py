@@ -1,11 +1,17 @@
 import base64
 
-from fastapi.testclient import TestClient
+import pytest\n\nfrom fastapi.testclient import TestClient
 
 from waterwall_manager import auth
 from waterwall_manager.main import app
 
-client = TestClient(app)
+client = TestClient(app, follow_redirects=False)
+
+
+@pytest.fixture(autouse=True)
+def enforce_auth_middleware(monkeypatch):
+    monkeypatch.setattr(app.state, "_test_auth_bypass", False, raising=False)
+    auth._login_attempts.clear()
 PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
 
 
