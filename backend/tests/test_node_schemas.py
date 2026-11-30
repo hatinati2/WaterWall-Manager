@@ -199,3 +199,12 @@ def test_unknown_or_unsafe_node_schema_is_rejected() -> None:
     with pytest.raises(NodeSchemaError):
         get_node_schema("../TcpListener")
     assert get_node_schema("UnknownNode") is None
+
+
+def test_legacy_weighted_destination_alias_preserves_all_documented_options() -> None:
+    for node_type in ("TcpConnector", "UdpConnector"):
+        schema = get_node_schema(node_type)
+        assert schema is not None
+        settings = schema["properties"]["settings"]["properties"]
+        assert settings["adresses"]["deprecated"] is True
+        assert settings["adresses"]["items"]["properties"] == settings["addresses"]["items"]["properties"]
