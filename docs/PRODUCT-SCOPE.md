@@ -33,3 +33,7 @@ The full documented node inventory is stored in `catalog/waterwall-nodes.json`. 
 ## Security constraints
 
 HTTP is not encrypted. A secret URL path does not replace encryption. Use a strong admin password, TOTP, rate limits, strict Origin/CSRF checks, IP restrictions where practical, and a private VPN for routine access. Agent-to-Agent traffic must use authenticated encryption independently of panel HTTP. Never commit secrets.
+
+## تنظیمات سراسری core.json
+
+پنل علاوه بر Nodeها باید ویرایشگر جداگانه‌ای برای تنظیمات فرایند WaterWall داشته باشد: فهرست فایل‌های configs، چهار Logger مستقل و log path، تمام فیلدهای misc شامل workers و ram-profile و MTU و splice و tcp-tune و بودجه‌ها/محدودیت‌های lwIP و BBR و libs-path، و تمام گزینه‌های DNS شامل استراتژی IPv4/IPv6، resolver timing/cache، flags، failover، پورت‌ها، bufferها، lookup sourceها، domains، servers و مسیر فایل‌های hosts/resolv.conf. گزینهٔ Windows kill-switch فقط با gate نسخه/پلتفرم مناسب نمایش داده شود. مرجع و snapshot ساخت‌یافته در [CORE-SETTINGS](CORE-SETTINGS.md) و [core-settings.schema.json](../catalog/core-settings.schema.json) قرار دارد.
