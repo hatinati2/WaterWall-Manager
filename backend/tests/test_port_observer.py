@@ -156,7 +156,7 @@ def test_unobserved_port_is_not_reported_as_free_when_one_family_is_unavailable(
     )
 
     assert result["listeners"][0]["presence"] == "partial"
-    assert result["status"] == "partial"
+    assert result["status"] == "no_listener_ports"
 
 
 def test_unavailable_socket_tables_are_not_misreported_as_unoccupied(tmp_path) -> None:
