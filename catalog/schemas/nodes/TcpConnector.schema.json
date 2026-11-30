@@ -14,20 +14,9 @@
       "type": "object",
       "properties": {
         "address": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            {
-              "type": "string",
-              "enum": [
-                "src_context->address",
-                "dest_context->address"
-              ]
-            }
-          ]
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         },
         "port": {
           "oneOf": [
@@ -52,20 +41,9 @@
             "type": "object",
             "properties": {
               "address": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "src_context->address",
-                      "dest_context->address"
-                    ]
-                  }
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
               },
               "port": {
                 "oneOf": [
@@ -164,20 +142,9 @@
             "type": "object",
             "properties": {
               "address": {
-                "oneOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "src_context->address",
-                      "dest_context->address"
-                    ]
-                  }
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
               },
               "port": {
                 "oneOf": [
@@ -207,14 +174,6 @@
             ],
             "additionalProperties": true
           }
-        },
-        "balance-mode": {
-          "type": "string",
-          "enum": [
-            "connection",
-            "packet"
-          ],
-          "default": "connection"
         },
         "nodelay": {
           "type": "boolean",
