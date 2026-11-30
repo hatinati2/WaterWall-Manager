@@ -245,7 +245,7 @@ def test_socks5_server_requires_auth_mode_and_udp_reply_address() -> None:
     }
     result = validate_node_config("Socks5Server", config)
     assert result["valid"] is False
-    assert any("ipv4" in item["message"] for item in result["errors"])
+    assert any(item["path"] == "settings.ipv4" for item in result["errors"])
 
     config["settings"]["ipv4"] = "192.0.2.20"
     assert validate_node_config("Socks5Server", config)["valid"] is True
