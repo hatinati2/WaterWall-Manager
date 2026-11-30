@@ -64,7 +64,7 @@ def test_installer_prompts_for_one_admin_and_writes_private_environment(tmp_path
                 assert os.waitstatus_to_exitcode(status) == 0
                 completed = True
                 break
-        assert completed, "admin credential prompt did not finish"
+        assert completed, f"admin credential prompt did not finish; stage={password_stage}; output={transcript.decode(errors=\"replace\")!r}"
     finally:
         if pid > 0:
             try:
