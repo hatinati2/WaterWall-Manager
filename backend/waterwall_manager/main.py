@@ -1,6 +1,9 @@
+from typing import Any
+
 from fastapi import FastAPI, HTTPException, Query
 
 from waterwall_manager import __version__
+from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.catalog_service import (
     CatalogError,
     get_catalog_node,
@@ -82,3 +85,9 @@ async def core_settings_catalog() -> dict:
         return get_core_settings_catalog()
     except CatalogError as exc:
         raise HTTPException(status_code=500, detail="Core settings catalog is unavailable") from exc
+
+
+@app.post("/api/validate/core", tags=["validation"])
+async def validate_core(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate documented core.json constraints; this endpoint never writes files."""
+    return validate_core_config(body)
