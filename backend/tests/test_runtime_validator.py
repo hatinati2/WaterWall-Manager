@@ -1,34 +1,12 @@
-import base64
 import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from waterwall_manager import auth, runtime_validator
+from waterwall_manager import runtime_validator
 from waterwall_manager.main import app
 
 client = TestClient(app)
-PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
-
-
-def login_api(monkeypatch):
-    password = "local-test-admin-password"
-    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_test")
-    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password(password))
-    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
-    monkeypatch.setenv(
-        "WATERWALL_MANAGER_SESSION_SECRET",
-        base64.urlsafe_b64encode(b"v" * 48).decode("ascii"),
-    )
-    client.cookies.clear()
-    response = client.post(
-        f"{PANEL_PATH}/api/auth/login",
-        json={"username": "admin_test", "password": password},
-    )
-    assert response.status_code == 200
-    return response.json()["csrf_token"]
-
-
 def graph(name: str, listener_port: int) -> dict:
     return {
         "name": name,
@@ -204,7 +182,6 @@ def test_stage_writes_only_private_temp_files(tmp_path) -> None:
 
 
 def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_binary(monkeypatch) -> None:
-    csrf = login_api(monkeypatch)
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
@@ -212,13 +189,12 @@ def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_bi
     )
 
     response = client.post(
-        f"{PANEL_PATH}/api/runtime/validate-pair",
+        "/api/runtime/validate-pair",
         json={
             **pair_body(),
             "binary_path": "/tmp/attacker-binary",
             "command": "run arbitrary shell",
         },
-        headers={"x-csrf-token": csrf},
     )
 
     assert response.status_code == 200
