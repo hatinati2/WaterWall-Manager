@@ -39,7 +39,7 @@ def fake_proc_tree(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def test_collect_host_metrics_parses_proc_and_cgroup_v2(tmp_path, monkeypatch) -> None:
-    proc, cgroup, service_group = fake_proc_tree(tmp_path)
+    proc, cgroup, _service_group = fake_proc_tree(tmp_path)
     monkeypatch.setattr(host_metrics.os, "cpu_count", lambda: 8)
     monkeypatch.setattr(host_metrics.os, "listdir", lambda path: ["0", "1", "2"])
     monkeypatch.setattr(host_metrics.resource, "getrlimit", lambda _: (4096, 4096))
