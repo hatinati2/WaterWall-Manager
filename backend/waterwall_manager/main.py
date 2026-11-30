@@ -12,6 +12,7 @@ from waterwall_manager.catalog_service import (
     list_catalog_nodes,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -129,3 +130,13 @@ async def validate_node(node_type: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="No extracted schema is available for this node") from exc
     except NodeSchemaError as exc:
         raise HTTPException(status_code=500, detail="Node schema is invalid or unavailable") from exc
+
+
+
+@app.post("/api/validate/config", tags=["validation"])
+async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate a complete WaterWall nodes[] config graph without writing or deploying it."""
+    try:
+        return validate_config_graph(body)
+    except GraphValidationError as exc:
+        raise HTTPException(status_code=500, detail="Config graph validation is unavailable") from exc
