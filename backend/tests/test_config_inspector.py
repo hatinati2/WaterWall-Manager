@@ -80,6 +80,11 @@ def test_inspector_reads_core_and_node_files_and_returns_only_safe_fields(tmp_pa
     assert result["summary"]["nodes"] == 2
     assert result["summary"]["listeners"] == 1
     assert result["summary"]["connectors"] == 1
+    graph = result["files"][0]["graph_validation"]
+    assert graph["checked"] is True
+    assert graph["complete"] is True
+    assert graph["valid"] is True
+    assert result["summary"]["graphs_valid"] == 1
     assert result["files"][0]["nodes"][0]["type"] == "TcpListener"
     assert result["files"][0]["nodes"][0]["settings"]["ports"] == [
         {"field": "port", "port": 8443}
@@ -251,3 +256,45 @@ def test_non_json_node_references_are_rejected(tmp_path) -> None:
     assert result["status"] == "unavailable"
     assert result["files"][0]["status"] == "unsupported_file_type"
     assert result["summary"]["nodes"] == 0
+
+
+def test_invalid_graph_returns_only_validation_counts_not_node_labels(tmp_path) -> None:
+    core = tmp_path / "core.json"
+    write_json(core, {"configs": ["nodes.json"]})
+    write_json(
+        tmp_path / "nodes.json",
+        {
+            "name": "sensitive-config-name",
+            "nodes": [
+                {
+                    "name": "private-listener-label",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 8443},
+                    "next": "missing-private-node",
+                },
+                {
+                    "name": "private-connector-label",
+                    "type": "TcpConnector",
+                    "settings": {"address": "edge.example", "port": 443},
+                },
+            ],
+        },
+    )
+
+    result = inspect_service_config(service(core, tmp_path))
+    serialized = json.dumps(result)
+    graph = result["files"][0]["graph_validation"]
+
+    assert result["status"] == "inspected"
+    assert graph["checked"] is True
+    assert graph["complete"] is True
+    assert graph["valid"] is False
+    assert graph["errors"] >= 1
+    assert result["summary"]["graphs_invalid"] == 1
+    for private_value in (
+        "sensitive-config-name",
+        "private-listener-label",
+        "private-connector-label",
+        "missing-private-node",
+    ):
+        assert private_value not in serialized
