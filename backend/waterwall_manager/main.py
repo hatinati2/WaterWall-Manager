@@ -13,7 +13,8 @@ from waterwall_manager.catalog_service import (
 )
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
-from waterwall_manager.pair_validator import PairValidationError, validate_config_pair\nfrom waterwall_manager.node_schema_service import (
+from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
+from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
     list_node_schemas,
