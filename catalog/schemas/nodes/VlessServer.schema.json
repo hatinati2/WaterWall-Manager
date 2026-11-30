@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "VlessServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "uuid": {
+          "type": "string",
+          "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+        },
+        "uuids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+          },
+          "minItems": 1
+        },
+        "users": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "uuid": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "user-id": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "clients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "uuid": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "user-id": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$"
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "connect": {
+          "type": "boolean",
+          "default": true
+        },
+        "udp": {
+          "type": "boolean",
+          "default": true
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "fallback-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-intentional-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 7
+        },
+        "fallback-intentional-delay-jitter-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "auth-client-node-name"
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "uuids"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "auth-client-node-name"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "uuids"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "uuid",
+              "id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "users",
+              "clients"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback-node"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "connect": {
+                  "const": true
+                }
+              },
+              "required": [
+                "connect"
+              ]
+            },
+            {
+              "properties": {
+                "udp": {
+                  "const": true
+                }
+              },
+              "required": [
+                "udp"
+              ]
+            },
+            {
+              "not": {
+                "required": [
+                  "connect",
+                  "udp"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "x-waterwall-validation": [
+        "Choose exactly one authentication mode: auth-client-node-name or local UUID settings.",
+        "Local database authentication references an existing AuthenticationClient; local UUID entries must be unique.",
+        "At least one of connect or udp must be enabled. Both default to true.",
+        "Fallback aliases are mutually exclusive."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "VlessServer",
+    "documentation_version": 159,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/VlessServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "VlessClient"
+  }
+}
