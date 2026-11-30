@@ -6,6 +6,7 @@ supports the requested feature; the runtime capability probe is a separate gate.
 """
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 import re
@@ -37,6 +38,10 @@ SUPPORTED_SCHEMA_TYPES = {
     "VlessServer",
     "TrojanClient",
     "TrojanServer",
+    "HttpClient",
+    "HttpServer",
+    "TlsClient",
+    "TlsServer",
 }
 
 
@@ -104,6 +109,36 @@ def _issue(path: list[Any], message: str) -> dict[str, str]:
     location = ".".join(str(part) for part in path) or "$"
     return {"path": location, "message": message}
 
+
+
+
+def _validate_tls_record_shaping(
+    shaping: dict[str, Any],
+    path: str,
+    add: Any,
+) -> None:
+    outcomes = shaping.get("outcomes")
+    if not isinstance(outcomes, list):
+        return
+    probability_total = 0
+    for index, outcome in enumerate(outcomes):
+        if not isinstance(outcome, dict):
+            continue
+        probability = outcome.get("probability")
+        if type(probability) is int:
+            probability_total += probability
+        padding = outcome.get("padding-bytes")
+        if isinstance(padding, list) and len(padding) == 2:
+            if all(type(value) is int for value in padding) and padding[0] > padding[1]:
+                add(f"{path}.outcomes[{index}].padding-bytes", "The minimum padding must not exceed the maximum padding.")
+        delay = outcome.get("delay")
+        if isinstance(delay, dict):
+            milliseconds = delay.get("ms")
+            if isinstance(milliseconds, list) and len(milliseconds) == 2:
+                if all(type(value) is int for value in milliseconds) and milliseconds[0] > milliseconds[1]:
+                    add(f"{path}.outcomes[{index}].delay.ms", "The minimum delay must not exceed the maximum delay.")
+    if probability_total > 100:
+        add(f"{path}.outcomes", "The sum of outcome probabilities must not exceed 100.")
 
 def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
@@ -341,6 +376,106 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             add("settings.passwords", "Duplicate local Trojan passwords are not allowed.")
         if "sweep-interval-ms" in settings and not settings.get("auth-client-node-name"):
             add("settings.sweep-interval-ms", "This setting is only forwarded to UserController in database authentication mode.")
+
+    if node_type in {"HttpClient", "HttpServer"}:
+        http_mode = settings.get("http1-mode", "single")
+        legacy_split = settings.get("http1-split") is True
+        split_mode = http_mode == "split" or legacy_split
+        http_version = settings.get("http-version", 2 if node_type == "HttpClient" else "both")
+        version_1 = http_version in (1, 1.1, "1", "1.1", "http1", "http1.1")
+        if split_mode and not version_1:
+            add("settings.http-version", "HTTP/1.1 split mode requires http-version=1.")
+        if split_mode and settings.get("websocket") is True:
+            add("settings.websocket", "HTTP/1.1 split mode cannot be combined with WebSocket.")
+        if node_type == "HttpClient" and isinstance(settings.get("split"), dict):
+            split = settings["split"]
+            if isinstance(split.get("upload"), dict) and any(
+                key in split for key in ("upload-method", "upload-path", "upload-headers")
+            ):
+                add("settings.split.upload", "Use either direct upload fields or the nested upload object, not both.")
+            if isinstance(split.get("download"), dict) and any(
+                key in split for key in ("download-method", "download-path", "download-headers")
+            ):
+                add("settings.split.download", "Use either direct download fields or the nested download object, not both.")
+
+    if node_type == "TlsClient":
+        sni = settings.get("sni")
+        if isinstance(sni, str) and not 1 <= len(sni.encode("utf-8")) <= 255:
+            add("settings.sni", "SNI must contain between 1 and 255 UTF-8 bytes.")
+        alpns = settings.get("alpns")
+        if isinstance(alpns, list):
+            total = 2
+            seen: set[str] = set()
+            for index, value in enumerate(alpns):
+                if not isinstance(value, str):
+                    continue
+                encoded_length = len(value.encode("utf-8"))
+                if not 1 <= encoded_length <= 255:
+                    add(f"settings.alpns[{index}]", "Each ALPN name must contain between 1 and 255 UTF-8 bytes.")
+                if value in seen:
+                    add(f"settings.alpns[{index}]", "Duplicate ALPN names are not allowed.")
+                seen.add(value)
+                total += encoded_length + 1
+            if total > 65533:
+                add("settings.alpns", "The encoded ALPN list must not exceed 65,533 bytes.")
+        ech = settings.get("ech-config-list")
+        if isinstance(ech, str):
+            try:
+                base64.b64decode(ech, validate=True)
+            except (ValueError, base64.binascii.Error):
+                add("settings.ech-config-list", "ECHConfigList must be valid standard Base64.")
+        fragment = settings.get("fragment")
+        if isinstance(fragment, dict):
+            cuts = fragment.get("cuts")
+            if isinstance(cuts, list):
+                offsets = [
+                    cut[0]
+                    for cut in cuts
+                    if isinstance(cut, list) and len(cut) == 3 and type(cut[0]) is int
+                ]
+                if offsets != sorted(offsets) or len(offsets) != len(set(offsets)):
+                    add("settings.fragment.cuts", "Cut offsets must be strictly increasing.")
+        shaping = settings.get("tls13-record-shaping")
+        if isinstance(shaping, dict):
+            _validate_tls_record_shaping(shaping, "settings.tls13-record-shaping", add)
+
+    if node_type == "TlsServer":
+        sni = settings.get("sni")
+        if isinstance(sni, str) and not 1 <= len(sni.encode("utf-8")) <= 255:
+            add("settings.sni", "SNI must contain between 1 and 255 UTF-8 bytes.")
+        select_alpns = settings.get("select-alpns")
+        legacy_alpns = settings.get("alpns")
+        def alpn_values(value: Any) -> list[str]:
+            if not isinstance(value, list):
+                return []
+            return [
+                item if isinstance(item, str) else item.get("value")
+                for item in value
+                if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("value"), str))
+            ]
+        preferred = alpn_values(select_alpns)
+        legacy = alpn_values(legacy_alpns)
+        if preferred and legacy:
+            add("settings.select-alpns", "Do not configure non-empty select-alpns and legacy alpns together.")
+        for path, values in (("settings.select-alpns", preferred), ("settings.alpns", legacy)):
+            if len(values) != len(set(values)):
+                add(path, "Duplicate ALPN values are not allowed.")
+            for index, value in enumerate(values):
+                if not 1 <= len(value.encode("utf-8")) <= 255:
+                    add(f"{path}[{index}]", "Each ALPN value must contain between 1 and 255 UTF-8 bytes.")
+        versions = {
+            "TLSv1": (1, 0), "TLS1.0": (1, 0), "1.0": (1, 0),
+            "TLSv1.1": (1, 1), "TLS1.1": (1, 1), "1.1": (1, 1),
+            "TLSv1.2": (1, 2), "TLS1.2": (1, 2), "1.2": (1, 2),
+            "TLSv1.3": (1, 3), "TLS1.3": (1, 3), "1.3": (1, 3),
+        }
+        minimum = versions.get(settings.get("min-version", "TLSv1.2"))
+        maximum = versions.get(settings.get("max-version", "TLSv1.3"))
+        if minimum and maximum and minimum > maximum:
+            add("settings.min-version", "min-version must not be greater than max-version.")
+        shaping = settings.get("tls13-record-shaping")
+        if isinstance(shaping, dict):
+            _validate_tls_record_shaping(shaping, "settings.tls13-record-shaping", add)
 
     if node_type in {"EncryptionClient", "EncryptionServer"}:
         password = settings.get("password")
