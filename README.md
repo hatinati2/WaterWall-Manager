@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). Authentication, local Agents, full protocol-specific pair checks, runtime capability probing, high-level topology generation, remote deployment, and complete per-node schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). The backend single-admin login, secret-path checks and frontend login screen are under active development; installer integration is not finished. Local Agents, full protocol-specific pair checks, runtime capability probing, remote deployment and complete per-node schemas remain outstanding. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -77,6 +77,6 @@ These endpoints expose reference metadata and non-mutating validation/compiler r
 
 ## Security warning
 
-HTTP is an explicit product requirement and is not silently replaced with HTTPS. Plain HTTP does **not** encrypt credentials, cookies, or configuration in transit. A secret URL path is not encryption. Before public exposure, use a unique strong admin password, TOTP, rate limiting, firewall/IP restrictions where practical, and prefer a trusted VPN for routine access. The current scaffold is for development only and must not be exposed to the public internet.
+HTTP is an explicit product requirement and is not silently replaced with HTTPS. Plain HTTP does **not** encrypt credentials, cookies, or configuration in transit. A secret URL path is not encryption. Before public exposure, use the installer-created admin username/password, rate limiting, firewall/IP restrictions where practical, and prefer a trusted VPN for routine access. The current scaffold is for development only and must not be exposed to the public internet.
 
 See [Security](docs/SECURITY.md) before deployment.
