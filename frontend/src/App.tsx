@@ -1231,8 +1231,8 @@ function App() {
                     <h2>Generic endpoint pair builder</h2>
                     <p>Choose any two endpoint IDs. Client/server refer only to WaterWall node roles, not country, provider or physical location.</p>
                   </div>
-                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/DUAL-ENDPOINT-VALIDATION.md" target="_blank" rel="noreferrer">
-                    Pair rules and API <ArrowRight size={13} />
+                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/PAIR-CONFIG-COMPILER.md" target="_blank" rel="noreferrer">
+                    Compiler rules and API <ArrowRight size={13} />
                   </a>
                 </div>
                 <div className="core-editor-grid">
@@ -1390,7 +1390,7 @@ function App() {
                   </aside>
                 </div>
               </div>
-              <p className="core-editor-footnote">The builder is JSON-based. Graph and pair validation do not save, deploy or restart services. Runtime capability probing, paired config generation and visual drag-and-drop remain future steps.</p>
+              <p className="core-editor-footnote">The builder is JSON-based. The compiler returns two normalized files for any two user-named endpoints, but it does not write or deploy them. High-level topology generation, runtime capability probing and visual drag-and-drop remain future steps.</p>
             </section>
           )}
 
