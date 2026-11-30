@@ -62,7 +62,10 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/core-settings` — process-wide `core.json` settings reference.
 - `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings.
 - `GET /api/catalog/schemas` and `GET /api/catalog/schemas/{node_type}` — list or retrieve extracted, versioned per-node JSON Schemas.
-- `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics. The API never writes config or restarts services.
+- `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics.
+- `POST /api/validate/config` — validate a full WaterWall config file: duplicate names, `next` references, Router branch targets, documented chain heads/ends, disconnected nodes and cycles. Available node schemas are applied per node.
+
+The Tunnel Builder page now contains a full `nodes[]` config editor and graph validation report. It does not save, deploy or restart services.
 
 The first 20 extracted node schemas cover TCP/UDP listeners and connectors, Encryption, Mux, Header, SOCKS5, VLESS, Trojan, HTTP and TLS client/server nodes. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary.
 
