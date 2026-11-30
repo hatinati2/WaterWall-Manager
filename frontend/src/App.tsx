@@ -190,6 +190,7 @@ function App() {
                       <span className="schema-pending">SCHEMA PENDING</span>
                     </div>
                     <div className="node-family">{node.family}</div>
+                    <p className="node-description">{node.description}</p>
                     {node.paired_node && <div className="node-pair">Paired with <b>{node.paired_node}</b></div>}
                     <a href={node.documentation_url} target="_blank" rel="noreferrer">Official node reference <ArrowRight size={12} /></a>
                   </article>
