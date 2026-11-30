@@ -167,6 +167,7 @@ def collect_service_cgroup_metrics(
         "limitations": [
             "These counters describe the discovered systemd service cgroup and its descendants, not an individual process.",
             "CPU usage is cumulative since the cgroup was created; a single snapshot is not a CPU utilization percentage.",
+            "CPU, memory and task limits are the local values on this cgroup only; parent slice limits are not aggregated or treated as an effective service-wide quota.",
             "The cgroup path is taken from systemd metadata and must resolve inside the cgroup v2 mount.",
             "No PID, process command line, environment, or owner attribution is collected.",
         ],
