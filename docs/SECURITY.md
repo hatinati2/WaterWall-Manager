@@ -31,3 +31,19 @@ Use unique Agent identities, short-lived one-time enrollment material, mutually 
 ## Runtime safety
 
 Never overwrite unmanaged config files or unrelated systemd services. Detect port conflicts before writing. Use atomic writes and rollback snapshots. Redact credentials, tokens, UUIDs, private keys and secret paths from logs/responses. Constrain paths to approved directories.
+
+
+## Read-only WaterWall config inspection
+
+The dashboard may inspect a config only after the service has been discovered from systemd metadata. The Manager does not accept a filesystem path from the browser; it re-discovers the selected service and uses only its parsed absolute `--config` path.
+
+The inspector:
+- Reads JSON files only. It opens files component-by-component with `O_NOFOLLOW`, refuses symlinks, and requires regular files.
+- Reads only the core config and files explicitly referenced by its `configs` array. Relative entries are resolved using the service's `WorkingDirectory`, matching WaterWall's documented process behavior.
+- Restricts referenced files to the service working directory or the core config directory. Paths containing traversal components, environment expansion, or home expansion are rejected.
+- Limits the core file and each node file to 1 MiB, total JSON input to 4 MiB, referenced files to 16, and displayed nodes per file to 256.
+- Returns only node type/role, sanitized hostnames/IPs, valid port numbers, and a small allowlist of transport flags. Node names, arbitrary settings, passwords, tokens, UUIDs, certificates, private keys, and raw JSON are never returned.
+- Runs with the Manager service account's existing permissions. It never uses sudo or changes file ownership/modes. A permission failure results in an unavailable/partial report, not privilege escalation.
+- Does not write configs, launch WaterWall, or start/stop/restart/reload any service.
+
+The report is an informational summary, not a validation or deployment approval. HTTP still exposes the report in transit; use the trusted VPN posture described above.
