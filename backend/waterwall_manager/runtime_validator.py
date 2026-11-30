@@ -69,7 +69,7 @@ def _system_mount_args() -> list[str]:
             continue
         if not resolved.is_dir():
             continue
-        args.extend(["--dir", mount_point, "--ro-bind", str(resolved), mount_point])
+        args.extend(["--ro-bind", str(resolved), mount_point])
     return args
 
 
