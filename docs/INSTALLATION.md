@@ -1,0 +1,63 @@
+# Ubuntu installation
+
+## Supported platform
+
+- Ubuntu 24.04 LTS or newer.
+- Root access and an interactive terminal.
+- Public access to GitHub, Ubuntu package repositories and npm/Python package indexes.
+- The installer requires Python 3.11+, Node.js 18+, npm, systemd and bubblewrap. It installs these through Ubuntu packages, then verifies the required versions.
+
+## One-line installation
+
+After the installer change is merged into \`main\`, run:
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+\`\`\`
+
+The installer reads sensitive answers directly from the controlling terminal, not from the curl pipe.
+
+During setup it asks for:
+1. An unused TCP port from 1024 through 65535.
+2. One administrator username.
+3. One administrator password, entered twice with terminal echo disabled.
+
+It generates the secret URL path and session signing key automatically. The password itself is never written to disk; only its scrypt hash is stored.
+
+## Result
+
+The panel is served over HTTP on all IPv4 interfaces, on the selected port and generated path:
+
+\`http://SERVER_IP:PORT/RANDOM_PATH\`
+
+The installer prints the address template and admin username at the end. Replace \`SERVER_IP\` with the server's public or VPN-reachable address.
+
+The installer:
+- Creates a dedicated unprivileged \`waterwall-manager\` Linux account.
+- Installs the application under \`/opt/waterwall-manager\`.
+- Stores panel settings in \`/etc/waterwall-manager/manager.env\`, owned by root and readable only by the Manager service group.
+- Installs and starts only \`waterwall-manager.service\`.
+- Checks the health endpoint locally before declaring success.
+- If UFW is already active, adds an allow rule for the selected Manager port only.
+
+## What it does not change
+
+The installer does not stop, restart, replace or reconfigure WaterWall services; it does not edit WaterWall config files or existing tunnels; and it does not take over TCP ports 80 or 443. It does not enable UFW. If UFW is inactive, or the hosting provider has a separate cloud firewall, the selected TCP port may need to be allowed there manually.
+
+The installer refuses to overwrite an existing \`/opt/waterwall-manager\` directory, service unit or system account.
+
+## Service commands
+
+\`\`\`bash
+systemctl status waterwall-manager.service
+journalctl -u waterwall-manager.service -f
+systemctl restart waterwall-manager.service
+\`\`\`
+
+## HTTP warning
+
+This is HTTP-only by design. HTTP does not encrypt the password, session cookie or panel traffic in transit. A random URL path is not encryption. Use a trusted VPN whenever possible and restrict the port with firewall rules where practical.
+
+## Scope boundary
+
+The installer creates the panel service only. It does not install or manage a WaterWall binary, change existing WaterWall runtime settings, deploy tunnel configs, or install a remote Agent. An end-to-end live VPS installation test is still required before treating the installer as production-ready.
