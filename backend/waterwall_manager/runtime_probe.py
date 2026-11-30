@@ -68,7 +68,7 @@ def _select_candidate(
         return path, None
 
     for candidate in candidates:
-        if candidate.exists():
+        if candidate.is_file():
             return candidate, None
     return None, None
 
@@ -80,10 +80,16 @@ def _resolve_executable(candidate: Path) -> tuple[Path | None, dict[str, str] | 
     except FileNotFoundError:
         return None, _issue("binary_not_found", "The configured WaterWall binary does not exist.")
     except (OSError, RuntimeError):
-        return None, _issue("binary_unavailable", "The configured WaterWall path could not be resolved.")
+        return None, _issue(
+            "binary_unavailable",
+            "The configured WaterWall path could not be resolved.",
+        )
 
     if not stat.S_ISREG(info.st_mode):
-        return None, _issue("not_regular_file", "The configured WaterWall path is not a regular file.")
+        return None, _issue(
+            "not_regular_file",
+            "The configured WaterWall path is not a regular file.",
+        )
     if not os.access(resolved, os.X_OK):
         return None, _issue("not_executable", "The configured WaterWall file is not executable.")
     if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
