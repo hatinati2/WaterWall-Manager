@@ -388,4 +388,4 @@ def test_systemd_hardening_summary_marks_unknown_values_without_guessing() -> No
     assert result["checks"]["no_new_privileges"] is None
     assert result["protect_system"] is None
     assert result["protect_home"] is None
-    assert result["restrict_address_families"] == ["AF_INET"]
+    assert result["restrict_address_families"] is None
