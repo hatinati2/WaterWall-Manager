@@ -1,0 +1,68 @@
+# Isolated WaterWall runtime validation
+
+This feature runs each endpoint config as a short-lived startup check inside
+Linux bubblewrap. It is not a deployment operation.
+
+## Requirements
+
+- Linux.
+- A trusted local WaterWall executable which passes the existing read-only
+  version probe.
+- bubblewrap installed at /usr/bin/bwrap or /bin/bwrap.
+- Kernel/user-namespace support sufficient for bubblewrap's user, PID, mount
+  and network namespaces. If the namespace smoke test fails, no WaterWall
+  config is run and there is no unsandboxed fallback.
+
+## What happens
+
+The API receives two in-memory config objects, runs manager-side graph
+validation first, stages them in a private temporary directory with mode 0700
+and files mode 0600, and creates a minimal core.json for each one.
+The generated core settings use one worker and disable splice, TCP tuning and
+BBR attempts. The temporary root is removed after each test.
+
+Bubblewrap creates fresh user, PID, mount, network, IPC and UTS namespaces,
+drops capabilities, exposes only read-only standard program/library trees and
+the single WaterWall executable, mounts the staged config read-only, and gives
+the process temporary writable /tmp/log paths. Host /proc/sys is mounted
+read-only. Host home directories, application configuration directories and
+private key directories are not mounted. The network namespace has no host
+interfaces or routes.
+
+The validator runs only the documented config-input launch form against the
+temporary core.json. It waits for the official startup marker
+"Core: starting workers" (emitted after the node manager has started its
+configured graphs), then checks that WaterWall remains alive briefly while
+socket-manager startup completes. The sandbox process is then stopped and
+all temporary files are deleted. Output is bounded and not returned to the
+caller, so passwords or parser context are not echoed through the API.
+
+## Result meanings
+
+- startup_passed: both endpoint processes reached the startup marker and
+  survived the post-marker grace window in their isolated sandboxes.
+- rejected: one or both exited before the startup marker, or exceeded
+  the diagnostic output limit.
+- inconclusive: startup did not reach the marker before the time limit,
+  or the sandbox process could not be started reliably.
+- sandbox_unavailable: bubblewrap or required namespaces are unavailable.
+  WaterWall is not run outside the sandbox.
+- graph_validation_failed: a graph failed Manager-side validation before
+  any external process was started.
+
+A passed result verifies parsing, graph construction, node-manager startup and
+the initial socket-manager startup window for the detected WaterWall version.
+It does not prove peer reachability, DNS success, external address binding,
+firewall access, host port availability, end-to-end data transfer, throughput
+or production readiness. Because it runs without host networking, destination
+connectors must not be interpreted as connection-tested.
+
+## API
+
+POST /api/runtime/validate-pair accepts a JSON object with client_config and
+server_config objects. It does not accept a command, binary path, working
+directory, timeout or host filesystem path. The service chooses the executable
+from its own WATERWALL_BINARY configuration and fixed system paths.
+
+This endpoint is a local development feature. It must remain behind the future
+single-admin authentication and should not be exposed publicly before that work.
