@@ -155,6 +155,8 @@ def _resolve_config_reference(
     candidate = Path(os.path.normpath(str(candidate)))
     if not candidate.is_absolute():
         raise _ConfigReadError("unsafe_path")
+    if candidate.suffix.casefold() != ".json":
+        raise _ConfigReadError("unsupported_file_type")
     if not any(_path_is_within(candidate, root) for root in allowed_roots):
         raise _ConfigReadError("outside_allowed_root")
     return candidate
@@ -376,6 +378,12 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
         return base_result
 
     core_file = Path(config_path)
+    if core_file.suffix.casefold() != ".json":
+        base_result["status"] = "unsupported_config_type"
+        base_result["warnings"].append(
+            "The discovered --config target is not a JSON file."
+        )
+        return base_result
     core_parent = core_file.parent
     allowed_roots = [core_parent]
     if isinstance(working_directory, str) and Path(working_directory).is_absolute():
