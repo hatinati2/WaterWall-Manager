@@ -16,10 +16,14 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 1 — installation and admin security
 - Ubuntu installer with dependency checks and non-destructive preflight.
-- [x] Add a reusable interactive HTTP panel-port prompt for the installer; it reads from /dev/tty, validates 1024-65535 and checks IPv4/IPv6 bind availability. The complete installer remains pending.
-- First-run setup: one admin username/password, TOTP, random secret path and configurable HTTP port (default 18765).
+- [x] Add an interactive HTTP panel-port prompt; validate 1024-65535 and check IPv4/IPv6 bind availability.
+- [x] Add installer helpers for one admin username and password (hidden input + confirmation).
+- [x] Generate a random secret URL path and session key; write settings to a mode-0600 environment file.
+- [x] Add backend single-admin login, path restriction, session cookie, CSRF checks and basic login throttling.
+- [x] Add the frontend login page and serve built assets under the secret panel path.
+- [ ] Complete the top-level one-line installer and wire its prompts into the systemd service.
 - Public and VPN reachability plus firewall preview.
-- Sessions, CSRF, Origin/Host checks, rate limits and audit log.
+- Origin/Host hardening, persistent rate limits and audit log.
 - systemd units for panel and restricted local Agent.
 - Upgrade, backup and uninstall.
 
