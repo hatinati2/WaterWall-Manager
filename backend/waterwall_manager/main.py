@@ -21,8 +21,8 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
-from waterwall_manager.topology_builder import build_topology
 from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
     title="WaterWall Manager API",
