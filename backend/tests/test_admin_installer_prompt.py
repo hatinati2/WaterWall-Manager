@@ -24,7 +24,7 @@ def test_installer_prompts_and_writes_private_admin_environment(tmp_path):
             [
                 "/bin/bash",
                 "-c",
-                'source "$1"; wm_prompt_admin_settings && wm_write_admin_environment "$2" && printf "\\nPROMPT_OK:%s:%s\\n" "$WM_ADMIN_USERNAME" "$WM_PANEL_BASE_PATH"',
+                'source "$1"; wm_prompt_admin_settings && wm_write_admin_environment "$2" && printf "\nPROMPT_OK:%s:%s\n" "$WM_ADMIN_USERNAME" "$WM_PANEL_BASE_PATH"',
                 "admin-setup-pty-test",
                 str(SCRIPT),
                 str(env_file),
@@ -49,12 +49,12 @@ def test_installer_prompts_and_writes_private_admin_environment(tmp_path):
                 transcript.extend(chunk)
                 visible = transcript.decode(errors="replace")
                 if "Panel admin username" in visible and not sent_username:
-                    os.write(master_fd, b"admin_user\\n")
+                    os.write(master_fd, b"admin_user\n")
                     sent_username = True
                 if "Panel admin password" in visible:
                     current_count = visible.count("Panel admin password")
                     while password_prompts < current_count and password_prompts < 2:
-                        os.write(master_fd, PASSWORD.encode() + b"\\n")
+                        os.write(master_fd, PASSWORD.encode() + b"\n")
                         password_prompts += 1
 
             waited, status = os.waitpid(pid, os.WNOHANG)
