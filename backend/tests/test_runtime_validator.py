@@ -1,12 +1,32 @@
+import base64
 import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from waterwall_manager import runtime_validator
+from waterwall_manager import auth, runtime_validator
 from waterwall_manager.main import app
 
 client = TestClient(app)
+PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
+
+
+def login_api(monkeypatch):
+    password = "local-test-admin-password"
+    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_test")
+    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password(password))
+    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
+    monkeypatch.setenv(
+        "WATERWALL_MANAGER_SESSION_SECRET",
+        base64.urlsafe_b64encode(b"v" * 48).decode("ascii"),
+    )
+    client.cookies.clear()
+    response = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_test", "password": password},
+    )
+    assert response.status_code == 200
+    return response.json()["csrf_token"]
 
 
 def graph(name: str, listener_port: int) -> dict:
@@ -96,7 +116,11 @@ def test_missing_bubblewrap_has_no_unsandboxed_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.9"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.9"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: None)
 
@@ -111,7 +135,11 @@ def test_failed_namespace_smoke_test_stops_before_running_waterwall(monkeypatch)
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.9"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.9"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: False)
@@ -131,7 +159,11 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.96"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.96"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
@@ -172,6 +204,7 @@ def test_stage_writes_only_private_temp_files(tmp_path) -> None:
 
 
 def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_binary(monkeypatch) -> None:
+    csrf = login_api(monkeypatch)
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
@@ -179,12 +212,13 @@ def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_bi
     )
 
     response = client.post(
-        "/api/runtime/validate-pair",
+        f"{PANEL_PATH}/api/runtime/validate-pair",
         json={
             **pair_body(),
             "binary_path": "/tmp/attacker-binary",
             "command": "run arbitrary shell",
         },
+        headers={"x-csrf-token": csrf},
     )
 
     assert response.status_code == 200
@@ -192,21 +226,22 @@ def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_bi
     assert response.json()["client"] is None
 
 
-def test_api_rejects_non_object_configs() -> None:
+def test_api_rejects_non_object_configs(monkeypatch) -> None:
+    csrf = login_api(monkeypatch)
     response = client.post(
-        "/api/runtime/validate-pair",
+        f"{PANEL_PATH}/api/runtime/validate-pair",
         json={"client_config": [], "server_config": graph("server", 9443)},
+        headers={"x-csrf-token": csrf},
     )
 
     assert response.status_code == 200
     assert response.json()["status"] == "invalid_request"
 
 
-
 def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
     runner = tmp_path / "fake-waterwall"
     runner.write_text(
-        "#!/bin/sh\nprintf 'Core: starting workers ...\\n'\nsleep 4\n",
+        "#!/bin/sh\nprintf 'Core: starting workers ...\\\\n'\nsleep 4\n",
         encoding="utf-8",
     )
     runner.chmod(0o700)
