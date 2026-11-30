@@ -1,14 +1,11 @@
-"""Single-admin HTTP session primitives.
-
-Credentials are provisioned by the installer as a scrypt hash and a random
-session secret. This module never stores or logs plaintext passwords.
-"""
+"""Small single-admin authentication primitives for the HTTP panel."""
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -21,12 +18,14 @@ _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _login_attempts: dict[str, deque[float]] = defaultdict(deque)
+_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+_PATH_PATTERN = re.compile(r"^/[A-Za-z0-9_-]{32,100}$")
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
-    """Create a portable scrypt password hash for installer provisioning."""
-    if len(password) < 14:
-        raise ValueError("Administrator password must contain at least 14 characters")
+    """Create a scrypt password hash for installer provisioning."""
+    if len(password) < 12:
+        raise ValueError("Administrator password must contain at least 12 characters")
     salt = salt or secrets.token_bytes(16)
     digest = hashlib.scrypt(
         password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P
@@ -50,29 +49,50 @@ def verify_password(password: str, encoded: str | None) -> bool:
         salt = base64.urlsafe_b64decode(salt_text.encode("ascii"))
         expected = base64.urlsafe_b64decode(digest_text.encode("ascii"))
         actual = hashlib.scrypt(
-            password.encode("utf-8"),
-            salt=salt,
-            n=int(n),
-            r=int(r),
-            p=int(p),
+            password.encode("utf-8"), salt=salt, n=int(n), r=int(r), p=int(p)
         )
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError, UnicodeError):
         return False
 
 
+def valid_username(username: str) -> bool:
+    return bool(_USERNAME_PATTERN.fullmatch(username))
+
+
+def get_base_path() -> str | None:
+    value = os.environ.get("WATERWALL_MANAGER_BASE_PATH", "")
+    return value if _PATH_PATTERN.fullmatch(value) else None
+
+
 def _secret() -> bytes | None:
     value = os.environ.get("WATERWALL_MANAGER_SESSION_SECRET", "")
-    if len(value) < 64:
-        return None
     try:
-        return base64.urlsafe_b64decode(value.encode("ascii"))
+        decoded = base64.urlsafe_b64decode(value.encode("ascii"))
     except (ValueError, UnicodeError):
         return None
+    return decoded if len(decoded) >= 32 else None
 
 
 def auth_ready() -> bool:
-    return bool(os.environ.get("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH")) and _secret() is not None
+    username = os.environ.get("WATERWALL_MANAGER_ADMIN_USERNAME", "")
+    return (
+        valid_username(username)
+        and bool(os.environ.get("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH"))
+        and _secret() is not None
+        and get_base_path() is not None
+    )
+
+
+def verify_credentials(username: str, password: str) -> bool:
+    configured_username = os.environ.get("WATERWALL_MANAGER_ADMIN_USERNAME", "")
+    username_ok = hmac.compare_digest(
+        username.encode("utf-8"), configured_username.encode("utf-8")
+    )
+    password_ok = verify_password(
+        password, os.environ.get("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH")
+    )
+    return username_ok and password_ok
 
 
 def _sign(payload: str) -> str:
@@ -107,11 +127,7 @@ def validate_session(token: str | None) -> bool:
 
 
 def csrf_valid(cookie_value: str | None, header_value: str | None) -> bool:
-    return bool(
-        cookie_value
-        and header_value
-        and hmac.compare_digest(cookie_value, header_value)
-    )
+    return bool(cookie_value and header_value and hmac.compare_digest(cookie_value, header_value))
 
 
 def login_allowed(client_key: str, *, now: float | None = None) -> bool:
@@ -130,5 +146,9 @@ def clear_login_attempts(client_key: str) -> None:
     _login_attempts.pop(client_key, None)
 
 
-def public_auth_state() -> dict[str, Any]:
-    return {"configured": auth_ready(), "authentication": "single-admin"}
+def public_auth_state(*, authenticated: bool = False) -> dict[str, Any]:
+    return {
+        "configured": auth_ready(),
+        "authenticated": authenticated,
+        "authentication": "single-admin",
+    }
