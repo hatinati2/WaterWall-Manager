@@ -30,12 +30,10 @@ def hash_password(password: str, *, salt: bytes | None = None) -> str:
     digest = hashlib.scrypt(
         password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P
     )
-    return "scrypt$%d$%d$%d$%s$%s" % (
-        _SCRYPT_N,
-        _SCRYPT_R,
-        _SCRYPT_P,
-        base64.urlsafe_b64encode(salt).decode("ascii"),
-        base64.urlsafe_b64encode(digest).decode("ascii"),
+    return (
+        f"scrypt$\${_SCRYPT_N}$\${_SCRYPT_R}$\${_SCRYPT_P}$"
+        f"{base64.urlsafe_b64encode(salt).decode('ascii')}$"
+        f"{base64.urlsafe_b64encode(digest).decode('ascii')}"
     )
 
 
