@@ -185,3 +185,61 @@ def test_graph_validation_http_endpoint() -> None:
     assert response.status_code == 200
     assert response.json()["valid"] is True
     assert response.json()["chain_heads"] == ["entry"]
+
+
+
+def test_graph_requires_config_file_name() -> None:
+    config = tcp_forward_config()
+    config.pop("name")
+    result = validate_config_graph(config)
+    assert result["valid"] is False
+    assert any(item["path"] == "name" for item in result["errors"])
+
+
+def test_router_requires_default_next_even_with_branch_targets() -> None:
+    config = {
+        "name": "router-without-default",
+        "nodes": [
+            {
+                "name": "entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 8080},
+                "next": "router",
+            },
+            {
+                "name": "router",
+                "type": "Router",
+                "settings": {"rules": [{"destination-port": 22, "target": "ssh"}]},
+            },
+            {
+                "name": "ssh",
+                "type": "TcpConnector",
+                "settings": {"address": "example.com", "port": 22},
+            },
+        ],
+    }
+    result = validate_config_graph(config)
+    assert result["valid"] is False
+    assert any(item["path"] == "nodes[1].next" for item in result["errors"])
+
+
+def test_legacy_udp_stateless_socket_is_recognized_as_a_chain_head() -> None:
+    config = {
+        "name": "legacy-udp",
+        "nodes": [
+            {
+                "name": "udp-entry",
+                "type": "UdpStatelessSocket",
+                "settings": {},
+                "next": "outbound",
+            },
+            {
+                "name": "outbound",
+                "type": "UdpConnector",
+                "settings": {"address": "192.0.2.10", "port": 53},
+            },
+        ],
+    }
+    result = validate_config_graph(config)
+    assert result["chain_heads"] == ["udp-entry"]
+    assert any("no current public schema" in item["message"] for item in result["warnings"])
