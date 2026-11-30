@@ -31,7 +31,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 2 — host/runtime management
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
-- Detect config root, systemd service and actual `ExecStart`/working directory.
+- [x] Discover matching systemd services and inspect unit state, executable path, config argument and working directory without executing `ExecStart`.
+- Detect config root and service metadata for custom-named/templated units not covered by the read-only discovery.
 - Capability probing for installed/custom builds (version probe alone does not establish node support).
 - [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
 - Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
