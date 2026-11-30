@@ -12,6 +12,12 @@ from waterwall_manager.catalog_service import (
     list_catalog_nodes,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.node_schema_service import (
+    NodeSchemaError,
+    get_node_schema,
+    list_node_schemas,
+    validate_node_config,
+)
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -91,3 +97,35 @@ async def core_settings_catalog() -> dict:
 async def validate_core(body: dict[str, Any]) -> dict[str, Any]:
     """Validate documented core.json constraints; this endpoint never writes files."""
     return validate_core_config(body)
+
+
+@app.get("/api/catalog/schemas", tags=["catalog"])
+async def node_schemas() -> dict[str, Any]:
+    """List documented node types whose per-node reference schemas are available."""
+    try:
+        return list_node_schemas()
+    except NodeSchemaError as exc:
+        raise HTTPException(status_code=500, detail="Node schema catalog is unavailable") from exc
+
+
+@app.get("/api/catalog/schemas/{node_type}", tags=["catalog"])
+async def node_schema(node_type: str) -> dict[str, Any]:
+    """Return one versioned WaterWall JSON Schema."""
+    try:
+        schema = get_node_schema(node_type)
+    except NodeSchemaError as exc:
+        raise HTTPException(status_code=500, detail="Node schema is invalid or unavailable") from exc
+    if schema is None:
+        raise HTTPException(status_code=404, detail="No extracted schema is available for this node")
+    return schema
+
+
+@app.post("/api/validate/node/{node_type}", tags=["validation"])
+async def validate_node(node_type: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Validate a node object without writing configuration or changing a service."""
+    try:
+        return validate_node_config(node_type, body)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="No extracted schema is available for this node") from exc
+    except NodeSchemaError as exc:
+        raise HTTPException(status_code=500, detail="Node schema is invalid or unavailable") from exc
