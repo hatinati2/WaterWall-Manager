@@ -14,8 +14,9 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 BINARY_ENV = "WATERWALL_BINARY"
 VERSION_TIMEOUT_SECONDS = 3.0
