@@ -127,12 +127,12 @@ function createNodeExample(nodeType: string): string {
     TcpConnector: {
       name: "tcp-outbound",
       type: "TcpConnector",
-      settings: { address: "203.0.113.20", port: 7591 },
+      settings: { address: "192.0.2.10", port: 7591 },
     },
     UdpConnector: {
       name: "udp-outbound",
       type: "UdpConnector",
-      settings: { address: "203.0.113.20", port: 7591 },
+      settings: { address: "192.0.2.10", port: 7591 },
     },
     EncryptionClient: {
       name: "encryption-client",
