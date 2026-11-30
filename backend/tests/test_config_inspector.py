@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from waterwall_manager.config_inspector import (
+    _ConfigReadError,
     _read_regular_file_nofollow,
     _safe_host,
     _safe_settings,
@@ -128,7 +129,7 @@ def test_parent_directory_symlink_is_not_followed(tmp_path) -> None:
 
     try:
         _read_regular_file_nofollow(str(link / "core.json"), 1024)
-    except Exception as exc:
+    except _ConfigReadError as exc:
         assert getattr(exc, "status", None) == "unreadable_or_unsafe"
     else:
         raise AssertionError("A parent directory symlink must not be followed")
@@ -142,7 +143,7 @@ def test_final_file_symlink_is_not_followed(tmp_path) -> None:
 
     try:
         _read_regular_file_nofollow(str(link), 1024)
-    except Exception as exc:
+    except _ConfigReadError as exc:
         assert getattr(exc, "status", None) == "unreadable_or_unsafe"
     else:
         raise AssertionError("A final-component symlink must not be followed")
@@ -154,7 +155,7 @@ def test_file_size_limit_is_enforced(tmp_path) -> None:
 
     try:
         _read_regular_file_nofollow(str(path), 32)
-    except Exception as exc:
+    except _ConfigReadError as exc:
         assert getattr(exc, "status", None) == "file_too_large"
     else:
         raise AssertionError("Oversized file must be rejected")
