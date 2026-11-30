@@ -4,13 +4,31 @@ import {
   GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck,
   SlidersHorizontal, TerminalSquare
 } from "lucide-react";
-import nodeCatalog from "../../catalog/waterwall-nodes.json";
 
 type Health = {
   status: string;
   service: string;
   version: string;
   stage: string;
+};
+
+type CatalogNode = {
+  type: string;
+  family: string;
+  paired_node: string | null;
+  description: string;
+  common_placement: string;
+  documentation_url: string;
+  schema_status: string;
+  runtime_support: string;
+};
+
+type CatalogResponse = {
+  items: CatalogNode[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 };
 
 const sections = [
@@ -26,6 +44,10 @@ const sections = [
 function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [apiError, setApiError] = useState("");
+  const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -42,13 +64,29 @@ function App() {
       );
   }, []);
 
+  useEffect(() => {
+    fetch("/api/catalog/nodes?page_size=100")
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Catalog API returned ${response.status}`);
+        return (await response.json()) as CatalogResponse;
+      })
+      .then((payload) => {
+        setCatalogNodes(payload.items);
+        setCatalogTotal(payload.total);
+      })
+      .catch((error: unknown) =>
+        setCatalogError(error instanceof Error ? error.message : "Catalog unavailable"),
+      )
+      .finally(() => setCatalogLoading(false));
+  }, []);
+
   const families = useMemo(
-    () => [...new Set(nodeCatalog.nodes.map((node) => node.family))].sort(),
-    [],
+    () => [...new Set(catalogNodes.map((node) => node.family))].sort(),
+    [catalogNodes],
   );
   const filteredNodes = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return nodeCatalog.nodes.filter((node) => {
+    return catalogNodes.filter((node) => {
       const matchesFamily = family === "all" || node.family === family;
       const matchesQuery =
         !normalized ||
@@ -165,9 +203,9 @@ function App() {
           {activePage === "Node Catalog" && (
             <>
               <div className="catalog-summary">
-                <div><strong>{nodeCatalog.nodes.length}</strong><span>documented node types</span></div>
+                <div><strong>{catalogTotal}</strong><span>documented node types</span></div>
                 <div><strong>{families.length}</strong><span>node families</span></div>
-                <div><strong>{nodeCatalog.nodes.filter((node) => node.paired_node).length}</strong><span>paired node roles</span></div>
+                <div><strong>{catalogNodes.filter((node) => node.paired_node).length}</strong><span>paired node roles</span></div>
               </div>
               <div className="catalog-toolbar">
                 <input
@@ -180,10 +218,12 @@ function App() {
                   <option value="all">All families</option>
                   {families.map((item) => <option value={item} key={item}>{item}</option>)}
                 </select>
-                <span className="result-count">{filteredNodes.length} / {nodeCatalog.nodes.length}</span>
+                <span className="result-count">{filteredNodes.length} / {catalogTotal}</span>
               </div>
               <div className="catalog-grid">
-                {filteredNodes.map((node) => (
+                {catalogLoading && <div className="empty-state">Loading official catalog…</div>}
+                {catalogError && <div className="empty-state">Catalog API unavailable: {catalogError}</div>}
+                {!catalogLoading && !catalogError && filteredNodes.map((node) => (
                   <article className="node-card" key={node.type}>
                     <div className="node-card-top">
                       <strong>{node.type}</strong>
@@ -195,7 +235,7 @@ function App() {
                     <a href={node.documentation_url} target="_blank" rel="noreferrer">Official node reference <ArrowRight size={12} /></a>
                   </article>
                 ))}
-                {filteredNodes.length === 0 && <div className="empty-state">No nodes match this filter.</div>}
+                {!catalogLoading && !catalogError && filteredNodes.length === 0 && <div className="empty-state">No nodes match this filter.</div>}
               </div>
               <p className="catalog-footnote">
                 Inventory is sourced from the official WaterWall documentation. A node is not ready for visual configuration or deployment until its exact settings schema and support by the installed core are verified.
