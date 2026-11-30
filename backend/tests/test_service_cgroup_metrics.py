@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from waterwall_manager.service_cgroup_metrics import (
+    _read_cgroup_file,
     _resolve_service_cgroup,
     collect_service_cgroup_metrics,
 )
@@ -145,3 +146,20 @@ def test_zero_pids_limit_is_valid_cgroup_limit(tmp_path) -> None:
     assert result["processes"]["limit"] == 0
     assert result["processes"]["current"] == 0
     assert result["status"] == "complete"
+
+
+def test_cgroup_accounting_reader_does_not_follow_file_symlinks(tmp_path) -> None:
+    root, service = service_group(tmp_path)
+    outside = tmp_path / "outside-memory-current"
+    write(outside, "999999999\n")
+    (service / "memory.current").unlink()
+    (service / "memory.current").symlink_to(outside)
+
+    assert _read_cgroup_file(service, "memory.current") is None
+
+
+def test_cgroup_accounting_reader_bounds_file_size(tmp_path) -> None:
+    root, service = service_group(tmp_path)
+    write(service / "cpu.stat", "usage_usec 1\n" + ("x" * 17000))
+
+    assert _read_cgroup_file(service, "cpu.stat") is None
