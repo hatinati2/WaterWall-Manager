@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TrojanServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pass": {
+          "type": "string",
+          "minLength": 1
+        },
+        "passwords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "users": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "pass": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "clients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "pass": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "connect": {
+          "type": "boolean",
+          "default": true
+        },
+        "udp": {
+          "type": "boolean",
+          "default": true
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "fallback-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-intentional-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 7
+        },
+        "fallback-intentional-delay-jitter-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 1
+        },
+        "sweep-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 1000
+        }
+      },
+      "required": [],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "auth-client-node-name"
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "password"
+                  ]
+                },
+                {
+                  "required": [
+                    "pass"
+                  ]
+                },
+                {
+                  "required": [
+                    "passwords"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "auth-client-node-name"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "password"
+                  ]
+                },
+                {
+                  "required": [
+                    "pass"
+                  ]
+                },
+                {
+                  "required": [
+                    "passwords"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "password",
+              "pass"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "users",
+              "clients"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback-node"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "connect": {
+                  "const": true
+                }
+              },
+              "required": [
+                "connect"
+              ]
+            },
+            {
+              "properties": {
+                "udp": {
+                  "const": true
+                }
+              },
+              "required": [
+                "udp"
+              ]
+            },
+            {
+              "not": {
+                "required": [
+                  "connect",
+                  "udp"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "x-waterwall-validation": [
+        "Choose exactly one authentication mode: auth-client-node-name or local password/user settings.",
+        "Local password values must be non-empty and unique; alias collisions are rejected.",
+        "At least one of connect or udp must be enabled. Both default to true.",
+        "Fallback aliases are mutually exclusive."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TrojanServer",
+    "documentation_version": 158,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TrojanServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "TrojanClient"
+  }
+}
