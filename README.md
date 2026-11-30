@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** This repository does not yet contain a production-ready panel, authentication, deployment engine, or a complete schema-backed configuration generator. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API and Node Catalog page are implemented. Authentication, live host controls, deployment, and complete per-node settings schemas are not implemented yet. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -51,6 +51,17 @@ npm run dev
 ```
 
 Open the Vite URL printed in the terminal. The development server proxies `/api` to FastAPI on localhost:8000.
+
+### Read-only catalog API
+
+- `GET /api/health` — API liveness.
+- `GET /api/catalog/summary` — catalog source/version and family counts.
+- `GET /api/catalog/nodes?page_size=100` — documented node inventory; supports `q`, `family`, `page`, and `page_size`.
+- `GET /api/catalog/nodes/{node_type}` — one node reference.
+- `GET /api/catalog/legacy` — historical/unlisted node names, kept separate from the current inventory.
+- `GET /api/catalog/core-settings` — process-wide `core.json` settings reference.
+
+These endpoints expose public reference metadata only. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
 ## Security warning
 
