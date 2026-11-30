@@ -111,3 +111,12 @@ wm_prompt_panel_install_settings() {
   wm_prompt_admin_settings || return $?
   export WM_PANEL_HTTP_PORT
 }
+
+
+wm_print_panel_access_details() {
+  printf '\n'
+  printf 'Panel URL: http://SERVER_IP:%s%s\n' "$WM_PANEL_HTTP_PORT" "$WM_PANEL_BASE_PATH"
+  printf 'Replace SERVER_IP with this server public or VPN address.\n'
+  printf 'Admin username: %s\n' "$WM_ADMIN_USERNAME"
+  printf 'The password is the one entered during installation.\n'
+}
