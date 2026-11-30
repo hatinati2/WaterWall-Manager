@@ -129,8 +129,11 @@ def _probe_version(binary: Path) -> dict[str, Any]:
                     process.kill()
                 else:
                     os.killpg(process.pid, signal.SIGKILL)
-            except (OSError, ProcessLookupError):
-                process.kill()
+            except OSError:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
             stdout, stderr = process.communicate()
         else:
             stdout, stderr = "", ""
@@ -198,7 +201,7 @@ def probe_waterwall_binary(
             "message": "No executable has been selected.",
         },
         "capabilities": {
-            "version_probe": "documented_and_probed",
+            "version_probe": "documented",
             "config_file_input": "documented",
             "config_validation_only": "not_available_in_official_cli",
             "node_support": "unknown_until_runtime_validation",
@@ -250,4 +253,7 @@ def probe_waterwall_binary(
     probe = _probe_version(resolved)
     base["probe"] = probe
     base["status"] = "ready" if probe["status"] == "success" else "probe_failed"
+    base["capabilities"]["version_probe"] = (
+        "documented_and_probed" if probe["status"] == "success" else "documented_probe_failed"
+    )
     return base
