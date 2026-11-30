@@ -24,9 +24,9 @@ Paths in core.json are resolved relative to WaterWall's process working director
 | mtu | 1500; integer 68–65535 | Construction-time default for node MTUs, not measured path MTU |
 | splice | true | Allow splice on eligible stream chains |
 | tcp-tune | true on native Linux, false elsewhere | Best-effort Linux TCP memory tuning; RAM tuning requires splice |
-| tcp-stack-receive-budget | 33554432 bytes; 0 or 65536–1073741824 | Per-worker userspace TCP receive-window target |
+| tcp-stack-receive-budget | RAM-profile dependent; 0 or 65536–1073741824 | Per-worker userspace TCP receive-window target |
 | lwip-memory-budget | 536870912 bytes; minimum 1048576 | Process-wide userspace stack pool byte ceiling |
-| lwip-max-tcp-flows | 65536; 1–4294967295 | Process-wide TCP state limit |
+| lwip-max-tcp-flows | 655360; 1–4294967295 | Process-wide TCP state limit |
 | lwip-max-udp-flows | 65536; 1–4294967295 | Process-wide UDP state limit |
 | lwip-max-tcp-listeners | 1024; 1–4294967295 | Userspace TCP listener limit |
 | lwip-max-tcp-segments | 1048576; 1–4294967295 | TCP segment object limit |
