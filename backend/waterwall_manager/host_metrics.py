@@ -7,16 +7,17 @@ cgroup mount.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 try:
     import resource
 except ImportError:  # pragma: no cover - non-POSIX development hosts
     resource = None  # type: ignore[assignment]
-from pathlib import Path, PurePosixPath
-from typing import Any
 
 PROC_ROOT = Path("/proc")
 CGROUP_ROOT = Path("/sys/fs/cgroup")
@@ -56,7 +57,7 @@ def _parse_loadavg(content: str) -> list[float] | None:
         values = [float(part) for part in parts[:3]]
     except ValueError:
         return None
-    if any(value < 0 for value in values):
+    if any(not math.isfinite(value) or value < 0 for value in values):
         return None
     return values
 
@@ -66,7 +67,7 @@ def _parse_uptime(content: str) -> float | None:
         value = float(content.split()[0])
     except (ValueError, IndexError):
         return None
-    return value if value >= 0 else None
+    return value if math.isfinite(value) and value >= 0 else None
 
 
 def _parse_process_status(content: str) -> dict[str, Any]:
@@ -144,6 +145,7 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
     unavailable = {
         "available": False,
         "version": None,
+        "cpu_quota_available": False,
         "cpu_quota_cores": None,
         "effective_cpu_cores": None,
         "cpu_period_us": None,
@@ -183,9 +185,14 @@ def _read_cgroup_metrics(proc_root: Path, cgroup_root: Path, host_cpu_count: int
     if memory_limit is not None and memory_current is not None:
         memory_usage_percent = min(100.0, memory_current * 100.0 / memory_limit)
 
+    cgroup_files_available = any(
+        item is not None
+        for item in (cpu_text, memory_limit_text, memory_current_text)
+    )
     return {
-        "available": True,
+        "available": cgroup_files_available,
         "version": "v2",
+        "cpu_quota_available": cpu_text is not None,
         "cpu_quota_cores": round(cpu_quota, 3) if cpu_quota is not None else None,
         "effective_cpu_cores": round(effective_cpu_cores, 3),
         "cpu_period_us": cpu_period,
@@ -254,7 +261,14 @@ def collect_host_metrics(
 
     cgroup = _read_cgroup_metrics(proc_root, cgroup_root, host_cpu_count)
     host_available = total_memory is not None and uptime_seconds is not None and loadavg is not None
-    status = "complete" if host_available and cgroup["available"] else "partial" if host_available else "unavailable"
+    process_available = process_status_text is not None and fd_count is not None
+    status = (
+        "complete"
+        if host_available and cgroup["available"] and process_available
+        else "partial"
+        if host_available
+        else "unavailable"
+    )
 
     return {
         "status": status,
@@ -271,6 +285,7 @@ def collect_host_metrics(
         },
         "cgroup": cgroup,
         "manager_process": {
+            "available": process_available,
             **process,
             "open_file_descriptors": fd_count,
             **_process_limits(),
