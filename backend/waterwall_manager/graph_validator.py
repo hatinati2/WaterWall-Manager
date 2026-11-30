@@ -125,7 +125,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     inventory = {item["type"]: item for item in catalog["nodes"]}
     by_name: dict[str, dict[str, Any]] = {}
     positions: dict[str, int] = {}
-    duplicate_names: set[str] = set()
+    schema_nodes_checked = 0
 
     for index, node in enumerate(nodes):
         path = f"nodes[{index}]"
@@ -138,7 +138,6 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             error(f"{path}.name", "Every node must have a non-empty name.")
             continue
         if name in by_name:
-            duplicate_names.add(name)
             error(f"{path}.name", f"Duplicate node name: {name}.")
             continue
         by_name[name] = node
@@ -166,6 +165,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             except NodeSchemaError as exc:
                 error(f"{path}.type", f"Reference schema validation failed: {exc}")
             else:
+                schema_nodes_checked += 1
                 for issue in result["errors"]:
                     issue_path = issue["path"]
                     suffix = "" if issue_path == "$" else f".{issue_path}"
@@ -220,7 +220,12 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     for name, node in by_name.items():
         node_type = node.get("type")
         placement = inventory.get(node_type, {}).get("common_placement", "")
-        if _is_head(node_type, placement):
+        if node_type not in inventory:
+            warning(
+                f"nodes[{positions[name]}].type",
+                "Custom node placement cannot be classified from the public inventory; head/terminal checks are skipped for this node.",
+            )
+        elif _is_head(node_type, placement):
             heads.append(name)
         elif not incoming.get(name):
             error(
@@ -228,11 +233,16 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                 "Node is not connected from another node and is not documented as a chain head.",
             )
 
-    if not heads:
+    unknown_placements = any(node.get("type") not in inventory for node in by_name.values())
+    if not heads and unknown_placements:
+        warning("nodes", "No documented chain head was found; custom node types prevent a complete head check.")
+    elif not heads:
         error("nodes", "A config must contain at least one documented chain head.")
 
     for name, node in by_name.items():
         node_type = node.get("type")
+        if node_type not in inventory:
+            continue
         placement = inventory.get(node_type, {}).get("common_placement", "")
         is_end = _is_end(node_type, placement)
         next_name = node.get("next")
@@ -269,19 +279,6 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         if color.get(name, 0) == 0:
             visit(name)
 
-    schema_checked = sum(
-        1
-        for node in nodes
-        if isinstance(node, dict)
-        and isinstance(node.get("type"), str)
-        and node.get("type") in inventory
-        and any(
-            item["path"] == f"nodes[{positions.get(node.get('name'), -1)}].type"
-            and "No extracted field schema" in item["message"]
-            for item in warnings
-        ) is False
-    )
-
     errors.sort(key=lambda item: (item["path"], item["message"]))
     warnings.sort(key=lambda item: (item["path"], item["message"]))
     return {
@@ -289,7 +286,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         "config_name": document.get("name") if isinstance(document.get("name"), str) else None,
         "node_count": len(nodes),
         "chain_heads": sorted(heads),
-        "schema_nodes_checked": schema_checked,
+        "schema_nodes_checked": schema_nodes_checked,
         "errors": errors,
         "warnings": warnings,
         "runtime_validation_required": True,
