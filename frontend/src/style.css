@@ -524,3 +524,39 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   color: #ffc4cb;
   font-size: 13px;
 }
+
+/* Read-only systemd service discovery */
+.runtime-service-card {
+  margin-top:10px;
+  padding:12px;
+  border:1px solid #29394e;
+  border-radius:8px;
+  background:rgba(22,31,45,.76);
+}
+.runtime-service-card-heading {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.runtime-service-card-heading strong {
+  color:#e4edf7;
+  font-size:11px;
+  overflow-wrap:anywhere;
+}
+.runtime-service-card-heading p {
+  color:#8394aa;
+  font-size:9px;
+  line-height:1.5;
+  margin:4px 0 0;
+}
+.runtime-service-card .runtime-probe-metadata {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  margin-top:11px;
+}
+@media (max-width:750px) {
+  .runtime-service-card .runtime-probe-metadata { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:600px) {
+  .runtime-service-card .runtime-probe-metadata { grid-template-columns:1fr; }
+}

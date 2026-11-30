@@ -36,6 +36,34 @@ type RuntimeProbeResult = {
   warnings: string[];
 };
 
+type RuntimeServiceSummary = {
+  unit: string | null;
+  description?: string;
+  load_state?: string;
+  active_state?: string;
+  sub_state?: string;
+  unit_file_state?: string;
+  fragment_path?: string | null;
+  drop_in_paths?: string[];
+  user?: string | null;
+  group?: string | null;
+  working_directory?: string | null;
+  binary_path?: string | null;
+  config_path?: string | null;
+  config_root?: string | null;
+  inspection_status: string;
+};
+
+type RuntimeServiceDiscovery = {
+  status: string;
+  available: boolean;
+  services: RuntimeServiceSummary[];
+  message?: string;
+  reason?: string;
+  read_only?: boolean;
+  limitations?: string[];
+};
+
 type CatalogNode = {
   type: string;
   family: string;
@@ -591,6 +619,9 @@ function DashboardApp() {
   const [apiError, setApiError] = useState("");
   const [runtimeProbe, setRuntimeProbe] = useState<RuntimeProbeResult | null>(null);
   const [runtimeProbeError, setRuntimeProbeError] = useState("");
+  const [runtimeServices, setRuntimeServices] = useState<RuntimeServiceDiscovery | null>(null);
+  const [runtimeServicesError, setRuntimeServicesError] = useState("");
+  const [runtimeServicesLoading, setRuntimeServicesLoading] = useState(false);
   const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
@@ -926,6 +957,22 @@ function DashboardApp() {
     }
   }
 
+  async function discoverRuntimeServices() {
+    setRuntimeServicesError("");
+    setRuntimeServicesLoading(true);
+    try {
+      const response = await panelFetch("/api/runtime/services");
+      if (!response.ok) throw new Error(`Service discovery returned ${response.status}`);
+      setRuntimeServices((await response.json()) as RuntimeServiceDiscovery);
+    } catch (error) {
+      setRuntimeServicesError(
+        error instanceof Error ? error.message : "Systemd service discovery unavailable",
+      );
+    } finally {
+      setRuntimeServicesLoading(false);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -1015,8 +1062,8 @@ function DashboardApp() {
           <div className="notice">
             <LockKeyhole size={18} />
             <div>
-              <strong>Foundation build — setup is not enabled yet</strong>
-              <p>Authentication, live tunnel deployment and host controls are not implemented in this scaffold. Do not expose this development UI to the public internet.</p>
+              <strong>Read-only host inspection</strong>
+              <p>Panel authentication is enabled. Existing WaterWall services can be inspected without running their commands or changing their state. Tunnel deployment and service lifecycle controls remain disabled.</p>
             </div>
           </div>
 
@@ -1095,6 +1142,71 @@ function DashboardApp() {
                   <XCircle size={17} /><div><strong>Runtime probe failed</strong><p>{runtimeProbeError}</p></div>
                 </div>
               )}
+
+              <section className="runtime-probe-report">
+                <div className="runtime-probe-report-heading">
+                  <div>
+                    <div className="eyebrow">SYSTEMD DISCOVERY · READ ONLY</div>
+                    <h2>Existing WaterWall services</h2>
+                    <p>Reads service status, executable path, working directory and a clear config argument. It never runs ExecStart or changes a unit.</p>
+                  </div>
+                  <button
+                    className="runtime-probe-button"
+                    onClick={() => void discoverRuntimeServices()}
+                    disabled={runtimeServicesLoading}
+                  >
+                    <Server size={13} />
+                    {runtimeServicesLoading ? "Inspecting..." : "Discover services"}
+                  </button>
+                </div>
+                {runtimeServicesError && (
+                  <div className="validation-error">
+                    <XCircle size={16} /><div><strong>Service discovery failed</strong><p>{runtimeServicesError}</p></div>
+                  </div>
+                )}
+                {runtimeServices && (
+                  <>
+                    <div className="runtime-validation-boundary">
+                      <strong>{runtimeServices.message ?? runtimeServices.reason ?? runtimeServices.status.replaceAll("_", " ")}</strong>
+                      <p>
+                        {runtimeServices.read_only
+                          ? "Read-only inspection completed. No WaterWall service was started, stopped, restarted or reconfigured."
+                          : "No service operation was performed."}
+                      </p>
+                    </div>
+                    {runtimeServices.services.map((service, index) => (
+                      <article className="runtime-service-card" key={service.unit ?? `service-${index}`}>
+                        <div className="runtime-service-card-heading">
+                          <div>
+                            <strong>{service.unit ?? "Discovery limit"}</strong>
+                            <p>{service.description ?? service.inspection_status.replaceAll("_", " ")}</p>
+                          </div>
+                          <span className={`runtime-state-pill ${service.active_state === "active" ? "ready" : "unknown"}`}>
+                            {service.active_state ?? service.inspection_status}
+                          </span>
+                        </div>
+                        {service.inspection_status === "read" && (
+                          <div className="runtime-probe-metadata">
+                            {service.binary_path && <div><span>Executable</span><code>{service.binary_path}</code></div>}
+                            {service.config_path && <div><span>Config file</span><code>{service.config_path}</code></div>}
+                            {service.config_root && <div><span>Config directory</span><code>{service.config_root}</code></div>}
+                            {service.working_directory && <div><span>Working directory</span><code>{service.working_directory}</code></div>}
+                            {service.fragment_path && <div><span>Unit file</span><code>{service.fragment_path}</code></div>}
+                            {service.unit_file_state && <div><span>Enabled state</span><strong>{service.unit_file_state}</strong></div>}
+                            {service.user && <div><span>Run as user</span><strong>{service.user}</strong></div>}
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                    {runtimeServices.limitations && (
+                      <div className="runtime-validation-boundary">
+                        <strong>Discovery limitations</strong>
+                        {runtimeServices.limitations.map((item, index) => <p key={index}>{item}</p>)}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
 
               <div className="section-title"><span>MANAGEMENT MODULES</span><i /></div>
               <div className="module-grid">
