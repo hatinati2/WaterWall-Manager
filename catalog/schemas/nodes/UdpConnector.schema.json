@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "UdpConnector"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "src_context->address",
+                "dest_context->address"
+              ]
+            }
+          ]
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "src_context->port",
+                "dest_context->port"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,4}$"
+            },
+            {
+              "type": "string",
+              "pattern": "^random\\([1-9][0-9]{0,4},[1-9][0-9]{0,4}\\)$"
+            }
+          ]
+        },
+        "addresses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->address",
+                      "dest_context->address"
+                    ]
+                  }
+                ]
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->port",
+                      "dest_context->port"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,4}$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^random\\([1-9][0-9]{0,4},[1-9][0-9]{0,4}\\)$"
+                  }
+                ]
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "address",
+              "port",
+              "weight"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "adresses": {
+          "deprecated": true,
+          "description": "Legacy misspelling accepted by the current parser; use addresses.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->address",
+                      "dest_context->address"
+                    ]
+                  }
+                ]
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->port",
+                      "dest_context->port"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,4}$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^random\\([1-9][0-9]{0,4},[1-9][0-9]{0,4}\\)$"
+                  }
+                ]
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "address",
+              "port",
+              "weight"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "balance-mode": {
+          "type": "string",
+          "enum": [
+            "connection",
+            "packet"
+          ],
+          "default": "connection"
+        },
+        "nodelay": {
+          "type": "boolean",
+          "default": true
+        },
+        "linger-on-normal-close": {
+          "type": "boolean",
+          "default": true
+        },
+        "fastopen": {
+          "type": "boolean",
+          "default": false
+        },
+        "large-send-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "default": true
+        },
+        "large-recv-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "default": true
+        },
+        "fwmark": {
+          "type": "integer"
+        },
+        "interface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source-ip": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dns-behaviour": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": false
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "direct",
+                    "chain"
+                  ],
+                  "default": "native"
+                },
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "core-settings",
+                    "accept-dns-returned-order",
+                    "prefer-ipv4",
+                    "prefer-ipv6",
+                    "only-ipv4",
+                    "only-ipv6"
+                  ]
+                },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "dns-next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "direct",
+                          "chain"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "servers"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "native"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "servers"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "dns-next"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "direct"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "chain"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "dns-next"
+                    ]
+                  }
+                }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "DNS server endpoints must be numeric IP, IP:port, or [IPv6]:port.",
+                "dns-next is only valid for mode=chain."
+              ]
+            }
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "address",
+            "port"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "addresses"
+                ]
+              },
+              {
+                "required": [
+                  "adresses"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "addresses"
+              ]
+            },
+            {
+              "required": [
+                "adresses"
+              ]
+            }
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "address"
+                ]
+              },
+              {
+                "required": [
+                  "port"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "addresses",
+          "adresses"
+        ]
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Use exactly one destination style: address+port, or addresses/adresses weighted array.",
+        "UDP ports accept constants, numeric strings, routing-context tokens, or random(min,max); validate numeric bounds <= 65535.",
+        "Unknown settings are preserved for expert mode and must be checked against the installed core."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "UdpConnector",
+    "documentation_version": 164,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpConnector",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpConnector.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "A UDP connector is normally a chain end. Weighted selection can be per connection or per packet."
+    ]
+  }
+}
