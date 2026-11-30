@@ -179,6 +179,6 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/api/runtime/probe", tags=["runtime"])
-async def runtime_probe() -> dict[str, Any]:
+def runtime_probe() -> dict[str, Any]:
     """Probe the local WaterWall executable using only its documented --version option."""
     return probe_waterwall_binary()
