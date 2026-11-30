@@ -64,7 +64,7 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/schemas` and `GET /api/catalog/schemas/{node_type}` — list or retrieve extracted, versioned per-node JSON Schemas.
 - `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics. The API never writes config or restarts services.
 
-The first 10 extracted node schemas cover TcpListener, UdpListener, TcpConnector, UdpConnector, EncryptionClient/Server, MuxClient/Server, and HeaderClient/Server. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary.
+The first 16 extracted node schemas cover TCP/UDP listeners and connectors, Encryption, Mux, Header, SOCKS5, VLESS, and Trojan client/server nodes. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary.
 
 These endpoints expose public reference metadata only. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
