@@ -232,6 +232,17 @@ def test_invalid_endpoint_graph_is_reflected_in_pair_result() -> None:
     assert any(item["path"] == "server_config.nodes[0].next" for item in result["errors"])
 
 
+def test_pair_validation_accepts_generic_endpoint_identity_metadata() -> None:
+    request = pair_request()
+    request["client_endpoint"] = {"id": "edge-a", "label": "Any region A"}
+    request["server_endpoint"] = {"id": "edge-b", "label": "Any region B"}
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert not any("Unknown pair-request field" in item["message"] for item in result["warnings"])
+
+
 def test_pair_validation_http_endpoint() -> None:
     response = client.post("/api/validate/pair", json=pair_request())
 
