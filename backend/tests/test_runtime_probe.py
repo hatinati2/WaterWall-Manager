@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-import waterwall_manager.runtime_probe as runtime_probe
+from waterwall_manager import runtime_probe
 from waterwall_manager.main import app
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 
