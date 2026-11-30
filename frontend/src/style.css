@@ -824,3 +824,15 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .runtime-port-report { padding:9px; }
   .runtime-port-entry-details > div { flex:1 1 100%; }
 }
+
+
+/* Read-only WaterWall service cgroup metrics */
+.service-cgroup-report {
+  margin-top:12px;
+}
+.service-cgroup-report .runtime-config-summary > div {
+  min-width:0;
+}
+.service-cgroup-report .runtime-config-summary strong {
+  overflow-wrap:anywhere;
+}
