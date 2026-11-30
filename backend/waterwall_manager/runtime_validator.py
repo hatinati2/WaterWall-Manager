@@ -242,11 +242,14 @@ def _monitor_startup(command: list[str]) -> dict[str, Any]:
                 status = "runtime_exited_before_startup"
                 break
 
-            if marker_at is not None and process.poll() is None:
-                if time.monotonic() - marker_at >= POST_STARTUP_GRACE:
-                    status = "startup_window_passed"
-                    _kill_process_group(process)
-                    break
+            if (
+                marker_at is not None
+                and process.poll() is None
+                and time.monotonic() - marker_at >= POST_STARTUP_GRACE
+            ):
+                status = "startup_window_passed"
+                _kill_process_group(process)
+                break
 
         if process.poll() is None:
             _kill_process_group(process)
