@@ -60,6 +60,7 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `GET /api/catalog/nodes/{node_type}` — one node reference.
 - `GET /api/catalog/legacy` — historical/unlisted node names, kept separate from the current inventory.
 - `GET /api/catalog/core-settings` — process-wide `core.json` settings reference.
+- `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings.
 
 These endpoints expose public reference metadata only. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
