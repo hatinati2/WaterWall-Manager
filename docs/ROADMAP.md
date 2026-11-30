@@ -39,15 +39,17 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Stream/datagram/packet/control graph type system.
 - Client/server pair validation and binary-version gates.
 - Lossless expert JSON import/export and round-trip tests.
-- Presets: TCP forward, TCP+AEAD, TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges.
+- Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
 ## Phase 4 — visual tunnel builder
 - [x] Add JSON-based full-config editor and graph validation report to the Tunnel Builder.
+- [x] Add a high-level, geography-independent TCP topology builder that generates both endpoint graphs.
 - Full documented node palette.
 - Drag/drop graph editor, branches, named references and compatibility diagnostics.
 - Dynamic forms with exact defaults, ranges, conditional settings and help.
 - Simple/Advanced modes and raw JSON editor.
-- Two-sided config compiler and custom-node support with validation.
+- [x] Two-sided config compiler and custom-node support with validation.
+- [x] Generic high-level TCP topology blueprint: simple forwarding and AEAD-encrypted forwarding.
 
 ## Phase 5 — multi-server operations
 - Secure Agent pairing and peer inventory.
