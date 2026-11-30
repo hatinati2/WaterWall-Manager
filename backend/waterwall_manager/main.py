@@ -1,8 +1,12 @@
+import os
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
+from waterwall_manager import auth as admin_auth
 from waterwall_manager.catalog_service import (
     CatalogError,
     get_catalog_node,
@@ -33,6 +37,111 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+
+_PUBLIC_AUTH_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login"}
+
+
+@app.middleware("http")
+async def require_single_admin(request: Request, call_next):
+    """Serve the panel only below its installer-generated secret path."""
+    if getattr(app.state, "_test_auth_bypass", False):
+        return await call_next(request)
+    base_path = admin_auth.get_base_path()
+    if base_path is None:
+        if request.url.path == "/api/health":
+            return await call_next(request)
+        return JSONResponse(status_code=503, content={"detail": "Panel is not provisioned."})
+
+    incoming_path = request.scope["path"]
+    if incoming_path == base_path:
+        return RedirectResponse(url=f"{base_path}/", status_code=307)
+    if not incoming_path.startswith(base_path + "/"):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+    # Strip the external secret prefix so the existing FastAPI routes and SPA
+    # fallback can remain simple and independent from the randomly generated URL.
+    request.scope["path"] = incoming_path[len(base_path):] or "/"
+    request.scope["root_path"] = base_path
+
+    if not request.scope["path"].startswith("/api/"):
+        return await call_next(request)
+    if request.scope["path"] not in _PUBLIC_AUTH_PATHS:
+        if not admin_auth.auth_ready():
+            return JSONResponse(status_code=503, content={"detail": "Panel authentication is not provisioned."})
+        if not admin_auth.validate_session(request.cookies.get(admin_auth.SESSION_COOKIE)):
+            return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and not admin_auth.csrf_valid(
+            request.cookies.get(admin_auth.CSRF_COOKIE),
+            request.headers.get("x-csrf-token"),
+        ):
+            return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+    return await call_next(request)
+
+
+@app.get("/api/auth/status", tags=["authentication"])
+async def auth_status(request: Request) -> dict:
+    """Return whether the configured admin is logged in."""
+    return admin_auth.public_auth_state(
+        authenticated=admin_auth.validate_session(
+            request.cookies.get(admin_auth.SESSION_COOKIE)
+        )
+    )
+
+
+@app.post("/api/auth/login", tags=["authentication"])
+async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
+    """Authenticate the one administrator provisioned by the installer."""
+    if not admin_auth.auth_ready():
+        return JSONResponse(status_code=503, content={"detail": "Panel authentication is not provisioned."})
+    client_key = request.client.host if request.client else "unknown"
+    if not admin_auth.login_allowed(client_key):
+        return JSONResponse(status_code=429, content={"detail": "Too many login attempts"})
+    username = body.get("username")
+    password = body.get("password")
+    if (
+        not isinstance(username, str)
+        or not isinstance(password, str)
+        or not admin_auth.verify_credentials(username, password)
+    ):
+        admin_auth.record_failed_login(client_key)
+        return JSONResponse(status_code=401, content={"detail": "Invalid username or password"})
+    admin_auth.clear_login_attempts(client_key)
+    session, csrf = admin_auth.issue_session()
+    cookie_path = f"{admin_auth.get_base_path()}/"
+    response = JSONResponse(content={"authenticated": True, "csrf_token": csrf})
+    response.set_cookie(
+        admin_auth.SESSION_COOKIE,
+        session,
+        max_age=admin_auth.SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=False,
+        samesite="strict",
+        path=cookie_path,
+    )
+    response.set_cookie(
+        admin_auth.CSRF_COOKIE,
+        csrf,
+        max_age=admin_auth.SESSION_TTL_SECONDS,
+        httponly=False,
+        secure=False,
+        samesite="strict",
+        path=cookie_path,
+    )
+    return response
+
+
+@app.post("/api/auth/logout", tags=["authentication"])
+async def auth_logout() -> JSONResponse:
+    response = JSONResponse(content={"authenticated": False})
+    cookie_path = f"{admin_auth.get_base_path()}/"
+    response.delete_cookie(
+        admin_auth.SESSION_COOKIE, path=cookie_path, httponly=True, samesite="strict"
+    )
+    response.delete_cookie(
+        admin_auth.CSRF_COOKIE, path=cookie_path, httponly=False, samesite="strict"
+    )
+    return response
 
 
 @app.get("/api/health", tags=["system"])
@@ -190,3 +299,29 @@ def runtime_probe() -> dict[str, Any]:
 def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Run both endpoint configs in disposable, networkless Linux sandboxes."""
     return validate_runtime_pair(body)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def frontend_file(full_path: str = ""):
+    """Serve the built single-page frontend below the secret panel URL path."""
+    configured_dir = os.environ.get("WATERWALL_MANAGER_FRONTEND_DIR")
+    frontend_dir = (
+        Path(configured_dir).resolve()
+        if configured_dir
+        else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    )
+    index_file = frontend_dir / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Panel frontend is not installed")
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    requested_file = (frontend_dir / full_path).resolve()
+    try:
+        requested_file.relative_to(frontend_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Not found") from exc
+
+    if full_path and requested_file.is_file():
+        return FileResponse(requested_file)
+    return FileResponse(index_file)
