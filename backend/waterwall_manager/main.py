@@ -13,7 +13,7 @@ from waterwall_manager.catalog_service import (
 )
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
-from waterwall_manager.node_schema_service import (
+from waterwall_manager.pair_validator import PairValidationError, validate_config_pair\nfrom waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
     list_node_schemas,
@@ -143,3 +143,12 @@ async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
 
 
 
+
+
+@app.post("/api/validate/pair", tags=["validation"])
+async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate two WaterWall config graphs and explicit cross-endpoint node pairs."""
+    try:
+        return validate_config_pair(body)
+    except PairValidationError as exc:
+        raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc
