@@ -55,13 +55,24 @@ def test_auth_is_fail_closed_when_not_provisioned(monkeypatch):
     ).status_code == 503
 
 
-def test_panel_is_only_accessible_through_the_installer_generated_path(monkeypatch):
+def test_panel_is_only_accessible_through_the_installer_generated_path(monkeypatch, tmp_path):
     provision(monkeypatch)
+    frontend = tmp_path / "dist"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("panel-login", encoding="utf-8")
+    (frontend / "assets").mkdir()
+    (frontend / "assets" / "app.js").write_text("bundle", encoding="utf-8")
+    monkeypatch.setenv("WATERWALL_MANAGER_FRONTEND_DIR", str(frontend))
     assert client.get("/api/catalog/nodes").status_code == 404
     response = client.get(PANEL_PATH)
     assert response.status_code == 307
     assert response.headers["location"] == f"{PANEL_PATH}/"
-    assert client.get(f"{PANEL_PATH}/").status_code == 404
+    page = client.get(f"{PANEL_PATH}/")
+    assert page.status_code == 200
+    assert page.text == "panel-login"
+    asset = client.get(f"{PANEL_PATH}/assets/app.js")
+    assert asset.status_code == 200
+    assert asset.text == "bundle"
 
 
 def test_login_requires_both_installer_username_and_password(monkeypatch):
