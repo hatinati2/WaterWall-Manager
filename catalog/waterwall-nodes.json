@@ -3,7 +3,7 @@
   "catalog_snapshot": "2026-11-30",
   "official_inventory": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/all-nodes",
   "core_repository": "https://github.com/radkesvat/WaterWall",
-  "note": "Inventory only. Exact settings schemas and support by a custom/installed build must be verified before visual configuration or deployment.",
+  "note": "Inventory and short descriptions are sourced from the official All Nodes page. This is not a full settings schema. Custom builds may disable node types; exact settings and installed-build support must be verified before deployment.",
   "nodes": [
     {
       "type": "APIServer",
@@ -11,7 +11,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/APIServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Authenticated API for explicitly registered node operations, including status and user management."
     },
     {
       "type": "AuthenticationClient",
@@ -19,7 +20,8 @@
       "paired_node": "AuthenticationServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Maintains the authentication-control session and local users table for nodes using its API."
     },
     {
       "type": "AuthenticationServer",
@@ -27,7 +29,8 @@
       "paired_node": "AuthenticationClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Terminal authentication-control backend for AuthenticationClient."
     },
     {
       "type": "UserController",
@@ -35,7 +38,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UserController",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Enforces authenticated-user limits through AuthenticationClient."
     },
     {
       "type": "TcpListener",
@@ -43,7 +47,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Accepts inbound TCP connections and creates WaterWall lines."
     },
     {
       "type": "TcpConnector",
@@ -51,7 +56,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpConnector",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Opens outbound TCP connections."
     },
     {
       "type": "TcpUdpListener",
@@ -59,7 +65,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Combines TCP and UDP listener behavior at a chain edge."
     },
     {
       "type": "TcpUdpConnector",
@@ -67,7 +74,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Combines TCP and UDP connector behavior behind one node."
     },
     {
       "type": "UdpListener",
@@ -75,7 +83,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Accepts UDP peers and creates stateful peer lines."
     },
     {
       "type": "UdpConnector",
@@ -83,7 +92,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpConnector",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends outbound UDP datagrams."
     },
     {
       "type": "UdpStatelessSocket",
@@ -91,7 +101,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpStatelessSocket",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Uses routing context for outbound datagrams and creates inbound peer lines."
     },
     {
       "type": "Socks5Client",
@@ -99,7 +110,8 @@
       "paired_node": "Socks5Server",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Connects to an upstream SOCKS5 server."
     },
     {
       "type": "Socks5Server",
@@ -107,7 +119,8 @@
       "paired_node": "Socks5Client",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Accepts SOCKS5 requests and forwards accepted TCP/UDP traffic."
     },
     {
       "type": "HttpProxyClient",
@@ -115,7 +128,8 @@
       "paired_node": "HttpProxyServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends HTTP/1.1 CONNECT or a configured HTTP request through an upstream proxy."
     },
     {
       "type": "HttpProxyServer",
@@ -123,7 +137,8 @@
       "paired_node": "HttpProxyClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Accepts HTTP/1.x proxy requests and CONNECT requests."
     },
     {
       "type": "VlessClient",
@@ -131,7 +146,8 @@
       "paired_node": "VlessServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Writes plain VLESS v0 client request framing."
     },
     {
       "type": "VlessServer",
@@ -139,7 +155,8 @@
       "paired_node": "VlessClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Parses and authenticates plain VLESS v0 traffic."
     },
     {
       "type": "VmessClient",
@@ -147,7 +164,8 @@
       "paired_node": "VmessServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends VMess AEAD requests for TCP or UDP destinations."
     },
     {
       "type": "VmessServer",
@@ -155,7 +173,8 @@
       "paired_node": "VmessClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Authenticates VMess AEAD requests and forwards decoded traffic."
     },
     {
       "type": "TrojanClient",
@@ -163,7 +182,8 @@
       "paired_node": "TrojanServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Writes Trojan client request and authentication framing."
     },
     {
       "type": "TrojanServer",
@@ -171,7 +191,8 @@
       "paired_node": "TrojanClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Parses and authenticates Trojan client traffic."
     },
     {
       "type": "Bgp4Client",
@@ -179,7 +200,8 @@
       "paired_node": "Bgp4Server",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Client",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Client side of the BGP4-style tunnel pair."
     },
     {
       "type": "Bgp4Server",
@@ -187,7 +209,8 @@
       "paired_node": "Bgp4Client",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Server",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server side of the BGP4-style tunnel pair."
     },
     {
       "type": "TlsClient",
@@ -195,7 +218,8 @@
       "paired_node": "TlsServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Performs client-side TLS and carries encrypted TLS records."
     },
     {
       "type": "TlsServer",
@@ -203,7 +227,8 @@
       "paired_node": "TlsClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Performs server-side TLS termination."
     },
     {
       "type": "RealityClient",
@@ -211,7 +236,8 @@
       "paired_node": "RealityServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Performs the visitor TLS handshake and sends Reality-authenticated payload."
     },
     {
       "type": "RealityServer",
@@ -219,7 +245,8 @@
       "paired_node": "RealityClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Routes ordinary visitor traffic to a destination and authenticated visitors to a protected chain."
     },
     {
       "type": "HttpClient",
@@ -227,7 +254,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Wraps payload in HTTP, HTTP/2, h2c, custom upgrade or WebSocket framing."
     },
     {
       "type": "HttpServer",
@@ -235,7 +263,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Parses HTTP/WebSocket server framing and forwards the payload body."
     },
     {
       "type": "QuicClient",
@@ -243,7 +272,8 @@
       "paired_node": "QuicServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Carries application bytes in a reliable QUIC v1 stream with TLS 1.3."
     },
     {
       "type": "QuicServer",
@@ -251,7 +281,8 @@
       "paired_node": "QuicClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Terminates the QUIC transport and forwards its application byte stream."
     },
     {
       "type": "KcpClient",
@@ -259,7 +290,8 @@
       "paired_node": "KcpServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Carries a reliable byte stream over a packet-preserving path using KCP."
     },
     {
       "type": "KcpServer",
@@ -267,7 +299,8 @@
       "paired_node": "KcpClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Reconstructs a reliable byte stream from KCP transport packets."
     },
     {
       "type": "UdpOverTcpClient",
@@ -275,7 +308,8 @@
       "paired_node": "UdpOverTcpServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Carries UDP-style packets over a stream transport."
     },
     {
       "type": "UdpOverTcpServer",
@@ -283,7 +317,8 @@
       "paired_node": "UdpOverTcpClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Receives and reconstructs UDP-over-TCP traffic."
     },
     {
       "type": "EncryptionClient",
@@ -291,7 +326,8 @@
       "paired_node": "EncryptionServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Client-side AEAD framing and encryption."
     },
     {
       "type": "EncryptionServer",
@@ -299,7 +335,8 @@
       "paired_node": "EncryptionClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server-side AEAD decryption and framing."
     },
     {
       "type": "ObfuscatorClient",
@@ -307,7 +344,8 @@
       "paired_node": "ObfuscatorServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Client-side lightweight payload obfuscation."
     },
     {
       "type": "ObfuscatorServer",
@@ -315,7 +353,8 @@
       "paired_node": "ObfuscatorClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server-side lightweight payload obfuscation counterpart."
     },
     {
       "type": "FakeTcpHeaderClient",
@@ -323,7 +362,8 @@
       "paired_node": "FakeTcpHeaderServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Adds fake TCP framing and protocol metadata to IPv4 packets."
     },
     {
       "type": "FakeTcpHeaderServer",
@@ -331,7 +371,8 @@
       "paired_node": "FakeTcpHeaderClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Removes fake TCP framing and restores packet metadata."
     },
     {
       "type": "MuxClient",
@@ -339,7 +380,8 @@
       "paired_node": "MuxServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Multiplexes many logical lines over shared transport connections."
     },
     {
       "type": "MuxServer",
@@ -347,7 +389,8 @@
       "paired_node": "MuxClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Demultiplexes logical lines from MuxClient."
     },
     {
       "type": "KeepAliveClient",
@@ -355,7 +398,8 @@
       "paired_node": "KeepAliveServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends keepalive/heartbeat data to detect broken paths."
     },
     {
       "type": "KeepAliveServer",
@@ -363,7 +407,8 @@
       "paired_node": "KeepAliveClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server side of keepalive/heartbeat handling."
     },
     {
       "type": "ReverseClient",
@@ -371,7 +416,8 @@
       "paired_node": "ReverseServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Builds the client side of a reverse tunnel for NAT/firewall traversal."
     },
     {
       "type": "ReverseServer",
@@ -379,7 +425,8 @@
       "paired_node": "ReverseClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server side of reverse tunnel coordination."
     },
     {
       "type": "HalfDuplexClient",
@@ -387,7 +434,8 @@
       "paired_node": "HalfDuplexServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Client side of split or coordinated half-duplex upload/download behavior."
     },
     {
       "type": "HalfDuplexServer",
@@ -395,7 +443,8 @@
       "paired_node": "HalfDuplexClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server side of half-duplex tunnel behavior."
     },
     {
       "type": "ConnectionFisherClient",
@@ -403,7 +452,8 @@
       "paired_node": "ConnectionFisherServer",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Opens or races multiple client-side paths and keeps a useful connection."
     },
     {
       "type": "ConnectionFisherServer",
@@ -411,7 +461,8 @@
       "paired_node": "ConnectionFisherClient",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Server side for ConnectionFisher paths."
     },
     {
       "type": "Router",
@@ -419,7 +470,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Router",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Routes lines by context, filters or rule branches."
     },
     {
       "type": "SniffRouter",
@@ -427,7 +479,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SniffRouter",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Routes traffic using sniffed protocol metadata."
     },
     {
       "type": "SoftIpLimiter",
@@ -435,7 +488,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SoftIpLimiter",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Limits concurrent source IPs for supported VLESS UUID or Trojan identities."
     },
     {
       "type": "SpeedLimit",
@@ -443,7 +497,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedLimit",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Applies throughput limits to a chain."
     },
     {
       "type": "Bridge",
@@ -451,7 +506,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bridge",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Connects two independent chain branches inside one configuration."
     },
     {
       "type": "TunDevice",
@@ -459,7 +515,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TunDevice",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Reads and writes packets through an operating-system TUN device."
     },
     {
       "type": "WireGuardDevice",
@@ -467,7 +524,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/WireGuardDevice",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Implements in-chain WireGuard cryptography, peer state and allowed-IP routing."
     },
     {
       "type": "RawSocket",
@@ -475,7 +533,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RawSocket",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends and receives raw IP packets."
     },
     {
       "type": "ConnectionToPackets",
@@ -483,7 +542,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionToPackets",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Converts a connection line into userspace IPv4 packet flows."
     },
     {
       "type": "PacketsToConnection",
@@ -491,7 +551,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Converts packet traffic into normal WaterWall connection lines."
     },
     {
       "type": "PacketsToStream",
@@ -499,7 +560,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToStream",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Carries raw IPv4 packet boundaries over a stream-facing line."
     },
     {
       "type": "StreamToPackets",
@@ -507,7 +569,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamToPackets",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Reconstructs IPv4 packets from a stream-facing line."
     },
     {
       "type": "PacketSplitStream",
@@ -515,7 +578,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketSplitStream",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Splits one worker packet line into named upload and return branches."
     },
     {
       "type": "IpManipulator",
@@ -523,7 +587,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpManipulator",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Applies packet-level TCP/TLS/SNI manipulation."
     },
     {
       "type": "IpOverrider",
@@ -531,7 +596,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpOverrider",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Rewrites source/destination IP or port fields in packet traffic."
     },
     {
       "type": "JunkDatagramSender",
@@ -539,7 +605,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/JunkDatagramSender",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Sends additional datagrams according to configured policies."
     },
     {
       "type": "LoggerTunnel",
@@ -547,7 +614,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/LoggerTunnel",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Logs or dumps payload without changing normal chain behavior."
     },
     {
       "type": "TesterClient",
@@ -555,7 +623,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Generates deterministic validation traffic and verifies responses."
     },
     {
       "type": "TesterServer",
@@ -563,7 +632,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Responds to deterministic tester traffic."
     },
     {
       "type": "SpeedTestClient",
@@ -571,7 +641,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Generates throughput-test traffic."
     },
     {
       "type": "SpeedTestServer",
@@ -579,7 +650,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Responds to throughput-test traffic."
     },
     {
       "type": "PingClient",
@@ -587,7 +659,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Carries local IPv4 packets in ICMP Echo Requests and correlates replies."
     },
     {
       "type": "PingServer",
@@ -595,7 +668,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Decapsulates peer ICMP Echo Requests and can originate reverse data."
     },
     {
       "type": "PacketCounter",
@@ -603,7 +677,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketCounter",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Receives packet traffic for source-IP discovery in restricted environments."
     },
     {
       "type": "PacketGenerator",
@@ -611,7 +686,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketGenerator",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Generates packet traffic for source-IP discovery or packet-path tests."
     },
     {
       "type": "Disturber",
@@ -619,7 +695,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Simulates packet loss, delay or corruption for controlled tests."
     },
     {
       "type": "BlackHole",
@@ -627,7 +704,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/BlackHole",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Terminal sink that drops payload or rejects traffic for blocking and tests."
     },
     {
       "type": "DomainResolver",
@@ -635,7 +713,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/DomainResolver",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Resolves destination domains before forwarding initialization."
     },
     {
       "type": "StreamFragmenter",
@@ -643,7 +722,8 @@
       "paired_node": null,
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamFragmenter",
       "settings_schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "runtime_support": "must-probe-installed-build",
+      "description": "Splits selected upstream TCP payloads into ordered fragments with configurable delays."
     }
   ],
   "developer_scaffolds": [
