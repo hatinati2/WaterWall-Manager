@@ -6,6 +6,7 @@ supports the requested feature; the runtime capability probe is a separate gate.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from functools import lru_cache
@@ -152,11 +153,28 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 for index, endpoint in enumerate(servers):
                     if not isinstance(endpoint, str) or not endpoint.strip():
                         add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint must be a non-empty string.")
-                    elif not re.fullmatch(r"(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?", endpoint):
-                        add(f"settings.dns-behaviour.servers[{index}]", "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
-                    elif ":" in endpoint and endpoint.rsplit(":", 1)[-1].isdigit():
-                        port = int(endpoint.rsplit(":", 1)[-1])
-                        if not 1 <= port <= 65535:
+                    else:
+                        host = endpoint
+                        port_text = None
+                        if endpoint.startswith("["):
+                            closing = endpoint.find("]")
+                            if closing < 0:
+                                host = ""
+                            else:
+                                host = endpoint[1:closing]
+                                suffix = endpoint[closing + 1 :]
+                                if suffix:
+                                    if not suffix.startswith(":"):
+                                        host = ""
+                                    else:
+                                        port_text = suffix[1:]
+                        elif endpoint.count(":") == 1:
+                            host, port_text = endpoint.rsplit(":", 1)
+                        try:
+                            ipaddress.ip_address(host)
+                        except ValueError:
+                            add(f"settings.dns-behaviour.servers[{index}]", "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
+                        if port_text is not None and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
                             add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint port must be between 1 and 65535.")
 
     if node_type in {"EncryptionClient", "EncryptionServer"}:
@@ -180,14 +198,6 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     "settings.parent-write-buffer-*",
                     "Effective values must satisfy 0 <= resume threshold < pause threshold < hard limit.",
                 )
-        child_limit = settings.get("child-buffer-limit", 134217728)
-        child_resume = settings.get("child-buffer-resume-threshold", 524288)
-        if type(child_limit) is int and type(child_resume) is int and child_resume > child_limit:
-            add(
-                "settings.child-buffer-resume-threshold",
-                "The child resume threshold is capped to child-buffer-limit; choose a value no greater than the limit.",
-            )
-
     if node_type == "MuxServer":
         initial = settings.get("initial-child-idle-timeout-ms", 10000)
         active = settings.get("active-child-idle-timeout-ms", 300000)
