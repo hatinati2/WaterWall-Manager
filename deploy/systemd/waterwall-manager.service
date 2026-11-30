@@ -1,0 +1,38 @@
+[Unit]
+Description=WaterWall Manager HTTP Panel
+Documentation=https://github.com/hatinati2/WaterWall-Manager
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=waterwall-manager
+Group=waterwall-manager
+WorkingDirectory=/opt/waterwall-manager/source/backend
+EnvironmentFile=/etc/waterwall-manager/manager.env
+Environment=WATERWALL_MANAGER_FRONTEND_DIR=/opt/waterwall-manager/source/frontend/dist
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/waterwall-manager/venv/bin/python -m waterwall_manager.server
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+StateDirectory=waterwall-manager
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
