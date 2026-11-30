@@ -11,8 +11,8 @@ from waterwall_manager.catalog_service import (
     get_legacy_nodes,
     list_catalog_nodes,
 )
-from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
+from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
