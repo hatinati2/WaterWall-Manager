@@ -96,3 +96,17 @@ wm_write_admin_environment() {
   chmod 600 "$temporary"
   mv -f "$temporary" "$destination"
 }
+
+
+# Call this after sourcing scripts/lib/panel-port.sh.
+wm_prompt_panel_install_settings() {
+  if ! declare -F wm_prompt_panel_http_port >/dev/null 2>&1; then
+    printf '%s\\n' "Source scripts/lib/panel-port.sh before requesting panel settings." >&2
+    return 2
+  fi
+  local selected_port
+  selected_port="$(wm_prompt_panel_http_port)" || return $?
+  WM_PANEL_HTTP_PORT="$selected_port"
+  wm_prompt_admin_settings || return $?
+  export WM_PANEL_HTTP_PORT
+}
