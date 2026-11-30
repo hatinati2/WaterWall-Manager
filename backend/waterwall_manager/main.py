@@ -22,6 +22,7 @@ from waterwall_manager.node_schema_service import (
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.topology_builder import build_topology
+from waterwall_manager.runtime_probe import probe_waterwall_binary
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -174,3 +175,10 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
         return build_topology(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
+
+
+
+@app.post("/api/runtime/probe", tags=["runtime"])
+async def runtime_probe() -> dict[str, Any]:
+    """Probe the local WaterWall executable using only its documented --version option."""
+    return probe_waterwall_binary()
