@@ -38,9 +38,9 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 
 After the installer change is merged into \`main\`, install on Ubuntu 24.04 or newer using an interactive terminal:
 
-\`\`\`bash
+\`\`bash
 curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
-\`\`\`
+\`\`
 
 The installer asks for a TCP port, one admin username and one password (hidden input + confirmation), then generates the random URL path. The panel is HTTP-only and is served at \`http://SERVER_IP:PORT/RANDOM_PATH\`. Read [Installation](docs/INSTALLATION.md) and [Security](docs/SECURITY.md) before exposing it.
 
