@@ -482,6 +482,7 @@ function App() {
                 <div><strong>{catalogTotal}</strong><span>documented node types</span></div>
                 <div><strong>{families.length}</strong><span>node families</span></div>
                 <div><strong>{catalogNodes.filter((node) => node.paired_node).length}</strong><span>paired node roles</span></div>
+                <div><strong>{catalogNodes.filter((node) => node.schema_status === "reference-extracted").length}</strong><span>schemas extracted</span></div>
               </div>
               <div className="catalog-toolbar">
                 <input
