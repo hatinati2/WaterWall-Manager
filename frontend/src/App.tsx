@@ -226,6 +226,34 @@ function createNodeExample(nodeType: string): string {
       settings: { password: "CHANGE_ME_TROJAN_PASSWORD", connect: true, udp: true },
       next: "outbound",
     },
+    HttpClient: {
+      name: "http-client",
+      type: "HttpClient",
+      settings: { host: "example.com", path: "/tunnel", "http-version": 1, method: "POST" },
+      next: "tls-client",
+    },
+    HttpServer: {
+      name: "http-server",
+      type: "HttpServer",
+      settings: { "http-version": 1, host: "example.com", path: "/tunnel", method: "POST", status: 200 },
+      next: "service",
+    },
+    TlsClient: {
+      name: "tls-client",
+      type: "TlsClient",
+      settings: { sni: "example.com", alpns: ["http/1.1"], verify: true },
+      next: "tcp-out",
+    },
+    TlsServer: {
+      name: "tls-server",
+      type: "TlsServer",
+      settings: {
+        "cert-file": "/etc/waterwall/certs/server.crt",
+        "key-file": "/etc/waterwall/certs/server.key",
+        "select-alpns": ["http/1.1"],
+      },
+      next: "http-server",
+    },
   };
   return JSON.stringify(examples[nodeType] ?? { name: "new-node", type: nodeType, settings: {} }, null, 2);
 }
