@@ -490,8 +490,25 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         iterations = settings.get("kdf-iterations", 12000)
         packet_mode = settings.get("packet-mode", False)
         salt = settings.get("salt", "waterwall-encryption")
+        algorithm = settings.get("algorithm", settings.get("method"))
         if isinstance(salt, str) and len(salt.encode("utf-8")) > 32:
             add("settings.salt", "Salt must be at most 32 UTF-8 bytes.")
+        if packet_mode is True:
+            if isinstance(algorithm, str) and algorithm.casefold() != "xchacha20-poly1305":
+                add(
+                    "settings.algorithm",
+                    "Packet mode accepts only xchacha20-poly1305.",
+                )
+            if "max-frame-size" in settings:
+                add(
+                    "settings.max-frame-size",
+                    "max-frame-size is a stream-mode setting and must be omitted in packet mode.",
+                )
+        elif isinstance(algorithm, str) and algorithm.casefold() == "xchacha20-poly1305":
+            add(
+                "settings.algorithm",
+                "xchacha20-poly1305 is reserved for packet mode.",
+            )
         if (
             isinstance(password, str)
             and packet_mode is False
