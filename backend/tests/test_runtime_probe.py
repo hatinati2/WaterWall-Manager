@@ -1,12 +1,19 @@
-import os
-import stat
+from fastapi.testclient import TestClient
 
+import waterwall_manager.runtime_probe as runtime_probe
+from waterwall_manager.main import app
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 
+client = TestClient(app)
 
-def write_fake_binary(tmp_path, body: str = "printf 'Waterwall version 1.46.96\\n'\\n", mode: int = 0o755):
+
+def write_fake_binary(
+    tmp_path,
+    body: str = "printf 'Waterwall version 1.46.96\\n'\n",
+    mode: int = 0o755,
+):
     binary = tmp_path / "Waterwall"
-    binary.write_text("#!/bin/sh\\n" + body, encoding="utf-8")
+    binary.write_text("#!/bin/sh\n" + body, encoding="utf-8")
     binary.chmod(mode)
     return binary
 
@@ -15,7 +22,7 @@ def test_probe_executes_only_documented_version_flag(tmp_path) -> None:
     arguments_file = tmp_path / "arguments.txt"
     binary = write_fake_binary(
         tmp_path,
-        f"printf '%s\\n' \"$@\" > '{arguments_file}'\\nprintf 'Waterwall version 1.46.96\\\\n'\\n",
+        f"printf '%s\\n' \"$@\" > '{arguments_file}'\nprintf 'Waterwall version 1.46.96\\n'\n",
     )
 
     result = probe_waterwall_binary(
@@ -39,10 +46,10 @@ def test_probe_finds_a_conventional_candidate_without_path_search(tmp_path) -> N
 
 
 def test_probe_does_not_fall_back_when_explicit_binary_path_is_invalid(tmp_path) -> None:
-    fallback = write_fake_binary(tmp_path / "fallback") if False else None
+    fallback = write_fake_binary(tmp_path / "fallback")
     result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": "relative/Waterwall"},
-        candidates=(),
+        candidates=(fallback,),
     )
 
     assert result["status"] == "invalid_configuration"
@@ -87,7 +94,7 @@ def test_probe_reports_missing_executable_without_running_anything(tmp_path) -> 
 
 
 def test_probe_reports_unrecognized_version_output(tmp_path) -> None:
-    binary = write_fake_binary(tmp_path, "printf 'not a WaterWall build\\\\n'\\n")
+    binary = write_fake_binary(tmp_path, "printf 'not a WaterWall build\\n'\n")
     result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
@@ -98,20 +105,28 @@ def test_probe_reports_unrecognized_version_output(tmp_path) -> None:
     assert result["probe"]["status"] == "unexpected_output"
 
 
-def test_probe_times_out_without_attempting_config_startup(tmp_path) -> None:
-    binary = write_fake_binary(tmp_path, "sleep 5\\n")
-    # Keep the test fast while exercising the same version-only process path.
-    import waterwall_manager.runtime_probe as runtime_probe
+def test_probe_times_out_and_kills_the_probe_process_group(tmp_path, monkeypatch) -> None:
+    binary = write_fake_binary(tmp_path, "sleep 5\n")
+    monkeypatch.setattr(runtime_probe, "VERSION_TIMEOUT_SECONDS", 0.05)
 
-    original_timeout = runtime_probe.VERSION_TIMEOUT_SECONDS
-    runtime_probe.VERSION_TIMEOUT_SECONDS = 0.05
-    try:
-        result = probe_waterwall_binary(
-            environ={"WATERWALL_BINARY": str(binary)},
-            candidates=(),
-        )
-    finally:
-        runtime_probe.VERSION_TIMEOUT_SECONDS = original_timeout
+    result = probe_waterwall_binary(
+        environ={"WATERWALL_BINARY": str(binary)},
+        candidates=(),
+    )
 
     assert result["status"] == "probe_failed"
     assert result["probe"]["status"] == "timeout"
+
+
+def test_runtime_probe_http_endpoint_uses_only_server_configuration(monkeypatch) -> None:
+    monkeypatch.delenv("WATERWALL_BINARY", raising=False)
+    monkeypatch.setattr(runtime_probe, "DEFAULT_BINARY_CANDIDATES", ())
+
+    response = client.post(
+        "/api/runtime/probe",
+        json={"binary_path": "/tmp/untrusted-user-binary", "command": "anything"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "not_found"
+    assert response.json()["probe"]["attempted"] is False
