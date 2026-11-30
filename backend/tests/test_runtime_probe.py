@@ -5,8 +5,6 @@ from waterwall_manager.main import app
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 
 client = TestClient(app)
-
-
 def write_fake_binary(
     tmp_path,
     body: str = "printf 'Waterwall version 1.46.96\\n'\n",
@@ -22,7 +20,9 @@ def test_probe_executes_only_documented_version_flag(tmp_path) -> None:
     arguments_file = tmp_path / "arguments.txt"
     binary = write_fake_binary(
         tmp_path,
-        f"printf '%s\\n' \"$@\" > '{arguments_file}'\nprintf 'Waterwall version 1.46.96\\n'\n",
+        f"""printf '%s\\n' "$@" > '{arguments_file}'
+printf 'Waterwall version 1.46.96\\n'
+""",
     )
 
     result = probe_waterwall_binary(

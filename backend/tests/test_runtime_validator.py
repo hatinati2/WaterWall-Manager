@@ -7,8 +7,6 @@ from waterwall_manager import runtime_validator
 from waterwall_manager.main import app
 
 client = TestClient(app)
-
-
 def graph(name: str, listener_port: int) -> dict:
     return {
         "name": name,
@@ -96,7 +94,11 @@ def test_missing_bubblewrap_has_no_unsandboxed_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.9"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.9"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: None)
 
@@ -111,7 +113,11 @@ def test_failed_namespace_smoke_test_stops_before_running_waterwall(monkeypatch)
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.9"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.9"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: False)
@@ -131,7 +137,11 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     monkeypatch.setattr(
         runtime_validator,
         "probe_waterwall_binary",
-        lambda: {"status": "ready", "binary": {"path": "/usr/bin/Waterwall"}, "probe": {"version": "1.46.96"}},
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.96"},
+        },
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
@@ -202,11 +212,10 @@ def test_api_rejects_non_object_configs() -> None:
     assert response.json()["status"] == "invalid_request"
 
 
-
 def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
     runner = tmp_path / "fake-waterwall"
     runner.write_text(
-        "#!/bin/sh\nprintf 'Core: starting workers ...\\n'\nsleep 4\n",
+        "#!/bin/sh\nprintf 'Core: starting workers ...\\\\n'\nsleep 4\n",
         encoding="utf-8",
     )
     runner.chmod(0o700)
