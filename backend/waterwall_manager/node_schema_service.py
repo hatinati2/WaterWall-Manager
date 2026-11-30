@@ -271,6 +271,8 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 add("settings.authentication", "Choose authenticated mode with auth-client-node-name or set no-auth=true, but not both.")
             connect = settings.get("connect", True)
             udp = settings.get("udp", False)
+            if udp and not (settings.get("ipv4") or settings.get("udp-ipv4")):
+                add("settings.ipv4", "UDP ASSOCIATE requires ipv4 or udp-ipv4 as the reachable BND.ADDR returned to clients.")
         else:
             auth_key = "auth-client-node-name"
             auth_local_keys = (
