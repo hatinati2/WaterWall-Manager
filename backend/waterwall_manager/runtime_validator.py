@@ -141,14 +141,6 @@ def _bwrap_prefix(
         for name in ("passwd", "group", "nsswitch.conf", "hosts", "resolv.conf"):
             args.extend(["--ro-bind", f"/work/sandbox-etc/{name}", f"/etc/{name}"])
 
-    ld_cache = Path("/etc/ld.so.cache")
-    if ld_cache.is_file():
-        args.extend(["--ro-bind", str(ld_cache), "/etc/ld.so.cache"])
-
-    ca_bundle = Path("/etc/ssl/certs")
-    if ca_bundle.is_dir():
-        args.extend(["--dir", "/etc/ssl", "--ro-bind", str(ca_bundle.resolve()), "/etc/ssl/certs"])
-
     return args
 
 
