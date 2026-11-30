@@ -148,6 +148,53 @@ type PairCompileResult = {
   message: string;
 };
 
+type TopologyDraft = {
+  template: "tcp-forward" | "tcp-encrypted";
+  clientEndpointId: string;
+  clientEndpointLabel: string;
+  serverEndpointId: string;
+  serverEndpointLabel: string;
+  clientListenAddress: string;
+  clientListenPort: number;
+  remoteAddress: string;
+  remotePort: number;
+  serverListenAddress: string;
+  serverListenPort: number;
+  destinationAddress: string;
+  destinationPort: number;
+  password: string;
+  salt: string;
+  kdfIterations: number;
+};
+
+type TopologyBuildResult = PairCompileResult & {
+  built: boolean;
+  template: string;
+  topology: {
+    client_flow: string[];
+    server_flow: string[];
+  } | null;
+};
+
+const topologyInitial: TopologyDraft = {
+  template: "tcp-encrypted",
+  clientEndpointId: "endpoint-a",
+  clientEndpointLabel: "Endpoint A",
+  serverEndpointId: "endpoint-b",
+  serverEndpointLabel: "Endpoint B",
+  clientListenAddress: "127.0.0.1",
+  clientListenPort: 1080,
+  remoteAddress: "203.0.113.10",
+  remotePort: 9443,
+  serverListenAddress: "0.0.0.0",
+  serverListenPort: 9443,
+  destinationAddress: "127.0.0.1",
+  destinationPort: 443,
+  password: "",
+  salt: "tunnel-alpha",
+  kdfIterations: 12000,
+};
+
 const configSample = JSON.stringify({
   name: "simple-tcp-forward",
   author: "waterwall-user",
@@ -505,6 +552,10 @@ function App() {
   const [pairCompileResult, setPairCompileResult] = useState<PairCompileResult | null>(null);
   const [pairCompileError, setPairCompileError] = useState("");
   const [pairCompiling, setPairCompiling] = useState(false);
+  const [topologyDraft, setTopologyDraft] = useState<TopologyDraft>(topologyInitial);
+  const [topologyBuilding, setTopologyBuilding] = useState(false);
+  const [topologyBuildResult, setTopologyBuildResult] = useState<TopologyBuildResult | null>(null);
+  const [topologyBuildError, setTopologyBuildError] = useState("");
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -718,6 +769,62 @@ function App() {
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  async function buildTopology() {
+    setTopologyBuildResult(null);
+    setTopologyBuildError("");
+    if (topologyDraft.template === "tcp-encrypted" && !topologyDraft.password) {
+      setTopologyBuildError("Enter a shared password for the encrypted template.");
+      return;
+    }
+    const request = {
+      template: topologyDraft.template,
+      client_endpoint: {
+        id: topologyDraft.clientEndpointId,
+        label: topologyDraft.clientEndpointLabel,
+      },
+      server_endpoint: {
+        id: topologyDraft.serverEndpointId,
+        label: topologyDraft.serverEndpointLabel,
+      },
+      client: {
+        listen_address: topologyDraft.clientListenAddress,
+        listen_port: topologyDraft.clientListenPort,
+        remote_address: topologyDraft.remoteAddress,
+        remote_port: topologyDraft.remotePort,
+      },
+      server: {
+        listen_address: topologyDraft.serverListenAddress,
+        listen_port: topologyDraft.serverListenPort,
+        destination_address: topologyDraft.destinationAddress,
+        destination_port: topologyDraft.destinationPort,
+      },
+      ...(topologyDraft.template === "tcp-encrypted"
+        ? {
+            encryption: {
+              password: topologyDraft.password,
+              salt: topologyDraft.salt,
+              kdf_iterations: topologyDraft.kdfIterations,
+              algorithm: "chacha20-poly1305",
+            },
+          }
+        : {}),
+    };
+    setTopologyBuilding(true);
+    try {
+      const response = await fetch("/api/build/topology", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) throw new Error(`Topology builder returned ${response.status}`);
+      setTopologyBuildResult((await response.json()) as TopologyBuildResult);
+    } catch (error) {
+      setTopologyBuildError(error instanceof Error ? error.message : "Topology builder unavailable");
+    } finally {
+      setTopologyBuilding(false);
+    }
   }
 
   async function validateCoreDraft() {
@@ -1140,7 +1247,182 @@ function App() {
                   Graph and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
-              <div className="graph-summary">
+              <div className="topology-builder-block">
+                <div className="core-editor-heading">
+                  <div>
+                    <h2>High-level tunnel topology</h2>
+                    <p>Choose the two protocol-role endpoints, the TCP path and the final destination. Country and provider are not part of this model.</p>
+                  </div>
+                  <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/TOPOLOGY-BUILDER.md" target="_blank" rel="noreferrer">
+                    Blueprint API and field guide <ArrowRight size={13} />
+                  </a>
+                </div>
+                <div className="topology-builder-grid">
+                  <div className="core-editor-panel">
+                    <div className="topology-form-grid">
+                      <div className="topology-form-group full">
+                        <h3>Template</h3>
+                        <label className="topology-field">
+                          Tunnel mode
+                          <select
+                            value={topologyDraft.template}
+                            onChange={(event) => setTopologyDraft({ ...topologyDraft, template: event.target.value as TopologyDraft["template"] })}
+                          >
+                            <option value="tcp-encrypted">TCP + AEAD encryption</option>
+                            <option value="tcp-forward">Plain TCP forwarding</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="topology-form-group">
+                        <h3>Client-role endpoint</h3>
+                        <label className="topology-field">Endpoint ID
+                          <input value={topologyDraft.clientEndpointId} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientEndpointId: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Display label
+                          <input value={topologyDraft.clientEndpointLabel} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientEndpointLabel: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Local listen address
+                          <input value={topologyDraft.clientListenAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientListenAddress: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Local listen port
+                          <input type="number" min="1" max="65535" value={topologyDraft.clientListenPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientListenPort: Number(event.target.value) })} />
+                        </label>
+                        <label className="topology-field">Remote endpoint address
+                          <input value={topologyDraft.remoteAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, remoteAddress: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Remote endpoint port
+                          <input type="number" min="1" max="65535" value={topologyDraft.remotePort} onChange={(event) => setTopologyDraft({ ...topologyDraft, remotePort: Number(event.target.value) })} />
+                        </label>
+                      </div>
+                      <div className="topology-form-group">
+                        <h3>Server-role endpoint</h3>
+                        <label className="topology-field">Endpoint ID
+                          <input value={topologyDraft.serverEndpointId} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverEndpointId: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Display label
+                          <input value={topologyDraft.serverEndpointLabel} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverEndpointLabel: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Listener bind address
+                          <input value={topologyDraft.serverListenAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverListenAddress: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Listener port
+                          <input type="number" min="1" max="65535" value={topologyDraft.serverListenPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverListenPort: Number(event.target.value) })} />
+                        </label>
+                        <label className="topology-field">Final destination address
+                          <input value={topologyDraft.destinationAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, destinationAddress: event.target.value })} />
+                        </label>
+                        <label className="topology-field">Final destination port
+                          <input type="number" min="1" max="65535" value={topologyDraft.destinationPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, destinationPort: Number(event.target.value) })} />
+                        </label>
+                      </div>
+                      {topologyDraft.template === "tcp-encrypted" && (
+                        <div className="topology-form-group full">
+                          <h3>AEAD shared settings</h3>
+                          <div className="topology-inline-fields">
+                            <label className="topology-field">Shared password (maximum 32 UTF-8 bytes)
+                              <input type="password" autoComplete="new-password" value={topologyDraft.password} placeholder="Enter a unique shared secret" onChange={(event) => setTopologyDraft({ ...topologyDraft, password: event.target.value })} />
+                            </label>
+                            <label className="topology-field">Salt
+                              <input value={topologyDraft.salt} onChange={(event) => setTopologyDraft({ ...topologyDraft, salt: event.target.value })} />
+                            </label>
+                            <label className="topology-field">KDF iterations
+                              <input type="number" min="1" max="1000000" value={topologyDraft.kdfIterations} onChange={(event) => setTopologyDraft({ ...topologyDraft, kdfIterations: Number(event.target.value) })} />
+                            </label>
+                          </div>
+                          <p className="topology-hint">The initial blueprint uses chacha20-poly1305 stream mode. Numeric enums, packet mode and other algorithms stay out until installed-binary capability checks exist.</p>
+                        </div>
+                      )}
+                    </div>
+                    <div className="core-editor-actions">
+                      <button className="primary-button" onClick={buildTopology} disabled={topologyBuilding}>
+                        <Cable size={15} /> {topologyBuilding ? "Generating configs..." : "Generate both WaterWall configs"}
+                      </button>
+                      <button className="secondary-button" onClick={() => {
+                        setTopologyDraft(topologyInitial);
+                        setTopologyBuildResult(null);
+                        setTopologyBuildError("");
+                      }}>
+                        Reset blueprint
+                      </button>
+                    </div>
+                  </div>
+                  <aside className="validation-panel">
+                    <div className="validation-title">Generated topology and compile report</div>
+                    {!topologyBuildResult && !topologyBuildError && (
+                      <div className="validation-empty">
+                        <Network size={22} />
+                        <p>The generator builds both node graphs, runs the existing graph and Encryption-pair checks, and prepares downloadable JSON files. No server is contacted.</p>
+                      </div>
+                    )}
+                    {topologyBuildError && (
+                      <div className="validation-error">
+                        <XCircle size={17} />
+                        <div><strong>Could not generate topology</strong><p>{topologyBuildError}</p></div>
+                      </div>
+                    )}
+                    {topologyBuildResult && (
+                      <>
+                        <div className={`validation-state ${topologyBuildResult.built ? "valid" : "invalid"}`}>
+                          {topologyBuildResult.built ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                          <strong>{topologyBuildResult.built ? "Two configs generated" : "Blueprint validation failed"}</strong>
+                        </div>
+                        <p className="validation-message">{topologyBuildResult.message}</p>
+                        {topologyBuildResult.topology && (
+                          <>
+                            <div className="graph-head-list">
+                              <span>Client-role flow</span>
+                              <b>{topologyBuildResult.topology.client_flow.join(" → ")}</b>
+                            </div>
+                            <div className="graph-head-list">
+                              <span>Server-role flow</span>
+                              <b>{topologyBuildResult.topology.server_flow.join(" → ")}</b>
+                            </div>
+                          </>
+                        )}
+                        {topologyBuildResult.artifacts && (
+                          <div className="validation-list">
+                            <h3><CheckCircle2 size={14} /> Download generated files</h3>
+                            {(["client", "server"] as const).map((role) => {
+                              const artifact = topologyBuildResult.artifacts![role];
+                              return (
+                                <div className="validation-item" key={role}>
+                                  <code>{artifact.file_name}</code>
+                                  <span>{artifact.endpoint_label} · SHA-256 {artifact.sha256.slice(0, 16)}…</span>
+                                  <button className="secondary-button" onClick={() => downloadCompiledArtifact(artifact)}>Download JSON</button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {topologyBuildResult.errors.length > 0 && (
+                          <div className="validation-list">
+                            <h3><XCircle size={14} /> Errors ({topologyBuildResult.errors.length})</h3>
+                            {topologyBuildResult.errors.map((item, index) => (
+                              <div className="validation-item error" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {topologyBuildResult.warnings.length > 0 && (
+                          <div className="validation-list">
+                            <h3><AlertTriangle size={14} /> Warnings ({topologyBuildResult.warnings.length})</h3>
+                            {topologyBuildResult.warnings.map((item, index) => (
+                              <div className="validation-item warning" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="runtime-note">The generated JSON may contain your shared secret. Keep it private and validate each file with its exact installed WaterWall binary before deployment.</div>
+                      </>
+                    )}
+                  </aside>
+                </div>
+                <p className="core-editor-footnote">The TCP-forward template carries plaintext between endpoints; the AEAD template encrypts that path. The endpoint address used by the client is separate from the server's local bind address. Nothing is saved or deployed.</p>
+              </div>
+
+                            <div className="graph-summary">
                 <div><strong>{catalogTotal}</strong><span>documented node types</span></div>
                 <div><strong>{catalogNodes.filter((node) => node.schema_status === "reference-extracted").length}</strong><span>node schemas available</span></div>
                 <div><strong>{graphValidation?.schema_nodes_checked ?? "—"}</strong><span>schemas checked in this graph</span></div>
@@ -1390,7 +1672,7 @@ function App() {
                   </aside>
                 </div>
               </div>
-              <p className="core-editor-footnote">The builder is JSON-based. The compiler returns two normalized files for any two user-named endpoints, but it does not write or deploy them. High-level topology generation, runtime capability probing and visual drag-and-drop remain future steps.</p>
+              <p className="core-editor-footnote">The builder now includes high-level TCP-forward and TCP+AEAD templates, along with expert JSON editing and pair compilation. Installed-binary validation, visual drag-and-drop, runtime operations and deployment are still future steps.</p>
             </section>
           )}
 
