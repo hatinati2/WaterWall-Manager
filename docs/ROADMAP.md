@@ -38,7 +38,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
 - [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
 - [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
-- Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
+- [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
+- Safe service lifecycle, live redacted logs, WaterWall-process metrics and port conflict checks.
 - Preserve unmanaged services/configs.
 
 ## Phase 3 — catalog and config engine
