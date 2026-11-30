@@ -30,11 +30,11 @@ def login_api(monkeypatch):
 
 def write_fake_binary(
     tmp_path,
-    body: str = "printf 'Waterwall version 1.46.96\\\\n'\\n",
+    body: str = "printf 'Waterwall version 1.46.96\\n'\n",
     mode: int = 0o755,
 ):
     binary = tmp_path / "Waterwall"
-    binary.write_text("#!/bin/sh\\n" + body, encoding="utf-8")
+    binary.write_text("#!/bin/sh\n" + body, encoding="utf-8")
     binary.chmod(mode)
     return binary
 
@@ -43,7 +43,9 @@ def test_probe_executes_only_documented_version_flag(tmp_path) -> None:
     arguments_file = tmp_path / "arguments.txt"
     binary = write_fake_binary(
         tmp_path,
-        f"printf '%s\\\\n' \\"$@\\" > '{arguments_file}'\\nprintf 'Waterwall version 1.46.96\\\\n'\\n",
+        f"""printf '%s\\n' "$@" > '{arguments_file}'
+printf 'Waterwall version 1.46.96\\n'
+""",
     )
 
     result = probe_waterwall_binary(
@@ -115,7 +117,7 @@ def test_probe_reports_missing_executable_without_running_anything(tmp_path) -> 
 
 
 def test_probe_reports_unrecognized_version_output(tmp_path) -> None:
-    binary = write_fake_binary(tmp_path, "printf 'not a WaterWall build\\\\n'\\n")
+    binary = write_fake_binary(tmp_path, "printf 'not a WaterWall build\\n'\n")
     result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
@@ -127,7 +129,7 @@ def test_probe_reports_unrecognized_version_output(tmp_path) -> None:
 
 
 def test_probe_times_out_and_kills_the_probe_process_group(tmp_path, monkeypatch) -> None:
-    binary = write_fake_binary(tmp_path, "sleep 5\\n")
+    binary = write_fake_binary(tmp_path, "sleep 5\n")
     monkeypatch.setattr(runtime_probe, "VERSION_TIMEOUT_SECONDS", 0.05)
 
     result = probe_waterwall_binary(
