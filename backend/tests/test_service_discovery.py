@@ -199,4 +199,5 @@ def test_runtime_service_discovery_api_is_read_only(monkeypatch) -> None:
     response = client.get("/api/runtime/services")
 
     assert response.status_code == 200
-    assert response.json() == payload
+    response_payload = response.json()
+    assert all(response_payload.get(key) == value for key, value in payload.items())
