@@ -197,9 +197,8 @@ def collect_service_cgroup_metrics(
         "throttled_usec": "throttled_usec",
     }
     cpu_values = {
-        output: cpu_stats[key]
+        output: cpu_stats.get(key)
         for output, key in cpu_fields.items()
-        if key in cpu_stats
     }
     cpu_available = cpu_limit_valid or "usage_usec" in cpu_stats
     cpu_complete = cpu_limit_valid and "usage_usec" in cpu_stats
