@@ -99,14 +99,20 @@ def _parse_integer_fields(content: str | None) -> dict[str, int]:
     return values
 
 
-def _parse_limit(content: str | None) -> tuple[bool, int | None]:
+def _parse_limit(
+    content: str | None,
+    *,
+    allow_zero: bool = False,
+) -> tuple[bool, int | None]:
     if content is None:
         return False, None
     value = content.strip()
     if value == "max":
         return True, None
-    if value.isdigit() and int(value) > 0:
-        return True, int(value)
+    if value.isdigit():
+        parsed = int(value)
+        if parsed > 0 or (allow_zero and parsed == 0):
+            return True, parsed
     return False, None
 
 
@@ -236,7 +242,10 @@ def collect_service_cgroup_metrics(
         "events": memory_events,
     }
 
-    pids_limit_valid, pids_limit = _parse_limit(_read_cgroup_file(directory, "pids.max"))
+    pids_limit_valid, pids_limit = _parse_limit(
+        _read_cgroup_file(directory, "pids.max"),
+        allow_zero=True,
+    )
     pids_current_text = _read_cgroup_file(directory, "pids.current")
     pids_current = (
         int(pids_current_text.strip())
