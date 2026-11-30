@@ -331,8 +331,10 @@
       "common_placement": "Before `TlsClient` for HTTPS, or before a transport node for cleartext HTTP.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HttpClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/HttpClient.schema.json",
+      "schema_documentation_version": 155
     },
     {
       "type": "HttpServer",
@@ -342,8 +344,10 @@
       "common_placement": "After `TlsServer` for HTTPS, or after a listener for cleartext HTTP.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HttpServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/HttpServer.schema.json",
+      "schema_documentation_version": 155
     },
     {
       "type": "HttpProxyClient",
@@ -904,8 +908,10 @@
       "common_placement": "Before `TcpConnector` or another transport.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TlsClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TlsClient.schema.json",
+      "schema_documentation_version": 161
     },
     {
       "type": "TlsServer",
@@ -915,8 +921,10 @@
       "common_placement": "After `TcpListener` and before cleartext protocol nodes.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TlsServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/TlsServer.schema.json",
+      "schema_documentation_version": 157
     },
     {
       "type": "TrojanClient",
