@@ -32,6 +32,10 @@ SCHEMA_NODE_TYPES = {
     "VlessServer",
     "TrojanClient",
     "TrojanServer",
+    "HttpClient",
+    "HttpServer",
+    "TlsClient",
+    "TlsServer",
 }
 
 
@@ -46,9 +50,9 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
         assert schema["x-waterwall"]["runtime_support"] == "must-probe-installed-build"
 
 
-def test_schema_catalog_lists_all_reference_extractions() -> None:
+def test_schema_catalog_lists_twenty_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 16
+    assert result["schema_count"] == 20
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -181,7 +185,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 16
+    assert listing.json()["schema_count"] == 20
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -332,3 +336,115 @@ def test_proxy_dns_chain_can_use_the_same_proxy_client_transport() -> None:
     }
     result = validate_node_config("VlessClient", config)
     assert result["valid"] is True
+
+
+
+def test_http_client_requires_host_and_split_is_http11_only() -> None:
+    config = {
+        "name": "http-client",
+        "type": "HttpClient",
+        "settings": {"host": "example.com", "http-version": 1, "http1-mode": "split"},
+        "next": "tls",
+    }
+    assert validate_node_config("HttpClient", config)["valid"] is True
+
+    config["settings"]["http-version"] = 2
+    result = validate_node_config("HttpClient", config)
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.http-version" for item in result["errors"])
+
+
+def test_http_client_rejects_split_with_websocket_and_nested_direct_collision() -> None:
+    config = {
+        "name": "http-client",
+        "type": "HttpClient",
+        "settings": {
+            "host": "example.com",
+            "http-version": 1,
+            "http1-mode": "split",
+            "websocket": True,
+            "split": {
+                "upload-method": "POST",
+                "upload": {"method": "POST"},
+            },
+        },
+        "next": "transport",
+    }
+    result = validate_node_config("HttpClient", config)
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.websocket" in paths
+    assert "settings.split.upload" in paths
+
+
+def test_http_server_requires_non_empty_settings_and_valid_status() -> None:
+    empty = {"name": "http-server", "type": "HttpServer", "settings": {}, "next": "service"}
+    assert validate_node_config("HttpServer", empty)["valid"] is False
+
+    config = {
+        "name": "http-server",
+        "type": "HttpServer",
+        "settings": {"status": 200, "http-version": "both"},
+        "next": "service",
+    }
+    assert validate_node_config("HttpServer", config)["valid"] is True
+    config["settings"]["status"] = 700
+    assert validate_node_config("HttpServer", config)["valid"] is False
+
+
+def test_tls_client_checks_sni_alpn_and_ech_base64() -> None:
+    config = {
+        "name": "tls-client",
+        "type": "TlsClient",
+        "settings": {"sni": "example.com", "alpns": ["h2", "http/1.1"], "verify": True},
+        "next": "tcp-out",
+    }
+    assert validate_node_config("TlsClient", config)["valid"] is True
+    config["settings"]["alpns"] = ["h2", "h2"]
+    assert validate_node_config("TlsClient", config)["valid"] is False
+    config["settings"]["alpns"] = ["h2"]
+    config["settings"]["ech-config-list"] = "not-base64!"
+    assert validate_node_config("TlsClient", config)["valid"] is False
+
+
+def test_tls_client_validates_fragment_cut_order_and_record_shaping_probability() -> None:
+    config = {
+        "name": "tls-client",
+        "type": "TlsClient",
+        "settings": {
+            "sni": "example.com",
+            "fragment": {
+                "mode": "counter",
+                "count": 1,
+                "cuts": [[300, 10, 50], [200, 20, 50]],
+            },
+            "tls13-record-shaping": {
+                "scope": {"first-application-records": 2},
+                "outcomes": [{"probability": 80}, {"probability": 30}],
+            },
+        },
+        "next": "tcp-out",
+    }
+    result = validate_node_config("TlsClient", config)
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.fragment.cuts" in paths
+    assert "settings.tls13-record-shaping.outcomes" in paths
+
+
+def test_tls_server_checks_required_files_version_order_and_alpn_aliases() -> None:
+    config = {
+        "name": "tls-server",
+        "type": "TlsServer",
+        "settings": {
+            "cert-file": "/etc/waterwall/cert.pem",
+            "key-file": "/etc/waterwall/key.pem",
+            "min-version": "TLSv1.3",
+            "max-version": "TLSv1.2",
+            "select-alpns": ["h2"],
+            "alpns": ["http/1.1"],
+        },
+        "next": "http-server",
+    }
+    result = validate_node_config("TlsServer", config)
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.min-version" in paths
+    assert "settings.select-alpns" in paths
