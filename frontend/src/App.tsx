@@ -51,6 +51,7 @@ type RuntimeServiceSummary = {
   binary_path?: string | null;
   config_path?: string | null;
   config_root?: string | null;
+  control_group?: string | null;
   inspection_status: string;
   match_reason?: string;
 };
@@ -135,6 +136,51 @@ type RuntimeServiceDiscovery = {
   };
   limitations?: string[];
 };
+
+type ServiceCgroupMetrics = {
+  status: string;
+  available: boolean;
+  read_only: boolean;
+  reason?: string;
+  cgroup_version: string | null;
+  cpu: {
+    available: boolean;
+    quota_available: boolean;
+    quota_cores: number | null;
+    period_us: number | null;
+    usage_usec: number | null;
+    user_usec: number | null;
+    system_usec: number | null;
+    nr_periods: number | null;
+    nr_throttled: number | null;
+    throttled_usec: number | null;
+  };
+  memory: {
+    available: boolean;
+    limit_available: boolean;
+    limit_bytes: number | null;
+    current_bytes: number | null;
+    peak_bytes: number | null;
+    usage_percent: number | null;
+    events: Record<string, number>;
+  };
+  processes: {
+    available: boolean;
+    limit_available: boolean;
+    current: number | null;
+    limit: number | null;
+    limit_unlimited: boolean | null;
+  };
+  limitations: string[];
+};
+
+function formatDurationUsec(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value) || value < 0) return "—";
+  const seconds = value / 1_000_000;
+  if (seconds < 60) return `${seconds.toFixed(2)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${(seconds % 60).toFixed(0)}s`;
+}
 
 type RuntimePortObservation = {
   unit: string | null;
@@ -799,6 +845,9 @@ function DashboardApp() {
   const [runtimePortReports, setRuntimePortReports] = useState<Record<string, RuntimePortObservation>>({});
   const [runtimePortErrors, setRuntimePortErrors] = useState<Record<string, string>>({});
   const [runtimePortLoading, setRuntimePortLoading] = useState<string | null>(null);
+  const [serviceMetricsReports, setServiceMetricsReports] = useState<Record<string, ServiceCgroupMetrics>>({});
+  const [serviceMetricsErrors, setServiceMetricsErrors] = useState<Record<string, string>>({});
+  const [serviceMetricsLoading, setServiceMetricsLoading] = useState<string | null>(null);
   const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
@@ -1205,6 +1254,25 @@ function DashboardApp() {
     }
   }
 
+  async function inspectRuntimeServiceMetrics(unit: string) {
+    setServiceMetricsLoading(unit);
+    setServiceMetricsErrors((previous) => ({ ...previous, [unit]: "" }));
+    try {
+      const query = new URLSearchParams({ unit });
+      const response = await panelFetch(`/api/runtime/services/metrics?${query.toString()}`);
+      const payload = (await response.json()) as ServiceCgroupMetrics & { reason?: string };
+      if (!response.ok) throw new Error(payload.reason ?? `Service metrics returned ${response.status}`);
+      setServiceMetricsReports((previous) => ({ ...previous, [unit]: payload }));
+    } catch (error) {
+      setServiceMetricsErrors((previous) => ({
+        ...previous,
+        [unit]: error instanceof Error ? error.message : "Service cgroup metrics unavailable",
+      }));
+    } finally {
+      setServiceMetricsLoading(null);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -1490,6 +1558,63 @@ function DashboardApp() {
                             {service.unit_file_state && <div><span>Enabled state</span><strong>{service.unit_file_state}</strong></div>}
                             {service.match_reason && <div><span>Detected by</span><strong>{service.match_reason.replaceAll("_", " ")}</strong></div>}
                             {service.user && <div><span>Run as user</span><strong>{service.user}</strong></div>}
+                          </div>
+                        )}
+                        {service.unit && service.inspection_status === "read" && !service.control_group && (
+                          <p className="runtime-config-warning">systemd did not expose a ControlGroup path for this unit; service-level cgroup metrics are unavailable.</p>
+                        )}
+                        {service.unit && service.inspection_status === "read" && !service.control_group && (
+                          <p className="runtime-config-warning">systemd did not expose a ControlGroup path for this unit; service-level cgroup metrics are unavailable.</p>
+                        )}
+                        {service.unit && service.control_group && (
+                          <button
+                            className="runtime-probe-button runtime-config-inspect-button"
+                            onClick={() => void inspectRuntimeServiceMetrics(service.unit!)}
+                            disabled={serviceMetricsLoading === service.unit}
+                          >
+                            <Activity size={13} />
+                            {serviceMetricsLoading === service.unit ? "Reading service cgroup..." : "Inspect WaterWall resources"}
+                          </button>
+                        )}
+                        {service.unit && serviceMetricsErrors[service.unit] && (
+                          <div className="runtime-probe-error">{serviceMetricsErrors[service.unit]}</div>
+                        )}
+                        {service.unit && serviceMetricsReports[service.unit] && (
+                          <div className="runtime-port-report service-cgroup-report">
+                            {(() => {
+                              const report = serviceMetricsReports[service.unit!];
+                              return (
+                                <>
+                                  <div className="runtime-config-report-heading">
+                                    <div>
+                                      <strong>WaterWall service resources</strong>
+                                      <p>systemd cgroup v{report.cgroup_version?.replace("v", "") ?? "?"} · includes descendants</p>
+                                    </div>
+                                    <span className={`runtime-state-pill ${report.status === "complete" ? "ready" : "unknown"}`}>
+                                      {report.status.replaceAll("_", " ")}
+                                    </span>
+                                  </div>
+                                  <div className="runtime-config-summary">
+                                    <div><strong>{report.cpu.quota_available ? report.cpu.quota_cores == null ? "∞" : report.cpu.quota_cores : "—"}</strong><span>Local CPU quota · cores</span></div>
+                                    <div><strong>{formatDurationUsec(report.cpu.usage_usec)}</strong><span>Cumulative CPU</span></div>
+                                    <div><strong>{report.memory.usage_percent != null ? `${report.memory.usage_percent.toFixed(1)}%` : "—"}</strong><span>Memory limit used</span></div>
+                                    <div><strong>{report.processes.current ?? "—"}</strong><span>Tasks in cgroup</span></div>
+                                  </div>
+                                  <div className="runtime-probe-metadata host-metrics-details">
+                                    <div><span>Local cgroup RAM</span><code>{formatBytes(report.memory.current_bytes)} / {report.memory.limit_available ? report.memory.limit_bytes == null ? "unlimited" : formatBytes(report.memory.limit_bytes) : "limit unavailable"}</code></div>
+                                    <div><span>Service RAM peak</span><code>{formatBytes(report.memory.peak_bytes)}</code></div>
+                                    <div><span>CPU user / system</span><code>{formatDurationUsec(report.cpu.user_usec)} / {formatDurationUsec(report.cpu.system_usec)}</code></div>
+                                    <div><span>CPU throttled</span><code>{report.cpu.nr_throttled ?? "—"} periods · {formatDurationUsec(report.cpu.throttled_usec)}</code></div>
+                                    <div><span>Local task limit</span><code>{report.processes.limit_unlimited ? "unlimited" : report.processes.limit_available ? report.processes.limit ?? "—" : "unavailable"}</code></div>
+                                    <div><span>Memory OOM kills</span><code>{report.memory.events.oom_kill ?? "—"}</code></div>
+                                  </div>
+                                  {report.reason && <p className="runtime-config-warning">{report.reason}</p>}
+                                  {report.limitations.map((limitation, index) => (
+                                    <p className="runtime-config-warning" key={index}>{limitation}</p>
+                                  ))}
+                                </>
+                              );
+                            })()}
                           </div>
                         )}
                         {service.unit && service.config_path && (
