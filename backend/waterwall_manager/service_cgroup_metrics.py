@@ -33,7 +33,8 @@ def _resolve_service_cgroup(
     parsed = PurePosixPath(control_group)
     components = [part for part in parsed.parts if part not in {"/", ""}]
     if (
-        len(components) > MAX_CGROUP_PATH_COMPONENTS
+        not components
+        or len(components) > MAX_CGROUP_PATH_COMPONENTS
         or any(part in {".", ".."} for part in components)
     ):
         return None
@@ -243,13 +244,14 @@ def collect_service_cgroup_metrics(
     processes_available = pids_current is not None
     result["processes"] = {
         "available": processes_available,
+        "limit_available": pids_limit_valid,
         "current": pids_current,
         "limit": pids_limit,
         "limit_unlimited": pids_limit_valid and pids_limit is None,
     }
 
     any_available = cpu_available or result["memory"]["available"] or processes_available
-    complete = cpu_complete and memory_available and processes_available
+    complete = cpu_complete and memory_available and processes_available and pids_limit_valid
     result["available"] = any_available
     result["status"] = "complete" if complete else "partial" if any_available else "unavailable"
     result["cgroup_version"] = "v2"
