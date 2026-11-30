@@ -340,6 +340,14 @@ def test_proxy_dns_chain_can_use_the_same_proxy_client_transport() -> None:
 
 
 def test_http_client_requires_host_and_split_is_http11_only() -> None:
+    ordinary = {
+        "name": "http-client",
+        "type": "HttpClient",
+        "settings": {"host": "example.com", "http-version": 2},
+        "next": "tls",
+    }
+    assert validate_node_config("HttpClient", ordinary)["valid"] is True
+
     config = {
         "name": "http-client",
         "type": "HttpClient",
