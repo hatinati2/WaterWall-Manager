@@ -296,7 +296,9 @@ def observe_listener_ports(
         socket_tables[protocol]["complete"] for protocol in ("tcp", "udp")
     )
     status = (
-        "complete"
+        "no_listener_ports"
+        if not listeners and config_complete and tables_complete
+        else "complete"
         if config_complete and tables_complete and not truncated
         else "partial"
         if listeners or config_report.get("available")
