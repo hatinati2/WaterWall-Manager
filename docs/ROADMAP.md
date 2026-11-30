@@ -4,9 +4,10 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 0 — foundation
 - [x] Confirm repository access and document product constraints.
-- [ ] Backend and frontend scaffolds.
-- [ ] Complete official node inventory snapshot.
-- [ ] CI, formatting, type checks and security scanning.
+- [x] Add backend and frontend development scaffolds.
+- [x] Snapshot the 80-node public configurable-node inventory.
+- [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
+- [ ] Add security scanning and dependency review.
 
 ## Phase 1 — installation and admin security
 - Ubuntu installer with dependency checks and non-destructive preflight.
