@@ -13,52 +13,19 @@
       "type": "object",
       "properties": {
         "address": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            {
-              "type": "string",
-              "enum": [
-                "dest_context->address",
-                "line->dest_ctx->address"
-              ]
-            }
-          ]
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         },
         "target-address": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            {
-              "type": "string",
-              "enum": [
-                "dest_context->address",
-                "line->dest_ctx->address"
-              ]
-            }
-          ]
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         },
         "target": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            {
-              "type": "string",
-              "enum": [
-                "dest_context->address",
-                "line->dest_ctx->address"
-              ]
-            }
-          ]
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         },
         "port": {
           "oneOf": [
