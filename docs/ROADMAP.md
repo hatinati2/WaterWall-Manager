@@ -23,8 +23,10 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Upgrade, backup and uninstall.
 
 ## Phase 2 — host/runtime management
-- Detect WaterWall binary, version/build, config root and systemd service.
-- Capability probing for installed/custom builds.
+- [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
+- Detect config root, systemd service and actual `ExecStart`/working directory.
+- Capability probing for installed/custom builds (version probe alone does not establish node support).
+- Safe config validation in an isolated disposable runtime; the normal WaterWall config-launch path is not a dry-run.
 - Safe service lifecycle, live redacted logs, resource metrics and port conflict checks.
 - Preserve unmanaged services/configs.
 
