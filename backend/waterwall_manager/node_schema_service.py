@@ -184,20 +184,24 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         salt = settings.get("salt", "waterwall-encryption")
         if isinstance(salt, str) and len(salt.encode("utf-8")) > 32:
             add("settings.salt", "Salt must be at most 32 UTF-8 bytes.")
-        if isinstance(password, str) and packet_mode is False and type(iterations) is int and iterations > 1:
-            if len(password.encode("utf-8")) > 32:
-                add("settings.password", "On normal lines with more than one KDF iteration, password must be at most 32 UTF-8 bytes.")
+        if (
+            isinstance(password, str)
+            and packet_mode is False
+            and type(iterations) is int
+            and iterations > 1
+            and len(password.encode("utf-8")) > 32
+        ):
+            add("settings.password", "On normal lines with more than one KDF iteration, password must be at most 32 UTF-8 bytes.")
 
     if node_type in {"MuxClient", "MuxServer"}:
         pause = settings.get("parent-write-buffer-pause-threshold", 134217728)
         resume = settings.get("parent-write-buffer-resume-threshold", 4194304)
         limit = settings.get("parent-write-buffer-limit", 536870912)
-        if all(type(value) is int for value in (pause, resume, limit)):
-            if not (0 <= resume < pause < limit):
-                add(
-                    "settings.parent-write-buffer-*",
-                    "Effective values must satisfy 0 <= resume threshold < pause threshold < hard limit.",
-                )
+        if all(type(value) is int for value in (pause, resume, limit)) and not (0 <= resume < pause < limit):
+            add(
+                "settings.parent-write-buffer-*",
+                "Effective values must satisfy 0 <= resume threshold < pause threshold < hard limit.",
+            )
     if node_type == "MuxServer":
         initial = settings.get("initial-child-idle-timeout-ms", 10000)
         active = settings.get("active-child-idle-timeout-ms", 300000)
