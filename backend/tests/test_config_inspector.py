@@ -227,3 +227,26 @@ def test_safe_settings_is_allowlist_only() -> None:
         "flags": {"enable-udp": True},
     }
     assert "do-not-export" not in json.dumps(safe)
+
+
+
+def test_non_json_config_targets_are_rejected_before_reading(tmp_path) -> None:
+    core = tmp_path / "core.txt"
+    core.write_text('{"configs":[]}', encoding="utf-8")
+
+    result = inspect_service_config(service(core, tmp_path))
+
+    assert result["status"] == "unsupported_config_type"
+    assert result["files"] == []
+
+
+def test_non_json_node_references_are_rejected(tmp_path) -> None:
+    core = tmp_path / "core.json"
+    write_json(core, {"configs": ["nodes.txt"]})
+    write_json(tmp_path / "nodes.txt", {"nodes": [{"type": "TcpListener"}]})
+
+    result = inspect_service_config(service(core, tmp_path))
+
+    assert result["status"] == "unavailable"
+    assert result["files"][0]["status"] == "unsupported_file_type"
+    assert result["summary"]["nodes"] == 0
