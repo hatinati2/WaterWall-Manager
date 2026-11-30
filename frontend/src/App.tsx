@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowRight, Blocks, Cable, CircleHelp, Cpu, Database,
   GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck,
-  SlidersHorizontal, TerminalSquare
+  SlidersHorizontal
 } from "lucide-react";
 
 type Health = {
@@ -92,10 +92,12 @@ function App() {
         !normalized ||
         node.type.toLowerCase().includes(normalized) ||
         node.family.toLowerCase().includes(normalized) ||
+        node.description.toLowerCase().includes(normalized) ||
+        node.common_placement.toLowerCase().includes(normalized) ||
         (node.paired_node ?? "").toLowerCase().includes(normalized);
       return matchesFamily && matchesQuery;
     });
-  }, [family, query]);
+  }, [catalogNodes, family, query]);
 
   const selectedSection = sections.find((section) => section.title === activePage);
 
@@ -227,7 +229,7 @@ function App() {
                   <article className="node-card" key={node.type}>
                     <div className="node-card-top">
                       <strong>{node.type}</strong>
-                      <span className="schema-pending">SCHEMA PENDING</span>
+                      <span className="schema-pending">{node.schema_status.replaceAll("-", " ").toUpperCase()}</span>
                     </div>
                     <div className="node-family">{node.family}</div>
                     <p className="node-description">{node.description}</p>
