@@ -194,6 +194,7 @@ def collect_service_cgroup_metrics(
         if key in cpu_stats
     }
     cpu_available = cpu_limit_valid or "usage_usec" in cpu_stats
+    cpu_complete = cpu_limit_valid and "usage_usec" in cpu_stats
     result["cpu"] = {
         "available": cpu_available,
         "quota_cores": round(quota_cores, 3) if quota_cores is not None else None,
@@ -247,7 +248,7 @@ def collect_service_cgroup_metrics(
     }
 
     any_available = cpu_available or result["memory"]["available"] or processes_available
-    complete = cpu_limit_valid and memory_available and processes_available
+    complete = cpu_complete and memory_available and processes_available
     result["available"] = any_available
     result["status"] = "complete" if complete else "partial" if any_available else "unavailable"
     result["cgroup_version"] = "v2"
