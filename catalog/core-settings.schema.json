@@ -1,0 +1,395 @@
+{
+  "schema_name": "WaterWall core.json settings inventory",
+  "snapshot_date": "2026-11-30",
+  "source": "https://radkesvat.github.io/WaterWall-Docs/docs/getting-started/tutorial-part1",
+  "note": "Reference snapshot. Validate bounds/defaults against the exact installed WaterWall version/build. Relative paths are resolved from WaterWall process working directory, not from the core file directory.",
+  "required": [
+    "configs"
+  ],
+  "top_level": {
+    "configs": {
+      "type": "array<string>",
+      "min_items": 1,
+      "required": true,
+      "description": "Node config files loaded by the process."
+    },
+    "windows-kill-switch": {
+      "type": "boolean",
+      "default": false,
+      "platform": "Windows packed launcher with WW_ENABLE_WINDOWS_KILL_SWITCH=ON"
+    },
+    "log": {
+      "type": "object",
+      "optional": true
+    },
+    "misc": {
+      "type": "object",
+      "optional": true
+    },
+    "dns": {
+      "type": "object",
+      "optional": true
+    }
+  },
+  "log": {
+    "path": {
+      "type": "string",
+      "default": "log/"
+    },
+    "loggers": [
+      {
+        "name": "internal",
+        "loglevel": {
+          "type": "string",
+          "default": "INFO",
+          "enum": [
+            "VERBOSE",
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR",
+            "FATAL",
+            "SILENT"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "default": "internal.log"
+        },
+        "console": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      {
+        "name": "core",
+        "loglevel": {
+          "type": "string",
+          "default": "INFO",
+          "enum": [
+            "VERBOSE",
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR",
+            "FATAL",
+            "SILENT"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "default": "core.log"
+        },
+        "console": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      {
+        "name": "network",
+        "loglevel": {
+          "type": "string",
+          "default": "INFO",
+          "enum": [
+            "VERBOSE",
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR",
+            "FATAL",
+            "SILENT"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "default": "network.log"
+        },
+        "console": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      {
+        "name": "dns",
+        "loglevel": {
+          "type": "string",
+          "default": "INFO",
+          "enum": [
+            "VERBOSE",
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR",
+            "FATAL",
+            "SILENT"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "default": "dns.log"
+        },
+        "console": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    ]
+  },
+  "misc": {
+    "workers": {
+      "type": "integer",
+      "default": "online logical CPU count",
+      "min": 0,
+      "max": 254,
+      "notes": "0/negative falls back to CPU count; above 254 is capped."
+    },
+    "ram-profile": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "default": "server",
+      "enum": [
+        "server",
+        "client",
+        "client-larger",
+        "minimal",
+        "ultralow",
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    "mtu": {
+      "type": "integer",
+      "default": 1500,
+      "min": 68,
+      "max": 65535
+    },
+    "splice": {
+      "type": "boolean",
+      "default": true
+    },
+    "tcp-tune": {
+      "type": "boolean",
+      "default": "true on native Linux; false elsewhere"
+    },
+    "tcp-stack-receive-budget": {
+      "type": "integer",
+      "default": 33554432,
+      "values": "0 or 65536..1073741824"
+    },
+    "lwip-memory-budget": {
+      "type": "integer",
+      "default": 536870912,
+      "min": 1048576,
+      "max": "platform SIZE_MAX and signed 64-bit ceiling"
+    },
+    "lwip-max-tcp-flows": {
+      "type": "integer",
+      "default": 65536,
+      "min": 1,
+      "max": 4294967295
+    },
+    "lwip-max-udp-flows": {
+      "type": "integer",
+      "default": 65536,
+      "min": 1,
+      "max": 4294967295
+    },
+    "lwip-max-tcp-listeners": {
+      "type": "integer",
+      "default": 1024,
+      "min": 1,
+      "max": 4294967295
+    },
+    "lwip-max-tcp-segments": {
+      "type": "integer",
+      "default": 1048576,
+      "min": 1,
+      "max": 4294967295
+    },
+    "lwip-max-rx-wrappers": {
+      "type": "integer",
+      "default": 262144,
+      "min": 1,
+      "max": 4294967295
+    },
+    "lwip-max-ooseq-pbufs": {
+      "type": "integer",
+      "default": "RAM-profile dependent",
+      "min": 1,
+      "max": 256
+    },
+    "try-enabling-bbr": {
+      "type": "boolean",
+      "default": true,
+      "platform": "Linux best effort"
+    },
+    "libs-path": {
+      "type": "string",
+      "default": "libs/"
+    }
+  },
+  "dns": {
+    "domain-strategy": {
+      "type": "string",
+      "default": "prefer-ipv4",
+      "enum": [
+        "prefer-ipv4",
+        "prefer-ipv6",
+        "only-ipv4",
+        "only-ipv6",
+        "accept-dns-returned-order"
+      ]
+    },
+    "timeout-ms": {
+      "type": "integer",
+      "default": 1000,
+      "min": 1
+    },
+    "max-timeout-ms": {
+      "type": "integer",
+      "default": 5000,
+      "min": 1
+    },
+    "tries": {
+      "type": "integer",
+      "default": 5,
+      "min": 1
+    },
+    "query-cache-max-ttl": {
+      "type": "integer",
+      "default": 1800,
+      "min": 0
+    },
+    "flags": {
+      "type": [
+        "integer",
+        "string",
+        "array<string>",
+        "object<boolean>"
+      ],
+      "default": [
+        "edns",
+        "stayopen"
+      ],
+      "supported_names": [
+        "usevc",
+        "use-vc",
+        "tcp",
+        "primary",
+        "igntc",
+        "ignore-truncated",
+        "norecurse",
+        "no-recurse",
+        "stayopen",
+        "stay-open",
+        "no-search",
+        "no-aliases",
+        "nocheckresp",
+        "no-check-response",
+        "edns",
+        "no-default-server",
+        "no-dflt-svr",
+        "dns0x20"
+      ]
+    },
+    "server-failover": {
+      "retry-chance": {
+        "type": "integer",
+        "default": 10,
+        "min": 0,
+        "max": 65535
+      },
+      "retry-delay-ms": {
+        "type": "integer",
+        "default": 5000,
+        "min": 0
+      }
+    },
+    "ndots": {
+      "type": "integer",
+      "min": 0,
+      "max": 15
+    },
+    "udp-port": {
+      "type": "integer",
+      "default": 53,
+      "min": 1,
+      "max": 65535
+    },
+    "tcp-port": {
+      "type": "integer",
+      "default": 53,
+      "min": 1,
+      "max": 65535
+    },
+    "socket-send-buffer-size": {
+      "type": "integer",
+      "default": 262144,
+      "min": 1
+    },
+    "socket-receive-buffer-size": {
+      "type": "integer",
+      "default": 262144,
+      "min": 1
+    },
+    "edns-packet-size": {
+      "type": "integer",
+      "default": 1232,
+      "min": 1,
+      "max": 65535
+    },
+    "udp-max-queries": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "rotate": {
+      "type": "boolean"
+    },
+    "domains": {
+      "type": "array<string>",
+      "min_items": 1
+    },
+    "lookups": {
+      "type": "string",
+      "enum": [
+        "b",
+        "f",
+        "bf",
+        "fb"
+      ]
+    },
+    "resolvconf-path": {
+      "type": "string",
+      "min_length": 1
+    },
+    "hosts-path": {
+      "type": "string",
+      "min_length": 1
+    },
+    "sortlist": {
+      "type": "string",
+      "min_length": 1
+    },
+    "servers": {
+      "type": [
+        "string",
+        "array<string>"
+      ],
+      "min_items": 1
+    }
+  },
+  "related_node_setting": {
+    "TunDevice.settings.windows-kill-switch-owner": {
+      "type": "boolean",
+      "condition": "When windows-kill-switch is enabled and multiple TUN devices qualify, exactly one eligible device may own the protected uplink."
+    }
+  }
+}
