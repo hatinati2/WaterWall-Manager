@@ -126,3 +126,26 @@ def test_service_metrics_api_returns_unavailable_if_discovered_unit_has_no_cgrou
 
     assert response.status_code == 200
     assert response.json()["status"] == "unavailable"
+
+
+def test_service_metrics_api_does_not_accept_control_group_from_browser(monkeypatch) -> None:
+    service = {
+        "unit": "waterwall.service",
+        "inspection_status": "read",
+        "control_group": "/system.slice/waterwall.service",
+    }
+    received: list[str | None] = []
+    monkeypatch.setattr(manager_main, "discover_waterwall_services", lambda: {"services": [service]})
+    monkeypatch.setattr(
+        manager_main,
+        "collect_service_cgroup_metrics",
+        lambda control_group: received.append(control_group) or {"status": "unavailable"},
+    )
+
+    response = client.get(
+        "/api/runtime/services/metrics",
+        params={"unit": "waterwall.service", "control_group": "/"},
+    )
+
+    assert response.status_code == 200
+    assert received == ["/system.slice/waterwall.service"]
