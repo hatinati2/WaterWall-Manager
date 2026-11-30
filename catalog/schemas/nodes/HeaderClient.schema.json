@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique node name within the config file."
+    },
+    "type": {
+      "const": "HeaderClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "src_context->port",
+                "line->src_ctx->port",
+                "src_context->protocol",
+                "line->src_ctx->protocol",
+                "dest_context->protocol",
+                "line->dest_ctx->protocol",
+                "line-mark",
+                "proxy-protocol",
+                "proxy-protocol-v1",
+                "proxy-protocol-v2"
+              ]
+            }
+          ]
+        },
+        "frontend-ipv4": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "mark": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{32}$",
+          "description": "Exactly 32 hexadecimal digits representing 16 bytes."
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "data": {
+                "enum": [
+                  "proxy-protocol",
+                  "proxy-protocol-v1",
+                  "proxy-protocol-v2"
+                ]
+              }
+            },
+            "required": [
+              "data"
+            ]
+          },
+          "then": {
+            "required": [
+              "frontend-ipv4"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data": {
+                "const": "line-mark"
+              }
+            },
+            "required": [
+              "data"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mark": {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{32}$"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "mark"
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "For data=line-mark, optional mark must contain exactly 32 hexadecimal digits. Without mark, the incoming line must already have a mark.",
+        "PROXY protocol modes require frontend-ipv4."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "HeaderClient",
+    "documentation_version": 155,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HeaderClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "HeaderServer",
+    "notes": [
+      "Must have a previous chain node and uses a TCP byte stream."
+    ]
+  }
+}
