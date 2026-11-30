@@ -1,40 +1,32 @@
 # Security model
 
-## Explicit HTTP requirement
+## Panel address and login
 
-The panel is served over HTTP because that is an explicit product requirement. It must not silently redirect to HTTPS or require TLS certificates.
+The panel remains HTTP-only by explicit product requirement. The installer collects one admin username and password, then generates a long random URL path. The panel address is:
 
-HTTP provides no transport encryption. Passwords, session cookies, TOTP codes, configuration and API responses can be read or modified by a network observer. A secret URL path reduces casual discovery only; it is not confidentiality or integrity.
+`http://SERVER_IP:PORT/RANDOM_PATH`
+
+Only the configured username/password pair is accepted. There is no public registration, second admin, reseller account or TOTP flow. Passwords are stored as scrypt hashes; sessions use HttpOnly, SameSite=Strict cookies and CSRF checks for state-changing API requests. Requests outside the configured path return 404.
+
+## HTTP limitation
+
+HTTP provides no transport encryption. Passwords, session cookies, configuration and API responses can be read or modified by a network observer. A random URL path is not encryption and does not replace authentication.
 
 Recommended operational posture:
 - Prefer routine access through a trusted VPN.
-- If public HTTP access is enabled, restrict source addresses with firewall allowlists where feasible.
-- Use a long unique admin password and enable TOTP.
-- Keep the panel on its own port (default 18765); do not take over ports 80/443 or modify unrelated Hiddify, HAProxy, GOST or WaterWall listeners.
+- Restrict public source addresses with firewall allowlists where feasible.
+- Use a long, unique admin password.
+- Keep the panel on its own selected port; do not take over ports 80/443 or modify unrelated Hiddify, HAProxy, GOST or WaterWall listeners.
 - Never expose the Agent control port publicly without authenticated encryption and strict firewall rules.
 - Never commit keys, passwords, generated secret paths or live server configs.
 
-## Admin-only design
+## Installer secrets
 
-- Exactly one local administrator. No registration route and no public account creation.
-- Argon2id password hashes; no plaintext password storage.
-- TOTP enrollment requires a confirmation step. Recovery codes are displayed once and stored hashed.
-- Rate-limit login/TOTP attempts and record security audit events.
-- Use short-lived revocable sessions, HttpOnly and SameSite=Strict cookies, CSRF tokens, strict Origin/Host validation and no wildcard CORS.
-- The Secure cookie attribute cannot be relied upon for HTTP clients. This is a known trade-off, not a safety guarantee.
-
-## Secret path
-
-- Generate at least 32 cryptographically random bytes on first setup.
-- Show the full path once and provide an explicit rotate operation.
-- Redact the secret segment from access/error logs.
-- Wrong paths return an indistinguishable 404.
-- Rotation invalidates the former path and revokes sessions.
-- The path does not replace authentication, TOTP, firewalling or transport encryption.
+The installer should write the username, password hash, random path and session signing secret to a root-owned environment file with mode 0600. It must not print or log the password or hash. The full panel URL is displayed to the operator at the end of installation. Secret-path values must be redacted from access and error logs.
 
 ## Agent security
 
-Use unique Agent identities, short-lived one-time enrollment material, mutually authenticated encryption, replay protection, bounded messages, key rotation/revocation and typed command allowlists. Expose status, validate, backup, apply, restart, rollback and logs as typed operations. Do not provide arbitrary shell-command execution through the API.
+Use unique Agent identities, short-lived one-time enrollment material, mutually authenticated encryption, replay protection, bounded messages, key rotation/revocation and typed command allowlists. Do not provide arbitrary shell-command execution through the API.
 
 ## Runtime safety
 
