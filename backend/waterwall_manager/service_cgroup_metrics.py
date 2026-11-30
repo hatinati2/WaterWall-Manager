@@ -227,6 +227,7 @@ def collect_service_cgroup_metrics(
         memory_usage_percent = min(100.0, memory_current * 100.0 / memory_limit)
     result["memory"] = {
         "available": memory_available or memory_current is not None,
+        "limit_available": memory_limit_valid,
         "limit_bytes": memory_limit,
         "current_bytes": memory_current,
         "peak_bytes": memory_peak,
