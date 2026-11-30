@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# WaterWall Manager one-line installer.
+# Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+
+set -Eeuo pipefail
+set +x
+
+readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
+readonly REPOSITORY_BRANCH="main"
+readonly INSTALL_ROOT="/opt/waterwall-manager"
+readonly SOURCE_DIR="${INSTALL_ROOT}/source"
+readonly VENV_DIR="${INSTALL_ROOT}/venv"
+readonly ENV_DIR="/etc/waterwall-manager"
+readonly ENV_FILE="${ENV_DIR}/manager.env"
+readonly SERVICE_NAME="waterwall-manager.service"
+readonly SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
+
+log() { printf '[WaterWall Manager] %s\n' "$*"; }
+die() { printf '[WaterWall Manager] ERROR: %s\n' "$*" >&2; exit 1; }
+
+cleanup_on_error() {
+  local status=$?
+  if (( status != 0 )); then
+    printf '\n[WaterWall Manager] Installation stopped (exit %s).\n' "$status" >&2
+    printf '[WaterWall Manager] No WaterWall service, existing tunnel or ports 80/443 were changed.\n' >&2
+    if [[ -f "$SERVICE_FILE" ]]; then
+      printf '[WaterWall Manager] Review manager service logs with: journalctl -u %s -n 100 --no-pager\n' "$SERVICE_NAME" >&2
+    fi
+  fi
+}
+trap cleanup_on_error EXIT
+
+[[ "$(id -u)" -eq 0 ]] || die "Run this installer as root: sudo bash install.sh"
+[[ -r /etc/os-release ]] || die "Cannot identify this operating system."
+# shellcheck disable=SC1091
+source /etc/os-release
+[[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
+dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
+
+for command_name in apt-get systemctl git getent useradd install; do
+  command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
+done
+
+[[ ! -e "$INSTALL_ROOT" ]] || die "$INSTALL_ROOT already exists. The installer will not overwrite an existing installation."
+[[ ! -e "$SERVICE_FILE" ]] || die "$SERVICE_FILE already exists. The installer will not replace an existing service."
+if getent passwd waterwall-manager >/dev/null 2>&1; then
+  die "The waterwall-manager system account already exists. Inspect it before installing."
+fi
+
+log "Installing required Ubuntu packages (this does not modify existing WaterWall services)."
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+  ca-certificates \
+  curl \
+  git \
+  python3 \
+  python3-venv \
+  python3-pip \
+  nodejs \
+  npm \
+  bubblewrap
+
+python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
+  || die "Python 3.11 or newer is required. No WaterWall service has been changed."
+node --version >/dev/null 2>&1 || die "Node.js is required to build the panel frontend."
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' \
+  || die "Node.js 18 or newer is required to build the frontend."
+npm --version >/dev/null 2>&1 || die "npm is required to build the frontend."
+command -v bwrap >/dev/null 2>&1 || die "bubblewrap installation failed."
+
+log "Downloading WaterWall Manager source."
+install -d -o root -g root -m 0755 "$INSTALL_ROOT"
+git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$SOURCE_DIR"
+chown -R root:root "$SOURCE_DIR"
+chmod -R go-w "$SOURCE_DIR"
+
+log "Creating the isolated Python environment."
+python3 -m venv "$VENV_DIR"
+"$VENV_DIR/bin/python" -m pip install --upgrade pip
+"$VENV_DIR/bin/python" -m pip install "$SOURCE_DIR/backend"
+
+log "Building the web panel."
+(
+  cd "$SOURCE_DIR/frontend"
+  npm install --no-audit --no-fund
+  npm run build
+)
+[[ -s "$SOURCE_DIR/frontend/dist/index.html" ]] || die "Frontend build did not produce index.html."
+chown -R root:root "$SOURCE_DIR/frontend/dist"
+find "$SOURCE_DIR/frontend/dist" -type d -exec chmod 0755 {} +
+find "$SOURCE_DIR/frontend/dist" -type f -exec chmod 0644 {} +
+
+log "Creating the dedicated unprivileged panel account."
+useradd --system --home-dir /var/lib/waterwall-manager \
+  --create-home --shell /usr/sbin/nologin waterwall-manager
+
+log "Choose panel port and set the one administrator account."
+# shellcheck source=lib/panel-port.sh
+source "$SOURCE_DIR/scripts/lib/panel-port.sh"
+# shellcheck source=lib/admin-setup.sh
+source "$SOURCE_DIR/scripts/lib/admin-setup.sh"
+wm_prompt_panel_install_settings || die "Panel setup was not completed."
+wm_write_admin_environment "$ENV_FILE"
+
+# The service account needs read access to the settings file but must not be
+# able to change the username, password hash, path or signing secret.
+chown root:waterwall-manager "$ENV_DIR" "$ENV_FILE"
+chmod 0750 "$ENV_DIR"
+chmod 0640 "$ENV_FILE"
+
+log "Installing only the WaterWall Manager systemd unit."
+install -o root -g root -m 0644 \
+  "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"
+systemctl daemon-reload
+systemctl enable --now "$SERVICE_NAME"
+
+log "Checking the local HTTP endpoint."
+health_url="http://127.0.0.1:$WM_PANEL_HTTP_PORT$WM_PANEL_BASE_PATH/api/health"
+healthy=0
+for _ in $(seq 1 15); do
+  if curl --silent --show-error --fail --max-time 2 "$health_url" >/dev/null 2>&1; then
+    healthy=1
+    break
+  fi
+  sleep 1
+done
+(( healthy == 1 )) || die "The manager service did not become healthy. Check journalctl for details."
+
+# Open only the chosen Manager TCP port when UFW is already active. Never
+# enable UFW or alter any unrelated firewall rule.
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  if ufw allow "$WM_PANEL_HTTP_PORT/tcp" comment 'WaterWall Manager HTTP panel' >/dev/null; then
+    log "Added the selected panel port to the already-active UFW firewall."
+  else
+    log "WARNING: UFW did not accept the panel rule. Add $WM_PANEL_HTTP_PORT/tcp manually if needed."
+  fi
+else
+  log "UFW is not active; no firewall settings were changed."
+fi
+
+trap - EXIT
+printf '\n'
+log "Installation completed."
+wm_print_panel_access_details
+printf 'Panel service: systemctl status %s\n' "$SERVICE_NAME"
+printf 'Panel logs:    journalctl -u %s -f\n' "$SERVICE_NAME"
+printf 'HTTP only:     this panel does not use HTTPS.\n'
+printf 'Firewall:      cloud/provider firewall rules may still need TCP port %s open.\n' "$WM_PANEL_HTTP_PORT"
+printf '\n'
+printf 'IMPORTANT: HTTP does not encrypt passwords or session cookies in transit.\n'
+printf 'Use a trusted VPN when possible. The random URL path is not encryption.\n'
