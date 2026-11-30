@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 from waterwall_manager import host_metrics
+from waterwall_manager import main as manager_main
+from waterwall_manager.main import app
+
+client = TestClient(app)
 
 
 def write(path: Path, content: str) -> None:
@@ -117,3 +123,30 @@ def test_non_linux_is_explicitly_unavailable(monkeypatch) -> None:
     assert result["status"] == "unavailable"
     assert result["available"] is False
     assert result["read_only"] is True
+
+
+def test_metrics_api_returns_only_read_only_snapshot(monkeypatch) -> None:
+    payload = {
+        "status": "partial",
+        "available": True,
+        "read_only": True,
+        "host": {"cpu_logical_count": 4, "memory_total_bytes": 1024},
+        "cgroup": {"available": False},
+        "manager_process": {},
+        "limitations": ["snapshot only"],
+    }
+    monkeypatch.setattr(manager_main, "collect_host_metrics", lambda: payload)
+
+    response = client.get("/api/runtime/host-metrics")
+
+    assert response.status_code == 200
+    assert response.json() == payload
+
+
+def test_process_limits_are_unavailable_without_resource_module(monkeypatch) -> None:
+    monkeypatch.setattr(host_metrics, "resource", None)
+
+    assert host_metrics._process_limits() == {
+        "open_file_limit": None,
+        "open_file_limit_unlimited": None,
+    }
