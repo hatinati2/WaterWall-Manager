@@ -62,7 +62,12 @@ type RuntimeConfigNode = {
   role: string;
   settings: {
     addresses?: Array<{ field: string; host: string }>;
-    ports?: Array<{ field: string; port: number }>;
+    ports?: Array<{
+      field: string;
+      port?: number;
+      ports?: number[];
+      range?: [number, number];
+    }>;
     protocols?: Record<string, string>;
     flags?: Record<string, boolean>;
     numeric?: Record<string, number>;
@@ -1493,7 +1498,7 @@ function DashboardApp() {
                                               <div key={`a-${addressIndex}`}><span>{address.field}</span><code>{address.host}</code></div>
                                             ))}
                                             {node.settings.ports?.map((port, portIndex) => (
-                                              <div key={`p-${portIndex}`}><span>{port.field}</span><code>{port.port}</code></div>
+                                              <div key={`p-${portIndex}`}><span>{port.field}</span><code>{port.port ?? (port.ports ? port.ports.join(", ") : port.range?.join("–") ?? "—")}</code></div>
                                             ))}
                                             {Object.entries(node.settings.protocols ?? {}).map(([key, value]) => (
                                               <div key={key}><span>{key}</span><code>{value}</code></div>
