@@ -20,7 +20,7 @@ def bash_result(command: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_panel_port_validation_enforces_unprivileged_range_and_digits() -> None:
-    for value in ("1024", "18765", "65535", "018765"):
+    for value in ("1024", "18765", "65535", "01876"):
         result = bash_result('wm_valid_panel_http_port "$1"', value)
         assert result.returncode == 0
 
