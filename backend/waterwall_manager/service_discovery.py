@@ -290,13 +290,9 @@ def discover_waterwall_services() -> dict[str, Any]:
         ),
         "read_only": True,
         "limitations": [
-            "Unit discovery matches WaterWall in a service name or description; "
-            "a custom-named, undescribed service may not be detected.",
-            "ExecStart is parsed as metadata only and is never executed. "
-            "Raw arguments are omitted to avoid exposing credentials.",
-            "The config path is reported only when a clear absolute --config or -c "
-            "argument is present.",
-            "This operation does not read or modify WaterWall configuration contents "
-            "and does not change any service.",
+            "A custom-named service without WaterWall in its description may not be discovered.",
+            "ExecStart is parsed as metadata only and is never executed; raw arguments are omitted.",
+            "A config path is shown only when a clear absolute --config or -c argument is present.",
+            "WaterWall config contents are not read and no service is changed.",
         ],
     }
