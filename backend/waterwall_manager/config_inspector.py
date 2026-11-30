@@ -478,6 +478,14 @@ def inspect_service_config(service: dict[str, Any]) -> dict[str, Any]:
                     "node_types": [],
                     "nodes": [],
                     "truncated": False,
+                    "graph_validation": {
+                        "checked": False,
+                        "complete": False,
+                        "valid": None,
+                        "errors": 0,
+                        "warnings": 0,
+                        "schema_nodes_checked": 0,
+                    },
                 }
             )
             continue
