@@ -200,6 +200,35 @@ type TopologyBuildResult = PairCompileResult & {
   } | null;
 };
 
+type RuntimeEndpointResult = {
+  status: string;
+  exit_code: number | null;
+  startup_marker_seen: boolean;
+  duration_ms: number;
+  output_truncated: boolean;
+  message: string;
+};
+
+type RuntimePairValidation = {
+  status: string;
+  available: boolean;
+  reason?: string;
+  waterwall_version?: string;
+  isolation?: {
+    backend: string;
+    namespaces: string[];
+    network: string;
+    filesystem: string;
+    capabilities: string;
+    host_sysctls: string;
+  };
+  client: RuntimeEndpointResult | null;
+  server: RuntimeEndpointResult | null;
+  message?: string;
+  errors?: ValidationIssue[];
+  limitations?: string[];
+};
+
 const topologyInitial: TopologyDraft = {
   template: "tcp-encrypted",
   clientEndpointId: "endpoint-a",
@@ -583,6 +612,9 @@ function App() {
   const [topologyBuilding, setTopologyBuilding] = useState(false);
   const [topologyBuildResult, setTopologyBuildResult] = useState<TopologyBuildResult | null>(null);
   const [topologyBuildError, setTopologyBuildError] = useState("");
+  const [runtimeValidation, setRuntimeValidation] = useState<RuntimePairValidation | null>(null);
+  const [runtimeValidationError, setRuntimeValidationError] = useState("");
+  const [runtimeValidating, setRuntimeValidating] = useState(false);
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -799,6 +831,8 @@ function App() {
   }
 
   async function buildTopology() {
+    setRuntimeValidation(null);
+    setRuntimeValidationError("");
     setTopologyBuildResult(null);
     setTopologyBuildError("");
     if (topologyDraft.template === "tcp-encrypted" && !topologyDraft.password) {
@@ -851,6 +885,30 @@ function App() {
       setTopologyBuildError(error instanceof Error ? error.message : "Topology builder unavailable");
     } finally {
       setTopologyBuilding(false);
+    }
+  }
+
+  async function validateTopologyRuntime() {
+    const artifacts = topologyBuildResult?.artifacts;
+    if (!artifacts) return;
+    setRuntimeValidation(null);
+    setRuntimeValidationError("");
+    setRuntimeValidating(true);
+    try {
+      const response = await fetch("/api/runtime/validate-pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_config: artifacts.client.config,
+          server_config: artifacts.server.config,
+        }),
+      });
+      if (!response.ok) throw new Error(`Runtime validator returned ${response.status}`);
+      setRuntimeValidation((await response.json()) as RuntimePairValidation);
+    } catch (error) {
+      setRuntimeValidationError(error instanceof Error ? error.message : "Isolated runtime validation unavailable");
+    } finally {
+      setRuntimeValidating(false);
     }
   }
 
@@ -1437,6 +1495,8 @@ function App() {
                         setTopologyDraft(topologyInitial);
                         setTopologyBuildResult(null);
                         setTopologyBuildError("");
+                        setRuntimeValidation(null);
+                        setRuntimeValidationError("");
                       }}>
                         Reset blueprint
                       </button>
@@ -1488,6 +1548,74 @@ function App() {
                                 </div>
                               );
                             })}
+                          </div>
+                        )}
+                        <div className="runtime-validation-actions">
+                          <button
+                            className="secondary-button"
+                            onClick={validateTopologyRuntime}
+                            disabled={runtimeValidating || !topologyBuildResult.artifacts}
+                          >
+                            <ShieldCheck size={14} />
+                            {runtimeValidating ? "Checking both sandboxes..." : "Validate both with isolated WaterWall"}
+                          </button>
+                          <p>Each config starts briefly in a fresh network namespace. The check cannot reach peers or alter host networking.</p>
+                        </div>
+                        {runtimeValidationError && (
+                          <div className="validation-error">
+                            <XCircle size={16} /><div><strong>Runtime check failed</strong><p>{runtimeValidationError}</p></div>
+                          </div>
+                        )}
+                        {runtimeValidation && (
+                          <div className="runtime-validation-report">
+                            <div className="runtime-probe-report-heading">
+                              <div>
+                                <strong>Isolated runtime result</strong>
+                                <p>
+                                  {runtimeValidation.waterwall_version
+                                    ? `WaterWall ${runtimeValidation.waterwall_version}`
+                                    : runtimeValidation.reason ?? "No runtime version available"}
+                                </p>
+                              </div>
+                              <span className={`runtime-state-pill ${runtimeValidation.status === "startup_window_passed" ? "ready" : "unknown"}`}>
+                                {runtimeValidation.status.replaceAll("_", " ")}
+                              </span>
+                            </div>
+                            {runtimeValidation.message && <p className="runtime-report-message">{runtimeValidation.message}</p>}
+                            {runtimeValidation.isolation && (
+                              <div className="runtime-isolation-summary">
+                                <span>Bubblewrap sandbox</span>
+                                <span>Network isolated</span>
+                                <span>Capabilities dropped</span>
+                                <span>Host sysctls read-only</span>
+                              </div>
+                            )}
+                            {(["client", "server"] as const).map((role) => {
+                              const result = runtimeValidation[role];
+                              if (!result) return null;
+                              return (
+                                <div className="runtime-endpoint-result" key={role}>
+                                  <div>
+                                    <strong>{role === "client" ? "Client endpoint" : "Server endpoint"}</strong>
+                                    <span>{result.message}</span>
+                                  </div>
+                                  <div className={`runtime-result-status ${result.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
+                                    {result.status.replaceAll("_", " ")}
+                                    <small>{result.duration_ms} ms</small>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {runtimeValidation.errors?.map((item, index) => (
+                              <div className="validation-item error" key={`${item.path}-${index}`}>
+                                <code>{item.path}</code><span>{item.message}</span>
+                              </div>
+                            ))}
+                            {runtimeValidation.limitations && (
+                              <ul className="runtime-limitations">
+                                {runtimeValidation.limitations.map((item, index) => <li key={index}>{item}</li>)}
+                              </ul>
+                            )}
                           </div>
                         )}
                         {topologyBuildResult.errors.length > 0 && (

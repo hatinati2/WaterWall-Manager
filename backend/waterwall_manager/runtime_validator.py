@@ -1,0 +1,486 @@
+"""Run disposable WaterWall startup checks inside a network/filesystem sandbox.
+
+This is Linux-only and fails closed. It requires bubblewrap with user, PID,
+mount and network namespaces. No configuration is launched directly on host.
+"""
+from __future__ import annotations
+
+import json
+import os
+import selectors
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+from waterwall_manager.graph_validator import validate_config_graph
+from waterwall_manager.runtime_probe import probe_waterwall_binary
+
+BWRAP_CANDIDATES = (Path("/usr/bin/bwrap"), Path("/bin/bwrap"))
+MAX_CONFIG_BYTES = 1024 * 1024
+MAX_OUTPUT_BYTES = 64 * 1024
+SANDBOX_CHECK_TIMEOUT = 3.0
+STARTUP_TIMEOUT = 8.0
+POST_STARTUP_GRACE = 1.0
+STARTUP_MARKER = b"Core: starting workers"
+SYSTEM_MOUNT_POINTS = ("/usr", "/bin", "/sbin", "/lib", "/lib64")
+HIDDEN_BINARY_PREFIXES = ("/tmp", "/var", "/run", "/home", "/root")
+
+
+def _safe_executable(path: Path) -> Path | None:
+    try:
+        resolved = path.resolve(strict=True)
+        info = resolved.stat()
+    except (OSError, RuntimeError):
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    if not os.access(resolved, os.X_OK):
+        return None
+    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        return None
+    effective_uid = os.geteuid() if hasattr(os, "geteuid") else info.st_uid
+    if info.st_uid not in {0, effective_uid}:
+        return None
+    return resolved
+
+
+def _find_bwrap() -> Path | None:
+    for candidate in BWRAP_CANDIDATES:
+        if candidate.is_file():
+            executable = _safe_executable(candidate)
+            if executable is not None:
+                return executable
+    return None
+
+
+def _system_mount_args() -> list[str]:
+    """Expose only standard read-only executable/library trees, not the host root."""
+    args: list[str] = []
+    for mount_point in SYSTEM_MOUNT_POINTS:
+        source = Path(mount_point)
+        try:
+            resolved = source.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if not resolved.is_dir():
+            continue
+        args.extend(["--ro-bind", str(resolved), mount_point])
+    return args
+
+
+def _bwrap_prefix(
+    bwrap: Path,
+    binary: Path,
+    work_dir: Path | None = None,
+    sandbox_etc: Path | None = None,
+) -> list[str]:
+    args = [
+        str(bwrap),
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-all",
+        "--cap-drop",
+        "ALL",
+        *_system_mount_args(),
+    ]
+
+    # Bind the temporary input first: it usually lives under host /tmp, which
+    # is replaced by a private tmpfs later in this command.
+    if work_dir is not None:
+        args.extend(["--dir", "/work", "--ro-bind", str(work_dir), "/work"])
+
+    # Custom binaries outside /usr are mounted as a single file. Files under
+    # transient directories are refused because those directories are hidden.
+    if not binary.is_relative_to(Path("/usr")):
+        if any(binary.is_relative_to(Path(prefix)) for prefix in HIDDEN_BINARY_PREFIXES):
+            raise ValueError("Install the WaterWall binary under /opt or /usr/local; transient/home paths are not mounted.")
+        for parent in reversed(binary.parent.parents):
+            if str(parent) != "/":
+                args.extend(["--dir", str(parent)])
+        args.extend(["--ro-bind", str(binary), str(binary)])
+
+    args.extend(
+        [
+            "--proc",
+            "/proc",
+            "--ro-bind",
+            "/proc/sys",
+            "/proc/sys",
+            "--dev",
+            "/dev",
+            "--size",
+            "33554432",
+            "--tmpfs",
+            "/tmp",
+            "--size",
+            "4194304",
+            "--tmpfs",
+            "/run",
+            "--size",
+            "4194304",
+            "--tmpfs",
+            "/var",
+            "--size",
+            "4194304",
+            "--tmpfs",
+            "/sys",
+            "--size",
+            "4194304",
+            "--tmpfs",
+            "/etc",
+        ]
+    )
+
+    # The sandbox gets only small synthetic name-service and identity files.
+    if sandbox_etc is not None:
+        for name in ("passwd", "group", "nsswitch.conf", "hosts", "resolv.conf"):
+            args.extend(["--ro-bind", f"/work/sandbox-etc/{name}", f"/etc/{name}"])
+
+    return args
+
+
+def _sandbox_smoke_test(bwrap: Path, binary: Path) -> bool:
+    if not Path("/usr/bin/true").is_file():
+        return False
+    try:
+        command = [*_bwrap_prefix(bwrap, binary), "--", "/usr/bin/true"]
+        completed = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd="/",
+            env={"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
+            shell=False,
+            check=False,
+            timeout=SANDBOX_CHECK_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+    return completed.returncode == 0
+
+
+def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            process.kill()
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=1.0)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def _monitor_startup(command: list[str]) -> dict[str, Any]:
+    """Wait for WaterWall's pre-socket startup marker, then stop the sandbox."""
+    started = time.monotonic()
+    process: subprocess.Popen[bytes] | None = None
+    selector = selectors.DefaultSelector()
+    captured = bytearray()
+    truncated = False
+    marker_at: float | None = None
+
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            cwd="/",
+            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp", "TMPDIR": "/tmp", "LANG": "C", "LC_ALL": "C"},
+            shell=False,
+            close_fds=True,
+            start_new_session=True,
+        )
+        assert process.stdout is not None
+        os.set_blocking(process.stdout.fileno(), False)
+        selector.register(process.stdout, selectors.EVENT_READ)
+
+        deadline = started + STARTUP_TIMEOUT
+        status = "startup_not_confirmed"
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            wait_for = min(0.1, max(0.0, deadline - now))
+            if marker_at is not None:
+                wait_for = min(wait_for, max(0.0, POST_STARTUP_GRACE - (now - marker_at)))
+
+            for key, _ in selector.select(wait_for):
+                try:
+                    chunk = os.read(key.fileobj.fileno(), 8192)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    try:
+                        selector.unregister(key.fileobj)
+                    except (KeyError, ValueError):
+                        pass
+                    continue
+                remaining = MAX_OUTPUT_BYTES - len(captured)
+                if len(chunk) > remaining:
+                    captured.extend(chunk[: max(remaining, 0)])
+                    truncated = True
+                    status = "output_limit"
+                    _kill_process_group(process)
+                    break
+                captured.extend(chunk)
+                if marker_at is None and STARTUP_MARKER in captured:
+                    marker_at = time.monotonic()
+
+            if status == "output_limit":
+                break
+
+            return_code = process.poll()
+            if return_code is not None and not selector.get_map():
+                status = "runtime_exited_before_startup"
+                break
+
+            if (
+                marker_at is not None
+                and process.poll() is None
+                and time.monotonic() - marker_at >= POST_STARTUP_GRACE
+            ):
+                status = "startup_window_passed"
+                _kill_process_group(process)
+                break
+
+        if process.poll() is None:
+            _kill_process_group(process)
+        elif status == "startup_not_confirmed":
+            status = "runtime_exited_before_startup"
+
+        return {
+            "status": status,
+            "exit_code": None if status == "startup_window_passed" else process.returncode,
+            "startup_marker_seen": marker_at is not None,
+            "duration_ms": round((time.monotonic() - started) * 1000),
+            "output_truncated": truncated,
+            "message": {
+                "startup_window_passed": (
+                    "WaterWall reached the node-start marker and remained alive "
+                    "through the isolated observation window. The CLI exposes no separate readiness signal."
+                ),
+                "runtime_exited_before_startup": (
+                    "WaterWall exited before the expected node/socket startup marker. "
+                    "The config was not accepted as runtime-valid."
+                ),
+                "startup_not_confirmed": (
+                    "The startup marker was not observed before the time limit. "
+                    "This result is inconclusive."
+                ),
+                "output_limit": (
+                    "The process exceeded the diagnostic output limit and was stopped."
+                ),
+            }.get(status, "The isolated runtime check did not complete."),
+        }
+    except OSError:
+        if process is not None and process.poll() is None:
+            _kill_process_group(process)
+        return {
+            "status": "sandbox_execution_failed",
+            "exit_code": None,
+            "startup_marker_seen": False,
+            "duration_ms": round((time.monotonic() - started) * 1000),
+            "output_truncated": False,
+            "message": "The isolated WaterWall process could not be started.",
+        }
+    finally:
+        selector.close()
+        if process is not None and process.stdout is not None:
+            process.stdout.close()
+
+
+def _write_stage(work_dir: Path, config: dict[str, Any]) -> Path:
+    (work_dir / "libs").mkdir(mode=0o700)
+    etc = work_dir / "sandbox-etc"
+    etc.mkdir(mode=0o700)
+    (etc / "passwd").write_text("root:x:0:0:Sandbox:/tmp:/bin/sh\n", encoding="utf-8")
+    (etc / "group").write_text("root:x:0:\n", encoding="utf-8")
+    (etc / "nsswitch.conf").write_text("hosts: files\npasswd: files\ngroup: files\n", encoding="utf-8")
+    (etc / "hosts").write_text("127.0.0.1 localhost\n::1 localhost\n", encoding="utf-8")
+    (etc / "resolv.conf").write_text("nameserver 127.0.0.1\n", encoding="utf-8")
+
+    node_path = work_dir / "nodes.json"
+    node_path.write_text(
+        json.dumps(config, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    core = {
+        "configs": ["nodes.json"],
+        "log": {
+            "path": "/tmp/ww-manager-logs/",
+            "core": {"loglevel": "DEBUG", "file": "core.log", "console": True},
+            "network": {"loglevel": "DEBUG", "file": "network.log", "console": True},
+            "dns": {"loglevel": "WARN", "file": "dns.log", "console": True},
+            "internal": {"loglevel": "WARN", "file": "internal.log", "console": True},
+        },
+        "misc": {
+            "workers": 1,
+            "ram-profile": "minimal",
+            "splice": False,
+            "tcp-tune": False,
+            "try-enabling-bbr": False,
+            "libs-path": "/work/libs/",
+        },
+    }
+    core_path = work_dir / "core.json"
+    core_path.write_text(
+        json.dumps(core, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    private_files = [
+        node_path,
+        core_path,
+        *(etc / name for name in ("passwd", "group", "nsswitch.conf", "hosts", "resolv.conf")),
+    ]
+    for path in private_files:
+        path.chmod(0o600)
+    return etc
+
+
+def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="ww-manager-runtime-") as directory:
+        work_dir = Path(directory)
+        work_dir.chmod(0o700)
+        sandbox_etc = _write_stage(work_dir, config)
+        command = [
+            *_bwrap_prefix(bwrap, binary, work_dir, sandbox_etc),
+            "--chdir",
+            "/work",
+            "--",
+            str(binary),
+            "--config:/work/core.json",
+        ]
+        return _monitor_startup(command)
+
+
+def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate two already-compiled graphs in independent, networkless sandboxes."""
+    if sys.platform != "linux":
+        return {
+            "status": "unavailable",
+            "available": False,
+            "reason": "Isolated WaterWall runtime validation is currently supported on Linux only.",
+            "client": None,
+            "server": None,
+        }
+
+    try:
+        payload_size = len(
+            json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        )
+    except (TypeError, ValueError):
+        return {
+            "status": "invalid_request",
+            "available": False,
+            "reason": "The request must contain JSON-compatible config objects.",
+            "client": None,
+            "server": None,
+        }
+    if payload_size > MAX_CONFIG_BYTES:
+        return {
+            "status": "invalid_request",
+            "available": False,
+            "reason": f"The combined request exceeds the {MAX_CONFIG_BYTES}-byte limit.",
+            "client": None,
+            "server": None,
+        }
+
+    configs: dict[str, Any] = {}
+    for role in ("client", "server"):
+        value = body.get(f"{role}_config")
+        if not isinstance(value, dict):
+            return {
+                "status": "invalid_request",
+                "available": False,
+                "reason": f"{role}_config must be a JSON object.",
+                "client": None,
+                "server": None,
+            }
+        graph = validate_config_graph(value)
+        if not graph.get("valid", False):
+            return {
+                "status": "graph_validation_failed",
+                "available": False,
+                "reason": f"The {role} graph did not pass manager-side validation.",
+                "errors": graph.get("errors", []),
+                "client": None,
+                "server": None,
+            }
+        configs[role] = value
+
+    runtime = probe_waterwall_binary()
+    if runtime.get("status") != "ready" or not runtime.get("binary", {}).get("path"):
+        return {
+            "status": "runtime_unavailable",
+            "available": False,
+            "reason": "A verified local WaterWall executable was not found. Run the runtime probe and configure WATERWALL_BINARY if needed.",
+            "binary_probe_status": runtime.get("status"),
+            "client": None,
+            "server": None,
+        }
+
+    binary = Path(runtime["binary"]["path"])
+    bwrap = _find_bwrap()
+    if bwrap is None:
+        return {
+            "status": "sandbox_unavailable",
+            "available": False,
+            "reason": "bubblewrap is not installed at a trusted system path. No unsandboxed fallback is permitted.",
+            "waterwall_version": runtime["probe"]["version"],
+            "client": None,
+            "server": None,
+        }
+
+    if not _sandbox_smoke_test(bwrap, binary):
+        return {
+            "status": "sandbox_unavailable",
+            "available": False,
+            "reason": "The required user, PID, mount and network namespaces could not be created. No WaterWall config was run.",
+            "waterwall_version": runtime["probe"]["version"],
+            "client": None,
+            "server": None,
+        }
+
+    results = {
+        role: _run_one_config(binary, bwrap, configs[role])
+        for role in ("client", "server")
+    }
+    passed = all(result["status"] == "startup_window_passed" for result in results.values())
+    inconclusive = any(
+        result["status"] in {"startup_not_confirmed", "sandbox_execution_failed"}
+        for result in results.values()
+    )
+    return {
+        "status": "startup_window_passed" if passed else "inconclusive" if inconclusive else "rejected",
+        "available": True,
+        "isolation": {
+            "backend": "bubblewrap",
+            "namespaces": ["user", "pid", "mount", "network", "ipc", "uts"],
+            "network": "isolated; no host interfaces or routes",
+            "filesystem": "minimal read-only system mounts; read-only staged configs; tmpfs logs",
+            "capabilities": "dropped",
+            "host_sysctls": "read-only",
+        },
+        "waterwall_version": runtime["probe"]["version"],
+        "client": results["client"],
+        "server": results["server"],
+        "message": (
+            "Both endpoint configs reached the node-start marker and survived the isolated observation window. This is not an end-to-end connectivity test."
+            if passed
+            else "At least one endpoint did not pass the isolated startup window. Review the per-endpoint status before proceeding."
+        ),
+        "limitations": [
+            "The endpoint runs each config in a fresh network namespace and cannot verify real peer connectivity, public bind addresses, firewall rules or host port conflicts.",
+            "The config is stopped automatically after the startup window; it is not deployed or left running.",
+            "This is startup/runtime validation, not a production end-to-end tunnel test.",
+            "Capabilities are dropped and /dev/net/tun is not exposed; privileged listeners and TUN/device nodes are not validated by this profile.",
+        ],
+    }

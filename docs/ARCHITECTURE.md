@@ -76,6 +76,12 @@ not node availability or configuration compatibility. The current official CLI
 documents version and config-input launch options but no validation-only mode.
 A normal config launch continues into runtime setup, node graph construction,
 node startup and socket manager startup; on Linux it may also attempt host TCP,
-BBR and splice tuning. Until a disposable isolated runtime validator exists, the
-Manager must not run a real user config on a live host merely to test whether it
-parses.
+BBR and splice tuning. The Manager therefore runs startup checks only through
+bubblewrap with fresh user, PID, mount and network namespaces, dropped
+capabilities, read-only system/config mounts, a private temporary log filesystem
+and host sysctls mounted read-only. If bubblewrap or namespace creation is not
+available, the check is refused rather than falling back to an unsandboxed run.
+A passed result verifies the config reached the node-start/socket-startup window;
+it does not verify connectivity to peers, external bind addresses, firewall or
+host port availability. Each config process is stopped and its staged files are
+deleted after the check.
