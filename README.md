@@ -14,6 +14,15 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - Safe multi-server deployment: generate both sides, validate, back up, apply atomically, restart, health-check, and roll back on failure.
 - Monitoring, logs, backups, audit history, and per-tunnel lifecycle management.
 
+## Documentation
+
+- [Product scope and capability requirements](docs/PRODUCT-SCOPE.md)
+- [Architecture and safe deployment](docs/ARCHITECTURE.md)
+- [Security model and HTTP warning](docs/SECURITY.md)
+- [WaterWall core.json settings](docs/CORE-SETTINGS.md)
+- [WaterWall node catalog](docs/NODE-CATALOG.md)
+- [Development roadmap](docs/ROADMAP.md)
+
 ## Repository layout
 
 - `backend/` — FastAPI control plane and local host manager.
