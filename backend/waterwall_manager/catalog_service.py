@@ -88,7 +88,10 @@ def get_catalog_summary() -> dict[str, Any]:
         ],
         "legacy_count": len(catalog.get("legacy_or_unlisted_types", [])),
         "developer_scaffold_count": len(catalog.get("developer_scaffolds", [])),
-        "schema_ready_count": sum(
+        "schema_extracted_count": sum(
+            1 for node in nodes if node.get("schema_status") == "reference-extracted"
+        ),
+        "schema_runtime_verified_count": sum(
             1 for node in nodes if node.get("schema_status") == "verified"
         ),
         "runtime_probe_required": True,
