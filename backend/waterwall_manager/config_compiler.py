@@ -74,7 +74,6 @@ def _normalize_encryption_pair(
     client_settings = client_node["settings"]
     server_settings = server_node["settings"]
     client_packet = client_settings.get("packet-mode", False)
-    server_packet = server_settings.get("packet-mode", False)
 
     # The pair validator has already established that the effective values agree.
     packet_mode = client_packet is True
