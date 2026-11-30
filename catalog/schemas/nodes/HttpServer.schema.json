@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "HttpServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "http-version": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "enum": [
+                1,
+                2
+              ]
+            },
+            {
+              "type": "number",
+              "enum": [
+                1.1,
+                2
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "1",
+                "1.1",
+                "http1",
+                "http1.1",
+                "2",
+                "2.0",
+                "http2",
+                "h2",
+                "both",
+                "any",
+                "auto",
+                "1.1+2"
+              ]
+            }
+          ],
+          "default": "both"
+        },
+        "upgrade": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 0,
+          "default": "/"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "default": "POST"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599,
+          "default": 200
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "content-type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "no-split-upload-buffering-limit": {
+          "type": "boolean",
+          "default": false
+        },
+        "upgrade-protocol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "upgrade-request-headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "upgrade-response-headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "websocket": {
+          "type": "boolean",
+          "default": false
+        },
+        "websocket-origin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "websocket-subprotocol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "http1-mode": {
+          "type": "string",
+          "enum": [
+            "single",
+            "split"
+          ],
+          "default": "single"
+        },
+        "http1-split": {
+          "type": "boolean",
+          "deprecated": true
+        },
+        "split": {
+          "type": "object",
+          "properties": {
+            "upload-method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "download-method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "upload-path": {
+              "type": "string",
+              "minLength": 0
+            },
+            "download-path": {
+              "type": "string",
+              "minLength": 0
+            },
+            "id-placement": {
+              "type": "string",
+              "enum": [
+                "query",
+                "header",
+                "cookie",
+                "path",
+                "query-param",
+                "http-header",
+                "path-template"
+              ]
+            },
+            "id-name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "direction-placement": {
+              "type": "string",
+              "enum": [
+                "query",
+                "header",
+                "cookie",
+                "path",
+                "query-param",
+                "http-header",
+                "path-template"
+              ]
+            },
+            "direction-name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "upload-value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "download-value": {
+              "type": "string",
+              "minLength": 1
+            },
+            "token": {
+              "type": "string",
+              "minLength": 1
+            },
+            "token-placement": {
+              "type": "string",
+              "enum": [
+                "query",
+                "header",
+                "cookie",
+                "path",
+                "query-param",
+                "http-header",
+                "path-template"
+              ],
+              "default": "header"
+            },
+            "token-name": {
+              "type": "string",
+              "minLength": 1,
+              "default": "X-Waterwall-Token"
+            }
+          },
+          "additionalProperties": true,
+          "x-waterwall-validation": [
+            "Split mode requires HTTP/1.1 (http-version=1) and cannot be combined with WebSocket.",
+            "The split pairing ID and direction metadata must match the opposite-side HttpClient."
+          ]
+        },
+        "close-drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000,
+          "default": 30000
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "http1-mode",
+              "http1-split"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "http1-mode": {
+                "const": "split"
+              }
+            },
+            "required": [
+              "http1-mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http-version": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  {
+                    "type": "number",
+                    "const": 1.1
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "1.1",
+                      "http1",
+                      "http1.1"
+                    ]
+                  }
+                ]
+              },
+              "websocket": {
+                "not": {
+                  "const": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "http1-split": {
+                "const": true
+              }
+            },
+            "required": [
+              "http1-split"
+            ]
+          },
+          "then": {
+            "properties": {
+              "http-version": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  {
+                    "type": "number",
+                    "const": 1.1
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "1.1",
+                      "http1",
+                      "http1.1"
+                    ]
+                  }
+                ]
+              },
+              "websocket": {
+                "not": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object must exist and must not be empty.",
+        "http-version defaults to both; host is optional and, when set, an exact expected host.",
+        "http1-split is a legacy boolean alias for http1-mode=split; do not configure both.",
+        "Split mode is HTTP/1.1 only and cannot be combined with WebSocket."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "HttpServer",
+    "documentation_version": 155,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HttpServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "HttpClient"
+  }
+}
