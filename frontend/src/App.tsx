@@ -131,6 +131,66 @@ type RuntimeServiceDiscovery = {
   limitations?: string[];
 };
 
+type HostMetrics = {
+  status: string;
+  available: boolean;
+  read_only: boolean;
+  reason?: string;
+  host?: {
+    cpu_logical_count: number;
+    load_average_1m_5m_15m: number[] | null;
+    uptime_seconds: number | null;
+    memory_total_bytes: number | null;
+    memory_available_bytes: number | null;
+    memory_used_bytes: number | null;
+    memory_used_percent: number | null;
+  };
+  cgroup?: {
+    available: boolean;
+    version: string | null;
+    cpu_quota_available: boolean;
+    cpu_quota_cores: number | null;
+    effective_cpu_cores: number | null;
+    cpu_period_us: number | null;
+    memory_metrics_available: boolean;
+    memory_limit_bytes: number | null;
+    memory_current_bytes: number | null;
+    memory_usage_percent: number | null;
+  };
+  manager_process?: {
+    available?: boolean;
+    vmrss_bytes?: number | null;
+    vmsize_bytes?: number | null;
+    threads?: number | null;
+    open_file_descriptors?: number | null;
+    open_file_limit?: number | null;
+    open_file_limit_unlimited?: boolean | null;
+  };
+  limitations?: string[];
+};
+
+function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let unitIndex = -1;
+  do {
+    value /= 1024;
+    unitIndex += 1;
+  } while (value >= 1024 && unitIndex < units.length - 1);
+  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
+}
+
+function formatUptime(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "—";
+  const total = Math.floor(seconds);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  return days > 0 ? `${days}d ${hours}h ${minutes}m` : `${hours}h ${minutes}m`;
+}
+
 type CatalogNode = {
   type: string;
   family: string;
@@ -686,6 +746,9 @@ function DashboardApp() {
   const [apiError, setApiError] = useState("");
   const [runtimeProbe, setRuntimeProbe] = useState<RuntimeProbeResult | null>(null);
   const [runtimeProbeError, setRuntimeProbeError] = useState("");
+  const [hostMetrics, setHostMetrics] = useState<HostMetrics | null>(null);
+  const [hostMetricsError, setHostMetricsError] = useState("");
+  const [hostMetricsLoading, setHostMetricsLoading] = useState(false);
   const [runtimeServices, setRuntimeServices] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeServicesError, setRuntimeServicesError] = useState("");
   const [runtimeServicesLoading, setRuntimeServicesLoading] = useState(false);
@@ -1027,6 +1090,23 @@ function DashboardApp() {
     }
   }
 
+  async function refreshHostMetrics() {
+    setHostMetricsError("");
+    setHostMetricsLoading(true);
+    try {
+      const response = await panelFetch("/api/runtime/host-metrics");
+      const payload = (await response.json()) as HostMetrics;
+      if (!response.ok) throw new Error(payload.reason ?? `Host metrics returned ${response.status}`);
+      setHostMetrics(payload);
+    } catch (error) {
+      setHostMetricsError(
+        error instanceof Error ? error.message : "Host resource snapshot unavailable",
+      );
+    } finally {
+      setHostMetricsLoading(false);
+    }
+  }
+
   async function discoverRuntimeServices() {
     setRuntimeServicesError("");
     setRuntimeServicesLoading(true);
@@ -1183,11 +1263,68 @@ function DashboardApp() {
                   {runtimeProbeError && <p className="runtime-probe-error">{runtimeProbeError}</p>}
                 </article>
                 <article className="stat-card">
-                  <div className="stat-top"><span>CPU / MEMORY</span><Cpu size={17} /></div>
-                  <div className="stat-value muted-value">—</div>
-                  <div className="stat-foot">Metrics adapter not connected</div>
+                  <div className="stat-top"><span>HOST MEMORY</span><Cpu size={17} /></div>
+                  <div className="stat-value muted-value">
+                    {hostMetrics?.host?.memory_used_percent != null
+                      ? `${hostMetrics.host.memory_used_percent.toFixed(1)}%`
+                      : "—"}
+                  </div>
+                  <div className="stat-foot">
+                    {hostMetrics?.host
+                      ? `${formatBytes(hostMetrics.host.memory_available_bytes)} available`
+                      : "Refresh the read-only host snapshot"}
+                  </div>
                 </article>
               </div>
+
+              <section className="runtime-probe-report host-metrics-report">
+                <div className="runtime-probe-report-heading">
+                  <div>
+                    <div className="eyebrow">READ-ONLY HOST SNAPSHOT</div>
+                    <h2>Host and Manager resources</h2>
+                    <p>Point-in-time procfs and cgroup-v2 metrics. No commands are run and no service state is changed.</p>
+                  </div>
+                  {hostMetrics && (
+                    <span className={`runtime-state-pill ${hostMetrics.status === "complete" ? "ready" : "unknown"}`}>
+                      {hostMetrics.status.replaceAll("_", " ")}
+                    </span>
+                  )}
+                  <button
+                    className="runtime-probe-button"
+                    onClick={() => void refreshHostMetrics()}
+                    disabled={hostMetricsLoading}
+                  >
+                    <Activity size={13} />
+                    {hostMetricsLoading ? "Reading..." : "Refresh snapshot"}
+                  </button>
+                </div>
+                {hostMetricsError && <p className="runtime-probe-error">{hostMetricsError}</p>}
+                {hostMetrics?.reason && <p className="runtime-probe-error">{hostMetrics.reason}</p>}
+                {hostMetrics && (
+                  <>
+                    <div className="runtime-config-summary host-metrics-summary">
+                      <div><strong>{hostMetrics.host?.cpu_logical_count ?? "—"}</strong><span>Host logical CPUs</span></div>
+                      <div><strong>{hostMetrics.host?.load_average_1m_5m_15m?.[0]?.toFixed(2) ?? "—"}</strong><span>Load average · 1 min</span></div>
+                      <div><strong>{formatUptime(hostMetrics.host?.uptime_seconds)}</strong><span>Host uptime</span></div>
+                      <div><strong>{hostMetrics.host?.memory_used_percent != null ? `${hostMetrics.host.memory_used_percent.toFixed(1)}%` : "—"}</strong><span>Host RAM used</span></div>
+                    </div>
+                    <div className="runtime-probe-metadata host-metrics-details">
+                      <div><span>Host RAM</span><code>{formatBytes(hostMetrics.host?.memory_used_bytes)} / {formatBytes(hostMetrics.host?.memory_total_bytes)}</code></div>
+                      <div><span>Host RAM available</span><code>{formatBytes(hostMetrics.host?.memory_available_bytes)}</code></div>
+                      <div><span>Host load · 1 / 5 / 15 min</span><code>{hostMetrics.host?.load_average_1m_5m_15m?.map((value) => value.toFixed(2)).join(" / ") ?? "—"}</code></div>
+                      <div><span>Manager cgroup CPU</span><code>{hostMetrics.cgroup?.cpu_quota_available ? `${hostMetrics.cgroup.effective_cpu_cores ?? "—"} cores effective` : "Not exposed"}</code></div>
+                      <div><span>Manager cgroup CPU quota</span><code>{hostMetrics.cgroup?.cpu_quota_available ? hostMetrics.cgroup.cpu_quota_cores == null ? "Unlimited" : `${hostMetrics.cgroup.cpu_quota_cores} cores` : "Not exposed"}</code></div>
+                      <div><span>Manager cgroup RAM</span><code>{hostMetrics.cgroup?.memory_metrics_available ? `${formatBytes(hostMetrics.cgroup.memory_current_bytes)} / ${hostMetrics.cgroup.memory_limit_bytes == null ? "unlimited" : formatBytes(hostMetrics.cgroup.memory_limit_bytes)}` : "Not exposed"}</code></div>
+                      <div><span>Manager process RSS</span><code>{hostMetrics.manager_process?.available ? formatBytes(hostMetrics.manager_process.vmrss_bytes) : "Not exposed"}</code></div>
+                      <div><span>Manager process threads</span><code>{hostMetrics.manager_process?.threads ?? "—"}</code></div>
+                      <div><span>Manager open file descriptors</span><code>{hostMetrics.manager_process?.open_file_descriptors ?? "—"} / {hostMetrics.manager_process?.open_file_limit_unlimited ? "unlimited" : hostMetrics.manager_process?.open_file_limit ?? "—"}</code></div>
+                    </div>
+                    {hostMetrics.limitations?.map((item, index) => (
+                      <p className="runtime-config-warning" key={index}>{item}</p>
+                    ))}
+                  </>
+                )}
+              </section>
 
               {runtimeProbe && (
                 <section className="runtime-probe-report">
