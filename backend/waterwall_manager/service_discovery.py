@@ -255,12 +255,12 @@ def _systemd_hardening_summary(properties: Mapping[str, str]) -> dict[str, Any]:
     elif raw_families.strip() in {"", "~"}:
         address_families = []
     else:
-        address_families = sorted(
-            {
-                item
-                for item in raw_families.split()
-                if re.fullmatch(r"AF_[A-Z0-9_]{1,32}", item)
-            }
+        family_tokens = raw_families.split()
+        address_families = (
+            sorted(set(family_tokens))
+            if family_tokens
+            and all(re.fullmatch(r"AF_[A-Z0-9_]{1,32}", item) for item in family_tokens)
+            else None
         )
 
     available = checked_count > 0 or protect_system is not None or protect_home is not None or address_families is not None
