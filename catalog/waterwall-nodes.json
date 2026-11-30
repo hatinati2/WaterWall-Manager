@@ -1,0 +1,656 @@
+{
+  "catalog_name": "WaterWall public configurable node inventory",
+  "catalog_snapshot": "2026-11-30",
+  "official_inventory": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/all-nodes",
+  "core_repository": "https://github.com/radkesvat/WaterWall",
+  "note": "Inventory only. Exact settings schemas and support by a custom/installed build must be verified before visual configuration or deployment.",
+  "nodes": [
+    {
+      "type": "APIServer",
+      "family": "control",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/APIServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "AuthenticationClient",
+      "family": "control",
+      "paired_node": "AuthenticationServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "AuthenticationServer",
+      "family": "control",
+      "paired_node": "AuthenticationClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UserController",
+      "family": "control",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UserController",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TcpListener",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TcpConnector",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpConnector",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TcpUdpListener",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TcpUdpConnector",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UdpListener",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UdpConnector",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpConnector",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UdpStatelessSocket",
+      "family": "stream-io",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpStatelessSocket",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Socks5Client",
+      "family": "protocols",
+      "paired_node": "Socks5Server",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Socks5Server",
+      "family": "protocols",
+      "paired_node": "Socks5Client",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HttpProxyClient",
+      "family": "protocols",
+      "paired_node": "HttpProxyServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HttpProxyServer",
+      "family": "protocols",
+      "paired_node": "HttpProxyClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "VlessClient",
+      "family": "protocols",
+      "paired_node": "VlessServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "VlessServer",
+      "family": "protocols",
+      "paired_node": "VlessClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "VmessClient",
+      "family": "protocols",
+      "paired_node": "VmessServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "VmessServer",
+      "family": "protocols",
+      "paired_node": "VmessClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TrojanClient",
+      "family": "protocols",
+      "paired_node": "TrojanServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TrojanServer",
+      "family": "protocols",
+      "paired_node": "TrojanClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Bgp4Client",
+      "family": "protocols",
+      "paired_node": "Bgp4Server",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Client",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Bgp4Server",
+      "family": "protocols",
+      "paired_node": "Bgp4Client",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Server",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TlsClient",
+      "family": "transports",
+      "paired_node": "TlsServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TlsServer",
+      "family": "transports",
+      "paired_node": "TlsClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "RealityClient",
+      "family": "transports",
+      "paired_node": "RealityServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "RealityServer",
+      "family": "transports",
+      "paired_node": "RealityClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HttpClient",
+      "family": "transports",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HttpServer",
+      "family": "transports",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "QuicClient",
+      "family": "transports",
+      "paired_node": "QuicServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "QuicServer",
+      "family": "transports",
+      "paired_node": "QuicClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KcpClient",
+      "family": "transports",
+      "paired_node": "KcpServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KcpServer",
+      "family": "transports",
+      "paired_node": "KcpClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UdpOverTcpClient",
+      "family": "transports",
+      "paired_node": "UdpOverTcpServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "UdpOverTcpServer",
+      "family": "transports",
+      "paired_node": "UdpOverTcpClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "EncryptionClient",
+      "family": "security-encapsulation",
+      "paired_node": "EncryptionServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "EncryptionServer",
+      "family": "security-encapsulation",
+      "paired_node": "EncryptionClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EncryptionServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ObfuscatorClient",
+      "family": "security-encapsulation",
+      "paired_node": "ObfuscatorServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ObfuscatorServer",
+      "family": "security-encapsulation",
+      "paired_node": "ObfuscatorClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "FakeTcpHeaderClient",
+      "family": "security-encapsulation",
+      "paired_node": "FakeTcpHeaderServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "FakeTcpHeaderServer",
+      "family": "security-encapsulation",
+      "paired_node": "FakeTcpHeaderClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "MuxClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "MuxServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "MuxServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "MuxClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KeepAliveClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "KeepAliveServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KeepAliveServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "KeepAliveClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ReverseClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "ReverseServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ReverseServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "ReverseClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HalfDuplexClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "HalfDuplexServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "HalfDuplexServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "HalfDuplexClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ConnectionFisherClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "ConnectionFisherServer",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ConnectionFisherServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "ConnectionFisherClient",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Router",
+      "family": "routing-policy",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Router",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SniffRouter",
+      "family": "routing-policy",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SniffRouter",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SoftIpLimiter",
+      "family": "routing-policy",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SoftIpLimiter",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SpeedLimit",
+      "family": "routing-policy",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedLimit",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Bridge",
+      "family": "routing-policy",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bridge",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TunDevice",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TunDevice",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "WireGuardDevice",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/WireGuardDevice",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "RawSocket",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RawSocket",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ConnectionToPackets",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionToPackets",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketsToConnection",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketsToStream",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToStream",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "StreamToPackets",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamToPackets",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketSplitStream",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketSplitStream",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "IpManipulator",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpManipulator",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "IpOverrider",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpOverrider",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "JunkDatagramSender",
+      "family": "packet-l3",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/JunkDatagramSender",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "LoggerTunnel",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/LoggerTunnel",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TesterClient",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "TesterServer",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SpeedTestClient",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SpeedTestServer",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PingClient",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PingServer",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketCounter",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketCounter",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketGenerator",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketGenerator",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Disturber",
+      "family": "diagnostics",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "BlackHole",
+      "family": "utilities",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/BlackHole",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "DomainResolver",
+      "family": "utilities",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/DomainResolver",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "StreamFragmenter",
+      "family": "utilities",
+      "paired_node": null,
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamFragmenter",
+      "settings_schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    }
+  ],
+  "developer_scaffolds": [
+    {
+      "type": "Template",
+      "status": "not-an-end-user-node",
+      "documentation_url": null
+    }
+  ]
+}
