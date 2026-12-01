@@ -24,6 +24,7 @@ CLIENT_SERVER_PAIRS = {
     "TlsClient": "TlsServer",
     "RealityClient": "RealityServer",
     "QuicClient": "QuicServer",
+    "KcpClient": "KcpServer",
     "HttpClient": "HttpServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
@@ -2047,6 +2048,60 @@ def _check_quic_pair(
 
 
 
+
+def _check_kcp_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+) -> list[str]:
+    """Compare only KCP settings exchanged by the WaterWall session handshake."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        return ["KCP node-type pairing only"]
+
+    checks: list[str] = []
+    client_fec = client_settings.get("fec", False)
+    server_fec = server_settings.get("fec", False)
+    if type(client_fec) is bool and type(server_fec) is bool:
+        if client_fec != server_fec:
+            add_error(
+                f"{path}.fec",
+                "KcpClient and KcpServer must use the same FEC enabled/disabled mode.",
+            )
+        elif not client_fec:
+            checks.append("KCP FEC is disabled on both peers")
+        else:
+            client_data = client_settings.get("fec-data-shards", 10)
+            server_data = server_settings.get("fec-data-shards", 10)
+            client_parity = client_settings.get("fec-parity-shards", 3)
+            server_parity = server_settings.get("fec-parity-shards", 3)
+            if all(type(value) is int for value in (client_data, server_data, client_parity, server_parity)):
+                if client_data != server_data or client_parity != server_parity:
+                    add_error(
+                        f"{path}.fec-shards",
+                        "KcpClient and KcpServer must use identical FEC data/parity shard counts.",
+                    )
+                else:
+                    checks.append("shared KCP FEC data/parity shard counts match")
+
+    client_close = client_settings.get("close-drain-timeout-ms", 30000)
+    server_close = server_settings.get("close-drain-timeout-ms", 30000)
+    if (
+        type(client_close) is int
+        and type(server_close) is int
+        and 1 <= client_close <= 2147483647
+        and 1 <= server_close <= 2147483647
+    ):
+        effective_close = min(client_close, server_close)
+        checks.append(
+            f"KCP peers negotiate the smaller close-drain interval ({effective_close} ms)"
+        )
+
+    return checks
+
+
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3283,6 +3338,13 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 pair_path,
                 add_error,
                 add_warning,
+            )
+        elif client_type == "KcpClient":
+            checks = _check_kcp_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
             )
         elif client_type == "QuicClient":
             checks = _check_quic_pair(
