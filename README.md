@@ -25,6 +25,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
 - [Generic pair config compiler](docs/PAIR-CONFIG-COMPILER.md)
 - [Development roadmap](docs/ROADMAP.md)
+- [Agent protocol v1 (schema only; no Agent transport yet)](docs/AGENT-PROTOCOL.md)
 
 ## Repository layout
 
