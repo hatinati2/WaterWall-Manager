@@ -149,6 +149,7 @@ def test_password_byte_limit_is_not_applied_when_kdf_iterations_is_one() -> None
 
     assert result["built"] is True
 
+
 @pytest.mark.parametrize(
     ("section", "field", "address"),
     [
@@ -179,8 +180,14 @@ def test_blueprint_accepts_wildcard_addresses_for_tcp_listeners() -> None:
     result = build_topology(request)
 
     assert result["built"] is True
-    assert result["artifacts"]["client"]["config"]["nodes"][0]["settings"]["address"] == "0.0.0.0"
-    assert result["artifacts"]["server"]["config"]["nodes"][0]["settings"]["address"] == "::"
+    assert (
+        result["artifacts"]["client"]["config"]["nodes"][0]["settings"]["address"]
+        == "0.0.0.0"
+    )
+    assert (
+        result["artifacts"]["server"]["config"]["nodes"][0]["settings"]["address"]
+        == "::"
+    )
 
 
 def test_blueprint_rejects_client_remote_port_not_matching_server_listener() -> None:
