@@ -445,7 +445,7 @@ def provision_manager_server_identity(
                 state_path,
                 now_epoch=now_value,
             )
-        except ManagerCAStoreError:
+        except (ManagerCAStoreError, OSError):
             raise ManagerServerIdentityError("Manager CA storage is unavailable or invalid") from None
 
         identity_directory = state_path / _IDENTITY_DIRECTORY_NAME
