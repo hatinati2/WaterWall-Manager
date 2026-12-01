@@ -2,7 +2,7 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, approved-certificate identity binding and durable request replay checks as library primitives. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. No host is enrolled or connected by merging this code.
+The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, short-lived CA-signed Agent client-certificate issuance for approved registry identities, strict certificate URI/EKU binding and durable request replay checks as library primitives. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. No host is enrolled or connected by merging this code.
 
 ## Manager identity and storage
 
@@ -36,7 +36,7 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 ## Not yet implemented
 
 - A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
-- Provisioning, CA signing, trust distribution and rotation for Manager/Agent TLS certificates.
+- Secure creation, private storage, backup and rotation of the Manager CA; Manager server-certificate provisioning; and CA trust distribution to Agents. The Agent client-certificate signing primitive is present, but its CA material is supplied by the caller.
 - Wiring the TLS contexts into a dedicated listener and outbound Agent connector, with connection limits, rate limits and operational shutdown handling.
 - Agent daemon packaging, restricted systemd unit and local capability sandbox.
 - Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
