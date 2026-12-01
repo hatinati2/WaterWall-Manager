@@ -23,6 +23,7 @@ CLIENT_SERVER_PAIRS = {
     "HeaderClient": "HeaderServer",
     "TlsClient": "TlsServer",
     "RealityClient": "RealityServer",
+    "QuicClient": "QuicServer",
     "HttpClient": "HttpServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
@@ -2019,6 +2020,33 @@ def _check_reality_pair(
     return checks
 
 
+
+def _check_quic_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+) -> list[str]:
+    """Compare the one exact shared QUIC setting: the ALPN protocol identifier."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        return ["QUIC node-type pairing only"]
+
+    client_protocol = client_settings.get("protocol", "h3")
+    server_protocol = server_settings.get("protocol", "h3")
+    if isinstance(client_protocol, str) and isinstance(server_protocol, str):
+        if client_protocol != server_protocol:
+            add_error(
+                f"{path}.protocol",
+                "QuicClient and QuicServer must use the exact same ALPN protocol identifier.",
+            )
+            return []
+        return [f"shared QUIC ALPN protocol matches ({client_protocol})"]
+    return []
+
+
+
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3255,6 +3283,13 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 pair_path,
                 add_error,
                 add_warning,
+            )
+        elif client_type == "QuicClient":
+            checks = _check_quic_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
             )
         elif client_type == "RealityClient":
             checks = _check_reality_pair(
