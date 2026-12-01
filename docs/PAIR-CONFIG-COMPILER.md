@@ -175,8 +175,13 @@ Trojan pair validation compares SHA224 digests derived from raw local passwords
 with the client's raw or precomputed digest, checks server command flags, and
 validates the \`AuthenticationClient\` reference in database mode. Database
 password membership is not visible in the config documents and remains a
-warning. TLS, HTTP and SOCKS5 currently have explicit node-type pairing checks,
-but not every protocol-specific cross-side setting is compared yet.
+warning. HTTP pair validation checks protocol-version overlap, HTTP/1.1 upgrade
+tokens, Host/path/method expectations, WebSocket handshake settings, and
+HTTP/1.1 split-mode upload/download paths and pairing metadata. The
+\`scheme=https\` setting is recognized as metadata only and missing/asymmetric
+TLS nodes generate a warning. TLS Client/Server certificates, trust and ALPN
+still require their own dedicated pair checks. SOCKS5 and HTTP now have
+protocol-specific checks; TLS remains type-pairing-only in this version.
 
 ## Security and deployment boundary
 
