@@ -202,7 +202,7 @@ def _database_file(path_value: str | os.PathLike[str]) -> tuple[Path, int]:
         if path.resolve(strict=False) != path:
             raise AgentRegistryError("Registry database path must not traverse symlinks")
         parent_info = path.parent.stat()
-    except OSError:
+    except (OSError, RuntimeError):
         raise AgentRegistryError("Registry database directory is unavailable") from None
     if (
         not stat.S_ISDIR(parent_info.st_mode)
@@ -234,6 +234,7 @@ def _database_file(path_value: str | os.PathLike[str]) -> tuple[Path, int]:
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != os.geteuid()
             or info.st_mode & 0o077
+            or info.st_nlink != 1
             or not info.st_mode & stat.S_IWUSR
         ):
             raise AgentRegistryError("Registry database file must be owner-only and owned by this service")
@@ -326,6 +327,10 @@ def issue_pairing_invitation(
     expires_at = now + ttl_seconds
     with _connection(database_path) as connection, _transaction(connection):
         manager_id = _manager_id(connection)
+        connection.execute(
+            "DELETE FROM pairing_tokens WHERE expires_at <= ? OR consumed_at IS NOT NULL",
+            (now,),
+        )
         connection.execute(
             """
             INSERT INTO pairing_tokens(token_hash, manager_id, created_at, expires_at)
@@ -441,7 +446,7 @@ def list_agents(
     status: Literal["pending_approval", "approved", "revoked"] | None = None,
 ) -> tuple[AgentPeer, ...]:
     """List safe metadata for peers belonging to this Manager only."""
-    with _connection(database_path) as connection:
+    with _connection(database_path) as connection, _transaction(connection):
         manager_id = _manager_id(connection)
         if status is not None and status not in PEER_STATUSES:
             raise AgentRegistryError("Invalid Agent status filter")
@@ -451,8 +456,7 @@ def list_agents(
                 SELECT * FROM agent_peers
                 WHERE manager_id = ?
                 ORDER BY created_at, agent_id
-                """
-                ,
+                """,
                 (manager_id,),
             ).fetchall()
         else:
