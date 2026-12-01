@@ -30,6 +30,8 @@ SCHEMA_NODE_TYPES = {
     "Socks5Server",
     "VlessClient",
     "VlessServer",
+    "VmessClient",
+    "VmessServer",
     "TrojanClient",
     "TrojanServer",
     "HttpClient",
@@ -50,9 +52,9 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
         assert schema["x-waterwall"]["runtime_support"] == "must-probe-installed-build"
 
 
-def test_schema_catalog_lists_twenty_reference_extractions() -> None:
+def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 20
+    assert result["schema_count"] == 22
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
