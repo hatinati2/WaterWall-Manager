@@ -973,7 +973,7 @@ def test_quic_protocol_requires_printable_ascii_alpn_identifier() -> None:
     }
     control_char = {
         **base,
-        "settings": {**base["settings"], "protocol": "h3\\t"},
+        "settings": {**base["settings"], "protocol": "h3\t"},
     }
     non_ascii = {
         **base,
