@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import socket
 import ssl
 import stat
 from dataclasses import dataclass
