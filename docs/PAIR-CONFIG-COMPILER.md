@@ -165,8 +165,16 @@ A differing explicit `max-frame-size` remains unchanged on each side and is
 reported as a warning; the compiler does not silently overwrite an operator's
 choice. Packet mode omits the stream-only frame-size default.
 
-Mux performance settings are not forced to be identical. Header wire-format
-compatibility is checked where the validator has documented rules. VLESS pair
+Mux pair validation checks Client Ping and Server Pong keepalive behavior,
+compares the per-parent child cap and enforces that the Server's
+`max-children` does not exceed non-zero `max-live-children`. It validates
+the Server's explicit memory fallback child ceiling and reports profile-derived
+defaults as a warning when a non-zero aggregate cap is configured. A lower
+Server per-parent cap or aggregate `max-live-children` are also reported as
+warnings. Client parent-rotation mode and buffer budgets are local controls,
+not peer-equality fields. The complete parent path must still be a reliable
+ordered byte stream and needs runtime confirmation.
+Header wire-format compatibility is checked where the validator has documented rules. VLESS pair
 validation checks local UUID membership (normalizing dashed/compact forms) and
 ensures the client's TCP/UDP command is enabled by the server. With
 \`AuthenticationClient\` database mode, it checks the local node reference but

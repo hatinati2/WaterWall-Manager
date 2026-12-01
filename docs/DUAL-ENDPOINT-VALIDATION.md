@@ -87,7 +87,7 @@ The following client/server node pairs are recognized:
 | Client-side node | Server-side node | Pair checks |
 |---|---|---|
 | `EncryptionClient` | `EncryptionServer` | Shared password, salt, KDF iterations, packet mode and effective algorithm |
-| `MuxClient` | `MuxServer` | Explicit node-type pairing; does not force Mux tuning values to be identical |
+| `MuxClient` | `MuxServer` | Keepalive/Pong behavior; per-parent `max-children`; warning for Server aggregate child cap; reliable-stream requirement; client-only rotation settings are not compared |
 | `HeaderClient` | `HeaderServer` | WaterWall port-header and PROXY protocol mode compatibility |
 | `TlsClient` | `TlsServer` | SNI filter match; client/server ALPN behavior; server TLS min/max range; certificate-verification and file-inspection limitations are explicit warnings |
 | `HttpClient` | `HttpServer` | HTTP versions, Host/path/method, WebSocket, HTTP/1.1 split, upgrade token and TLS-node presence semantics |
@@ -179,6 +179,30 @@ validator checks for a \`TlsClient\` immediately after \`HttpClient\` and a
 \`TlsServer\` in the upstream path to \`HttpServer\`; missing or asymmetric TLS
 nodes produce a warning. HTTP node validation does not replace checking the
 separate \`TlsClient/TlsServer\` pair, TLS trust, or ALPN compatibility.
+
+For the WaterWall `MuxClient/MuxServer` pair, the validator checks the
+client's Ping setting against the server's Pong responder setting. If the Client
+sends keepalive probes while Server replies are disabled, it warns that
+keepalive timeouts and health-based parent replacement are not enforced. It also
+compares the per-parent live-child cap: a larger Client cap than Server cap can
+lead the Server to reject additional `Open` frames when saturated. The
+Server's own `max-children` must not exceed a non-zero
+`max-live-children`. The optional Server `max-live-children` is an aggregate
+admission ceiling across parents and workers and is reported as a warning
+because the Client has no matching global setting. An explicitly configured
+`memory-fallback-max-live-children` must be positive and, when the aggregate
+cap is non-zero, no greater than it. When omitted, the fallback default comes
+from the WaterWall RAM profile; this config-only validator warns rather than
+assuming the effective profile default.
+
+The MUX `mode`, connection rotation thresholds, and buffering/retention budgets
+are not required to match: these settings control local behavior in different
+directions. The MUX nodes use a fixed framed stream protocol; the validator
+cannot inspect the exact installed WaterWall binaries or prove that the entire
+parent path is an ordered reliable byte stream, so the transport requirement
+remains a runtime check. QUIC is supported when its WaterWall pair provides the
+reliable stream. UDP application traffic should use the documented
+`UdpOverTcpClient/UdpOverTcpServer` framing around the MUX byte-stream portion.
 
 For the WaterWall tunnel `TlsClient/TlsServer` pair, the validator compares
 Client SNI with the Server's optional SNI filter (case-insensitive). If the
