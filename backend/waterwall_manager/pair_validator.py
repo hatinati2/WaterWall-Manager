@@ -600,6 +600,8 @@ def _normalize_vmess_id(value: Any) -> str | None:
 def _check_vmess_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
+    client_nodes: dict[str, dict[str, Any]],
+    client_name: str,
     server_nodes: dict[str, dict[str, Any]],
     path: str,
     add_error: Any,
@@ -790,12 +792,48 @@ def _check_vmess_pair(
         else:
             protocol = value.casefold()
 
+    client_input_commands, client_input_known = _known_input_commands(
+        client_name,
+        client_nodes,
+    )
     if protocol in {"tcp", "connect"}:
         required_commands = ("connect",)
+        if client_input_known and "connect" not in client_input_commands:
+            add_error(
+                f"{path}.client.protocol",
+                "VmessClient TCP mode requires an upstream TCP-capable source such as TcpListener or TcpUdpListener.",
+            )
+        elif not client_input_known:
+            add_warning(
+                f"{path}.client.protocol",
+                "The VmessClient upstream source type is not recognized; verify that it supplies TCP stream lines.",
+            )
     elif protocol in {"udp", "udp-associate"}:
         required_commands = ("udp",)
+        if client_input_known and "udp" not in client_input_commands:
+            add_error(
+                f"{path}.client.protocol",
+                "VmessClient UDP mode requires an upstream UDP-capable source such as UdpListener or TcpUdpListener.",
+            )
+        elif not client_input_known:
+            add_warning(
+                f"{path}.client.protocol",
+                "The VmessClient upstream source type is not recognized; verify that it supplies UDP datagram lines.",
+            )
     elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
-        required_commands = ("connect", "udp")
+        if client_input_known:
+            required_commands = tuple(sorted(client_input_commands))
+            if not required_commands:
+                add_error(
+                    f"{path}.client.protocol",
+                    "The known VmessClient upstream source does not offer a supported TCP or UDP line type.",
+                )
+        else:
+            required_commands = ("connect", "udp")
+            add_warning(
+                f"{path}.client.protocol",
+                "The upstream source type is not recognized; dynamic VMess protocol selection requires both server commands conservatively.",
+            )
     elif protocol is not None:
         add_error(
             f"{path}.client.protocol",
@@ -828,6 +866,33 @@ def _check_vmess_pair(
             )
     if required_commands:
         checks.append("VmessClient TCP/UDP command selection versus VmessServer connect/udp flags")
+
+    # VmessClient always sends the VMess wire over a layer-4 stream;
+    # reject an immediate UDP-only connector. Other transforms are left to
+    # WaterWall's graph/runtime checks unless their complete path is known.
+    client_next_name = client_node.get("next")
+    client_next_node = (
+        client_nodes.get(client_next_name)
+        if isinstance(client_next_name, str)
+        else None
+    )
+    client_next_type = (
+        client_next_node.get("type")
+        if isinstance(client_next_node, dict)
+        else None
+    )
+    if client_next_type == "UdpConnector":
+        add_error(
+            f"{path}.client.next",
+            "VmessClient carries the VMess protocol over a byte stream; a direct UdpConnector cannot carry this stream.",
+        )
+    elif client_next_type in {"TcpConnector", "TcpUdpConnector"}:
+        checks.append("VmessClient byte-stream carrier uses a TCP-capable connector")
+    elif client_next_type is not None:
+        add_warning(
+            f"{path}.client.next",
+            "VmessClient next is not a direct TCP-capable connector; verify that the complete carrier path preserves a byte stream to the VMess server.",
+        )
 
     # VmessServer decodes transport types into its next node. Direct connector
     # compatibility is source-confirmed; non-direct graphs are left as warnings.
@@ -3043,6 +3108,8 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             checks = _check_vmess_pair(
                 client_node,
                 server_node,
+                client_nodes,
+                client_name,
                 server_nodes,
                 pair_path,
                 add_error,
