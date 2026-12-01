@@ -89,8 +89,8 @@ The following client/server node pairs are recognized:
 | `EncryptionClient` | `EncryptionServer` | Shared password, salt, KDF iterations, packet mode and effective algorithm |
 | `MuxClient` | `MuxServer` | Explicit node-type pairing; does not force Mux tuning values to be identical |
 | `HeaderClient` | `HeaderServer` | WaterWall port-header and PROXY protocol mode compatibility |
-| `TlsClient` | `TlsServer` | Node-type pairing only |
-| `HttpClient` | `HttpServer` | Node-type pairing only |
+| `TlsClient` | `TlsServer` | SNI filter match; client/server ALPN behavior; server TLS min/max range; certificate-verification and file-inspection limitations are explicit warnings |
+| `HttpClient` | `HttpServer` | HTTP versions, Host/path/method, WebSocket, HTTP/1.1 split, upgrade token and TLS-node presence semantics |
 | `Socks5Client` | `Socks5Server` | Client username/password shape and authenticated-mode requirements; `AuthenticationClient` reference or explicit `no-auth`; TCP/UDP command flags; UDP listener/provider and carrier requirements |
 | `VlessClient` | `VlessServer` | Local UUID membership; client TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
 | `TrojanClient` | `TrojanServer` | SHA224 password membership against local server credentials; TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
@@ -179,6 +179,38 @@ validator checks for a \`TlsClient\` immediately after \`HttpClient\` and a
 \`TlsServer\` in the upstream path to \`HttpServer\`; missing or asymmetric TLS
 nodes produce a warning. HTTP node validation does not replace checking the
 separate \`TlsClient/TlsServer\` pair, TLS trust, or ALPN compatibility.
+
+For the WaterWall tunnel `TlsClient/TlsServer` pair, the validator compares
+Client SNI with the Server's optional SNI filter (case-insensitive). If the
+Server has no SNI filter, it accepts any Client SNI. A mismatch routes to the
+Server's configured fallback or rejects the handshake; it does not reach the
+mapped Server node as intended.
+
+The Client ALPN list defaults to `h2` and `http/1.1`; the Server selection
+list defaults to `http/1.1`. The validator recognizes the deprecated Server
+`alpns` string/object form and rejects two simultaneously non-empty Server
+ALPN fields. When there is no ALPN overlap, it emits a warning rather than a
+TLS error: WaterWall documents that the Server can continue the TLS handshake
+without selecting ALPN. ALPN is matched as an exact protocol identifier.
+
+The validator checks that the Server's `min-version` does not exceed
+`max-version`, including the documented aliases. `TlsClient` does not expose
+min/max TLS settings, so common version support still depends on the exact
+installed WaterWall/BoringSSL build.
+
+With `verify: true` (the Client default), WaterWall verifies the Server
+certificate using the CA bundle embedded in that WaterWall build. The config
+validator cannot inspect the remote certificate chain, SAN, validity, or trust
+against that embedded bundle. With `verify: false`, the handshake remains TLS
+encrypted but certificate authentication is skipped, so a warning is emitted.
+Likewise, `cert-file` and `key-file` are only checked as non-empty configured
+paths; the files, permissions, key match, certificate validity and SAN are not
+read from either host.
+
+TLS fragment and TLS 1.3 record-shaping settings are not forced to be identical:
+they are directional/local behavior, not a shared peer-identity setting. This
+pair check is separate from Manager-Agent control-channel TLS and does not
+change any Manager-Agent certificate or listener configuration.
 
 ## Result and safety boundary
 
