@@ -287,6 +287,23 @@ CA bundle and actual certificate files, which the config compiler cannot read.
 SOCKS5, HTTP and TLS now have protocol-specific checks; Manager-Agent mTLS
 remains separate.
 
+Reality pair validation follows the two node references and checks only settings
+that WaterWall requires both peers to share. `password` must match exactly;
+`algorithm` (or `method` when `algorithm` is absent) is compared
+after normalizing the aliases and case accepted by WaterWall; omitted
+`salt` defaults to `waterwall-reality` on both peers; omitted
+`kdf-iterations` defaults to `12000`. A mismatch is an error, and
+diagnostics never echo password or salt values. The validator also checks that
+`RealityServer.destination` names an existing node in the server config.
+
+Settings such as `RealityClient.sni`, `verify`,
+`RealityServer.sniffing-attempts` and
+`tls12-gcm-server-nonce-policy` remain local to their documented roles;
+they are not incorrectly compared across peers. This check does not attempt to
+re-implement Reality, TLS, or cryptography. Each schema is
+`reference-extracted`; compatibility with the actual installed WaterWall
+build still requires its own runtime validation.
+
 ## Security and deployment boundary
 
 The returned config artifacts contain the full config documents, including
