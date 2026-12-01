@@ -2166,7 +2166,7 @@ def test_encryption_packet_mode_accepts_long_password_with_xchacha() -> None:
     result = validate_config_pair(request)
 
     assert result["valid"] is True
-    assert any("complete IPv4 TCP/UDP packet profile" in check for check in result["pair_checks"][0]["checks"])
+    assert any("packet-mode AEAD settings validated" in check for check in result["pair_checks"][0]["checks"])
     assert long_password not in str(result)
 
 
