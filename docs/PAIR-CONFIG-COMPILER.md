@@ -243,8 +243,19 @@ Server `udp=true` and `packetaddr=true`. Dynamic
 packetaddr keeps ordinary destination encoding on TCP offers and uses packetaddr
 on UDP offers. These checks do not compare Client `address` /
 `port` with the Server listener: they describe the final proxied
-destination. TLS and WebSocket are separate WaterWall transport nodes; VMess
-body security is not a replacement for, or a peer-match for, `TlsClient/TlsServer`.
+destination. The Client input side is also checked against its known ancestor:
+fixed TCP needs a TCP-capable source, fixed UDP needs a UDP-capable source, and
+dynamic protocol uses the actual known source transport set (or conservatively
+requires both when the source is unknown). The Client's VMess carrier is a byte
+stream; a direct UDP-only connector is rejected. On the Server side, direct
+outbound connector checks follow the enabled commands: TCP-only uses
+`TcpConnector` or `TcpUdpConnector`, UDP-only uses `UdpConnector` or
+`TcpUdpConnector`, and dual TCP/UDP requires `TcpUdpConnector`. Non-direct
+Server paths are warnings because their end-to-end capabilities cannot be
+proven from the immediate next-node type alone.
+
+TLS and WebSocket are separate WaterWall transport nodes; VMess body security
+is not a replacement for, or a peer-match for, `TlsClient/TlsServer`.
 
 The two VMess node schemas remain catalogued as `pending-extraction`;
 this pair check does not claim full per-node schema validation or installed-binary
