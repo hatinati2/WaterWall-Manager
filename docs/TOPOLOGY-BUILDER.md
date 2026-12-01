@@ -47,6 +47,22 @@ The `client.remote_address` is the address the client endpoint uses to reach
 the other endpoint. The `server.listen_address` is the local bind address
 on that server; they are intentionally separate fields.
 
+The TCP port fields must also line up: `client.remote_port` is the port the
+client-side `TcpConnector` dials, so it must equal `server.listen_port`, the
+port opened by the server-side `TcpListener`. The builder rejects a mismatch.
+
+Address roles are validated separately:
+
+- `client.listen_address` and `server.listen_address` are local
+  `TcpListener` bind addresses. Wildcards such as `0.0.0.0` (all local IPv4
+  interfaces) and `::` (IPv6 wildcard) are valid here.
+- `client.remote_address` and `server.destination_address` are outbound
+  `TcpConnector` destinations. They must identify a concrete reachable host;
+  `0.0.0.0` and `::` are rejected here because they are bind addresses, not
+  remote destinations. Use the remote WaterWall host's reachable IP or
+  hostname, and use `127.0.0.1` or the service's actual local address when the
+  final service runs on the same server.
+
 ## Output and safety boundaries
 
 The response contains the two compiled JSON artifacts, SHA-256 digests, the node
