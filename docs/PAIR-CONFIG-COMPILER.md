@@ -161,6 +161,15 @@ algorithm name. The legacy `method` alias is emitted as `algorithm`. Numeric
 algorithm enum values are preserved as supplied and still require validation
 against each installed binary.
 
+The pair validator also applies mode-specific WaterWall Encryption limits:
+salt is limited to 32 UTF-8 bytes; KDF iterations must be 1–1,000,000; normal-line
+passwords using more than one KDF iteration are limited to 32 UTF-8 bytes; and
+normal-line `max-frame-size` is limited to 1–16,356 bytes. Packet mode permits
+longer passwords, requires XChaCha20-Poly1305, and rejects `max-frame-size`.
+When numeric algorithm enums are supplied, their meaning remains build-specific
+and is reported as a warning. Different normal-line frame limits are warned
+about because a receiver rejects records larger than its configured maximum.
+
 A differing explicit `max-frame-size` remains unchanged on each side and is
 reported as a warning; the compiler does not silently overwrite an operator's
 choice. Packet mode omits the stream-only frame-size default.
