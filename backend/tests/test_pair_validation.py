@@ -1036,6 +1036,733 @@ def test_socks5_static_udp_rejects_tcp_only_client_input() -> None:
     assert result["valid"] is False
     assert any("upstream UDP-capable source" in item["message"] for item in result["errors"])
 
+
+def http_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {
+            "host": "tunnel.example.net",
+            "scheme": "http",
+            "path": "/api/tunnel",
+            "method": "POST",
+        }
+    if server_settings is None:
+        server_settings = {
+            "host": "tunnel.example.net",
+            "path": "/api/tunnel",
+            "method": "POST",
+        }
+    return {
+        "client_config": {
+            "name": "http-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "http-out",
+                },
+                {
+                    "name": "http-out",
+                    "type": "HttpClient",
+                    "settings": client_settings,
+                    "next": "transport",
+                },
+                {
+                    "name": "transport",
+                    "type": "TcpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "http-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "http-in",
+                },
+                {
+                    "name": "http-in",
+                    "type": "HttpServer",
+                    "settings": server_settings,
+                    "next": "service",
+                },
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [{"client_node": "http-out", "server_node": "http-in"}],
+    }
+
+
+def test_http_pair_accepts_client_http2_and_server_both_default() -> None:
+    result = validate_config_pair(http_pair_request())
+
+    assert result["valid"] is True
+    assert any("wire-version capability" in check for check in result["pair_checks"][0]["checks"])
+    assert any("HTTP request path match" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_http_pair_rejects_expected_host_mismatch() -> None:
+    request = http_pair_request(
+        server_settings={
+            "host": "other.example.net",
+            "path": "/api/tunnel",
+            "method": "POST",
+        }
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("HttpClient host must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_accepts_unrestricted_server_host() -> None:
+    request = http_pair_request(
+        server_settings={"path": "/api/tunnel", "method": "POST"}
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert not any(item["path"].endswith(".host") for item in result["errors"])
+
+
+def test_http_pair_rejects_path_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/other",
+                "method": "POST",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("request path must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_method_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "PUT",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("request method must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_http1_client_against_http2_only_server() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": 2,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("no common HTTP wire protocol" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_both_client_against_http2_only_server() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": "both",
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": 2,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("starts with HTTP/1.1" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_accepts_both_client_against_http1_server_with_fallback_warning() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": "both",
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("will not accept" in item["message"] for item in result["warnings"])
+
+
+def test_http_pair_rejects_websocket_mode_disagreement() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/ws",
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("agree on whether WebSocket" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_accepts_websocket_handshake_expectations() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "ws.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-origin": "https://app.example.net",
+                "websocket-subprotocol": "waterwall",
+                "http-version": 2,
+            },
+            server_settings={
+                "host": "WS.EXAMPLE.NET",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-origin": "https://app.example.net",
+                "websocket-subprotocol": "waterwall",
+                "http-version": "both",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("WebSocket mode and handshake" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_http_pair_rejects_websocket_path_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "ws.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "ws.example.net",
+                "path": "/other",
+                "websocket": True,
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("request path must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_websocket_origin_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "ws.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-origin": "https://wrong.example.net",
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "ws.example.net",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-origin": "https://app.example.net",
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("WebSocket Origin must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_websocket_subprotocol_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "ws.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-subprotocol": "other",
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "ws.example.net",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-subprotocol": "waterwall",
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("WebSocket subprotocol must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_warns_for_offered_unimplemented_websocket_extensions() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "ws.example.net",
+                "scheme": "http",
+                "path": "/ws",
+                "websocket": True,
+                "websocket-extensions": "permessage-deflate",
+                "http-version": 1,
+            },
+            server_settings={
+                "host": "ws.example.net",
+                "path": "/ws",
+                "websocket": True,
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("does not implement negotiated WebSocket extensions" in item["message"] for item in result["warnings"])
+
+
+def test_http_pair_accepts_http1_split_with_matching_metadata_and_token() -> None:
+    split = {
+        "upload-method": "POST",
+        "download-method": "GET",
+        "upload-path": "/upload",
+        "download-path": "/download",
+        "id-placement": "query",
+        "id-name": "sid",
+        "direction-placement": "header",
+        "direction-name": "X-Direction",
+        "upload-value": "up",
+        "download-value": "down",
+        "token": "shared-test-token",
+        "token-placement": "header",
+        "token-name": "X-Tunnel-Token",
+    }
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": split,
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    **split,
+                    "direction-placement": "http-header",
+                    "direction-name": "x-direction",
+                    "token-name": "x-tunnel-token",
+                },
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("split request methods" in check for check in result["pair_checks"][0]["checks"])
+    assert any("split shared token" in check for check in result["pair_checks"][0]["checks"])
+
+
+
+def test_http_pair_accepts_client_nested_upload_download_form() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload": {"method": "POST", "path": "/up"},
+                    "download": {"method": "GET", "path": "/down"},
+                },
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload-method": "POST",
+                    "download-method": "GET",
+                    "upload-path": "/up",
+                    "download-path": "/down",
+                },
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_http_pair_rejects_mixed_client_direct_and_nested_split_form() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload-method": "POST",
+                    "upload": {"path": "/up"},
+                },
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload-method": "POST", "upload-path": "/up"},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("consistently" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_nested_server_split_fields() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload": {"method": "POST"}},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("HttpServer split settings use the documented direct" in item["message"] for item in result["errors"])
+
+def test_http_pair_rejects_split_pairing_id_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"id-name": "client-id"},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"id-name": "server-id"},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("split id-name values must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_split_upload_download_method_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload-method": "PUT", "download-method": "GET"},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload-method": "POST", "download-method": "GET"},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("split upload-method values must match" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_split_token_mismatch_without_echoing_tokens() -> None:
+    private_token = "do-not-echo-shared-http-token"
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"token": private_token},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"token": "different-token"},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("split tokens must match" in item["message"] for item in result["errors"])
+    assert private_token not in str(result)
+
+
+def test_http_pair_rejects_split_token_configured_on_only_one_side() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"token": "client-only-token"},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("must be configured on both" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_split_without_explicit_http1_on_both_nodes() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http1-mode": "split",
+                "split": {},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http1-mode": "split",
+                "split": {},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert sum("requires http-version=1 explicitly" in item["message"] for item in result["errors"]) == 2
+
+
+def test_http_pair_rejects_split_with_websocket() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "websocket": True,
+                "split": {},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "websocket": True,
+                "split": {},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("cannot be combined with WebSocket" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_single_split_mode_disagreement() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "single",
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("same HTTP/1.1 single/split mode" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_accepts_legacy_http1_split_alias() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-split": True,
+                "split": {},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {},
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_http_pair_rejects_conflicting_http1_split_aliases() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "single",
+                "http1-split": True,
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("conflicting modes" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_custom_upgrade_token_mismatch() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": "both",
+                "upgrade": True,
+                "upgrade-protocol": "custom-a",
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "POST",
+                "http-version": "both",
+                "upgrade": True,
+                "upgrade-protocol": "custom-b",
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("same HTTP/1.1 upgrade token" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "https",
+                "path": "/api/tunnel",
+                "method": "POST",
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "path": "/api/tunnel",
+                "method": "POST",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("scheme=https is HTTP metadata only" in item["message"] for item in result["warnings"])
+
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
 
