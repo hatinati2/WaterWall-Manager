@@ -251,6 +251,7 @@ def _check_protocol_command_pair(
     client_type: str,
     server_type: str,
     add_error: Any,
+    dynamic_commands: tuple[str, ...] = ("connect", "udp"),
 ) -> list[str]:
     """Match the client's documented TCP/UDP command selection to server flags."""
     protocol_fields = [
@@ -276,7 +277,7 @@ def _check_protocol_command_pair(
     elif protocol in {"udp", "udp-associate"}:
         required_commands = ("udp",)
     elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
-        required_commands = ("connect", "udp")
+        required_commands = dynamic_commands
     else:
         add_error(
             f"{path}.client.protocol",
@@ -300,6 +301,35 @@ def _check_protocol_command_pair(
     return [f"{client_type} command selection versus {server_type} connect/udp flags"]
 
 
+
+
+def _known_input_commands(
+    node_name: str,
+    nodes: dict[str, dict[str, Any]],
+) -> tuple[set[str], bool]:
+    """Infer TCP/UDP line types only from documented upstream source nodes."""
+    _, reverse = _config_adjacency(nodes)
+    upstream = _reachable_nodes(node_name, reverse)
+    upstream_types = {
+        nodes[name].get("type")
+        for name in upstream
+        if name in nodes
+    }
+    commands: set[str] = set()
+    if upstream_types & {"TcpListener", "TcpUdpListener"}:
+        commands.add("connect")
+    if upstream_types & {"UdpListener", "TcpUdpListener", "PacketsToConnection"}:
+        commands.add("udp")
+    known_source = bool(
+        upstream_types
+        & {
+            "TcpListener",
+            "UdpListener",
+            "TcpUdpListener",
+            "PacketsToConnection",
+        }
+    )
+    return commands, known_source
 
 def _config_adjacency(
     nodes: dict[str, dict[str, Any]],
