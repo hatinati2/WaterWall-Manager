@@ -396,6 +396,18 @@ def _check_socks5_pair(
             f"{path}.client.pass",
             "Socks5Client must use only one password alias: pass or password.",
         )
+    if (
+        len(username_fields) == 1
+        and len(password_fields) == 1
+        and (username_fields[0], password_fields[0]) not in {
+            ("user", "pass"),
+            ("username", "password"),
+        }
+    ):
+        add_error(
+            f"{path}.client.credentials",
+            "Socks5Client must use matching aliases: user/pass or username/password.",
+        )
     if bool(username_fields) != bool(password_fields):
         add_error(
             f"{path}.client.credentials",
