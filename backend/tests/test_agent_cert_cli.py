@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
-import ssl
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,8 +14,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from waterwall_manager.agent_cert_cli import main
-
-NOW = 1_800_000_000
 
 
 def _private_directory(path: Path) -> None:
@@ -83,7 +81,7 @@ def _external_ip_certificate():
             critical=False,
         )
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(__import__("ipaddress").ip_address("192.0.2.40"))]),
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("192.0.2.40"))]),
             critical=False,
         )
         .sign(root_key, hashes.SHA256())
@@ -196,7 +194,7 @@ def test_public_certificate_cli_accepts_an_ip_san_and_stores_only_metadata(
     assert manifest["certificate_mode"] == "domain"
     assert manifest["ip_addresses"] == ["192.0.2.40"]
     assert "PRIVATE KEY" not in captured.out
-    assert stat.S_IMODE(Path(manifest and state_directory / "manager-agent-tls.json").stat().st_mode) == 0o600
+    assert stat.S_IMODE((state_directory / "manager-agent-tls.json").stat().st_mode) == 0o600
 
 
 def test_public_certificate_cli_rejects_symlinked_private_key_without_provisioning(
