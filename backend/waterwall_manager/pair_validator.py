@@ -1880,7 +1880,7 @@ def _check_mux_pair(
                 f"{path}.server.max-children",
                 "MuxServer max-children must not exceed non-zero max-live-children.",
             )
-        else:
+        elif type(server_max_children) is int and server_max_children > 0:
             checks.append(
                 "MuxServer per-parent max-children does not exceed aggregate max-live-children"
             )
