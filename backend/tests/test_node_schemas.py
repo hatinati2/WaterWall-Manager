@@ -40,6 +40,8 @@ SCHEMA_NODE_TYPES = {
     "TlsServer",
     "RealityClient",
     "RealityServer",
+    "QuicClient",
+    "QuicServer",
 }
 
 
@@ -56,7 +58,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 24
+    assert result["schema_count"] == 26
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -237,7 +239,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 24
+    assert listing.json()["schema_count"] == 26
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -920,5 +922,128 @@ def test_reality_algorithm_kdf_and_server_local_options_are_validated() -> None:
     assert "settings.kdf-iterations" in paths
     assert "settings.sniffing-attempts" in paths
     assert "settings.tls12-gcm-server-nonce-policy" in paths
+
+
+
+
+def test_quic_client_schema_accepts_official_settings() -> None:
+    config = {
+        "name": "quic-out",
+        "type": "QuicClient",
+        "settings": {
+            "sni": "quic.example.net",
+            "verify": True,
+            "ca-file": "/etc/waterwall/roots.pem",
+            "protocol": "h3",
+        },
+        "next": "udp-carrier",
+    }
+
+    result = validate_node_config("QuicClient", config)
+
+    assert result["valid"] is True
+    assert result["schema_status"] == "reference-extracted"
+    assert result["runtime_validation_required"] is True
+
+
+def test_quic_server_schema_accepts_official_settings() -> None:
+    config = {
+        "name": "quic-in",
+        "type": "QuicServer",
+        "settings": {
+            "cert-file": "/etc/waterwall/certs/fullchain.pem",
+            "key-file": "/etc/waterwall/private/server.key",
+            "protocol": "h3",
+        },
+        "next": "application",
+    }
+
+    result = validate_node_config("QuicServer", config)
+
+    assert result["valid"] is True
+    assert result["schema_status"] == "reference-extracted"
+
+
+def test_quic_protocol_requires_printable_ascii_alpn_identifier() -> None:
+    base = {
+        "name": "quic-out",
+        "type": "QuicClient",
+        "settings": {"sni": "quic.example.net"},
+        "next": "carrier",
+    }
+    control_char = {
+        **base,
+        "settings": {**base["settings"], "protocol": "h3\t"},
+    }
+    non_ascii = {
+        **base,
+        "settings": {**base["settings"], "protocol": "h3é"},
+    }
+
+    control_result = validate_node_config("QuicClient", control_char)
+    non_ascii_result = validate_node_config("QuicClient", non_ascii)
+
+    assert control_result["valid"] is False
+    assert non_ascii_result["valid"] is False
+    assert any("printable ASCII ALPN" in item["message"] for item in control_result["errors"])
+    assert any("printable ASCII ALPN" in item["message"] for item in non_ascii_result["errors"])
+
+
+def test_quic_client_sni_requires_valid_ascii_dns_labels() -> None:
+    def client(sni: str) -> dict:
+        return {
+            "name": "quic-out",
+            "type": "QuicClient",
+            "settings": {"sni": sni},
+            "next": "carrier",
+        }
+
+    invalid_empty_label = validate_node_config("QuicClient", client("quic..example.net"))
+    invalid_hyphen = validate_node_config("QuicClient", client("-quic.example.net"))
+    invalid_unicode = validate_node_config("QuicClient", client("quïc.example.net"))
+
+    assert invalid_empty_label["valid"] is False
+    assert invalid_hyphen["valid"] is False
+    assert invalid_unicode["valid"] is False
+
+
+def test_quic_common_buffer_geometry_and_removed_carrier_mode_are_checked() -> None:
+    base = {
+        "name": "quic-out",
+        "type": "QuicClient",
+        "settings": {"sni": "quic.example.net"},
+        "next": "carrier",
+    }
+    invalid_buffers = {
+        **base,
+        "settings": {
+            **base["settings"],
+            "max-buffered-bytes": 65536,
+            "max-buffered-buffers": 65536,
+        },
+    }
+    invalid_window = {
+        **base,
+        "settings": {
+            **base["settings"],
+            "max-buffered-bytes": 65536,
+            "receive-window-bytes": 131072,
+        },
+    }
+    removed_carrier = {
+        **base,
+        "settings": {**base["settings"], "carrier-mode": "tcp"},
+    }
+
+    buffers_result = validate_node_config("QuicClient", invalid_buffers)
+    window_result = validate_node_config("QuicClient", invalid_window)
+    carrier_result = validate_node_config("QuicClient", removed_carrier)
+
+    assert buffers_result["valid"] is False
+    assert any("descriptor storage" in item["message"] for item in buffers_result["errors"])
+    assert window_result["valid"] is False
+    assert any("must not exceed max-buffered-bytes" in item["message"] for item in window_result["errors"])
+    assert carrier_result["valid"] is False
+    assert any("carrier-mode was removed" in item["message"] for item in carrier_result["errors"])
 
 
