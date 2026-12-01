@@ -315,6 +315,7 @@ def vmess_pair_request(
     client_settings: dict | None = None,
     protocol: str | None = None,
     auth_chain: bool = False,
+    client_source_type: str | None = None,
 ) -> dict:
     if client_settings is None:
         client_settings = {
@@ -372,13 +373,29 @@ def vmess_pair_request(
                 },
             ]
         )
+    selected_protocol = (
+        protocol
+        if protocol is not None
+        else client_settings.get("protocol", client_settings.get("proto", "tcp"))
+    )
+    if not isinstance(selected_protocol, str):
+        selected_protocol = "tcp"
+    normalized_protocol = selected_protocol.casefold()
+    inferred_source_type = (
+        "TcpUdpListener"
+        if normalized_protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}
+        else "UdpListener"
+        if normalized_protocol in {"udp", "udp-associate"}
+        else "TcpListener"
+    )
+    source_type = client_source_type or inferred_source_type
     return {
         "client_config": {
             "name": "vmess-client-config",
             "nodes": [
                 {
                     "name": "entry",
-                    "type": "TcpListener",
+                    "type": source_type,
                     "settings": {"address": "127.0.0.1", "port": 1080},
                     "next": "vmess-out",
                 },
