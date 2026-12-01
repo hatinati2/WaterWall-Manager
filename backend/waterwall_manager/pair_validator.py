@@ -1885,7 +1885,7 @@ def _check_mux_pair(
 
     add_warning(
         path,
-        "MuxClient and MuxServer buffer limits and mode-specific rotation settings are directional/local controls, not values that must be identical. Confirm that the complete parent transport path is an ordered reliable byte stream; QUIC is supported when the WaterWall QUIC pair provides its reliable stream.",
+        "Mux settings are not required to be identical: MuxClient buffer limits and mode-specific rotation settings are directional/local controls. Confirm that the complete parent transport path is an ordered reliable byte stream; QUIC is supported when the WaterWall QUIC pair provides its reliable stream.",
     )
     return checks
 
