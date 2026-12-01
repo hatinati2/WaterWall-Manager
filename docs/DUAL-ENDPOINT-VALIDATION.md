@@ -167,9 +167,12 @@ expected Host, request path and method, WebSocket mode/path/origin/subprotocol,
 and custom HTTP/1.1 upgrade tokens. Split mode must be selected on both nodes,
 uses HTTP/1.1 only, cannot be combined with WebSocket, and compares upload and
 download methods/paths, ID and direction metadata, and the optional shared
-token without echoing token values. Header-name matching is case-insensitive
-when the corresponding placement is an HTTP header. Unsupported negotiated
-WebSocket extensions are reported as a warning.
+token without echoing token values. The Client accepts its documented
+direct split fields or nested `upload`/`download` objects; the Server uses
+its documented direct split fields. Mixing both Client forms or using nested
+Client-style objects on the Server is rejected. Header-name matching is
+case-insensitive when the corresponding placement is an HTTP header.
+Unsupported negotiated WebSocket extensions are reported as a warning.
 
 The HTTP \`scheme\` setting is metadata only. For \`scheme: "https"\`, the
 validator checks for a \`TlsClient\` immediately after \`HttpClient\` and a
