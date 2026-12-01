@@ -1,4 +1,5 @@
 from copy import deepcopy
+import hashlib
 
 from fastapi.testclient import TestClient
 
@@ -300,6 +301,203 @@ def test_vless_pair_rejects_malformed_client_uuid() -> None:
 
     assert result["valid"] is False
     assert any("32-character hexadecimal" in item["message"] for item in result["errors"])
+
+
+TROJAN_TEST_PASSWORD = "waterwall-trojan-test-password"
+
+
+def trojan_pair_request(
+    *,
+    client_password: str = TROJAN_TEST_PASSWORD,
+    server_settings: dict | None = None,
+    protocol: str = "tcp",
+    client_password_field: str = "password",
+) -> dict:
+    client_settings = {
+        client_password_field: client_password,
+        "address": "trojan.example.net",
+        "port": 443,
+        "protocol": protocol,
+    }
+    if server_settings is None:
+        server_settings = {"password": TROJAN_TEST_PASSWORD}
+    return {
+        "client_config": {
+            "name": "trojan-client-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "trojan-out",
+                },
+                {
+                    "name": "trojan-out",
+                    "type": "TrojanClient",
+                    "settings": client_settings,
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "trojan.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "trojan-server-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "trojan-in",
+                },
+                {
+                    "name": "trojan-in",
+                    "type": "TrojanServer",
+                    "settings": server_settings,
+                    "next": "service",
+                },
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [{"client_node": "trojan-out", "server_node": "trojan-in"}],
+    }
+
+
+def test_trojan_pair_accepts_matching_raw_passwords() -> None:
+    result = validate_config_pair(trojan_pair_request())
+
+    assert result["valid"] is True
+    assert any("SHA224 password membership" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_trojan_pair_accepts_precomputed_client_sha224_digest() -> None:
+    digest = hashlib.sha224(TROJAN_TEST_PASSWORD.encode("utf-8")).hexdigest()
+    result = validate_config_pair(
+        trojan_pair_request(
+            client_password=digest.upper(),
+            client_password_field="sha224",
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_trojan_pair_rejects_password_mismatch_without_echoing_password() -> None:
+    private_password = "private-trojan-password-not-for-output"
+    result = validate_config_pair(
+        trojan_pair_request(
+            client_password=private_password,
+            server_settings={"passwords": ["a-different-password"]},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("does not match" in item["message"] for item in result["errors"])
+    assert private_password not in str(result)
+
+
+def test_trojan_pair_accepts_server_user_object_password_alias() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            server_settings={"users": [{"pass": TROJAN_TEST_PASSWORD, "username": "demo"}]}
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_trojan_pair_rejects_duplicate_server_passwords() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            server_settings={"passwords": [TROJAN_TEST_PASSWORD, TROJAN_TEST_PASSWORD]}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("duplicate passwords" in item["message"] for item in result["errors"])
+
+
+def test_trojan_pair_checks_udp_command_selection() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            protocol="udp",
+            server_settings={"password": TROJAN_TEST_PASSWORD, "connect": True, "udp": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("TrojanServer udp=true" in item["message"] for item in result["errors"])
+
+
+def test_trojan_dynamic_protocol_requires_both_server_commands() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            protocol="dest_context->protocol",
+            server_settings={"password": TROJAN_TEST_PASSWORD, "connect": False, "udp": True},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("TrojanServer connect=true" in item["message"] for item in result["errors"])
+
+
+def test_trojan_database_auth_requires_existing_authentication_client_and_warns() -> None:
+    request = trojan_pair_request(
+        server_settings={"auth-client-node-name": "auth-db"}
+    )
+    request["server_config"]["nodes"].extend(
+        [
+            {
+                "name": "auth-db",
+                "type": "AuthenticationClient",
+                "settings": {},
+                "next": "auth-relay",
+            },
+            {
+                "name": "auth-relay",
+                "type": "TcpConnector",
+                "settings": {"address": "127.0.0.1", "port": 9876},
+            },
+        ]
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("cannot be verified" in item["message"] for item in result["warnings"])
+
+
+def test_trojan_database_auth_rejects_missing_authentication_client_reference() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            server_settings={"auth-client-node-name": "missing-auth-db"}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("existing AuthenticationClient" in item["message"] for item in result["errors"])
+
+
+def test_trojan_pair_rejects_malformed_precomputed_digest() -> None:
+    result = validate_config_pair(
+        trojan_pair_request(
+            client_password="not-a-sha224-digest",
+            client_password_field="sha224",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("56 hexadecimal characters" in item["message"] for item in result["errors"])
 
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
