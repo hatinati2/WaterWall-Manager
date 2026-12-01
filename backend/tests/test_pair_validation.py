@@ -108,6 +108,189 @@ def pair_request() -> dict:
     }
 
 
+
+VLESS_TEST_UUID = "5783a3e7-e373-51cd-8642-c83782b807c5"
+
+
+def vless_pair_request(
+    *,
+    client_uuid: str = VLESS_TEST_UUID,
+    server_settings: dict | None = None,
+    protocol: str = "tcp",
+) -> dict:
+    client_vless_settings = {
+        "uuid": client_uuid,
+        "address": "example.net",
+        "port": 443,
+        "protocol": protocol,
+    }
+    if server_settings is None:
+        server_settings = {"uuid": VLESS_TEST_UUID}
+    return {
+        "client_config": {
+            "name": "vless-client-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "vless-out",
+                },
+                {
+                    "name": "vless-out",
+                    "type": "VlessClient",
+                    "settings": client_vless_settings,
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "vless.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vless-server-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "vless-in",
+                },
+                {
+                    "name": "vless-in",
+                    "type": "VlessServer",
+                    "settings": server_settings,
+                    "next": "service",
+                },
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [{"client_node": "vless-out", "server_node": "vless-in"}],
+    }
+
+
+def test_vless_pair_accepts_matching_dashed_client_and_compact_server_uuid() -> None:
+    result = validate_config_pair(
+        vless_pair_request(
+            server_settings={"uuid": VLESS_TEST_UUID.replace("-", "")}
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("UUID membership" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_vless_pair_rejects_uuid_mismatch_without_echoing_identity() -> None:
+    private_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vless_pair_request(
+            client_uuid=private_uuid,
+            server_settings={"uuids": [VLESS_TEST_UUID]},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)
+
+
+def test_vless_pair_accepts_user_object_identity_alias() -> None:
+    result = validate_config_pair(
+        vless_pair_request(
+            server_settings={"users": [{"user-id": VLESS_TEST_UUID, "username": "demo"}]}
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vless_pair_rejects_disabled_server_command() -> None:
+    result = validate_config_pair(
+        vless_pair_request(server_settings={"uuid": VLESS_TEST_UUID, "connect": False})
+    )
+
+    assert result["valid"] is False
+    assert any("connect=true" in item["message"] for item in result["errors"])
+
+
+def test_vless_pair_checks_udp_command_selection() -> None:
+    result = validate_config_pair(
+        vless_pair_request(
+            protocol="udp",
+            server_settings={"uuid": VLESS_TEST_UUID, "connect": True, "udp": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("udp=true" in item["message"] for item in result["errors"])
+
+
+def test_vless_dynamic_protocol_requires_both_server_commands() -> None:
+    result = validate_config_pair(
+        vless_pair_request(
+            protocol="dest_context->protocol",
+            server_settings={"uuid": VLESS_TEST_UUID, "connect": True, "udp": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("udp=true" in item["message"] for item in result["errors"])
+
+
+def test_vless_database_auth_requires_existing_authentication_client_and_warns() -> None:
+    request = vless_pair_request(
+        server_settings={"auth-client-node-name": "auth-db"}
+    )
+    request["server_config"]["nodes"].extend(
+        [
+            {
+                "name": "auth-db",
+                "type": "AuthenticationClient",
+                "settings": {},
+                "next": "auth-relay",
+            },
+            {
+                "name": "auth-relay",
+                "type": "TcpConnector",
+                "settings": {"address": "127.0.0.1", "port": 9876},
+            },
+        ]
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("cannot be verified" in item["message"] for item in result["warnings"])
+
+
+def test_vless_database_auth_rejects_missing_authentication_client_reference() -> None:
+    result = validate_config_pair(
+        vless_pair_request(
+            server_settings={"auth-client-node-name": "missing-auth-db"}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("existing AuthenticationClient" in item["message"] for item in result["errors"])
+
+
+def test_vless_pair_rejects_malformed_client_uuid() -> None:
+    result = validate_config_pair(
+        vless_pair_request(client_uuid="not-a-uuid")
+    )
+
+    assert result["valid"] is False
+    assert any("32-character hexadecimal" in item["message"] for item in result["errors"])
+
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
 
