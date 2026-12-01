@@ -326,6 +326,14 @@ def vmess_pair_request(
             client_settings["protocol"] = protocol
     if server_settings is None:
         server_settings = {"uuid": VMESS_SHORT_ID_UUID}
+    server_connect = server_settings.get("connect", True) is True
+    server_udp = server_settings.get("udp", True) is True
+    if server_connect and server_udp:
+        outbound_type = "TcpUdpConnector"
+    elif server_connect:
+        outbound_type = "TcpConnector"
+    else:
+        outbound_type = "UdpConnector"
     server_nodes = [
         {
             "name": "entry",
@@ -341,7 +349,7 @@ def vmess_pair_request(
         },
         {
             "name": "service",
-            "type": "TcpConnector",
+            "type": outbound_type,
             "settings": {
                 "address": "dest_context->address",
                 "port": "dest_context->port",
@@ -749,6 +757,111 @@ def test_vmess_packetaddr_dynamic_protocol_warns_about_tcp_and_udp_paths() -> No
 
     assert result["valid"] is True
     assert any("TCP offers retain ordinary destination encoding" in item["message"] for item in result["warnings"])
+
+
+def test_vmess_server_direct_dual_protocol_output_requires_tcp_udp_connector() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": True,
+                "udp": True,
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("TcpUdpConnector" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_server_tcp_only_rejects_direct_udp_connector() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": True,
+                "udp": False,
+            }
+        )
+    )
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": True,
+            "udp": False,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("TCP-only VmessServer cannot use" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_udp_only_rejects_direct_tcp_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("UDP-only VmessServer cannot use" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_udp_only_accepts_udp_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("direct outbound connector" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_server_tcp_only_accepts_tcp_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": True,
+            "udp": False,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+
+
+def test_vmess_server_non_direct_next_path_is_reported_as_warning() -> None:
+    request = vmess_pair_request()
+    request["server_config"]["nodes"][2]["type"] = "Router"
+    request["server_config"]["nodes"][2]["settings"] = {}
+    request["server_config"]["nodes"].append(
+        {
+            "name": "fallback-service",
+            "type": "TcpUdpConnector",
+            "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+        }
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("not a direct TCP/UDP connector" in item["message"] for item in result["warnings"])
 
 
 def test_vmess_client_target_destination_is_not_compared_with_server_listener() -> None:
