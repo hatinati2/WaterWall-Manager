@@ -1955,10 +1955,6 @@ def _check_reality_pair(
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
     if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
-        add_warning(
-            path,
-            "Reality settings are not objects; per-node schema validation is required.",
-        )
         return ["Reality node-type pairing only"]
 
     client_password = client_settings.get("password")
