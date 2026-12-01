@@ -407,24 +407,26 @@
     {
       "type": "KcpClient",
       "family": "transports",
-      "paired_node": null,
+      "paired_node": "KcpServer",
       "description": "Carries a reliable byte stream over a packet-preserving path using KCP.",
       "common_placement": "Paired with `KcpServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KcpClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/KcpClient.schema.json"
     },
     {
       "type": "KcpServer",
       "family": "transports",
-      "paired_node": null,
+      "paired_node": "KcpClient",
       "description": "Reconstructs the reliable byte stream from KCP transport packets.",
       "common_placement": "Paired with `KcpClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KcpServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/KcpServer.schema.json"
     },
     {
       "type": "KeepAliveClient",
