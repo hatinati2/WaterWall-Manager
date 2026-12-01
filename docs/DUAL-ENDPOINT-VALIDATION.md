@@ -92,7 +92,7 @@ The following client/server node pairs are recognized:
 | `TlsClient` | `TlsServer` | Node-type pairing only |
 | `HttpClient` | `HttpServer` | Node-type pairing only |
 | `Socks5Client` | `Socks5Server` | Node-type pairing only |
-| `VlessClient` | `VlessServer` | Node-type pairing only |
+| `VlessClient` | `VlessServer` | Local UUID membership; client TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
 | `TrojanClient` | `TrojanServer` | Node-type pairing only |
 
 For Encryption, supported stream algorithm aliases are canonicalized before
@@ -111,10 +111,19 @@ are not required to be identical. The transport between them must be a reliable
 stream path; this endpoint reports that requirement as a warning because it does
 not yet prove the complete transport topology.
 
-For TLS, HTTP, SOCKS5, VLESS and Trojan, this version checks the explicit
-client/server node type pairing only. It does not yet compare all protocol-specific
-cross-side settings, credentials, authentication references, certificates, or
-fallback rules.
+For VLESS, the validator canonicalizes dashed and compact UUID forms and checks
+that the client UUID exists in the server's local \`uuid\`, \`id\`, \`uuids\`, \`users\`,
+or \`clients\` authentication mode. It also checks that the server enables the
+command selected by the client: TCP/CONNECT requires \`connect: true\`, UDP
+requires \`udp: true\`, and destination-context protocol selection requires both.
+In database-auth mode, it verifies that \`auth-client-node-name\` names an
+\`AuthenticationClient\` in the server config, but it cannot inspect that
+AuthenticationClient's user database; UUID membership is reported as a warning
+instead of being claimed as verified.
+
+TLS, HTTP, SOCKS5 and Trojan still receive explicit node-type pairing checks only
+in this version. Their protocol-specific settings, credentials, certificates and
+fallback rules are not comprehensively compared.
 
 ## Result and safety boundary
 
@@ -134,3 +143,5 @@ Official references:
 - [MuxClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/MuxClient)
 - [HeaderClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderClient)
 - [HeaderServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderServer)
+- [VlessClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient)
+- [VlessServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer)
