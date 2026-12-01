@@ -26,7 +26,9 @@ The installer writes the username, password hash, random path, panel port and se
 
 ## Agent security
 
-Use unique Agent identities, short-lived one-time enrollment material, mutually authenticated encryption, replay protection, bounded messages, key rotation/revocation and typed command allowlists. Do not provide arbitrary shell-command execution through the API.
+The first typed Agent request contract is defined in [Agent protocol v1](AGENT-PROTOCOL.md). It is parser scaffolding only: no Agent daemon, listener, enrollment, peer authentication, replay store or remote RPC is active. The Manager continues to use its existing local read-only inspection paths.
+
+Before enabling remote Agents, use unique per-host identities and private keys generated on each Agent; short-lived, single-use enrollment tokens stored only as verifiers; explicit administrator approval; mutually authenticated TLS; request expiry and durable replay protection; bounded messages; key rotation/revocation; and typed operation allowlists. The Agent must initiate an outbound encrypted connection. Agent credentials must never be derived from the web-admin session, CSRF token or secret URL path. Do not provide arbitrary shell-command execution, caller-selected filesystem paths or unrestricted systemd property reads through the API. Write/deploy/lifecycle operations require a separate reviewed protocol and explicit authorization model.
 
 ## Runtime safety
 
