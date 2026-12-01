@@ -2486,15 +2486,18 @@ function DashboardApp() {
                         <label className="topology-field">Local listen address
                           <input value={topologyDraft.clientListenAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientListenAddress: event.target.value })} />
                         </label>
+                        <p className="topology-hint">TcpListener bind address. 0.0.0.0 accepts IPv4 on all local interfaces; :: is the IPv6 wildcard.</p>
                         <label className="topology-field">Local listen port
                           <input type="number" min="1" max="65535" value={topologyDraft.clientListenPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, clientListenPort: Number(event.target.value) })} />
                         </label>
                         <label className="topology-field">Remote endpoint address
                           <input value={topologyDraft.remoteAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, remoteAddress: event.target.value })} />
                         </label>
+                        <p className="topology-hint">TcpConnector destination: enter a reachable IP address or hostname for the server-role endpoint, not 0.0.0.0 or ::.</p>
                         <label className="topology-field">Remote endpoint port
                           <input type="number" min="1" max="65535" value={topologyDraft.remotePort} onChange={(event) => setTopologyDraft({ ...topologyDraft, remotePort: Number(event.target.value) })} />
                         </label>
+                        <p className="topology-hint">Must match the Listener port on the server-role endpoint.</p>
                       </div>
                       <div className="topology-form-group">
                         <h3>Server-role endpoint</h3>
@@ -2507,12 +2510,14 @@ function DashboardApp() {
                         <label className="topology-field">Listener bind address
                           <input value={topologyDraft.serverListenAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverListenAddress: event.target.value })} />
                         </label>
+                        <p className="topology-hint">TcpListener bind address. Use 0.0.0.0 to accept IPv4 traffic on all local interfaces.</p>
                         <label className="topology-field">Listener port
                           <input type="number" min="1" max="65535" value={topologyDraft.serverListenPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, serverListenPort: Number(event.target.value) })} />
                         </label>
                         <label className="topology-field">Final destination address
                           <input value={topologyDraft.destinationAddress} onChange={(event) => setTopologyDraft({ ...topologyDraft, destinationAddress: event.target.value })} />
                         </label>
+                        <p className="topology-hint">TcpConnector target for the actual service. For a service on this same host, use 127.0.0.1 or its specific local address.</p>
                         <label className="topology-field">Final destination port
                           <input type="number" min="1" max="65535" value={topologyDraft.destinationPort} onChange={(event) => setTopologyDraft({ ...topologyDraft, destinationPort: Number(event.target.value) })} />
                         </label>
