@@ -60,6 +60,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add documented HTTP client/server version, Host/path/method, WebSocket, HTTP/1.1 split, upgrade-token, and TLS-presence compatibility checks.
 - [x] Add documented WaterWall TlsClient/TlsServer SNI, ALPN, TLS-version and certificate-trust boundary checks.
 - [x] Add documented WaterWall MuxClient/MuxServer keepalive, per-parent child-cap and aggregate-admission compatibility checks.
+- [x] Add documented WaterWall Encryption normal/packet mode byte limits, KDF/frame ranges and AEAD algorithm constraints.
 - Broader client/server pair validation and binary-version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
