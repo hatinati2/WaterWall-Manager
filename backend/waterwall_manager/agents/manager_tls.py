@@ -126,10 +126,10 @@ def build_manager_mtls_server_context(
         ManagerCAStoreError,
         AgentTransportError,
         OSError,
-    ):
+    ) as exc:
         raise ManagerTLSContextError(
             "Manager TLS 1.3 mutual-authentication context could not be prepared"
-        ) from None
+        ) from exc
 
     if (
         context.minimum_version != ssl.TLSVersion.TLSv1_3
