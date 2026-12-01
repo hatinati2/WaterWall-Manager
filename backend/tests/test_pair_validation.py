@@ -2112,6 +2112,95 @@ def test_mux_settings_are_not_required_to_be_identical() -> None:
     assert any("not required to be identical" in item["message"] for item in result["warnings"])
 
 
+
+def test_mux_pair_warns_when_server_keepalive_responder_is_disabled() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["keepalive"] = True
+    request["server_config"]["nodes"][2]["settings"]["keepalive"] = False
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("consumes them without Pong" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_accepts_keepalive_disabled_on_client() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["keepalive"] = False
+    request["server_config"]["nodes"][2]["settings"]["keepalive"] = True
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("keepalive probes are disabled" in check for check in result["pair_checks"][1]["checks"])
+    assert not any("without Pong" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_warns_when_client_per_parent_children_exceed_server_cap() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["max-children"] = 12000
+    request["server_config"]["nodes"][2]["settings"]["max-children"] = 10000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("additional Open frames can be rejected" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_accepts_client_child_cap_below_server_cap() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["max-children"] = 5000
+    request["server_config"]["nodes"][2]["settings"]["max-children"] = 10000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("does not exceed MuxServer cap" in check for check in result["pair_checks"][1]["checks"])
+
+
+def test_mux_pair_does_not_compare_rotation_capacity_with_live_child_cap() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["mode"] = "counter"
+    request["client_config"]["nodes"][2]["settings"]["connection-capacity"] = 256
+    request["client_config"]["nodes"][2]["settings"]["max-children"] = 10000
+    request["server_config"]["nodes"][2]["settings"]["max-children"] = 10000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("parent-rotation mode is client-only" in check for check in result["pair_checks"][1]["checks"])
+    assert not any("additional Open frames can be rejected" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_warns_for_server_aggregate_live_child_ceiling() -> None:
+    request = pair_request()
+    request["server_config"]["nodes"][2]["settings"]["max-live-children"] = 20000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("aggregate admission ceiling" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_rejects_non_boolean_keepalive() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["keepalive"] = "yes"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("MuxClient keepalive must be a JSON boolean" in item["message"] for item in result["errors"])
+
+
+def test_mux_pair_rejects_non_positive_child_caps() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["max-children"] = 0
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("MuxClient max-children must be a positive JSON integer" in item["message"] for item in result["errors"])
+
 def test_header_port_metadata_requires_port_header_reader() -> None:
     request = pair_request()
     request["server_config"]["nodes"][3]["settings"]["override"] = 8443
