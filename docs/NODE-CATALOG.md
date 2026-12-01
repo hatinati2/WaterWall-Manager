@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 24 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 26 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -115,3 +115,14 @@ shared settings and confirms that the server visitor destination references a
 node in the server config. These schemas remain reference-extracted and do not
 establish support in a particular installed WaterWall binary.
 
+
+## Sixth extracted schema batch
+
+| Node | Official reference |
+|---|---|
+| QuicClient | WaterWall QuicClient node reference |
+| QuicServer | WaterWall QuicServer node reference |
+
+These schemas cover each node's own settings. The pair validator compares
+only the exact shared ALPN identifier (`protocol`); trust, certificates,
+timeouts and resource limits remain local settings.

@@ -47,6 +47,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "TlsServer",
     "RealityClient",
     "RealityServer",
+    "QuicClient",
+    "QuicServer",
 }
 
 
@@ -277,6 +279,77 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             value = settings.get(key)
             if isinstance(value, str) and len(value.encode("utf-8")) > 255:
                 add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
+
+
+    if node_type in {"QuicClient", "QuicServer"}:
+        protocol = settings.get("protocol", "h3")
+        if isinstance(protocol, str):
+            try:
+                protocol_bytes = protocol.encode("ascii", errors="strict")
+            except UnicodeEncodeError:
+                protocol_bytes = b""
+            if (
+                not 1 <= len(protocol_bytes) <= 255
+                or any(byte < 32 or byte > 126 for byte in protocol_bytes)
+            ):
+                add("settings.protocol", "QUIC protocol must be an exact printable ASCII ALPN identifier of 1..255 bytes.")
+
+        if "carrier-mode" in settings:
+            add("settings.carrier-mode", "QUIC carrier-mode was removed; use UdpOverTcpClient/UdpOverTcpServer for a TCP carrier.")
+
+        max_bytes = settings.get("max-buffered-bytes", 2097152)
+        max_buffers = settings.get("max-buffered-buffers", 1024)
+        if (
+            type(max_bytes) is int
+            and type(max_buffers) is int
+            and (max_buffers + 1) * 24 > max_bytes
+        ):
+            add(
+                "settings.max-buffered-buffers",
+                "QUIC event descriptor storage ((max-buffered-buffers + 1) * 24 bytes) must fit max-buffered-bytes.",
+            )
+
+        receive_window = settings.get("receive-window-bytes", 1048576)
+        if (
+            type(receive_window) is int
+            and type(max_bytes) is int
+            and receive_window > max_bytes
+        ):
+            add(
+                "settings.receive-window-bytes",
+                "QUIC receive-window-bytes must not exceed max-buffered-bytes.",
+            )
+
+        if node_type == "QuicClient":
+            sni = settings.get("sni")
+            valid_sni = isinstance(sni, str)
+            if valid_sni:
+                try:
+                    sni_bytes = sni.encode("ascii", errors="strict")
+                except UnicodeEncodeError:
+                    sni_bytes = b""
+                if not 1 <= len(sni_bytes) <= 253:
+                    valid_sni = False
+                else:
+                    labels = sni.split(".")
+                    valid_sni = all(
+                        1 <= len(label) <= 63
+                        and label[0] != "-"
+                        and label[-1] != "-"
+                        and all(
+                            ("a" <= char <= "z")
+                            or ("A" <= char <= "Z")
+                            or ("0" <= char <= "9")
+                            or char == "-"
+                            for char in label
+                        )
+                        for label in labels
+                    )
+            if not valid_sni:
+                add(
+                    "settings.sni",
+                    "QuicClient sni must be an ASCII DNS/A-label hostname of 1..253 bytes with valid DNS labels.",
+                )
 
     if node_type in {"RealityClient", "RealityServer"}:
         # Reality derives the same root key independently on both peers. Keep
