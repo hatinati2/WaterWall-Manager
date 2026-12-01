@@ -1949,7 +1949,6 @@ def _check_reality_pair(
     server_nodes: dict[str, dict[str, Any]],
     path: str,
     add_error: Any,
-    add_warning: Any,
 ) -> list[str]:
     """Compare only Reality settings that WaterWall requires both peers to share."""
     checks: list[str] = []
@@ -1965,7 +1964,7 @@ def _check_reality_pair(
     client_password = client_settings.get("password")
     server_password = server_settings.get("password")
     if isinstance(client_password, str) and isinstance(server_password, str):
-        if client_password.encode("utf-8") != server_password.encode("utf-8"):
+        if client_password != server_password:
             add_error(
                 f"{path}.password",
                 "RealityClient and RealityServer must use the same shared password.",
@@ -1987,7 +1986,7 @@ def _check_reality_pair(
     client_salt = client_settings.get("salt", "waterwall-reality")
     server_salt = server_settings.get("salt", "waterwall-reality")
     if isinstance(client_salt, str) and isinstance(server_salt, str):
-        if client_salt.encode("utf-8") != server_salt.encode("utf-8"):
+        if client_salt != server_salt:
             add_error(
                 f"{path}.salt",
                 "RealityClient and RealityServer effective salts do not match.",
@@ -2021,10 +2020,6 @@ def _check_reality_pair(
         else:
             checks.append("RealityServer visitor destination reference exists")
 
-    add_warning(
-        f"{path}.runtime",
-        "This checks only the four shared Reality settings and the local destination reference. TLS visitor behavior, certificates, crypto-provider availability and the exact installed WaterWall build still require runtime validation.",
-    )
     return checks
 
 
@@ -3272,7 +3267,6 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 server_nodes,
                 pair_path,
                 add_error,
-                add_warning,
             )
         elif client_type == "TlsClient":
             checks = _check_tls_pair(
