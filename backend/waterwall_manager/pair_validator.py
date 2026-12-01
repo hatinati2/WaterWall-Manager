@@ -1878,7 +1878,11 @@ def _check_mux_pair(
         )
 
     client_mode = client_settings.get("mode")
-    if client_mode in {"timer", "counter", "fixed-connections-count"}:
+    if isinstance(client_mode, str) and client_mode in {
+        "timer",
+        "counter",
+        "fixed-connections-count",
+    }:
         checks.append(
             "MuxClient parent-rotation mode is client-only; MuxServer does not require a matching mode"
         )
