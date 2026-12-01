@@ -229,7 +229,7 @@ def _check_encryption_pair(
         ):
             add_error(
                 f"{path}.{side}.password",
-                f"Normal-line Encryption passwords must not exceed 32 UTF-8 bytes when kdf-iterations is greater than 1.",
+                "Normal-line Encryption passwords must not exceed 32 UTF-8 bytes when kdf-iterations is greater than 1.",
             )
 
         if packet_mode is True:
@@ -352,12 +352,15 @@ def _check_encryption_pair(
         else:
             client_frame = client["max-frame-size"]
             server_frame = server["max-frame-size"]
-            if client_frame is not None and server_frame is not None:
-                if client_frame != server_frame:
-                    add_warning(
-                        f"{path}.max-frame-size",
-                        "The values differ. WaterWall recommends matching max-frame-size; a receiver rejects encrypted records larger than its configured limit.",
-                    )
+            if (
+                client_frame is not None
+                and server_frame is not None
+                and client_frame != server_frame
+            ):
+                add_warning(
+                    f"{path}.max-frame-size",
+                    "The values differ. WaterWall recommends matching max-frame-size; a receiver rejects encrypted records larger than its configured limit.",
+                )
             checks = [
                 "shared password, salt and KDF iterations",
                 "packet-mode and effective AEAD algorithm",
