@@ -283,6 +283,16 @@ def test_vless_database_auth_rejects_missing_authentication_client_reference() -
     assert any("existing AuthenticationClient" in item["message"] for item in result["errors"])
 
 
+
+def test_vless_pair_rejects_non_string_protocol_without_crashing() -> None:
+    request = vless_pair_request()
+    request["client_config"]["nodes"][1]["settings"]["protocol"] = ["tcp"]
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("protocol must be a string" in item["message"] for item in result["errors"])
+
 def test_vless_pair_rejects_malformed_client_uuid() -> None:
     result = validate_config_pair(
         vless_pair_request(client_uuid="not-a-uuid")
