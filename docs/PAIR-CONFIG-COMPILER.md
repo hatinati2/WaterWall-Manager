@@ -210,6 +210,58 @@ to match the public/NAT address from config files. PROXY headers are trusted
 metadata, so only use them across a trusted proxy or private transport boundary.
 Header mode strings are case-sensitive, matching the WaterWall runtime parser.
 
+
+VMess pair validation mirrors WaterWall's current `vmessNormalizeId` implementation:
+strict dashed/compact UUID values compare by their 16-byte identity, while other
+short IDs of 1..30 UTF-8 bytes map with UUIDv5 using the all-zero namespace and
+the exact original bytes. Short IDs are not trimmed, case-folded or Unicode
+normalized. For example, `waterwall` maps to
+`106b9dde-356b-5769-b2f6-7ea4193ec5f7`. Local Server credentials
+may combine one top-level `uuid`/`id`/`user-id` with `uuids` and either `users`
+or `clients`; duplicates after normalization reject the pair. Database mode
+checks the `AuthenticationClient` reference but cannot inspect
+its user database, so actual account membership remains a warning.
+
+The Client protocol defaults to TCP; `tcp`/`connect`,
+`udp`/`udp-associate`, and dynamic destination-context
+protocol values are matched against the Server's `connect` and
+`udp` flags (both default to true). VMess body security is
+compared independently: Client `aes-128-gcm` is the default;
+`auto` can choose AES-GCM or ChaCha20-Poly1305 depending on the
+client host/provider; Server `allowed-security` defaults to all
+four modes (`aes-128-gcm`, `chacha20-poly1305`,
+`none`, `zero`) and explicit entries are
+case-sensitive. If only one of the two encrypted choices is allowed, an
+`auto` client produces a warning because host-dependent selection
+cannot be known from config alone. Cipher availability still requires the exact
+installed WaterWall/OpenSSL build.
+
+`security=zero` is raw/unframed and TCP-only; dynamic protocol mode
+can still refuse a UDP offer. `packet-encoding=packetaddr` is a
+separate authenticated UDP envelope: it is invalid with fixed TCP and requires
+Server `udp=true` and `packetaddr=true`. Dynamic
+packetaddr keeps ordinary destination encoding on TCP offers and uses packetaddr
+on UDP offers. These checks do not compare Client `address` /
+`port` with the Server listener: they describe the final proxied
+destination. The Client input side is also checked against its known ancestor:
+fixed TCP needs a TCP-capable source, fixed UDP needs a UDP-capable source, and
+dynamic protocol uses the actual known source transport set (or conservatively
+requires both when the source is unknown). The Client's VMess carrier is a byte
+stream; a direct UDP-only connector is rejected. On the Server side, direct
+outbound connector checks follow the enabled commands: TCP-only uses
+`TcpConnector` or `TcpUdpConnector`, UDP-only uses `UdpConnector` or
+`TcpUdpConnector`, and dual TCP/UDP requires `TcpUdpConnector`. Non-direct
+Server paths are warnings because their end-to-end capabilities cannot be
+proven from the immediate next-node type alone.
+
+TLS and WebSocket are separate WaterWall transport nodes; VMess body security
+is not a replacement for, or a peer-match for, `TlsClient/TlsServer`.
+
+The two VMess node schemas remain catalogued as `pending-extraction`;
+this pair check does not claim full per-node schema validation or installed-binary
+support. Runtime capability and cipher availability must be checked against the
+exact target WaterWall build.
+
 Header wire-format compatibility is checked where the validator has documented rules. VLESS pair
 validation checks local UUID membership (normalizing dashed/compact forms) and
 ensures the client's TCP/UDP command is enabled by the server. With

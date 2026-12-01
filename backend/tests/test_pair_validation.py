@@ -303,6 +303,734 @@ def test_vless_pair_rejects_malformed_client_uuid() -> None:
     assert any("32-character hexadecimal" in item["message"] for item in result["errors"])
 
 
+
+
+VMESS_SHORT_ID_UUID = "106b9dde-356b-5769-b2f6-7ea4193ec5f7"
+
+
+def vmess_pair_request(
+    *,
+    client_id: str = "waterwall",
+    server_settings: dict | None = None,
+    client_settings: dict | None = None,
+    protocol: str | None = None,
+    auth_chain: bool = False,
+    client_source_type: str | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {
+            "id": client_id,
+            "address": "final-destination.example",
+            "port": 8443,
+        }
+        if protocol is not None:
+            client_settings["protocol"] = protocol
+    if server_settings is None:
+        server_settings = {"uuid": VMESS_SHORT_ID_UUID}
+    server_connect = server_settings.get("connect", True) is True
+    server_udp = server_settings.get("udp", True) is True
+    if server_connect and server_udp:
+        outbound_type = "TcpUdpConnector"
+    elif server_connect:
+        outbound_type = "TcpConnector"
+    else:
+        outbound_type = "UdpConnector"
+    server_nodes = [
+        {
+            "name": "entry",
+            "type": "TcpListener",
+            "settings": {"address": "0.0.0.0", "port": 443},
+            "next": "vmess-in",
+        },
+        {
+            "name": "vmess-in",
+            "type": "VmessServer",
+            "settings": server_settings,
+            "next": "service",
+        },
+        {
+            "name": "service",
+            "type": outbound_type,
+            "settings": {
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+            },
+        },
+    ]
+    if auth_chain:
+        server_nodes.extend(
+            [
+                {
+                    "name": "auth-db",
+                    "type": "AuthenticationClient",
+                    "settings": {},
+                    "next": "auth-relay",
+                },
+                {
+                    "name": "auth-relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 9876},
+                },
+            ]
+        )
+    selected_protocol = (
+        protocol
+        if protocol is not None
+        else client_settings.get("protocol", client_settings.get("proto", "tcp"))
+    )
+    if not isinstance(selected_protocol, str):
+        selected_protocol = "tcp"
+    normalized_protocol = selected_protocol.casefold()
+    inferred_source_type = (
+        "TcpUdpListener"
+        if normalized_protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}
+        else "UdpListener"
+        if normalized_protocol in {"udp", "udp-associate"}
+        else "TcpListener"
+    )
+    source_type = client_source_type or inferred_source_type
+    return {
+        "client_config": {
+            "name": "vmess-client-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": source_type,
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "vmess-out",
+                },
+                {
+                    "name": "vmess-out",
+                    "type": "VmessClient",
+                    "settings": client_settings,
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "vmess.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {"name": "vmess-server-config", "nodes": server_nodes},
+        "pairs": [{"client_node": "vmess-out", "server_node": "vmess-in"}],
+    }
+
+
+def test_vmess_static_udp_requires_udp_capable_application_input() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(protocol="udp", client_source_type="TcpListener")
+    )
+
+    assert result["valid"] is False
+    assert any("upstream UDP-capable source" in item["message"] for item in result["errors"])
+
+
+def test_vmess_static_tcp_rejects_udp_only_application_input() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(protocol="tcp", client_source_type="UdpListener")
+    )
+
+    assert result["valid"] is False
+    assert any("upstream TCP-capable source" in item["message"] for item in result["errors"])
+
+
+def test_vmess_dynamic_protocol_uses_known_single_transport_source() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="dest_context->protocol",
+            client_source_type="TcpListener",
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": True,
+                "udp": False,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_dynamic_protocol_on_udp_only_source_requires_udp_command() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="line->dest_ctx->protocol",
+            client_source_type="UdpListener",
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": False,
+                "udp": True,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_client_rejects_direct_udp_connector_for_stream_carrier() -> None:
+    request = vmess_pair_request()
+    request["client_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("byte stream" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_normalizes_short_id_to_waterwall_uuidv5_vector() -> None:
+    result = validate_config_pair(vmess_pair_request())
+
+    assert result["valid"] is True
+    assert any("UUIDv5/UUID identity" in item for item in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_pair_matches_compact_and_dashed_uuid_forms() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_id="5783a3e7-e373-51cd-8642-c83782b807c5",
+            server_settings={"users": ["5783A3E7E37351CD8642C83782B807C5"]},
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_pair_matches_short_id_and_uuid_user_object_alias() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "users": [{"user-id": VMESS_SHORT_ID_UUID, "username": "demo"}]
+            }
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_pair_accepts_uuid_plus_uuids_and_users_sources() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "uuids": ["5783a3e7-e373-51cd-8642-c83782b807c5"],
+                "users": [{"id": "test"}],
+            }
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_pair_rejects_identity_mismatch_without_echoing_identifier() -> None:
+    private_id = "private-vmess-identity"
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_id=private_id,
+            server_settings={"uuids": [VMESS_SHORT_ID_UUID]},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_id not in str(result)
+
+
+def test_vmess_pair_preserves_short_id_whitespace_and_case() -> None:
+    spaced = validate_config_pair(
+        vmess_pair_request(
+            client_id="waterwall ",
+            server_settings={"uuid": VMESS_SHORT_ID_UUID},
+        )
+    )
+    upper = validate_config_pair(
+        vmess_pair_request(
+            client_id="WATERWALL",
+            server_settings={"uuid": VMESS_SHORT_ID_UUID},
+        )
+    )
+
+    assert spaced["valid"] is False
+    assert upper["valid"] is False
+
+
+def test_vmess_pair_rejects_invalid_uuid_sized_identity() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(client_id="g2345678901234567890123456789012")
+    )
+
+    assert result["valid"] is False
+    assert any("strict dashed/compact UUID" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_short_identity_over_30_utf8_bytes() -> None:
+    result = validate_config_pair(vmess_pair_request(client_id=("é" * 15) + "a"))
+
+    assert result["valid"] is False
+    assert any("1..30 bytes" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_embedded_nul_identity_without_echoing_it() -> None:
+    private_id = "water\x00wall"
+    result = validate_config_pair(vmess_pair_request(client_id=private_id))
+
+    assert result["valid"] is False
+    assert private_id not in str(result)
+
+
+def test_vmess_pair_requires_exactly_one_client_identity_alias() -> None:
+    request = vmess_pair_request(
+        client_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "id": "waterwall",
+            "address": "target.example",
+            "port": 443,
+        }
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("exactly one credential field" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_duplicate_normalized_server_identities() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "uuids": ["waterwall"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("Duplicate normalized VMess identity" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_users_and_clients_together() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "users": ["waterwall"],
+                "clients": ["another"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("either users or clients" in item["message"] for item in result["errors"])
+
+
+def test_vmess_database_auth_requires_authentication_client_and_warns() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={"auth-client-node-name": "auth-db"},
+            auth_chain=True,
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("cannot be verified" in item["message"] for item in result["warnings"])
+    assert any(
+        "AuthenticationClient reference" in item
+        for item in result["pair_checks"][0]["checks"]
+    )
+
+
+def test_vmess_database_auth_rejects_missing_authentication_client() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={"auth-client-node-name": "missing-auth-db"}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("existing AuthenticationClient" in item["message"] for item in result["errors"])
+
+
+def test_vmess_database_auth_rejects_mixed_local_credentials() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "auth-client-node-name": "auth-db",
+                "uuid": VMESS_SHORT_ID_UUID,
+            },
+            auth_chain=True,
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("not both" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_disabled_server_tcp_command() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={"uuid": VMESS_SHORT_ID_UUID, "connect": False}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("connect=true" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_checks_udp_command_selection_case_insensitively() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="UDP-ASSOCIATE",
+            server_settings={"uuid": VMESS_SHORT_ID_UUID, "udp": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("udp=true" in item["message"] for item in result["errors"])
+
+
+def test_vmess_dynamic_protocol_requires_both_server_commands() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="dest_context->protocol",
+            server_settings={"uuid": VMESS_SHORT_ID_UUID, "connect": True, "udp": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("udp=true" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_accepts_matching_fixed_body_security_mode() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "final.example",
+                "port": 8443,
+                "security": "CHACHA20-POLY1305",
+            },
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["chacha20-poly1305"],
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_pair_rejects_body_security_not_allowed_by_server() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["chacha20-poly1305"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("does not include" in item["message"] for item in result["errors"])
+
+
+def test_vmess_pair_rejects_server_allowed_security_case_mismatch() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["AES-128-GCM"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("exact lowercase" in item["message"] for item in result["errors"])
+
+
+def test_vmess_auto_security_warns_when_server_allows_only_one_cipher() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "target.example",
+                "port": 443,
+                "security": "auto",
+            },
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["aes-128-gcm"],
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("depends on the client build and host" in item["message"] for item in result["warnings"])
+
+
+def test_vmess_auto_security_rejects_server_with_no_encrypted_modes() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "target.example",
+                "port": 443,
+                "security": "auto",
+            },
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["none", "zero"],
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("at least one encrypted AES/ChaCha" in item["message"] for item in result["errors"])
+
+
+def test_vmess_zero_security_rejects_udp_and_warns_for_dynamic_protocol() -> None:
+    request = vmess_pair_request(protocol="udp")
+    request["client_config"]["nodes"][1]["settings"]["security"] = "zero"
+    fixed_udp = validate_config_pair(request)
+
+    dynamic = vmess_pair_request(protocol="dest_context->protocol")
+    dynamic["client_config"]["nodes"][1]["settings"]["security"] = "zero"
+    dynamic_result = validate_config_pair(dynamic)
+
+    assert fixed_udp["valid"] is False
+    assert any("supports TCP only" in item["message"] for item in fixed_udp["errors"])
+    assert dynamic_result["valid"] is True
+    assert any("UDP flow" in item["message"] for item in dynamic_result["warnings"])
+
+
+def test_vmess_packetaddr_requires_server_packetaddr_and_udp() -> None:
+    request = vmess_pair_request(
+        protocol="udp",
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "packetaddr": False,
+        },
+    )
+    request["client_config"]["nodes"][1]["settings"]["packet-encoding"] = "packetaddr"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("packetaddr=true" in item["message"] for item in result["errors"])
+
+
+def test_vmess_packetaddr_is_rejected_with_fixed_tcp() -> None:
+    request = vmess_pair_request()
+    request["client_config"]["nodes"][1]["settings"]["packet-encoding"] = "packetaddr"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("not valid with fixed TCP" in item["message"] for item in result["errors"])
+
+
+def test_vmess_packetaddr_dynamic_protocol_warns_about_tcp_and_udp_paths() -> None:
+    request = vmess_pair_request(protocol="dest_context->protocol")
+    request["client_config"]["nodes"][1]["settings"]["packet-encoding"] = "packetaddr"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("TCP offers retain ordinary destination encoding" in item["message"] for item in result["warnings"])
+
+
+def test_vmess_server_direct_dual_protocol_output_requires_tcp_udp_connector() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": True,
+                "udp": True,
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("direct outbound connector" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_dual_protocol_server_rejects_tcp_only_direct_connector() -> None:
+    request = vmess_pair_request()
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("requires a direct TcpUdpConnector" in item["message"] for item in result["errors"])
+
+
+def test_vmess_udp_only_server_accepts_tcp_udp_direct_connector() -> None:
+    request = vmess_pair_request(
+        protocol="udp",
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpUdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+
+
+def test_vmess_server_tcp_only_rejects_direct_udp_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": True,
+            "udp": False,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("TCP-only VmessServer cannot use" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_udp_only_rejects_direct_tcp_connector() -> None:
+    request = vmess_pair_request(
+        protocol="udp",
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("UDP-only VmessServer cannot use" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_udp_only_accepts_udp_connector() -> None:
+    request = vmess_pair_request(
+        protocol="udp",
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("direct outbound connector" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_server_tcp_only_accepts_tcp_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": True,
+            "udp": False,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+
+
+def test_vmess_client_target_destination_is_not_compared_with_server_listener() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "different-final-destination.example",
+                "port": 80,
+            },
+            server_settings={"uuid": VMESS_SHORT_ID_UUID},
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("final proxied destination" in item["message"] for item in result["warnings"])
+
+
+
+
+def test_vmess_server_udp_only_rejects_raw_zero_security_allow_list() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": False,
+                "allowed-security": ["zero"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("raw zero cannot represent UDP" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_rejects_null_allowed_security() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": None,
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("non-empty array" in item["message"] for item in result["errors"])
+
+
+def test_vmess_none_security_with_chunked_udp_is_compatible() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="udp",
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "final.example",
+                "port": 53,
+                "protocol": "udp",
+                "security": "none",
+            },
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["none"],
+                "udp": True,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_packetaddr_udp_uses_server_default_enabled_setting() -> None:
+    request = vmess_pair_request(protocol="udp")
+    request["client_config"]["nodes"][1]["settings"]["packet-encoding"] = "packetaddr"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("packetaddr mode" in item for item in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_auto_security_accepts_server_default_allow_list() -> None:
+    request = vmess_pair_request()
+    request["client_config"]["nodes"][1]["settings"]["security"] = "auto"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("both possible encrypted modes" in item for item in result["pair_checks"][0]["checks"])
+
+
 TROJAN_TEST_PASSWORD = "waterwall-trojan-test-password"
 
 
