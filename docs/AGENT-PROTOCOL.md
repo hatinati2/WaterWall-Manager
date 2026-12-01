@@ -2,7 +2,7 @@
 
 ## Status
 
-This document and the accompanying request parser define the first protocol contract only. They do **not** implement an Agent daemon, network listener, peer enrollment, TLS/mTLS, request authentication, replay storage, command dispatch, or multi-server deployment. The existing Manager continues to perform its current bounded local read-only inspections itself.
+This document and the accompanying request parser define the first protocol contract only. They do **not** implement an Agent daemon, network listener, remote enrollment endpoint, certificate issuance/rotation, command dispatch, or multi-server deployment. TLS 1.3 context builders, Ed25519 certificate-to-peer binding and persistent request-ID replay checks now exist as library primitives only. The existing Manager continues to perform its current bounded local read-only inspections itself.
 
 No request in this protocol can start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command.
 
@@ -54,14 +54,14 @@ Example:
 - Invalid, expired, or excessively future-dated requests fail closed.
 - The parser returns a typed request object or a generic protocol error. It does not return Pydantic internals or echo caller-supplied secret-like values.
 
-The request ID is not, by itself, replay protection. A future authenticated transport must persist recently accepted request IDs per Agent until expiry and reject duplicates. The transport must authenticate the peer before parsing or dispatching a request and enforce its own connection and rate limits.
+The request ID is not, by itself, replay protection. The transport library now authenticates the TLS-verified Ed25519 certificate against an approved registry peer before parsing, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. These checks are not yet wired to a listener or Agent daemon.
 
 ## Required transport and enrollment before any listener ships
 
 1. Each Agent generates its own unique private key locally. The private key never leaves that host.
 2. The Manager issues a cryptographically random, single-use enrollment token with a short expiry (target: 10 minutes). Store only a verifier/hash; bind the token to the intended Manager and consume it atomically.
 3. The administrator explicitly approves the new Agent identity and displayed host fingerprint. Enrollment must not create another web administrator.
-4. The Agent initiates an outbound TLS 1.3 mutual-authenticated connection to the Manager. Validate the Manager certificate and Agent certificate against the pairing trust established during enrollment. Never downgrade to plaintext HTTP.
+4. The Agent must initiate an outbound TLS 1.3 mutual-authenticated connection to the Manager. Library contexts now require a client certificate on the Manager side and verify the Manager certificate plus hostname on the Agent side. The peer certificate's Ed25519 key must match an approved registry fingerprint. Certificate issuance, CA trust distribution and a live listener/client are still required before connections can be enabled. Never downgrade to plaintext HTTP.
 5. Give each Agent a unique revocable identity. Rotation/revocation must invalidate future sessions and queued requests.
 6. Apply per-Agent operation allowlists, bounded message/response sizes, strict time windows, replay protection, connection limits and audit events.
 7. Do not reuse the panel admin password, session cookie, CSRF token, secret URL path or session signing key for Agent authentication.
