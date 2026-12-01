@@ -573,9 +573,12 @@ def _http_split_name_equal(
     server_value: Any,
     placement: Any,
 ) -> bool:
-    if isinstance(client_value, str) and isinstance(server_value, str):
-        if placement == "header":
-            return client_value.casefold() == server_value.casefold()
+    if (
+        isinstance(client_value, str)
+        and isinstance(server_value, str)
+        and placement == "header"
+    ):
+        return client_value.casefold() == server_value.casefold()
     return client_value == server_value
 
 
