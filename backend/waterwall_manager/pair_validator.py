@@ -829,6 +829,43 @@ def _check_vmess_pair(
     if required_commands:
         checks.append("VmessClient TCP/UDP command selection versus VmessServer connect/udp flags")
 
+    # VmessServer decodes transport types into its next node. Direct connector
+    # compatibility is source-confirmed; non-direct graphs are left as warnings.
+    server_connect_enabled = server_commands.get("connect") is True
+    server_udp_enabled = server_commands.get("udp") is True
+    next_name = server_node.get("next")
+    next_node = server_nodes.get(next_name) if isinstance(next_name, str) else None
+    next_type = next_node.get("type") if isinstance(next_node, dict) else None
+    direct_connector_types = {"TcpConnector", "UdpConnector", "TcpUdpConnector"}
+    if next_type in direct_connector_types:
+        if server_connect_enabled and server_udp_enabled and next_type != "TcpUdpConnector":
+            add_error(
+                f"{path}.server.next",
+                "VmessServer with connect=true and udp=true requires a direct TcpUdpConnector for both outbound protocols.",
+            )
+        elif server_connect_enabled and not server_udp_enabled and next_type == "UdpConnector":
+            add_error(
+                f"{path}.server.next",
+                "TCP-only VmessServer cannot use a direct UdpConnector; use TcpConnector or TcpUdpConnector.",
+            )
+        elif server_udp_enabled and not server_connect_enabled and next_type == "TcpConnector":
+            add_error(
+                f"{path}.server.next",
+                "UDP-only VmessServer cannot use a direct TcpConnector; use UdpConnector or TcpUdpConnector.",
+            )
+        else:
+            checks.append("VmessServer enabled TCP/UDP commands match its direct outbound connector")
+    elif next_type is not None:
+        add_warning(
+            f"{path}.server.next",
+            "VmessServer next is not a direct TCP/UDP connector; verify that the complete downstream graph preserves every enabled TCP stream and UDP datagram type.",
+        )
+    else:
+        add_warning(
+            f"{path}.server.next",
+            "VmessServer next target could not be resolved to a direct connector; verify the downstream TCP/UDP transport path.",
+        )
+
     # Body security is VMess's own record protection, separate from optional
     # TlsClient/TlsServer nodes in the surrounding WaterWall transport chain.
     client_security_value = client_settings.get("security", "aes-128-gcm")
