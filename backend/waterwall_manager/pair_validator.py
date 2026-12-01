@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import re
+import uuid as uuidlib
 from typing import Any
 
 from waterwall_manager.graph_validator import (
@@ -24,6 +25,7 @@ CLIENT_SERVER_PAIRS = {
     "HttpClient": "HttpServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
+    "VmessClient": "VmessServer",
     "TrojanClient": "TrojanServer",
 }
 
@@ -545,6 +547,435 @@ def _check_header_pair(
         else:
             checks.append("HeaderServer consumes PROXY protocol source fields")
 
+    return checks
+
+
+
+
+VMESS_UUID_COMPACT_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
+VMESS_UUID_DASHED_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+VMESS_CLIENT_ID_FIELDS = ("uuid", "id", "user-id")
+VMESS_SERVER_LOCAL_ID_FIELDS = (
+    "uuid",
+    "id",
+    "user-id",
+    "uuids",
+    "users",
+    "clients",
+)
+VMESS_SECURITY_MODES = {"aes-128-gcm", "chacha20-poly1305", "none", "zero"}
+
+
+def _normalize_vmess_id(value: Any) -> str | None:
+    """Mirror WaterWall vmessNormalizeId; return canonical hex, never the input."""
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return None
+    if not encoded or len(encoded) > 36:
+        return None
+    if len(encoded) == 32:
+        if VMESS_UUID_COMPACT_PATTERN.fullmatch(value) is None:
+            return None
+        return value.casefold()
+    if len(encoded) == 36:
+        if VMESS_UUID_DASHED_PATTERN.fullmatch(value) is None:
+            return None
+        return value.replace("-", "").casefold()
+    if len(encoded) > 30:
+        return None
+    try:
+        # WaterWall hashes a 16-byte all-zero namespace followed by the exact
+        # UTF-8 bytes, then applies RFC 4122 UUIDv5 version/variant bits.
+        return uuidlib.uuid5(uuidlib.UUID(int=0), value).hex
+    except (UnicodeEncodeError, ValueError):
+        return None
+
+
+def _check_vmess_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    server_nodes: dict[str, dict[str, Any]],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare VMess identity, command and body-security capabilities."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "VMess settings are not objects; per-node schema validation is required.",
+        )
+        return ["VMess node-type pairing only"]
+
+    client_id_fields = [
+        field for field in VMESS_CLIENT_ID_FIELDS if field in client_settings
+    ]
+    client_id: str | None = None
+    if len(client_id_fields) != 1:
+        add_error(
+            f"{path}.client.uuid",
+            "VmessClient must configure exactly one credential field: uuid, id or user-id.",
+        )
+    else:
+        client_field = client_id_fields[0]
+        client_id = _normalize_vmess_id(client_settings.get(client_field))
+        if client_id is None:
+            add_error(
+                f"{path}.client.{client_field}",
+                "VmessClient identity must be a strict dashed/compact UUID or an exact UTF-8 short ID of 1..30 bytes.",
+            )
+
+    # VmessServer supports one local UUID alias plus uuids and either users or
+    # clients; all entries are normalized and duplicate identities are fatal.
+    local_fields = [
+        field for field in VMESS_SERVER_LOCAL_ID_FIELDS if field in server_settings
+    ]
+    database_mode = "auth-client-node-name" in server_settings
+    local_server_ids: set[str] = set()
+
+    if database_mode:
+        if local_fields:
+            add_error(
+                f"{path}.server.authentication",
+                "VmessServer must choose AuthenticationClient database auth or local UUID entries, not both.",
+            )
+        reference = server_settings.get("auth-client-node-name")
+        if not isinstance(reference, str) or reference == "":
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "Database authentication requires a non-empty AuthenticationClient node name.",
+            )
+        else:
+            auth_node = server_nodes.get(reference)
+            if auth_node is None or auth_node.get("type") != "AuthenticationClient":
+                add_error(
+                    f"{path}.server.auth-client-node-name",
+                    "VmessServer auth-client-node-name must reference an existing AuthenticationClient in the server config.",
+                )
+            else:
+                add_warning(
+                    f"{path}.server.authentication",
+                    "VMess UUID membership is managed by AuthenticationClient and cannot be verified from these two config documents.",
+                )
+                checks.append("VmessServer AuthenticationClient reference")
+    else:
+        top_level_ids = [
+            field for field in ("uuid", "id", "user-id") if field in server_settings
+        ]
+        if len(top_level_ids) > 1:
+            add_error(
+                f"{path}.server.authentication",
+                "VmessServer may configure only one top-level UUID field: uuid, id or user-id.",
+            )
+        for field in top_level_ids[:1]:
+            normalized = _normalize_vmess_id(server_settings.get(field))
+            if normalized is None:
+                add_error(
+                    f"{path}.server.{field}",
+                    "VmessServer local identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.",
+                )
+            else:
+                local_server_ids.add(normalized)
+
+        if "users" in server_settings and "clients" in server_settings:
+            add_error(
+                f"{path}.server.authentication",
+                "VmessServer must use either users or clients, not both.",
+            )
+
+        array_fields = ["uuids"]
+        if "users" in server_settings:
+            array_fields.append("users")
+        elif "clients" in server_settings:
+            array_fields.append("clients")
+
+        for field in array_fields:
+            if field not in server_settings:
+                continue
+            entries = server_settings.get(field)
+            if not isinstance(entries, list) or not entries:
+                add_error(
+                    f"{path}.server.{field}",
+                    f"VmessServer {field} must be a non-empty array of UUID/short-ID strings or user objects.",
+                )
+                continue
+            for index, entry in enumerate(entries):
+                entry_path = f"{path}.server.{field}[{index}]"
+                raw_identity: Any = entry
+                if isinstance(entry, dict):
+                    aliases = [
+                        key for key in VMESS_CLIENT_ID_FIELDS if key in entry
+                    ]
+                    if len(aliases) != 1:
+                        add_error(
+                            entry_path,
+                            "Each VmessServer user object must contain exactly one of uuid, id or user-id.",
+                        )
+                        continue
+                    if "username" in entry and (
+                        not isinstance(entry["username"], str)
+                        or entry["username"] == ""
+                    ):
+                        add_error(
+                            f"{entry_path}.username",
+                            "VmessServer username must be a non-empty string when provided.",
+                        )
+                        continue
+                    raw_identity = entry[aliases[0]]
+                elif not isinstance(entry, str):
+                    add_error(
+                        entry_path,
+                        "Each VmessServer local user must be a UUID/short-ID string or an object.",
+                    )
+                    continue
+
+                normalized = _normalize_vmess_id(raw_identity)
+                if normalized is None:
+                    add_error(
+                        entry_path,
+                        "VmessServer local identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.",
+                    )
+                    continue
+                if normalized in local_server_ids:
+                    add_error(
+                        entry_path,
+                        "Duplicate normalized VMess identity in VmessServer local authentication entries.",
+                    )
+                else:
+                    local_server_ids.add(normalized)
+
+        if not local_server_ids:
+            add_error(
+                f"{path}.server.authentication",
+                "VmessServer local authentication requires at least one uuid, uuids, users or clients entry.",
+            )
+        elif client_id is not None:
+            if client_id in local_server_ids:
+                checks.append("VMess client UUIDv5/UUID identity is present in local server credentials")
+            else:
+                add_error(
+                    f"{path}.server.authentication",
+                    "VmessClient identity is not present in VmessServer local authentication entries.",
+                )
+
+    # The fallback aliases refer to another node in this server graph; they
+    # are not peer credentials and must never point back to the VMess node.
+    fallback_fields = [
+        field
+        for field in ("fallback-node-name", "fallback-node", "fallback")
+        if field in server_settings
+    ]
+    if len(fallback_fields) > 1:
+        add_error(
+            f"{path}.server.fallback",
+            "VmessServer must configure at most one fallback-node-name/fallback-node/fallback alias.",
+        )
+    elif fallback_fields:
+        fallback_name = server_settings.get(fallback_fields[0])
+        if not isinstance(fallback_name, str) or fallback_name == "":
+            add_error(
+                f"{path}.server.{fallback_fields[0]}",
+                "VmessServer fallback node reference must be a non-empty string.",
+            )
+        elif fallback_name == server_node.get("name") or fallback_name not in server_nodes:
+            add_error(
+                f"{path}.server.{fallback_fields[0]}",
+                "VmessServer fallback must reference another existing node in the server config.",
+            )
+
+    # VMess commands are CONNECT/TCP and UDP. The Client protocol selector is
+    # case-insensitive in WaterWall; absent selector defaults to TCP.
+    protocol_fields = [
+        field for field in ("protocol", "proto") if field in client_settings
+    ]
+    protocol: str | None = "tcp"
+    if len(protocol_fields) > 1:
+        add_error(
+            f"{path}.client.protocol",
+            "VmessClient must use only one of protocol or proto.",
+        )
+        protocol = None
+    elif protocol_fields:
+        value = client_settings.get(protocol_fields[0])
+        if not isinstance(value, str):
+            add_error(
+                f"{path}.client.protocol",
+                "VmessClient protocol must be a string.",
+            )
+            protocol = None
+        else:
+            protocol = value.casefold()
+
+    if protocol in {"tcp", "connect"}:
+        required_commands = ("connect",)
+    elif protocol in {"udp", "udp-associate"}:
+        required_commands = ("udp",)
+    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+        required_commands = ("connect", "udp")
+    elif protocol is not None:
+        add_error(
+            f"{path}.client.protocol",
+            "VmessClient protocol must be tcp/connect, udp/udp-associate or a documented destination-context token.",
+        )
+        required_commands = ()
+    else:
+        required_commands = ()
+
+    server_commands: dict[str, bool] = {}
+    for command in ("connect", "udp"):
+        enabled = server_settings.get(command, True)
+        if not isinstance(enabled, bool):
+            add_error(
+                f"{path}.server.{command}",
+                f"VmessServer {command} must be a boolean when explicitly configured.",
+            )
+        else:
+            server_commands[command] = enabled
+    if server_commands.get("connect") is False and server_commands.get("udp") is False:
+        add_error(
+            f"{path}.server.connect",
+            "VmessServer must enable at least one of connect or udp.",
+        )
+    for command in required_commands:
+        if server_commands.get(command) is False:
+            add_error(
+                f"{path}.server.{command}",
+                f"VmessClient {protocol} requires VmessServer {command}=true.",
+            )
+    if required_commands:
+        checks.append("VmessClient TCP/UDP command selection versus VmessServer connect/udp flags")
+
+    # Body security is VMess's own record protection, separate from optional
+    # TlsClient/TlsServer nodes in the surrounding WaterWall transport chain.
+    client_security_value = client_settings.get("security", "aes-128-gcm")
+    if not isinstance(client_security_value, str):
+        add_error(
+            f"{path}.client.security",
+            "VmessClient security must be a string.",
+        )
+        client_security: str | None = None
+    else:
+        client_security = client_security_value.casefold()
+        if client_security not in VMESS_SECURITY_MODES | {"auto"}:
+            add_error(
+                f"{path}.client.security",
+                "VmessClient security must be aes-128-gcm, chacha20-poly1305, auto, none or zero.",
+            )
+            client_security = None
+
+    allowed_value = server_settings.get("allowed-security")
+    if allowed_value is None:
+        server_allowed = set(VMESS_SECURITY_MODES)
+    elif not isinstance(allowed_value, list) or not allowed_value:
+        add_error(
+            f"{path}.server.allowed-security",
+            "VmessServer allowed-security must be a non-empty array of aes-128-gcm, chacha20-poly1305, none or zero.",
+        )
+        server_allowed = None
+    else:
+        server_allowed = set()
+        for index, item in enumerate(allowed_value):
+            # The WaterWall Server parser uses case-sensitive strcmp here.
+            if not isinstance(item, str) or item not in VMESS_SECURITY_MODES:
+                add_error(
+                    f"{path}.server.allowed-security[{index}]",
+                    "VmessServer allowed-security entries must be exact lowercase supported mode names.",
+                )
+                continue
+            if item in server_allowed:
+                add_error(
+                    f"{path}.server.allowed-security[{index}]",
+                    "Duplicate VmessServer allowed-security mode.",
+                )
+            server_allowed.add(item)
+
+    if client_security == "auto" and server_allowed is not None:
+        auto_modes = {"aes-128-gcm", "chacha20-poly1305"}
+        shared_auto_modes = auto_modes & server_allowed
+        if not shared_auto_modes:
+            add_error(
+                f"{path}.server.allowed-security",
+                "VmessClient security=auto requires VmessServer to allow at least one encrypted AES/ChaCha mode.",
+            )
+        elif shared_auto_modes != auto_modes:
+            add_warning(
+                f"{path}.server.allowed-security",
+                "VmessClient security=auto selects AES-GCM or ChaCha20-Poly1305 from local CPU/OpenSSL capabilities; this server allow-list permits only one, so compatibility depends on the client build and host.",
+            )
+        else:
+            checks.append("VMess auto body-security has both possible encrypted modes allowed by the server")
+    elif client_security is not None and client_security != "auto" and server_allowed is not None:
+        if client_security not in server_allowed:
+            add_error(
+                f"{path}.server.allowed-security",
+                f"VmessServer allowed-security does not include the VmessClient {client_security} mode.",
+            )
+        else:
+            checks.append("VMess client body-security mode is allowed by the server")
+
+    if client_security == "zero":
+        if protocol in {"udp", "udp-associate"}:
+            add_error(
+                f"{path}.client.security",
+                "VmessClient security=zero is unframed and supports TCP only, not UDP.",
+            )
+        elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+            add_warning(
+                f"{path}.client.security",
+                "VmessClient security=zero cannot carry a dynamically selected UDP flow; a UDP offer will be refused.",
+            )
+
+    # packetaddr is an optional authenticated VMess UDP envelope. It is not
+    # the same as the plain UDP command and is enabled independently at Server.
+    packet_encoding = client_settings.get("packet-encoding", "none")
+    if not isinstance(packet_encoding, str) or packet_encoding not in {"none", "packetaddr"}:
+        add_error(
+            f"{path}.client.packet-encoding",
+            "VmessClient packet-encoding must be exactly none or packetaddr.",
+        )
+    elif packet_encoding == "packetaddr":
+        if protocol in {"tcp", "connect"}:
+            add_error(
+                f"{path}.client.packet-encoding",
+                "VmessClient packet-encoding=packetaddr is not valid with fixed TCP protocol.",
+            )
+        else:
+            packetaddr_enabled = server_settings.get("packetaddr", True)
+            if not isinstance(packetaddr_enabled, bool):
+                add_error(
+                    f"{path}.server.packetaddr",
+                    "VmessServer packetaddr must be a boolean when explicitly configured.",
+                )
+            elif not packetaddr_enabled:
+                add_error(
+                    f"{path}.server.packetaddr",
+                    "VmessClient packetaddr encoding requires VmessServer packetaddr=true.",
+                )
+            if server_commands.get("udp") is False:
+                add_error(
+                    f"{path}.server.udp",
+                    "VmessClient packetaddr encoding requires VmessServer udp=true.",
+                )
+            if protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+                add_warning(
+                    f"{path}.client.packet-encoding",
+                    "Dynamic VMess packetaddr is used only for UDP offers; TCP offers retain ordinary destination encoding.",
+                )
+        checks.append("VMess packetaddr mode versus VmessServer packetaddr/UDP support")
+
+    add_warning(
+        path,
+        "VmessClient address/port describe the final proxied destination, not the VMess server endpoint; TLS, WebSocket and the carrier transport are separate WaterWall nodes and are not compared as VMess credentials.",
+    )
     return checks
 
 
@@ -2573,6 +3004,15 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             checks = _check_mux_pair(
                 client_node,
                 server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "VmessClient":
+            checks = _check_vmess_pair(
+                client_node,
+                server_node,
+                server_nodes,
                 pair_path,
                 add_error,
                 add_warning,
