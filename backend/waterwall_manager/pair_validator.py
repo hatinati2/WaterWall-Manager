@@ -389,6 +389,575 @@ def _validate_socks_credential(
     return True
 
 
+HTTP1_VERSION_ALIASES = {"1", "1.1", "http1", "http1.1"}
+HTTP2_VERSION_ALIASES = {"2", "2.0", "http2", "h2"}
+HTTP_BOTH_VERSION_ALIASES = {"both", "any", "auto", "1.1+2"}
+HTTP_PLACEMENT_ALIASES = {
+    "query-param": "query",
+    "http-header": "header",
+    "path-template": "path",
+}
+
+
+def _http_version_capabilities(
+    settings: dict[str, Any],
+    default: Any,
+    path: str,
+    side: str,
+    add_error: Any,
+    *,
+    websocket: bool = False,
+) -> set[str]:
+    value = settings.get("http-version", default)
+    if type(value) is int:
+        normalized = str(value)
+    elif type(value) is float and value == 1.1:
+        normalized = "1"
+    elif isinstance(value, str):
+        lowered = value.casefold()
+        if lowered in HTTP1_VERSION_ALIASES:
+            normalized = "1"
+        elif lowered in HTTP2_VERSION_ALIASES:
+            normalized = "2"
+        elif lowered in HTTP_BOTH_VERSION_ALIASES:
+            normalized = "both"
+        else:
+            normalized = ""
+    else:
+        normalized = ""
+
+    if normalized == "1":
+        return {"1"}
+    if normalized == "2":
+        return {"2"}
+    if normalized == "both":
+        # HttpClient keeps WebSocket opening handshakes on HTTP/1.1 in "both" mode.
+        return {"1"} if websocket and side == "client" else {"1", "2"}
+
+    add_error(
+        f"{path}.{side}.http-version",
+        f"Http{side.title()} http-version is not a documented WaterWall value.",
+    )
+    return set()
+
+
+def _http1_mode(
+    settings: dict[str, Any],
+    path: str,
+    side: str,
+    add_error: Any,
+) -> str:
+    mode_present = "http1-mode" in settings
+    split_alias_present = "http1-split" in settings
+    mode = settings.get("http1-mode", "single")
+    if not isinstance(mode, str) or mode.casefold() not in {"single", "split"}:
+        add_error(
+            f"{path}.{side}.http1-mode",
+            "HTTP/1.1 mode must be single or split.",
+        )
+        mode = "single"
+    else:
+        mode = mode.casefold()
+
+    if split_alias_present:
+        legacy = settings.get("http1-split")
+        if type(legacy) is not bool:
+            add_error(
+                f"{path}.{side}.http1-split",
+                "Deprecated http1-split alias must be a JSON boolean.",
+            )
+        else:
+            legacy_mode = "split" if legacy else "single"
+            if mode_present and mode != legacy_mode:
+                add_error(
+                    f"{path}.{side}.http1-mode",
+                    "http1-mode and deprecated http1-split specify conflicting modes.",
+                )
+            elif not mode_present:
+                mode = legacy_mode
+    return mode
+
+
+def _http_split_scalar(
+    settings: dict[str, Any],
+    field: str,
+    default: Any,
+    path: str,
+    side: str,
+    add_error: Any,
+) -> Any:
+    split = settings.get("split", {})
+    if not isinstance(split, dict):
+        add_error(
+            f"{path}.{side}.split",
+            "Split settings must be an object.",
+        )
+        return default
+
+    direct_present = field in split
+    nested_name = None
+    nested_key = None
+    if field.startswith("upload-"):
+        nested_name = "upload"
+        nested_key = field.removeprefix("upload-")
+    elif field.startswith("download-"):
+        nested_name = "download"
+        nested_key = field.removeprefix("download-")
+
+    nested_present = False
+    nested_value = None
+    if side == "client" and nested_name is not None and nested_name in split:
+        nested = split.get(nested_name)
+        if not isinstance(nested, dict):
+            add_error(
+                f"{path}.{side}.split.{nested_name}",
+                "Split upload/download settings must be an object.",
+            )
+        else:
+            nested_present = nested_key in nested
+            nested_value = nested.get(nested_key)
+
+    if direct_present and nested_present:
+        add_error(
+            f"{path}.{side}.split.{field}",
+            "Use either the direct split field or the nested upload/download field, not both.",
+        )
+    if nested_present:
+        return nested_value
+    if direct_present:
+        return split[field]
+    return default
+
+
+def _http_effective_split_value(
+    settings: dict[str, Any],
+    field: str,
+    path: str,
+    side: str,
+    add_error: Any,
+) -> Any:
+    top_level_defaults = {
+        "upload-method": settings.get("method", "POST"),
+        "download-method": "GET",
+        "upload-path": settings.get("path", "/"),
+        "download-path": settings.get("path", "/"),
+        "id-placement": "query",
+        "id-name": "wwid",
+        "direction-placement": "query",
+        "direction-name": "wwdir",
+        "upload-value": "upload",
+        "download-value": "download",
+        "token-placement": "header",
+        "token-name": "X-Waterwall-Token",
+    }
+    default = top_level_defaults[field]
+    if field in {"upload-method", "download-method", "upload-path", "download-path"}:
+        return _http_split_scalar(settings, field, default, path, side, add_error)
+
+    split = settings.get("split", {})
+    if not isinstance(split, dict):
+        add_error(f"{path}.{side}.split", "Split settings must be an object.")
+        return default
+    return split.get(field, default)
+
+
+def _normalize_http_placement(value: Any) -> Any:
+    if isinstance(value, str):
+        lowered = value.casefold()
+        return HTTP_PLACEMENT_ALIASES.get(lowered, lowered)
+    return value
+
+
+def _http_split_name_equal(
+    client_value: Any,
+    server_value: Any,
+    placement: Any,
+) -> bool:
+    if (
+        isinstance(client_value, str)
+        and isinstance(server_value, str)
+        and placement == "header"
+    ):
+        return client_value.casefold() == server_value.casefold()
+    return client_value == server_value
+
+
+def _check_http_split_pair(
+    client_settings: dict[str, Any],
+    server_settings: dict[str, Any],
+    path: str,
+    add_error: Any,
+) -> list[str]:
+    checks: list[str] = []
+    for side, settings in (
+        ("client", client_settings),
+        ("server", server_settings),
+    ):
+        split = settings.get("split", {})
+        if not isinstance(split, dict):
+            continue
+        for direction in ("upload", "download"):
+            if direction not in split:
+                continue
+            if side == "server":
+                add_error(
+                    f"{path}.server.split.{direction}",
+                    "HttpServer split settings use the documented direct upload-*/download-* fields; nested Client-style objects are not accepted here.",
+                )
+                continue
+            direct_fields = (
+                f"{direction}-method",
+                f"{direction}-path",
+                f"{direction}-headers",
+            )
+            if any(field in split for field in direct_fields):
+                add_error(
+                    f"{path}.client.split.{direction}",
+                    "Use either direct split fields or the nested upload/download object consistently for each direction.",
+                )
+
+    fields = (
+        "upload-method",
+        "download-method",
+        "upload-path",
+        "download-path",
+        "id-placement",
+        "id-name",
+        "direction-placement",
+        "direction-name",
+        "upload-value",
+        "download-value",
+    )
+    client_values: dict[str, Any] = {}
+    server_values: dict[str, Any] = {}
+    for field in fields:
+        client_values[field] = _http_effective_split_value(
+            client_settings, field, path, "client", add_error
+        )
+        server_values[field] = _http_effective_split_value(
+            server_settings, field, path, "server", add_error
+        )
+
+    for field in ("id-placement", "direction-placement"):
+        client_values[field] = _normalize_http_placement(client_values[field])
+        server_values[field] = _normalize_http_placement(server_values[field])
+
+    for field in fields:
+        placement = None
+        if field == "id-name":
+            placement = client_values["id-placement"]
+        elif field == "direction-name":
+            placement = client_values["direction-placement"]
+        if not _http_split_name_equal(
+            client_values[field], server_values[field], placement
+        ):
+            add_error(
+                f"{path}.split.{field}",
+                f"HttpClient and HttpServer split {field} values must match.",
+            )
+
+    client_split = client_settings.get("split", {})
+    server_split = server_settings.get("split", {})
+    if not isinstance(client_split, dict):
+        client_split = {}
+    if not isinstance(server_split, dict):
+        server_split = {}
+
+    client_token = client_split.get("token")
+    server_token = server_split.get("token")
+    if bool(client_token) != bool(server_token):
+        add_error(
+            f"{path}.split.token",
+            "If a split shared token is configured, it must be configured on both HttpClient and HttpServer.",
+        )
+    elif client_token and server_token:
+        if client_token != server_token:
+            add_error(
+                f"{path}.split.token",
+                "HttpClient and HttpServer split tokens must match.",
+            )
+        for field in ("token-placement", "token-name"):
+            client_value = client_split.get(
+                field,
+                "header" if field == "token-placement" else "X-Waterwall-Token",
+            )
+            server_value = server_split.get(
+                field,
+                "header" if field == "token-placement" else "X-Waterwall-Token",
+            )
+            client_value = (
+                _normalize_http_placement(client_value)
+                if field == "token-placement"
+                else client_value
+            )
+            server_value = (
+                _normalize_http_placement(server_value)
+                if field == "token-placement"
+                else server_value
+            )
+            token_placement = _normalize_http_placement(
+                client_split.get("token-placement", "header")
+            )
+            if not _http_split_name_equal(
+                client_value,
+                server_value,
+                token_placement,
+            ):
+                add_error(
+                    f"{path}.split.{field}",
+                    f"HttpClient and HttpServer split {field} values must match.",
+                )
+
+    checks.append("HTTP/1.1 split request methods, paths, and pairing metadata")
+    if client_token and server_token and client_token == server_token:
+        checks.append("HTTP/1.1 split shared token")
+    return checks
+
+
+def _check_http_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    client_nodes: dict[str, dict[str, Any]],
+    server_nodes: dict[str, dict[str, Any]],
+    client_name: str,
+    server_name: str,
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare documented HttpClient/HttpServer request and transport compatibility."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if (
+        not isinstance(client_settings, dict)
+        or not isinstance(server_settings, dict)
+        or not client_settings
+        or not server_settings
+    ):
+        add_warning(
+            path,
+            "HTTP settings are missing or not objects; node schema validation is required.",
+        )
+        return ["HTTP node-type pairing only"]
+
+    client_websocket = client_settings.get("websocket", False)
+    server_websocket = server_settings.get("websocket", False)
+    if type(client_websocket) is not bool:
+        add_error(
+            f"{path}.client.websocket",
+            "HttpClient websocket must be a JSON boolean.",
+        )
+        client_websocket = False
+    if type(server_websocket) is not bool:
+        add_error(
+            f"{path}.server.websocket",
+            "HttpServer websocket must be a JSON boolean.",
+        )
+        server_websocket = False
+    if client_websocket != server_websocket:
+        add_error(
+            f"{path}.websocket",
+            "HttpClient and HttpServer must agree on whether WebSocket mode is enabled.",
+        )
+
+    client_modes = _http_version_capabilities(
+        client_settings, 2, path, "client", add_error,
+        websocket=client_websocket,
+    )
+    server_modes = _http_version_capabilities(
+        server_settings, "both", path, "server",
+        add_error,
+        websocket=server_websocket,
+    )
+    if not client_modes.intersection(server_modes):
+        add_error(
+            f"{path}.http-version",
+            "HttpClient and HttpServer have no common HTTP wire protocol (HTTP/1.1 or HTTP/2).",
+        )
+    else:
+        checks.append("HTTP wire-version capability intersection")
+
+    client_version_value = client_settings.get("http-version", 2)
+    client_starts_with_http1 = (
+        isinstance(client_version_value, str)
+        and client_version_value.casefold() in HTTP_BOTH_VERSION_ALIASES
+    )
+    if (
+        client_starts_with_http1
+        and not client_websocket
+        and "1" not in server_modes
+    ):
+        add_error(
+            f"{path}.http-version",
+            "HttpClient both/auto mode starts with HTTP/1.1 and cannot reach an HttpServer configured for direct HTTP/2 only; use client http-version=2 or enable HTTP/1.1 on the server.",
+        )
+
+    client_http1_mode = _http1_mode(client_settings, path, "client", add_error)
+    server_http1_mode = _http1_mode(server_settings, path, "server", add_error)
+    if client_http1_mode != server_http1_mode:
+        add_error(
+            f"{path}.http1-mode",
+            "HttpClient and HttpServer must use the same HTTP/1.1 single/split mode.",
+        )
+
+    split_mode = client_http1_mode == "split" or server_http1_mode == "split"
+    if split_mode:
+        for side, settings in (
+            ("client", client_settings),
+            ("server", server_settings),
+        ):
+            configured_version = settings.get("http-version")
+            if configured_version not in (1, 1.1, "1", "1.1", "http1", "http1.1"):
+                add_error(
+                    f"{path}.{side}.http-version",
+                    "HTTP/1.1 split mode requires http-version=1 explicitly on both nodes.",
+                )
+        if client_websocket or server_websocket:
+            add_error(
+                f"{path}.websocket",
+                "HTTP/1.1 split mode cannot be combined with WebSocket.",
+            )
+        checks.extend(
+            _check_http_split_pair(
+                client_settings, server_settings, path, add_error
+            )
+        )
+
+    client_host = client_settings.get("host")
+    server_host = server_settings.get("host")
+    if isinstance(server_host, str) and isinstance(client_host, str):
+        if server_host.casefold() != client_host.casefold():
+            add_error(
+                f"{path}.host",
+                "HttpClient host must match the expected HttpServer host.",
+            )
+        else:
+            checks.append("HTTP Host/authority match")
+    elif isinstance(server_host, str) and not isinstance(client_host, str):
+        add_error(
+            f"{path}.client.host",
+            "HttpClient host must be configured when HttpServer validates an expected host.",
+        )
+
+    if not split_mode:
+        client_path = client_settings.get("path", "/")
+        server_path = server_settings.get("path", "/")
+        if client_path != server_path:
+            add_error(
+                f"{path}.path",
+                "HttpClient request path must match the expected HttpServer path.",
+            )
+        else:
+            checks.append("HTTP request path match")
+
+        if not client_websocket and not server_websocket:
+            client_method = client_settings.get("method", "POST")
+            server_method = server_settings.get("method", "POST")
+            if client_method != server_method:
+                add_error(
+                    f"{path}.method",
+                    "HttpClient request method must match the expected HttpServer method.",
+                )
+            else:
+                checks.append("HTTP request method match")
+
+    client_scheme = client_settings.get("scheme", "https")
+    if client_scheme == "https":
+        client_next = client_node.get("next")
+        client_next_node = (
+            client_nodes.get(client_next)
+            if isinstance(client_next, str)
+            else None
+        )
+        client_has_tls = (
+            isinstance(client_next_node, dict)
+            and client_next_node.get("type") == "TlsClient"
+        )
+        _, server_reverse = _config_adjacency(server_nodes)
+        server_upstream = _reachable_nodes(server_name, server_reverse)
+        server_has_tls = any(
+            server_nodes[name].get("type") == "TlsServer"
+            for name in server_upstream
+            if name in server_nodes
+        )
+        if client_has_tls and server_has_tls:
+            checks.append("HTTPS wire transport has TlsClient/TlsServer nodes")
+        elif client_has_tls != server_has_tls:
+            add_warning(
+                f"{path}.tls",
+                "The HTTP Client and Server graphs do not both contain the corresponding TLS node for scheme=https.",
+            )
+        else:
+            add_warning(
+                f"{path}.tls",
+                "scheme=https is HTTP metadata only; HttpClient/HttpServer do not create or terminate TLS without TlsClient/TlsServer nodes.",
+            )
+
+    if client_websocket and server_websocket:
+        for field, label in (
+            ("websocket-origin", "WebSocket Origin"),
+            ("websocket-subprotocol", "WebSocket subprotocol"),
+        ):
+            expected = server_settings.get(field)
+            sent = client_settings.get(field)
+            if expected is not None and sent != expected:
+                add_error(
+                    f"{path}.{field}",
+                    f"HttpClient {label} must match the expected HttpServer value.",
+                )
+            elif expected is None and sent is not None:
+                add_warning(
+                    f"{path}.{field}",
+                    f"HttpClient sends a {label}, but HttpServer does not validate or require that value.",
+                )
+        if client_settings.get("websocket-extensions") is not None:
+            add_warning(
+                f"{path}.client.websocket-extensions",
+                "WaterWall does not implement negotiated WebSocket extensions; ensure the peer does not negotiate the offered extension.",
+            )
+        checks.append("WebSocket mode and handshake expectations")
+
+    if not split_mode and not (client_websocket or server_websocket):
+        client_upgrade_default = client_settings.get("http-version", 2) in (
+            "both", "any", "auto", "1.1+2"
+        )
+        server_upgrade_default = server_settings.get("http-version", "both") in (
+            "both", "any", "auto", "1.1+2"
+        )
+        client_upgrade = client_settings.get("upgrade", client_upgrade_default)
+        server_upgrade = server_settings.get("upgrade", server_upgrade_default)
+        if type(client_upgrade) is not bool:
+            add_error(
+                f"{path}.client.upgrade",
+                "HttpClient upgrade must be a JSON boolean.",
+            )
+            client_upgrade = False
+        if type(server_upgrade) is not bool:
+            add_error(
+                f"{path}.server.upgrade",
+                "HttpServer upgrade must be a JSON boolean.",
+            )
+            server_upgrade = False
+        if client_upgrade and server_upgrade:
+            client_token = client_settings.get("upgrade-protocol", "h2c")
+            server_token = server_settings.get("upgrade-protocol", "h2c")
+            if client_token != server_token:
+                add_error(
+                    f"{path}.upgrade-protocol",
+                    "HttpClient and HttpServer must use the same HTTP/1.1 upgrade token.",
+                )
+            else:
+                checks.append("HTTP/1.1 upgrade token match")
+        elif client_upgrade and not server_upgrade:
+            add_warning(
+                f"{path}.upgrade",
+                "HttpClient may request an HTTP/1.1 upgrade that HttpServer will not accept; confirm the normal HTTP/1.1 fallback is suitable.",
+            )
+
+    checks.append("HTTP request/response transport pairing")
+    return checks
+
 def _check_socks5_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -1197,6 +1766,18 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             )
         elif client_type == "Socks5Client":
             checks = _check_socks5_pair(
+                client_node,
+                server_node,
+                client_nodes,
+                server_nodes,
+                client_name,
+                server_name,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "HttpClient":
+            checks = _check_http_pair(
                 client_node,
                 server_node,
                 client_nodes,
