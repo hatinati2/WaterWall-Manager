@@ -506,7 +506,7 @@ def _http_split_scalar(
 
     nested_present = False
     nested_value = None
-    if nested_name is not None and nested_name in split:
+    if side == "client" and nested_name is not None and nested_name in split:
         nested = split.get(nested_name)
         if not isinstance(nested, dict):
             add_error(
@@ -589,6 +589,33 @@ def _check_http_split_pair(
     add_error: Any,
 ) -> list[str]:
     checks: list[str] = []
+    for side, settings in (
+        ("client", client_settings),
+        ("server", server_settings),
+    ):
+        split = settings.get("split", {})
+        if not isinstance(split, dict):
+            continue
+        for direction in ("upload", "download"):
+            if direction not in split:
+                continue
+            if side == "server":
+                add_error(
+                    f"{path}.server.split.{direction}",
+                    "HttpServer split settings use the documented direct upload-*/download-* fields; nested Client-style objects are not accepted here.",
+                )
+                continue
+            direct_fields = (
+                f"{direction}-method",
+                f"{direction}-path",
+                f"{direction}-headers",
+            )
+            if any(field in split for field in direct_fields):
+                add_error(
+                    f"{path}.client.split.{direction}",
+                    "Use either direct split fields or the nested upload/download object consistently for each direction.",
+                )
+
     fields = (
         "upload-method",
         "download-method",
