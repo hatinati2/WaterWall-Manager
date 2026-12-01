@@ -309,6 +309,13 @@ Both QuicClient and QuicServer default it to `h3`; configured identifiers
 must match exactly, including case. SNI, trust/certificate paths, timeouts,
 packet sizes and buffer limits are local settings and are not compared
 between peers. QUIC's internal TLS 1.3 is not a TlsClient/TlsServer pair.
+KCP pair validation checks the session-handshake settings: `fec` must have
+the same enabled/disabled value on both peers; when enabled, the effective
+`fec-data-shards` and `fec-parity-shards` counts (defaults 10 and 3) must
+match. `close-drain-timeout-ms` is negotiated as the smaller peer value,
+so different values are valid. KCP windows, update interval, resend/ACK
+tuning, send MTU, ping and receive-idle timeouts are local settings and
+are not compared between peers.
 ## Security and deployment boundary
 
 The returned config artifacts contain the full config documents, including
