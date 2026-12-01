@@ -8,6 +8,7 @@ already-enrolled Ed25519 public key can receive a client certificate.
 from __future__ import annotations
 
 import hashlib
+import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -93,7 +94,7 @@ def _load_and_validate_ca(
     except x509.ExtensionNotFound:
         raise AgentCertificateError("Manager CA certificate extensions are incomplete") from None
 
-    if not constraints.ca or constraints.path_length not in (None, 0) or not usage.key_cert_sign:
+    if not constraints.ca or constraints.path_length != 0 or not usage.key_cert_sign:
         raise AgentCertificateError("Manager CA certificate is not authorized to sign Agent identities")
 
     try:
@@ -118,7 +119,7 @@ def _load_and_validate_ca(
 
 
 def issue_approved_agent_certificate(
-    database_path: str,
+    database_path: str | os.PathLike[str],
     *,
     agent_id: str,
     ca_certificate_pem: bytes,
