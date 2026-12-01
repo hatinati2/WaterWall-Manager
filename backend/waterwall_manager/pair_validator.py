@@ -343,7 +343,7 @@ def _check_encryption_pair(
             checks = [
                 "shared password, salt and KDF iterations",
                 "packet-mode and XChaCha20-Poly1305 compatibility",
-                "complete IPv4 TCP/UDP packet profile",
+                "packet-mode AEAD settings validated",
             ]
             add_warning(
                 f"{path}.packet-mode",
