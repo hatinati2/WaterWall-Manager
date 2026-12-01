@@ -119,6 +119,14 @@ class AgentPeer:
     revoked_at: int | None
 
 
+@dataclass(frozen=True)
+class ApprovedAgentIdentity:
+    """Internal certificate-issuance view of an approved Agent's public identity."""
+
+    peer: AgentPeer
+    public_key_raw: bytes
+
+
 def _now(value: int | None) -> int:
     result = int(time.time()) if value is None else value
     if isinstance(result, bool) or not isinstance(result, int) or result < 0:
@@ -569,6 +577,46 @@ def revoke_agent(
         assert updated is not None
         return _peer_from_row(updated)
 
+
+
+def get_approved_agent_identity(
+    database_path: str | os.PathLike[str],
+    agent_id: str,
+) -> ApprovedAgentIdentity:
+    """Return one approved Agent plus its enrolled public key for certificate issuance."""
+    try:
+        canonical_agent_id = str(uuid.UUID(agent_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentRegistryError("Agent was not found") from None
+
+    with _connection(database_path) as connection, _transaction(connection):
+        manager_id = _manager_id(connection)
+        row = connection.execute(
+            """
+            SELECT * FROM agent_peers
+            WHERE agent_id = ? AND manager_id = ? AND status = 'approved'
+            """,
+            (canonical_agent_id, manager_id),
+        ).fetchone()
+        if row is None:
+            raise AgentRegistryError("Agent is not approved")
+
+        public_key_raw = bytes(row["public_key"])
+        if len(public_key_raw) != 32:
+            raise AgentRegistryError("Registered Agent public key is invalid")
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key_raw)
+        except ValueError:
+            raise AgentRegistryError("Registered Agent public key is invalid") from None
+
+        expected_fingerprint = FINGERPRINT_PREFIX + hashlib.sha256(public_key_raw).hexdigest()
+        if not hmac.compare_digest(row["fingerprint"], expected_fingerprint):
+            raise AgentRegistryError("Registered Agent identity is inconsistent")
+
+        return ApprovedAgentIdentity(
+            peer=_peer_from_row(row),
+            public_key_raw=public_key_raw,
+        )
 
 
 def get_approved_agent_by_fingerprint(
