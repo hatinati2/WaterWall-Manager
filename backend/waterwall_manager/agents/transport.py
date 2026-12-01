@@ -142,8 +142,11 @@ def agent_fingerprint_from_certificate(certificate_der: bytes) -> str:
     try:
         certificate = x509.load_der_x509_certificate(certificate_der)
         public_key = certificate.public_key()
-        if not isinstance(public_key, Ed25519PublicKey):
-            raise AgentTransportError("Agent TLS certificate must use its enrolled Ed25519 key")
+    except (ValueError, TypeError):
+        raise AgentTransportError("TLS peer certificate is invalid") from None
+    if not isinstance(public_key, Ed25519PublicKey):
+        raise AgentTransportError("Agent TLS certificate must use its enrolled Ed25519 key")
+    try:
         public_key_raw = public_key.public_bytes(
             encoding=serialization.Encoding.Raw,
             format=serialization.PublicFormat.Raw,
