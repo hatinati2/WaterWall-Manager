@@ -78,6 +78,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Provision and persist a CA-signed Manager server TLS identity from explicit DNS/IP SANs; validate its serverAuth usage, SAN set, CA signature and private file permissions.
 - [x] Stage a separate public-only Manager Agent CA trust certificate and assemble a TLS 1.3 mTLS server context requiring client certificates; no listener or Agent trust distribution.
 - [x] Add an alternative import path for externally issued Manager certificate chains and matching keys; validate DNS and IP SAN identities and verify chain signatures against the system trusted CA store. No ACME issuance or renewal automation.
+- [x] Add a local-only, one-time Manager-Agent certificate provisioning command for private-CA or externally issued public certificates, with DNS/IP SANs, strict file permissions and non-secret identity metadata. It does not start a listener.
 - Back up and rotate the Manager CA; renew/rotate the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
