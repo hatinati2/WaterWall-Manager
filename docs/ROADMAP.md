@@ -73,7 +73,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add durable one-time pairing invitations, Ed25519 proof-of-possession and explicit pending/approved/revoked peer states.
 - [x] Add administrator-only pairing invitation, peer listing, approval and revocation API routes with CSRF enforcement and private state storage.
 - [x] Add the authenticated Agent inventory UI under Servers, including one-time token display/copy and explicit approval/revocation controls. Remote enrollment and Agent transport remain unimplemented.
-- Secure Agent pairing transport, mutual TLS and replay protection.
+- [x] Add TLS 1.3 mutual-authentication context builders, Ed25519 certificate-to-approved-peer binding and durable per-Agent replay checks (library primitives only; no listener or Agent daemon).
+- Provision/rotate CA-signed Agent certificates and trust, wire the contexts into a dedicated outbound Agent connector and Manager listener, and apply connection/rate limits.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
 - Multiple independent tunnels per host.

@@ -1,0 +1,451 @@
+from __future__ import annotations
+
+import json
+import socket
+import ssl
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+)
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from waterwall_manager.agents.registry import (
+    approve_agent,
+    complete_pairing,
+    generate_agent_keypair,
+    issue_pairing_invitation,
+    revoke_agent,
+    sign_enrollment_proof,
+)
+from waterwall_manager.agents.transport import (
+    AgentTransportError,
+    agent_fingerprint_from_certificate,
+    authenticate_agent_certificate,
+    authenticate_agent_request,
+    build_client_tls_context,
+    build_server_tls_context,
+)
+
+NOW = 1_800_000_000
+REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+
+
+def _issue_certificate(
+    *,
+    public_key,
+    subject_name: str,
+    issuer: x509.Name,
+    issuer_key: Ed25519PrivateKey,
+    ca: bool,
+    extended_usage: ExtendedKeyUsageOID | None = None,
+    server_name: str | None = None,
+) -> x509.Certificate:
+    now = datetime.now(UTC)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)])
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(public_key)
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=2))
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=1 if ca else None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=ca,
+                crl_sign=ca,
+                encipher_only=None,
+                decipher_only=None,
+            ),
+            critical=True,
+        )
+    )
+    if extended_usage is not None:
+        builder = builder.add_extension(x509.ExtendedKeyUsage([extended_usage]), critical=False)
+    if server_name is not None:
+        builder = builder.add_extension(
+            x509.SubjectAlternativeName([x509.DNSName(server_name)]),
+            critical=False,
+        )
+    return builder.sign(private_key=issuer_key, algorithm=None)
+
+
+def _write_private_key(key: Ed25519PrivateKey, path: Path) -> None:
+    path.write_bytes(
+        key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    path.chmod(0o600)
+
+
+def _tls_material(tmp_path: Path, agent_private_raw: bytes) -> dict[str, Path]:
+    directory = tmp_path / "agent-tls"
+    directory.mkdir(mode=0o700)
+    directory.chmod(0o700)
+
+    ca_key = Ed25519PrivateKey.generate()
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "WaterWall test CA")])
+    ca_certificate = _issue_certificate(
+        public_key=ca_key.public_key(),
+        subject_name="WaterWall test CA",
+        issuer=ca_name,
+        issuer_key=ca_key,
+        ca=True,
+    )
+
+    server_key = Ed25519PrivateKey.generate()
+    server_certificate = _issue_certificate(
+        public_key=server_key.public_key(),
+        subject_name="localhost",
+        issuer=ca_name,
+        issuer_key=ca_key,
+        ca=False,
+        extended_usage=ExtendedKeyUsageOID.SERVER_AUTH,
+        server_name="localhost",
+    )
+
+    agent_key = Ed25519PrivateKey.from_private_bytes(agent_private_raw)
+    agent_certificate = _issue_certificate(
+        public_key=agent_key.public_key(),
+        subject_name="approved-agent",
+        issuer=ca_name,
+        issuer_key=ca_key,
+        ca=False,
+        extended_usage=ExtendedKeyUsageOID.CLIENT_AUTH,
+    )
+
+    paths = {
+        "ca": directory / "ca.pem",
+        "server_cert": directory / "manager.pem",
+        "server_key": directory / "manager-key.pem",
+        "agent_cert": directory / "agent.pem",
+        "agent_key": directory / "agent-key.pem",
+    }
+    paths["ca"].write_bytes(ca_certificate.public_bytes(serialization.Encoding.PEM))
+    paths["server_cert"].write_bytes(server_certificate.public_bytes(serialization.Encoding.PEM))
+    paths["agent_cert"].write_bytes(agent_certificate.public_bytes(serialization.Encoding.PEM))
+    for name in ("ca", "server_cert", "agent_cert"):
+        paths[name].chmod(0o600)
+    _write_private_key(server_key, paths["server_key"])
+    _write_private_key(agent_key, paths["agent_key"])
+    return paths
+
+
+def _approved_agent(database: Path):
+    invitation = issue_pairing_invitation(database, now_epoch=NOW)
+    keys = generate_agent_keypair()
+    proof = sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    peer = complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="edge-agent",
+        public_key=keys.public_key,
+        proof_signature=proof,
+        now_epoch=NOW + 1,
+    )
+    approved = approve_agent(database, peer.agent_id, now_epoch=NOW + 2)
+    return keys, approved
+
+
+def _handshake(server_context: ssl.SSLContext, client_context: ssl.SSLContext) -> bytes:
+    server_socket, client_socket = socket.socketpair()
+    server_socket.settimeout(5)
+    client_socket.settimeout(5)
+    results: dict[str, object] = {}
+
+    def server_handshake() -> None:
+        try:
+            with server_context.wrap_socket(server_socket, server_side=True) as tls_socket:
+                tls_socket.do_handshake()
+                results["peer_certificate"] = tls_socket.getpeercert(binary_form=True)
+                results["version"] = tls_socket.version()
+        except (OSError, ssl.SSLError, ValueError) as exc:  # captured for assertion
+            results["error"] = exc
+
+    thread = threading.Thread(target=server_handshake, daemon=True)
+    thread.start()
+    try:
+        with client_context.wrap_socket(client_socket, server_hostname="localhost") as tls_socket:
+            tls_socket.do_handshake()
+            assert tls_socket.version() == "TLSv1.3"
+    finally:
+        thread.join(timeout=6)
+
+    assert not thread.is_alive(), "TLS server handshake thread did not finish"
+    assert "error" not in results, repr(results.get("error"))
+    assert results["version"] == "TLSv1.3"
+    certificate = results.get("peer_certificate")
+    assert isinstance(certificate, bytes)
+    return certificate
+
+
+def _request() -> bytes:
+    return json.dumps(
+        {
+            "protocol_version": 1,
+            "request_id": REQUEST_ID,
+            "issued_at": NOW,
+            "expires_at": NOW + 30,
+            "operation": "agent.ping",
+            "args": {},
+        }
+    ).encode()
+
+
+def test_tls_contexts_enforce_tls13_and_both_certificate_directions(tmp_path):
+    keys = generate_agent_keypair()
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+
+    assert server_context.minimum_version == ssl.TLSVersion.TLSv1_3
+    assert server_context.maximum_version == ssl.TLSVersion.TLSv1_3
+    assert server_context.verify_mode == ssl.CERT_REQUIRED
+    assert client_context.minimum_version == ssl.TLSVersion.TLSv1_3
+    assert client_context.maximum_version == ssl.TLSVersion.TLSv1_3
+    assert client_context.verify_mode == ssl.CERT_REQUIRED
+    assert client_context.check_hostname is True
+
+    peer_certificate = _handshake(server_context, client_context)
+    assert agent_fingerprint_from_certificate(peer_certificate).startswith("sha256:")
+
+
+def test_authenticated_tls_identity_matches_approved_registry_agent(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+
+    certificate = _handshake(server_context, client_context)
+    resolved = authenticate_agent_certificate(database, certificate)
+
+    assert resolved.agent_id == approved.agent_id
+    assert resolved.fingerprint == approved.fingerprint
+    assert resolved.status == "approved"
+
+
+def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+
+    authenticated = authenticate_agent_request(
+        database,
+        peer_certificate_der=certificate,
+        raw_message=_request(),
+        now_epoch=NOW,
+    )
+    assert authenticated.peer.agent_id == approved.agent_id
+    assert authenticated.request.operation == "agent.ping"
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_request(
+            database,
+            peer_certificate_der=certificate,
+            raw_message=_request(),
+            now_epoch=NOW,
+        )
+
+
+def test_pending_agent_certificate_is_not_authorized_for_transport(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    invitation = issue_pairing_invitation(database, now_epoch=NOW)
+    keys = generate_agent_keypair()
+    proof = sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="pending-agent",
+        public_key=keys.public_key,
+        proof_signature=proof,
+        now_epoch=NOW + 1,
+    )
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+
+    with pytest.raises(AgentTransportError, match="approved"):
+        authenticate_agent_request(
+            database,
+            peer_certificate_der=certificate,
+            raw_message=_request(),
+            now_epoch=NOW,
+        )
+    assert pending.status == "pending_approval"
+
+
+def test_tls_material_rejects_world_readable_private_key_and_symlink(tmp_path):
+    keys = generate_agent_keypair()
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths["agent_key"].chmod(0o644)
+
+    with pytest.raises(AgentTransportError, match="permissions"):
+        build_client_tls_context(
+            certificate_path=paths["agent_cert"],
+            private_key_path=paths["agent_key"],
+            server_ca_path=paths["ca"],
+        )
+
+    paths["agent_key"].chmod(0o600)
+    link = paths["agent_key"].parent / "key-link.pem"
+    link.symlink_to(paths["agent_key"])
+    with pytest.raises(AgentTransportError, match="symlinks"):
+        build_client_tls_context(
+            certificate_path=paths["agent_cert"],
+            private_key_path=link,
+            server_ca_path=paths["ca"],
+        )
+
+
+def test_non_ed25519_certificate_cannot_be_used_as_agent_identity(tmp_path):
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    keys = generate_agent_keypair()
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    ca_pem = paths["ca"].read_bytes()
+    ca_certificate = x509.load_pem_x509_certificate(ca_pem)
+    ca_key = Ed25519PrivateKey.generate()
+    now = datetime.now(UTC)
+    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wrong-key-agent")])
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(ca_certificate.subject)
+        .public_key(rsa_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .sign(private_key=ca_key, algorithm=None)
+    )
+
+    with pytest.raises(AgentTransportError, match="Ed25519"):
+        agent_fingerprint_from_certificate(certificate.public_bytes(serialization.Encoding.DER))
+
+
+
+def test_concurrent_duplicate_requests_only_allow_one_acceptance(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+
+    def attempt():
+        try:
+            result = authenticate_agent_request(
+                database,
+                peer_certificate_der=certificate,
+                raw_message=_request(),
+                now_epoch=NOW,
+            )
+            return ("accepted", result.peer.agent_id)
+        except AgentTransportError:
+            return ("rejected", None)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: attempt(), range(2)))
+
+    assert sum(result[0] == "accepted" for result in results) == 1
+    assert sum(result[0] == "rejected" for result in results) == 1
+    assert next(value for state, value in results if state == "accepted") == approved.agent_id
+
+
+def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+    revoke_agent(database, approved.agent_id, now_epoch=NOW + 3)
+
+    with pytest.raises(AgentTransportError, match="approved"):
+        authenticate_agent_request(
+            database,
+            peer_certificate_der=certificate,
+            raw_message=_request(),
+            now_epoch=NOW + 4,
+        )
