@@ -6,6 +6,7 @@ and explicitly mapped client/server node pairs; it never writes or deploys files
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 from typing import Any
 
@@ -504,6 +505,10 @@ def _check_socks5_pair(
                     )
     elif no_auth_value is True:
         checks.append("Socks5Server explicit no-auth mode")
+        add_warning(
+            f"{path}.server.authentication",
+            "no-auth mode creates no authenticated user identity for per-user policy; restrict who can reach this SOCKS5 listener.",
+        )
         if client_credentials_valid:
             add_warning(
                 f"{path}.client.credentials",
@@ -578,6 +583,18 @@ def _check_socks5_pair(
                 f"{path}.server.udp-address",
                 "Socks5Server with udp=true must configure exactly one advertised IPv4 address: ipv4 or udp-ipv4.",
             )
+        elif isinstance(server_settings.get(advertised_fields[0]), str):
+            try:
+                advertised_address = ipaddress.ip_address(
+                    server_settings[advertised_fields[0]]
+                )
+            except ValueError:
+                advertised_address = None
+            if advertised_address is not None and advertised_address.is_unspecified:
+                add_error(
+                    f"{path}.server.{advertised_fields[0]}",
+                    "Socks5Server UDP relay address must be a concrete address reachable by clients, not an unspecified wildcard bind address.",
+                )
 
         _, reverse = _config_adjacency(server_nodes)
         upstream = _reachable_nodes(server_name, reverse)
