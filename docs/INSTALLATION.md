@@ -48,11 +48,11 @@ The installer refuses to overwrite an existing \`/opt/waterwall-manager\` direct
 
 ## Service commands
 
-\`\`\`bash
+```bash
 systemctl status waterwall-manager.service
 journalctl -u waterwall-manager.service -f
 systemctl restart waterwall-manager.service
-\`\`\`
+```
 
 ## HTTP warning
 
