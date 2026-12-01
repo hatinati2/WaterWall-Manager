@@ -64,15 +64,7 @@ Request shape:
       },
       {
         "name": "encrypt-out",
-        "type": "The pair compiler validates the shared password, salt and KDF iteration
-count, including documented byte/range constraints. It checks mode-specific
-algorithm support, the normal-line frame-size range, and warns when sender and
-receiver frame limits differ. Packet mode requires XChaCha20-Poly1305 and
-rejects `max-frame-size`; complete IPv4 packet input and real carrier MTU still
-require runtime validation. Numeric enum algorithm values are accepted with a
-warning because their mapping is build-specific.
-
-EncryptionClient",
+        "type": "EncryptionClient",
         "settings": {
           "password": "PUT_THE_SAME_SECRET_ON_BOTH_SIDES"
         },
@@ -168,6 +160,15 @@ Known stream aliases such as `chacha20poly1305` are normalized to their canonica
 algorithm name. The legacy `method` alias is emitted as `algorithm`. Numeric
 algorithm enum values are preserved as supplied and still require validation
 against each installed binary.
+
+The pair validator also applies mode-specific WaterWall Encryption limits:
+salt is limited to 32 UTF-8 bytes; KDF iterations must be 1–1,000,000; normal-line
+passwords using more than one KDF iteration are limited to 32 UTF-8 bytes; and
+normal-line `max-frame-size` is limited to 1–16,356 bytes. Packet mode permits
+longer passwords, requires XChaCha20-Poly1305, and rejects `max-frame-size`.
+When numeric algorithm enums are supplied, their meaning remains build-specific
+and is reported as a warning. Different normal-line frame limits are warned
+about because a receiver rejects records larger than its configured maximum.
 
 A differing explicit `max-frame-size` remains unchanged on each side and is
 reported as a warning; the compiler does not silently overwrite an operator's
