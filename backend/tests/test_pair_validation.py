@@ -851,6 +851,31 @@ def test_vmess_server_direct_dual_protocol_output_requires_tcp_udp_connector() -
     assert any("TcpUdpConnector" in check for check in result["pair_checks"][0]["checks"])
 
 
+def test_vmess_dual_protocol_server_rejects_tcp_only_direct_connector() -> None:
+    request = vmess_pair_request()
+    request["server_config"]["nodes"][2]["type"] = "TcpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("requires a direct TcpUdpConnector" in item["message"] for item in result["errors"])
+
+
+def test_vmess_udp_only_server_accepts_tcp_udp_direct_connector() -> None:
+    request = vmess_pair_request(
+        server_settings={
+            "uuid": VMESS_SHORT_ID_UUID,
+            "connect": False,
+            "udp": True,
+        }
+    )
+    request["server_config"]["nodes"][2]["type"] = "TcpUdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+
+
 def test_vmess_server_tcp_only_rejects_direct_udp_connector() -> None:
     request = vmess_pair_request(
         server_settings={
