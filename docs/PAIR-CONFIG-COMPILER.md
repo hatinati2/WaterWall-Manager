@@ -183,6 +183,33 @@ Server per-parent cap or aggregate `max-live-children` are also reported as
 warnings. Client parent-rotation mode and buffer budgets are local controls,
 not peer-equality fields. The complete parent path must still be a reliable
 ordered byte stream and needs runtime confirmation.
+HeaderClient/HeaderServer checks now recognize every currently documented and
+source-confirmed WaterWall mode. Numeric `data` values and
+`src_context->port` / `line->src_ctx->port` emit the 2-byte
+WaterWall port header and require the Server's `dest_context->port`
+reader (or alias). HeaderServer rejects decoded port values below 10, so a
+constant Client port below 10 is rejected and a dynamic source port emits a
+runtime warning.
+
+The source/destination protocol modes emit one byte (`6` for TCP or
+`17` for UDP) and require the Server's
+`dest_context->protocol` reader (or alias). This byte selects a
+transport; it does not carry datagram lengths and is not UDP framing.
+
+`line-mark` sends exactly 16 raw bytes and requires
+`HeaderServer.override = line-mark`. An optional Client `mark`
+must be exactly 32 hexadecimal characters; otherwise the input line must
+already have an inherited mark at runtime.
+
+The three Client PROXY values require
+`HeaderServer.override = proxy-protocol->source-fields` and a valid,
+non-wildcard `frontend-ipv4`. The WaterWall Server parser accepts only
+PROXY TCP4 source fields; non-IPv4 source contexts can produce UNKNOWN/LOCAL
+forms that this parser rejects. The configured frontend IP cannot be proven
+to match the public/NAT address from config files. PROXY headers are trusted
+metadata, so only use them across a trusted proxy or private transport boundary.
+Header mode strings are case-sensitive, matching the WaterWall runtime parser.
+
 Header wire-format compatibility is checked where the validator has documented rules. VLESS pair
 validation checks local UUID membership (normalizing dashed/compact forms) and
 ensures the client's TCP/UDP command is enabled by the server. With
