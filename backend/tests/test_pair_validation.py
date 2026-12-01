@@ -2494,6 +2494,152 @@ def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
 
 
 
+
+def kcp_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {}
+    if server_settings is None:
+        server_settings = {}
+    return {
+        "client_config": {
+            "name": "kcp-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "kcp-out",
+                },
+                {
+                    "name": "kcp-out",
+                    "type": "KcpClient",
+                    "settings": client_settings,
+                    "next": "carrier",
+                },
+                {
+                    "name": "carrier",
+                    "type": "UdpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "kcp-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "UdpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "kcp-in",
+                },
+                {
+                    "name": "kcp-in",
+                    "type": "KcpServer",
+                    "settings": server_settings,
+                    "next": "application",
+                },
+                {
+                    "name": "application",
+                    "type": "TcpConnector",
+                    "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "kcp-out", "server_node": "kcp-in"}],
+    }
+
+
+def test_kcp_pair_accepts_defaults_with_fec_disabled() -> None:
+    result = validate_config_pair(kcp_pair_request())
+
+    assert result["valid"] is True
+    assert any("KCP FEC is disabled on both peers" in check for check in result["pair_checks"][0]["checks"])
+    assert any("smaller close-drain interval (30000 ms)" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_kcp_pair_accepts_matching_enabled_fec_and_default_shards() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={"fec": True},
+            server_settings={"fec": True},
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared KCP FEC data/parity shard counts match" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_kcp_pair_rejects_fec_enabled_on_only_one_peer() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={"fec": True},
+            server_settings={"fec": False},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("same FEC enabled/disabled mode" in item["message"] for item in result["errors"])
+
+
+def test_kcp_pair_rejects_mismatched_fec_shard_counts() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={"fec": True, "fec-data-shards": 10, "fec-parity-shards": 3},
+            server_settings={"fec": True, "fec-data-shards": 12, "fec-parity-shards": 3},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("identical FEC data/parity shard counts" in item["message"] for item in result["errors"])
+
+
+def test_kcp_pair_negotiates_the_smaller_close_interval_without_error() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={"close-drain-timeout-ms": 20000},
+            server_settings={"close-drain-timeout-ms": 10000},
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("smaller close-drain interval (10000 ms)" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_kcp_pair_does_not_compare_local_mtu_or_kcp_tuning() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={
+                "send-mtu": 1300,
+                "kcp-nodelay": True,
+                "kcp-interval-ms": 10,
+                "kcp-resend": 2,
+                "kcp-send-window": 4096,
+                "kcp-recv-window": 4096,
+                "ping-interval-ms": 8000,
+            },
+            server_settings={
+                "send-mtu": 1450,
+                "kcp-nodelay": False,
+                "kcp-interval-ms": 25,
+                "kcp-resend": 4,
+                "kcp-send-window": 8192,
+                "kcp-recv-window": 8192,
+                "ping-interval-ms": 15000,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert not any("send-mtu" in item["message"] or "kcp-" in item["message"] for item in result["errors"])
+
+
+
 def quic_pair_request(
     *,
     client_settings: dict | None = None,
