@@ -506,6 +506,7 @@ def socks5_pair_request(
     server_settings: dict | None = None,
     client_transport: str = "TcpConnector",
     server_listener: str = "TcpListener",
+    client_listener: str = "TcpListener",
     auth_chain: bool = False,
 ) -> dict:
     if client_settings is None:
@@ -520,7 +521,7 @@ def socks5_pair_request(
     client_nodes = [
         {
             "name": "entry",
-            "type": "TcpListener",
+            "type": client_listener,
             "settings": {"address": "127.0.0.1", "port": 1080},
             "next": "socks-out",
         },
@@ -762,6 +763,7 @@ def test_socks5_pair_accepts_udp_with_dual_protocol_listener_and_connector() -> 
             "udp": True,
             "ipv4": "203.0.113.10",
         },
+        client_listener="TcpUdpListener",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
     )
@@ -786,6 +788,7 @@ def test_socks5_pair_rejects_udp_server_with_tcp_only_listener() -> None:
             "udp": True,
             "ipv4": "203.0.113.10",
         },
+        client_listener="TcpUdpListener",
         client_transport="TcpUdpConnector",
         server_listener="TcpListener",
     )
@@ -809,6 +812,7 @@ def test_socks5_pair_rejects_udp_client_with_direct_tcp_connector() -> None:
             "udp": True,
             "ipv4": "203.0.113.10",
         },
+        client_listener="TcpUdpListener",
         client_transport="TcpConnector",
         server_listener="TcpUdpListener",
     )
@@ -831,6 +835,7 @@ def test_socks5_pair_rejects_udp_server_without_advertised_ipv4() -> None:
             "connect": True,
             "udp": True,
         },
+        client_listener="TcpUdpListener",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
     )
@@ -841,7 +846,7 @@ def test_socks5_pair_rejects_udp_server_without_advertised_ipv4() -> None:
     assert any("advertised IPv4 address" in item["message"] for item in result["errors"])
 
 
-def test_socks5_pair_checks_dynamic_protocol_against_both_server_commands() -> None:
+def test_socks5_dynamic_protocol_on_tcp_only_input_needs_only_connect() -> None:
     request = socks5_pair_request(
         client_settings={
             "address": "dest_context->address",
@@ -853,12 +858,61 @@ def test_socks5_pair_checks_dynamic_protocol_against_both_server_commands() -> N
             "connect": True,
             "udp": False,
         },
+        client_transport="TcpConnector",
+        client_listener="TcpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("command selection" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_socks5_dynamic_protocol_on_tcp_udp_input_requires_both_server_commands() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "dest_context->protocol",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": False,
+        },
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+        client_listener="TcpUdpListener",
     )
 
     result = validate_config_pair(request)
 
     assert result["valid"] is False
     assert any("Socks5Server udp=true" in item["message"] for item in result["errors"])
+
+
+def test_socks5_static_udp_rejects_tcp_only_client_input() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+            "ipv4": "203.0.113.10",
+        },
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+        client_listener="TcpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("upstream UDP-capable source" in item["message"] for item in result["errors"])
 
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
