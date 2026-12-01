@@ -767,6 +767,78 @@ def test_vmess_client_target_destination_is_not_compared_with_server_listener() 
     assert any("final proxied destination" in item["message"] for item in result["warnings"])
 
 
+
+
+def test_vmess_server_udp_only_rejects_raw_zero_security_allow_list() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": False,
+                "allowed-security": ["zero"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("raw zero cannot represent UDP" in item["message"] for item in result["errors"])
+
+
+def test_vmess_server_rejects_null_allowed_security() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": None,
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("non-empty array" in item["message"] for item in result["errors"])
+
+
+def test_vmess_none_security_with_chunked_udp_is_compatible() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="udp",
+            client_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "address": "final.example",
+                "port": 53,
+                "security": "none",
+            },
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "allowed-security": ["none"],
+                "udp": True,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_packetaddr_udp_uses_server_default_enabled_setting() -> None:
+    request = vmess_pair_request(protocol="udp")
+    request["client_config"]["nodes"][1]["settings"]["packet-encoding"] = "packetaddr"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("packetaddr mode" in item for item in result["pair_checks"][0]["checks"])
+
+
+def test_vmess_auto_security_accepts_server_default_allow_list() -> None:
+    request = vmess_pair_request()
+    request["client_config"]["nodes"][1]["settings"]["security"] = "auto"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("both possible encrypted modes" in item for item in result["pair_checks"][0]["checks"])
+
+
 TROJAN_TEST_PASSWORD = "waterwall-trojan-test-password"
 
 
