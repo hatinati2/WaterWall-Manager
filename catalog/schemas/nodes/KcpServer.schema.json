@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "KcpServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "send-mtu": {
+          "type": "integer",
+          "minimum": 118,
+          "maximum": 65535,
+          "description": "Outgoing IPv4 packet budget; effective minimum is 118 without FEC and 126 with FEC. The node uses core misc.mtu when omitted."
+        },
+        "fec": {
+          "type": "boolean",
+          "default": false
+        },
+        "fec-data-shards": {
+          "type": "integer",
+          "default": 10
+        },
+        "fec-parity-shards": {
+          "type": "integer",
+          "default": 3
+        },
+        "kcp-nodelay": {
+          "type": "boolean",
+          "default": true
+        },
+        "kcp-no-congestion-control": {
+          "type": "boolean",
+          "default": true
+        },
+        "kcp-interval-ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000,
+          "default": 10
+        },
+        "kcp-resend": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2
+        },
+        "kcp-ack-batch": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "kcp-send-window": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 8192
+        },
+        "kcp-recv-window": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 8192
+        },
+        "kcp-initial-cwnd": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Defaults to half of effective kcp-send-window."
+        },
+        "kcp-rx-minrto-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30
+        },
+        "kcp-send-buffer-limit": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "ping-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000
+        },
+        "no-recv-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30000
+        },
+        "close-drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "There are no required KCP-specific settings; omitted values use the documented KcpClient/KcpServer defaults and core misc.mtu for send-mtu.",
+        "fec must be enabled on both peers. When enabled, fec-data-shards and fec-parity-shards default to 10 and 3, each must be positive, and their sum must not exceed 255.",
+        "send-mtu must be an integer from 118 through 65535 without FEC, or 126 through 65535 with FEC.",
+        "kcp-interval-ms is 10..5000; kcp-resend is non-negative; send/receive windows are positive.",
+        "kcp-ack-batch is 0..kcp-recv-window; kcp-initial-cwnd is 1..kcp-send-window and otherwise defaults to half of the send window.",
+        "kcp-rx-minrto-ms and ping-interval-ms are positive; no-recv-timeout-ms must be greater than ping-interval-ms.",
+        "close-drain-timeout-ms is 1..2147483647 and the peers negotiate the smaller value.",
+        "KCP tuning, windows, MTU and timers are local settings; they do not need to be identical between peers."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "KcpServer",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/KcpServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "KcpClient"
+  }
+}
