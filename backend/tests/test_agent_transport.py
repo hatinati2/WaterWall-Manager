@@ -277,6 +277,28 @@ def test_authenticated_tls_identity_matches_approved_registry_agent(tmp_path):
     assert resolved.status == "approved"
 
 
+def test_agent_certificate_uri_must_match_the_approved_registry_peer(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    wrong_agent_id = "00000000-0000-4000-8000-000000000001"
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=wrong_agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+
+    assert approved.agent_id != wrong_agent_id
+    with pytest.raises(AgentTransportError, match="bound to this approved Agent"):
+        authenticate_agent_certificate(database, certificate)
+
+
 def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
