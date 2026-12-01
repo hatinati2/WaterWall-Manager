@@ -5,6 +5,7 @@ and explicitly mapped client/server node pairs; it never writes or deploys files
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from waterwall_manager.graph_validator import (
@@ -219,6 +220,208 @@ def _check_header_pair(
     return ["HeaderClient data mode versus HeaderServer override"]
 
 
+
+VLESS_UUID_COMPACT_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
+VLESS_UUID_DASHED_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+VLESS_CLIENT_UUID_FIELDS = ("uuid", "id", "user-id")
+VLESS_SERVER_UUID_FIELDS = ("uuid", "id", "uuids", "users", "clients")
+
+
+def _normalize_vless_uuid(value: Any) -> str | None:
+    """Return canonical 32-hex identity without exposing it in diagnostics."""
+    if not isinstance(value, str):
+        return None
+    if VLESS_UUID_COMPACT_PATTERN.fullmatch(value):
+        return value.casefold()
+    if VLESS_UUID_DASHED_PATTERN.fullmatch(value):
+        return value.replace("-", "").casefold()
+    return None
+
+
+def _check_vless_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    server_nodes: dict[str, dict[str, Any]],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare documented VLESS identity and command capabilities across peers."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "VLESS settings are not objects; per-node schema validation is required.",
+        )
+        return ["VLESS node-type pairing only"]
+
+    client_uuid_fields = [
+        field for field in VLESS_CLIENT_UUID_FIELDS if field in client_settings
+    ]
+    client_uuid: str | None = None
+    if len(client_uuid_fields) != 1:
+        add_error(
+            f"{path}.client.uuid",
+            "VlessClient must configure exactly one UUID field: uuid, id or user-id.",
+        )
+    else:
+        client_uuid = _normalize_vless_uuid(
+            client_settings.get(client_uuid_fields[0])
+        )
+        if client_uuid is None:
+            add_error(
+                f"{path}.client.{client_uuid_fields[0]}",
+                "VlessClient UUID must be a dashed RFC4122 UUID or 32-character hexadecimal UUID.",
+            )
+
+    database_mode = "auth-client-node-name" in server_settings
+    local_fields = [
+        field for field in VLESS_SERVER_UUID_FIELDS if field in server_settings
+    ]
+    local_server_uuids: set[str] = set()
+
+    if database_mode:
+        if local_fields:
+            add_error(
+                f"{path}.server.authentication",
+                "VlessServer must choose either AuthenticationClient database auth or local UUID entries, not both.",
+            )
+        reference = server_settings.get("auth-client-node-name")
+        if not isinstance(reference, str) or not reference.strip():
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "Database authentication requires an AuthenticationClient node name.",
+            )
+        else:
+            auth_node = server_nodes.get(reference)
+            if auth_node is None or auth_node.get("type") != "AuthenticationClient":
+                add_error(
+                    f"{path}.server.auth-client-node-name",
+                    "VlessServer auth-client-node-name must reference an existing AuthenticationClient in the server config.",
+                )
+            else:
+                add_warning(
+                    f"{path}.server.authentication",
+                    "UUID membership is managed by AuthenticationClient and cannot be verified from these two config documents.",
+                )
+        checks.append("VlessServer AuthenticationClient reference")
+    else:
+        scalar_fields = [field for field in ("uuid", "id") if field in server_settings]
+        array_fields = [
+            field for field in ("uuids", "users", "clients") if field in server_settings
+        ]
+        if len(scalar_fields) > 1 or len(array_fields) > 1 or len(scalar_fields) + len(array_fields) != 1:
+            add_error(
+                f"{path}.server.authentication",
+                "VlessServer must configure exactly one local UUID mode: uuid/id, uuids, users or clients.",
+            )
+        else:
+            field = (scalar_fields + array_fields)[0]
+            raw_entries = server_settings.get(field)
+            if field in {"uuid", "id"}:
+                entries = [raw_entries]
+            elif isinstance(raw_entries, list) and raw_entries:
+                entries = raw_entries
+            else:
+                entries = []
+                add_error(
+                    f"{path}.server.{field}",
+                    "VlessServer local UUID entries must be a non-empty list.",
+                )
+
+            for index, entry in enumerate(entries):
+                identity_value = entry
+                identity_path = f"{path}.server.{field}"
+                if field in {"users", "clients"}:
+                    identity_path += f"[{index}]"
+                    if isinstance(entry, dict):
+                        aliases = [
+                            key for key in ("uuid", "id", "user-id") if key in entry
+                        ]
+                        if len(aliases) != 1:
+                            add_error(
+                                identity_path,
+                                "Each VlessServer user object must contain exactly one UUID field.",
+                            )
+                            continue
+                        identity_value = entry.get(aliases[0])
+                        identity_path += f".{aliases[0]}"
+                normalized = _normalize_vless_uuid(identity_value)
+                if normalized is None:
+                    add_error(
+                        identity_path,
+                        "VlessServer local authentication entries must contain valid UUID values.",
+                    )
+                    continue
+                if normalized in local_server_uuids:
+                    add_error(
+                        identity_path,
+                        "VlessServer local authentication entries must not contain duplicate UUIDs.",
+                    )
+                    continue
+                local_server_uuids.add(normalized)
+
+            checks.append("VlessClient UUID membership in VlessServer local authentication entries")
+            if client_uuid is not None and local_server_uuids and client_uuid not in local_server_uuids:
+                add_error(
+                    f"{path}.uuid",
+                    "The VlessClient UUID is not present in the VlessServer local authentication entries.",
+                )
+
+    protocol_fields = [
+        field for field in ("protocol", "proto") if field in client_settings
+    ]
+    if len(protocol_fields) > 1:
+        add_error(
+            f"{path}.client.protocol",
+            "VlessClient must use only one of protocol or proto.",
+        )
+        protocol = None
+    else:
+        protocol = client_settings.get(protocol_fields[0]) if protocol_fields else "tcp"
+        if not isinstance(protocol, str):
+            add_error(
+                f"{path}.client.protocol",
+                "VlessClient protocol must be a string.",
+            )
+            protocol = None
+
+    required_commands: tuple[str, ...] = ()
+    if protocol in {"tcp", "connect"}:
+        required_commands = ("connect",)
+    elif protocol in {"udp", "udp-associate"}:
+        required_commands = ("udp",)
+    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+        required_commands = ("connect", "udp")
+    elif protocol is not None:
+        add_error(
+            f"{path}.client.protocol",
+            "VlessClient protocol must be tcp, connect, udp, udp-associate or a documented destination-context token.",
+        )
+
+    for command in required_commands:
+        enabled = server_settings.get(command, True)
+        if not isinstance(enabled, bool):
+            add_error(
+                f"{path}.server.{command}",
+                f"VlessServer {command} must be a boolean when explicitly configured.",
+            )
+        elif not enabled:
+            add_error(
+                f"{path}.server.{command}",
+                f"VlessClient protocol selection requires VlessServer {command}=true.",
+            )
+
+    if required_commands:
+        checks.append("VlessClient command selection versus VlessServer connect/udp flags")
+
+    return checks
+
 def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
     """Validate client/server config graphs and explicitly declared node pairs.
 
@@ -377,6 +580,15 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 pair_path,
                 "Mux settings are not required to be identical. Confirm that the path "
                 "between MuxClient and MuxServer uses a reliable stream transport.",
+            )
+        elif client_type == "VlessClient":
+            checks = _check_vless_pair(
+                client_node,
+                server_node,
+                server_nodes,
+                pair_path,
+                add_error,
+                add_warning,
             )
         else:
             checks = ["client/server node type pairing"]
