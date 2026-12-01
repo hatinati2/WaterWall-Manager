@@ -1763,6 +1763,310 @@ def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
     assert result["valid"] is True
     assert any("scheme=https is HTTP metadata only" in item["message"] for item in result["warnings"])
 
+
+def tls_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {
+            "sni": "tls.example.net",
+        }
+    if server_settings is None:
+        server_settings = {
+            "cert-file": "/etc/waterwall/tls/fullchain.pem",
+            "key-file": "/etc/waterwall/tls/private.key",
+            "sni": "tls.example.net",
+        }
+    return {
+        "client_config": {
+            "name": "tls-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "tls-out",
+                },
+                {
+                    "name": "tls-out",
+                    "type": "TlsClient",
+                    "settings": client_settings,
+                    "next": "transport",
+                },
+                {
+                    "name": "transport",
+                    "type": "TcpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "tls-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "tls-in",
+                },
+                {
+                    "name": "tls-in",
+                    "type": "TlsServer",
+                    "settings": server_settings,
+                    "next": "service",
+                },
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [{"client_node": "tls-out", "server_node": "tls-in"}],
+    }
+
+
+def test_tls_pair_accepts_matching_sni_and_default_alpn_intersection() -> None:
+    result = validate_config_pair(tls_pair_request())
+
+    assert result["valid"] is True
+    assert any("SNI matches" in check for check in result["pair_checks"][0]["checks"])
+    assert any("http/1.1" in check for check in result["pair_checks"][0]["checks"])
+    assert any("embedded" in item["message"] for item in result["warnings"])
+    assert any("certificate/key file existence" in item["message"] for item in result["warnings"])
+
+
+def test_tls_pair_compares_sni_case_insensitively() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            client_settings={"sni": "TLS.Example.NET"},
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("SNI matches" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_tls_pair_accepts_unrestricted_server_sni() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("accepts any Client SNI" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_tls_pair_rejects_server_sni_mismatch() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "other.example.net",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("does not match the TlsServer SNI filter" in item["message"] for item in result["errors"])
+
+
+def test_tls_pair_no_alpn_overlap_warns_but_does_not_fail_tls_handshake() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            client_settings={"sni": "tls.example.net", "alpns": ["h2"]},
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "select-alpns": ["http/1.1"],
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("no common ALPN" in item["message"] for item in result["warnings"])
+
+
+def test_tls_pair_accepts_disabled_server_alpn_selection() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "select-alpns": [],
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("ALPN selection is disabled" in item["message"] for item in result["warnings"])
+
+
+def test_tls_pair_accepts_deprecated_server_alpns_string_values() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            client_settings={"sni": "tls.example.net", "alpns": ["http/1.1"]},
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "alpns": ["http/1.1"],
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("http/1.1" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_tls_pair_accepts_deprecated_server_alpns_object_values() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            client_settings={"sni": "tls.example.net", "alpns": ["h2"]},
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "alpns": [{"value": "h2"}],
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("h2" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_tls_pair_rejects_both_nonempty_server_alpn_fields() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "select-alpns": ["http/1.1"],
+                "alpns": ["http/1.1"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("must not configure non-empty select-alpns" in item["message"] for item in result["errors"])
+
+
+def test_tls_pair_warns_when_client_certificate_verification_is_disabled() -> None:
+    result = validate_config_pair(
+        tls_pair_request(client_settings={"sni": "tls.example.net", "verify": False})
+    )
+
+    assert result["valid"] is True
+    assert any("verify=false skips server certificate verification" in item["message"] for item in result["warnings"])
+
+
+def test_tls_pair_rejects_non_boolean_client_verify_value() -> None:
+    result = validate_config_pair(
+        tls_pair_request(client_settings={"sni": "tls.example.net", "verify": "false"})
+    )
+
+    assert result["valid"] is False
+    assert any("verify must be a JSON boolean" in item["message"] for item in result["errors"])
+
+
+def test_tls_pair_normalizes_server_tls_version_aliases() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "min-version": "TLS1.2",
+                "max-version": "1.3",
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("version range is ordered" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_tls_pair_rejects_server_min_version_greater_than_max_version() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "tls.example.net",
+                "min-version": "TLSv1.3",
+                "max-version": "TLSv1.2",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("must not be greater than max-version" in item["message"] for item in result["errors"])
+
+
+def test_tls_pair_does_not_claim_to_check_server_certificate_files() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/path/that/does/not/exist/fullchain.pem",
+                "key-file": "/path/that/does/not/exist/private.key",
+                "sni": "tls.example.net",
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("cannot be checked from the config document" in item["message"] for item in result["warnings"])
+
+
+def test_tls_pair_rejects_duplicate_client_alpn_entries() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            client_settings={
+                "sni": "tls.example.net",
+                "alpns": ["h2", "h2"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("must be unique" in item["message"] for item in result["errors"])
+
+
+def test_tls_pair_rejects_server_sni_over_255_bytes() -> None:
+    result = validate_config_pair(
+        tls_pair_request(
+            server_settings={
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/private.key",
+                "sni": "a" * 256,
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("must not exceed 255 UTF-8 bytes" in item["message"] for item in result["errors"])
+
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
 

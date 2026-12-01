@@ -178,10 +178,13 @@ password membership is not visible in the config documents and remains a
 warning. HTTP pair validation checks protocol-version overlap, HTTP/1.1 upgrade
 tokens, Host/path/method expectations, WebSocket handshake settings, and
 HTTP/1.1 split-mode upload/download paths and pairing metadata. The
-\`scheme=https\` setting is recognized as metadata only and missing/asymmetric
-TLS nodes generate a warning. TLS Client/Server certificates, trust and ALPN
-still require their own dedicated pair checks. SOCKS5 and HTTP now have
-protocol-specific checks; TLS remains type-pairing-only in this version.
+\`scheme=https\` setting is metadata only and missing/asymmetric TLS nodes
+generate a warning. The separate WaterWall \`TlsClient/TlsServer\` pair now
+checks SNI filtering, ALPN overlap and server TLS version ordering. It reports
+that certificate chain/SAN validation depends on the embedded WaterWall client
+CA bundle and actual certificate files, which the config compiler cannot read.
+SOCKS5, HTTP and TLS now have protocol-specific checks; Manager-Agent mTLS
+remains separate.
 
 ## Security and deployment boundary
 
