@@ -280,7 +280,7 @@ def test_authenticated_tls_identity_matches_approved_registry_agent(tmp_path):
 def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
-    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=pending.agent_id)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
@@ -329,7 +329,7 @@ def test_pending_agent_certificate_is_not_authorized_for_transport(tmp_path):
         proof_signature=proof,
         now_epoch=NOW + 1,
     )
-    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=pending.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
