@@ -257,10 +257,15 @@ proven from the immediate next-node type alone.
 TLS and WebSocket are separate WaterWall transport nodes; VMess body security
 is not a replacement for, or a peer-match for, `TlsClient/TlsServer`.
 
-The two VMess node schemas remain catalogued as `pending-extraction`;
-this pair check does not claim full per-node schema validation or installed-binary
-support. Runtime capability and cipher availability must be checked against the
-exact target WaterWall build.
+The VmessClient and VmessServer schemas are now reference-extracted from
+Documentation versions 7 and 4 and are available through the node schema API.
+Client per-node validation applies exact alias, identity byte-length, protocol,
+DNS, body-security and packet-encoding checks; Server validation applies local
+identity normalization/uniqueness, local-vs-managed auth shape, command flags,
+security allow-list and resource bounds. Cross-config AuthenticationClient
+references and actual account membership remain graph/runtime checks. Passing
+the schema still does not establish that the exact target binary includes VMess,
+can load the required OpenSSL ciphers, or can interoperate at runtime.
 
 Header wire-format compatibility is checked where the validator has documented rules. VLESS pair
 validation checks local UUID membership (normalizing dashed/compact forms) and
