@@ -1798,6 +1798,97 @@ def _check_trojan_pair(
     )
     return checks
 
+
+def _check_mux_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Check WaterWall MUX keepalive and per-parent child admission semantics."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "MUX settings are not objects; per-node schema validation is required.",
+        )
+        return ["MuxClient/MuxServer node-type pairing only"]
+
+    client_keepalive = client_settings.get("keepalive", True)
+    server_keepalive = server_settings.get("keepalive", True)
+    if type(client_keepalive) is not bool:
+        add_error(
+            f"{path}.client.keepalive",
+            "MuxClient keepalive must be a JSON boolean.",
+        )
+    if type(server_keepalive) is not bool:
+        add_error(
+            f"{path}.server.keepalive",
+            "MuxServer keepalive must be a JSON boolean.",
+        )
+    if client_keepalive is True and server_keepalive is False:
+        add_warning(
+            f"{path}.keepalive",
+            "MuxClient sends Ping probes but MuxServer keepalive=false consumes them without Pong; MuxClient will not enforce keepalive timeouts or health-based parent replacement for this peer.",
+        )
+    elif client_keepalive is True and server_keepalive is True:
+        checks.append("MuxClient Ping probes have a MuxServer Pong responder")
+    elif client_keepalive is False:
+        checks.append("MuxClient keepalive probes are disabled")
+
+    client_max_children = client_settings.get("max-children", 10000)
+    server_max_children = server_settings.get("max-children", 10000)
+    if type(client_max_children) is not int or client_max_children < 1:
+        add_error(
+            f"{path}.client.max-children",
+            "MuxClient max-children must be a positive JSON integer.",
+        )
+    if type(server_max_children) is not int or server_max_children < 1:
+        add_error(
+            f"{path}.server.max-children",
+            "MuxServer max-children must be a positive JSON integer.",
+        )
+    if (
+        type(client_max_children) is int
+        and client_max_children > 0
+        and type(server_max_children) is int
+        and server_max_children > 0
+    ):
+        if client_max_children > server_max_children:
+            add_warning(
+                f"{path}.max-children",
+                "MuxClient may attach more children to one parent than MuxServer accepts; once the server per-parent cap is reached, additional Open frames can be rejected. Align the limits when full configured capacity is required.",
+            )
+        else:
+            checks.append("MuxClient per-parent child cap does not exceed MuxServer cap")
+
+    server_max_live_children = server_settings.get("max-live-children", 0)
+    if type(server_max_live_children) is not int or server_max_live_children < 0:
+        add_error(
+            f"{path}.server.max-live-children",
+            "MuxServer max-live-children must be a non-negative JSON integer.",
+        )
+    elif server_max_live_children > 0:
+        add_warning(
+            f"{path}.server.max-live-children",
+            "MuxServer max-live-children is an aggregate admission ceiling across parents and workers; there is no corresponding MuxClient setting, so new Opens may be rejected under aggregate load.",
+        )
+
+    client_mode = client_settings.get("mode")
+    if client_mode in {"timer", "counter", "fixed-connections-count"}:
+        checks.append(
+            "MuxClient parent-rotation mode is client-only; MuxServer does not require a matching mode"
+        )
+
+    add_warning(
+        path,
+        "MuxClient and MuxServer buffer limits and mode-specific rotation settings are directional/local controls, not values that must be identical. Confirm that the complete parent transport path is an ordered reliable byte stream; QUIC is supported when the WaterWall QUIC pair provides its reliable stream.",
+    )
+    return checks
+
 def _check_vless_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -2095,11 +2186,12 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 add_warning,
             )
         elif client_type == "MuxClient":
-            checks = ["client/server node pairing"]
-            add_warning(
+            checks = _check_mux_pair(
+                client_node,
+                server_node,
                 pair_path,
-                "Mux settings are not required to be identical. Confirm that the path "
-                "between MuxClient and MuxServer uses a reliable stream transport.",
+                add_error,
+                add_warning,
             )
         elif client_type == "VlessClient":
             checks = _check_vless_pair(
