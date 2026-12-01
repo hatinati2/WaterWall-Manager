@@ -116,7 +116,7 @@ def test_rejects_invalid_expiry_windows_and_expired_requests() -> None:
         parse_agent_request(encode_request(expires_at=NOW + 61), now_epoch=NOW)
 
     with pytest.raises(AgentProtocolError, match="expired"):
-        parse_agent_request(encode_request(expires_at=NOW), now_epoch=NOW)
+        parse_agent_request(encode_request(issued_at=NOW - 30, expires_at=NOW), now_epoch=NOW)
 
 
 def test_rejects_future_issue_time_and_invalid_clock() -> None:
