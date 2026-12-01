@@ -49,6 +49,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "RealityServer",
     "QuicClient",
     "QuicServer",
+    "KcpClient",
+    "KcpServer",
 }
 
 
@@ -280,6 +282,76 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             if isinstance(value, str) and len(value.encode("utf-8")) > 255:
                 add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
 
+
+
+    if node_type in {"KcpClient", "KcpServer"}:
+        fec = settings.get("fec", False)
+        if type(fec) is bool and fec:
+            data_shards = settings.get("fec-data-shards", 10)
+            parity_shards = settings.get("fec-parity-shards", 3)
+            if (
+                type(data_shards) is int
+                and type(parity_shards) is int
+                and (
+                    data_shards <= 0
+                    or parity_shards <= 0
+                    or data_shards + parity_shards > 255
+                )
+            ):
+                add(
+                    "settings.fec-data-shards",
+                    "KCP FEC requires positive data/parity shard counts whose sum does not exceed 255.",
+                )
+
+        send_mtu = settings.get("send-mtu")
+        if type(send_mtu) is int:
+            minimum_mtu = 126 if fec is True else 118
+            if not minimum_mtu <= send_mtu <= 65535:
+                add(
+                    "settings.send-mtu",
+                    f"KCP send-mtu must be an integer from {minimum_mtu} through 65535 for the effective FEC mode.",
+                )
+
+        recv_window = settings.get("kcp-recv-window", 8192)
+        ack_batch = settings.get("kcp-ack-batch", 1)
+        if (
+            type(recv_window) is int
+            and recv_window >= 1
+            and type(ack_batch) is int
+            and not 0 <= ack_batch <= recv_window
+        ):
+            add(
+                "settings.kcp-ack-batch",
+                "KCP kcp-ack-batch must be between 0 and the effective kcp-recv-window.",
+            )
+
+        send_window = settings.get("kcp-send-window", 8192)
+        initial_cwnd = settings.get("kcp-initial-cwnd")
+        if initial_cwnd is None and type(send_window) is int and send_window >= 1:
+            initial_cwnd = max(1, send_window // 2)
+        if (
+            type(send_window) is int
+            and send_window >= 1
+            and type(initial_cwnd) is int
+            and not 1 <= initial_cwnd <= send_window
+        ):
+            add(
+                "settings.kcp-initial-cwnd",
+                "KCP kcp-initial-cwnd must be between 1 and the effective kcp-send-window.",
+            )
+
+        ping_interval = settings.get("ping-interval-ms", 10000)
+        no_recv_timeout = settings.get("no-recv-timeout-ms", 30000)
+        if (
+            type(ping_interval) is int
+            and ping_interval >= 1
+            and type(no_recv_timeout) is int
+            and no_recv_timeout <= ping_interval
+        ):
+            add(
+                "settings.no-recv-timeout-ms",
+                "KCP no-recv-timeout-ms must be greater than ping-interval-ms.",
+            )
 
     if node_type in {"QuicClient", "QuicServer"}:
         protocol = settings.get("protocol", "h3")
