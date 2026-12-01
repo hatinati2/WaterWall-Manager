@@ -16,6 +16,7 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
 from waterwall_manager.agents.registry import (
@@ -160,12 +161,39 @@ def authenticate_agent_certificate(
     database_path: str | os.PathLike[str],
     certificate_der: bytes,
 ) -> AgentPeer:
-    """Match a TLS-verified certificate to an approved Manager registry peer."""
+    """Match a TLS-verified Agent client certificate to its approved registry identity."""
     fingerprint = agent_fingerprint_from_certificate(certificate_der)
     try:
-        return get_approved_agent_by_fingerprint(database_path, fingerprint)
+        peer = get_approved_agent_by_fingerprint(database_path, fingerprint)
     except AgentRegistryError:
         raise AgentTransportError("TLS peer is not an approved Agent") from None
+
+    try:
+        certificate = x509.load_der_x509_certificate(certificate_der)
+        constraints = certificate.extensions.get_extension_for_class(
+            x509.BasicConstraints
+        ).value
+        usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+        extended_usage = certificate.extensions.get_extension_for_class(
+            x509.ExtendedKeyUsage
+        ).value
+        alternative_names = certificate.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+    except (TypeError, ValueError, x509.ExtensionNotFound):
+        raise AgentTransportError("TLS peer certificate is not a valid Agent client identity") from None
+
+    expected_uri = f"urn:waterwall-manager:agent:{peer.agent_id}"
+    agent_uris = alternative_names.get_values_for_type(x509.UniformResourceIdentifier)
+    if (
+        constraints.ca
+        or not usage.digital_signature
+        or usage.key_cert_sign
+        or ExtendedKeyUsageOID.CLIENT_AUTH not in extended_usage
+        or agent_uris != [expected_uri]
+    ):
+        raise AgentTransportError("TLS peer certificate is not bound to this approved Agent")
+    return peer
 
 
 def authenticate_agent_request(
