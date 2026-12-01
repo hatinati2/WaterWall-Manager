@@ -138,13 +138,27 @@ must provide credentials; the actual \`username:password\` membership cannot be
 read from these two config documents and remains a warning. Alternatively, the
 Server must explicitly select \`no-auth: true\`, and the two authentication modes
 cannot be combined. Client \`protocol\` is checked against Server \`connect\` and
-\`udp\` flags. For UDP, the Server must advertise one IPv4 relay address and its
-upstream graph must expose TCP control plus a dynamic UDP provider; a
-\`TcpListener\` alone is not sufficient. The Client's direct next node cannot be a
-TCP-only \`TcpConnector\` for UDP; \`TcpUdpConnector\` is the documented dual-line
-carrier. Custom fan-in/carrier paths are reported for manual confirmation.
-The Client's \`address\` and \`port\` are the final SOCKS request destination, not
-the proxy endpoint; the following transport selects the proxy endpoint.
+\`udp\` flags. For destination-context protocol mode, the validator derives the
+required command set from known upstream sources: \`TcpListener\` is TCP-only,
+\`UdpListener\` is UDP-only, and \`TcpUdpListener\` or \`PacketsToConnection\` can
+supply both. Unknown custom sources conservatively require both commands and
+produce a warning. Fixed UDP mode also requires a known UDP-capable Client input.
+
+For UDP, the Server must advertise exactly one IPv4 relay address and its
+upstream graph must expose both TCP control and a dynamic UDP provider; a
+\`TcpListener\` alone is not sufficient, while \`TcpUdpListener\` is the standard
+built-in provider. The Server's downstream must also carry UDP datagrams (and
+TCP streams when \`connect\` is enabled); \`TcpUdpConnector\` is the documented
+dual-protocol connector. A direct \`TcpConnector\` is rejected for UDP output.
+A UDP-only \`UdpConnector\` path with \`connect\` disabled is left for manual
+verification.
+
+The Client's UDP path needs both the TCP control line and UDP relay line.
+A direct \`TcpConnector\` or \`UdpConnector\` cannot carry both; \`TcpUdpConnector\`
+is the documented dual-line carrier. Non-standard middle/fan-in carrier paths
+are reported for manual confirmation. The Client's \`address\` and \`port\` are
+the final SOCKS request destination, not the proxy endpoint; the following
+transport selects the proxy endpoint.
 
 TLS and HTTP still receive explicit node-type pairing checks only in this
 version. Their protocol-specific settings, credentials, certificates and
@@ -176,3 +190,6 @@ Official references:
 - [Socks5Server](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server)
 - [TcpUdpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener)
 - [TcpUdpConnector](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector)
+- [UdpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener)
+- [TcpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener)
+- [PacketsToConnection](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection)
