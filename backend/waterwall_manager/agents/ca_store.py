@@ -70,6 +70,7 @@ def _private_directory(path_value: str | os.PathLike[str]) -> Path:
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid != os.geteuid()
+        or info.st_mode & 0o700 != 0o700
         or info.st_mode & 0o077
     ):
         raise ManagerCAStoreError(
@@ -92,6 +93,7 @@ def _open_lock(state_directory: Path) -> int:
     if (
         not stat.S_ISREG(info.st_mode)
         or info.st_uid != os.geteuid()
+        or info.st_mode & 0o600 != 0o600
         or info.st_mode & 0o077
         or info.st_nlink != 1
     ):
@@ -133,6 +135,7 @@ def _read_bundle(path: Path) -> bytes | None:
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != os.geteuid()
+            or info.st_mode & 0o600 != 0o600
             or info.st_mode & 0o077
             or info.st_nlink != 1
             or info.st_size <= 0
