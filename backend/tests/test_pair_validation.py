@@ -2192,6 +2192,16 @@ def test_mux_pair_rejects_non_boolean_keepalive() -> None:
     assert any("MuxClient keepalive must be a JSON boolean" in item["message"] for item in result["errors"])
 
 
+
+def test_mux_pair_rejects_non_string_mode_without_crashing() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][2]["settings"]["mode"] = ["timer"]
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("mode" in item["path"] for item in result["errors"])
+
 def test_mux_pair_rejects_non_positive_child_caps() -> None:
     request = pair_request()
     request["client_config"]["nodes"][2]["settings"]["max-children"] = 0
