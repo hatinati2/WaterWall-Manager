@@ -2101,6 +2101,272 @@ def test_encryption_kdf_mismatch_is_rejected() -> None:
     assert any(item["path"].endswith(".kdf-iterations") for item in result["errors"])
 
 
+
+
+def test_encryption_salt_mismatch_is_rejected_without_echoing_salt() -> None:
+    request = pair_request()
+    private_salt = "client-private-salt"
+    request["client_config"]["nodes"][3]["settings"]["salt"] = private_salt
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(item["path"].endswith(".salt") for item in result["errors"])
+    assert private_salt not in str(result)
+
+
+def test_encryption_algorithm_mismatch_is_rejected() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = "aes-gcm"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(item["path"].endswith(".algorithm") for item in result["errors"])
+
+
+def test_encryption_frame_size_mismatch_is_a_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["max-frame-size"] = 8192
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("receiver rejects encrypted records" in item["message"] for item in result["warnings"])
+
+def test_encryption_rejects_normal_line_password_over_32_bytes_without_echoing() -> None:
+    request = pair_request()
+    private_password = "this-normal-line-password-is-longer-than-thirty-two-bytes"
+    request["client_config"]["nodes"][3]["settings"]["password"] = private_password
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must not exceed 32 UTF-8 bytes" in item["message"] for item in result["errors"])
+    assert private_password not in str(result)
+
+
+def test_encryption_packet_mode_accepts_long_password_with_xchacha() -> None:
+    request = pair_request()
+    long_password = "packet-mode-shared-secret-longer-than-thirty-two-bytes"
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings.update(
+            {
+                "password": long_password,
+                "packet-mode": True,
+                "algorithm": "xchacha20-poly1305",
+            }
+        )
+        settings.pop("max-frame-size", None)
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("packet-mode AEAD settings validated" in check for check in result["pair_checks"][0]["checks"])
+    assert long_password not in str(result)
+
+
+def test_encryption_packet_mode_rejects_normal_chacha_algorithm() -> None:
+    request = pair_request()
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings["packet-mode"] = True
+        settings["algorithm"] = "chacha20-poly1305"
+        settings.pop("max-frame-size", None)
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert sum("packet mode accepts only" in item["message"] for item in result["errors"]) == 2
+
+
+def test_encryption_normal_mode_rejects_xchacha_algorithm() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = "xchacha20-poly1305"
+    request["server_config"]["nodes"][1]["settings"]["algorithm"] = "xchacha20-poly1305"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert sum("XChaCha20-Poly1305 is packet-mode only" in item["message"] for item in result["errors"]) == 2
+
+
+def test_encryption_accepts_password_longer_than_32_bytes_when_kdf_is_one() -> None:
+    request = pair_request()
+    password = "normal-line-secret-over-thirty-two-bytes"
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings["password"] = password
+        settings["kdf-iterations"] = 1
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert password not in str(result)
+
+
+def test_encryption_rejects_salt_over_32_utf8_bytes() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["salt"] = "é" * 17
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("salt must not exceed 32 UTF-8 bytes" in item["message"] for item in result["errors"])
+
+
+def test_encryption_rejects_non_string_salt() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["salt"] = ["not", "a", "string"]
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("salt must be a string" in item["message"] for item in result["errors"])
+
+
+def test_encryption_rejects_kdf_iterations_outside_documented_range() -> None:
+    for invalid_value in (0, 1_000_001, True, 1.5):
+        request = pair_request()
+        request["client_config"]["nodes"][3]["settings"]["kdf-iterations"] = invalid_value
+
+        result = validate_config_pair(request)
+
+        assert result["valid"] is False
+        assert any("from 1 through 1000000" in item["message"] for item in result["errors"])
+
+
+def test_encryption_rejects_max_frame_size_outside_documented_range() -> None:
+    for invalid_value in (0, 16357, True, 100.5):
+        request = pair_request()
+        request["client_config"]["nodes"][3]["settings"]["max-frame-size"] = invalid_value
+
+        result = validate_config_pair(request)
+
+        assert result["valid"] is False
+        assert any("from 1 through 16356" in item["message"] for item in result["errors"])
+
+
+def test_encryption_packet_mode_rejects_max_frame_size_presence() -> None:
+    request = pair_request()
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings["packet-mode"] = True
+        settings["algorithm"] = "xchacha20-poly1305"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert sum("rejected in packet mode" in item["message"] for item in result["errors"]) == 2
+
+
+def test_encryption_rejects_non_boolean_packet_mode() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["packet-mode"] = "true"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("packet-mode must be a JSON boolean" in item["message"] for item in result["errors"])
+
+
+def test_encryption_method_alias_is_accepted_when_algorithm_is_absent() -> None:
+    request = pair_request()
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings.pop("algorithm", None)
+        settings["method"] = "chacha20"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+
+
+def test_encryption_rejects_algorithm_and_method_configured_together() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["method"] = "aes-gcm"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must not configure both algorithm and its method" in item["message"] for item in result["errors"])
+
+
+
+def test_encryption_numeric_algorithm_vs_textual_name_is_unverifiable_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = 1
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("cannot map that enum" in item["message"] for item in result["warnings"])
+
+
+def test_encryption_different_numeric_algorithm_enums_are_unverifiable_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = 1
+    request["server_config"]["nodes"][1]["settings"]["algorithm"] = 2
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("numeric WaterWall algorithm enum" in item["message"] for item in result["warnings"])
+
+
+def test_encryption_packet_mode_uses_xchacha_default_when_algorithm_is_omitted() -> None:
+    request = pair_request()
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings["packet-mode"] = True
+        settings.pop("algorithm", None)
+        settings.pop("max-frame-size", None)
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("XChaCha20-Poly1305 compatibility" in check for check in result["pair_checks"][0]["checks"])
+
+def test_encryption_rejects_unknown_algorithm_string() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = "made-up-cipher"
+    request["server_config"]["nodes"][1]["settings"]["algorithm"] = "made-up-cipher"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert sum("accepts ChaCha20-Poly1305 or AES-256-GCM" in item["message"] for item in result["errors"]) == 2
+
+
+def test_encryption_warns_for_matching_numeric_algorithm_enums() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = 1
+    request["server_config"]["nodes"][1]["settings"]["algorithm"] = 1
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("numeric algorithm enum" in item["message"] for item in result["warnings"])
+
 def test_mux_settings_are_not_required_to_be_identical() -> None:
     request = pair_request()
     request["client_config"]["nodes"][2]["settings"]["connection-capacity"] = 256
