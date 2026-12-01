@@ -11,6 +11,7 @@ Group=waterwall-manager
 WorkingDirectory=/opt/waterwall-manager/source/backend
 EnvironmentFile=/etc/waterwall-manager/manager.env
 Environment=WATERWALL_MANAGER_FRONTEND_DIR=/opt/waterwall-manager/source/frontend/dist
+Environment=WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/waterwall-manager/venv/bin/python -m waterwall_manager.server
 Restart=on-failure
