@@ -1432,6 +1432,85 @@ def test_http_pair_accepts_http1_split_with_matching_metadata_and_token() -> Non
     assert any("split shared token" in check for check in result["pair_checks"][0]["checks"])
 
 
+
+def test_http_pair_accepts_client_nested_upload_download_form() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload": {"method": "POST", "path": "/up"},
+                    "download": {"method": "GET", "path": "/down"},
+                },
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload-method": "POST",
+                    "download-method": "GET",
+                    "upload-path": "/up",
+                    "download-path": "/down",
+                },
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_http_pair_rejects_mixed_client_direct_and_nested_split_form() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {
+                    "upload-method": "POST",
+                    "upload": {"path": "/up"},
+                },
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload-method": "POST", "upload-path": "/up"},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("consistently" in item["message"] for item in result["errors"])
+
+
+def test_http_pair_rejects_nested_server_split_fields() -> None:
+    result = validate_config_pair(
+        http_pair_request(
+            client_settings={
+                "host": "tunnel.example.net",
+                "scheme": "http",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {},
+            },
+            server_settings={
+                "host": "tunnel.example.net",
+                "http-version": 1,
+                "http1-mode": "split",
+                "split": {"upload": {"method": "POST"}},
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("HttpServer split settings use the documented direct" in item["message"] for item in result["errors"])
+
 def test_http_pair_rejects_split_pairing_id_mismatch() -> None:
     result = validate_config_pair(
         http_pair_request(
