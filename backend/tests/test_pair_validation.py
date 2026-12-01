@@ -840,7 +840,7 @@ def test_socks5_pair_rejects_udp_client_with_direct_tcp_connector() -> None:
     result = validate_config_pair(request)
 
     assert result["valid"] is False
-    assert any("cannot use a direct TcpConnector-only" in item["message"] for item in result["errors"])
+    assert any("single-protocol connector cannot carry both" in item["message"] for item in result["errors"])
 
 
 
