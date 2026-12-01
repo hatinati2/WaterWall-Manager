@@ -53,6 +53,64 @@ their operating-system CA trust store and must still check the expected
 hostname. Public domain trust does **not** replace the private Manager CA used
 to validate Agent client certificates.
 
+## Local certificate preparation command
+
+The package provides a local-only command named `waterwall-manager-agent-cert`.
+Run it as the `waterwall-manager` service account with access to the private
+Manager state directory. It supports DNS names, IPv4 addresses, IPv6 addresses,
+or a combination of them.
+
+For a private self-signed Manager CA:
+
+```sh
+sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
+  /opt/waterwall-manager/venv/bin/waterwall-manager-agent-cert configure \
+  --mode private-ca \
+  --dns-name manager.example.com \
+  --ip-address 203.0.113.10
+```
+
+For an already-issued public certificate, first place copies of the full chain
+and private key in a service-owned directory with mode 0700. The certificate
+file must have mode 0644 and the private key mode 0600. For example, an
+operator may copy existing Certbot output into the Manager state directory:
+
+```sh
+sudo install -d -o waterwall-manager -g waterwall-manager -m 0700 \
+  /var/lib/waterwall-manager/certificate-import
+sudo install -o waterwall-manager -g waterwall-manager -m 0644 \
+  /etc/letsencrypt/live/manager.example.com/fullchain.pem \
+  /var/lib/waterwall-manager/certificate-import/fullchain.pem
+sudo install -o waterwall-manager -g waterwall-manager -m 0600 \
+  /etc/letsencrypt/live/manager.example.com/privkey.pem \
+  /var/lib/waterwall-manager/certificate-import/privkey.pem
+sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
+  /opt/waterwall-manager/venv/bin/waterwall-manager-agent-cert configure \
+  --mode public-certificate \
+  --dns-name manager.example.com \
+  --fullchain-file /var/lib/waterwall-manager/certificate-import/fullchain.pem \
+  --private-key-file /var/lib/waterwall-manager/certificate-import/privkey.pem
+```
+
+Use `--ip-address` instead of, or alongside, `--dns-name` when the selected
+Manager endpoint is an IP address. Public-certificate mode requires that the
+issued certificate contain the exact IP as an IP SAN and chain to a trusted
+system CA.
+
+The command validates the material, creates the TLS 1.3 mutual-authentication
+context, and stores non-secret selection metadata in
+`manager-agent-tls.json` with mode 0600. It reports public certificate
+fingerprints and expiry only. It never prints or exports a private key, starts
+a listener, opens a socket, changes firewall/DNS settings, or edits WaterWall
+tunnel files. It does not issue or renew public certificates.
+
+Configuration is deliberately one-time: it will not silently replace an
+existing identity or metadata file. Automated certificate renewal, CA rotation,
+private-CA trust distribution, and the live Agent listener/connector remain
+separate future work. For private-CA mode, transfer only the Manager CA public
+certificate to Agents through a separately authenticated process; never copy
+the CA private key.
+
 ## Trust direction is intentionally separate
 
 There are two independent checks:
