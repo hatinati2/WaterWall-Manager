@@ -91,7 +91,7 @@ The following client/server node pairs are recognized:
 | `HeaderClient` | `HeaderServer` | WaterWall port-header and PROXY protocol mode compatibility |
 | `TlsClient` | `TlsServer` | Node-type pairing only |
 | `HttpClient` | `HttpServer` | Node-type pairing only |
-| `Socks5Client` | `Socks5Server` | Node-type pairing only |
+| `Socks5Client` | `Socks5Server` | Client username/password shape and authenticated-mode requirements; `AuthenticationClient` reference or explicit `no-auth`; TCP/UDP command flags; UDP listener/provider and carrier requirements |
 | `VlessClient` | `VlessServer` | Local UUID membership; client TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
 | `TrojanClient` | `TrojanServer` | SHA224 password membership against local server credentials; TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
 
@@ -131,9 +131,24 @@ that \`auth-client-node-name\` names an \`AuthenticationClient\` in the server
 config, but cannot inspect that database's password membership; the result is
 reported as a warning.
 
-TLS, HTTP and SOCKS5 still receive explicit node-type pairing checks only in this
-version. Their protocol-specific settings, credentials, certificates and fallback
-rules are not comprehensively compared.
+For SOCKS5, the validator checks the Client's paired username/password aliases,
+non-empty UTF-8 values, 255-byte limit, and NUL rejection. An authenticated
+\`Socks5Server\` must reference an existing \`AuthenticationClient\` and the Client
+must provide credentials; the actual \`username:password\` membership cannot be
+read from these two config documents and remains a warning. Alternatively, the
+Server must explicitly select \`no-auth: true\`, and the two authentication modes
+cannot be combined. Client \`protocol\` is checked against Server \`connect\` and
+\`udp\` flags. For UDP, the Server must advertise one IPv4 relay address and its
+upstream graph must expose TCP control plus a dynamic UDP provider; a
+\`TcpListener\` alone is not sufficient. The Client's direct next node cannot be a
+TCP-only \`TcpConnector\` for UDP; \`TcpUdpConnector\` is the documented dual-line
+carrier. Custom fan-in/carrier paths are reported for manual confirmation.
+The Client's \`address\` and \`port\` are the final SOCKS request destination, not
+the proxy endpoint; the following transport selects the proxy endpoint.
+
+TLS and HTTP still receive explicit node-type pairing checks only in this
+version. Their protocol-specific settings, credentials, certificates and
+fallback rules are not comprehensively compared.
 
 ## Result and safety boundary
 
@@ -157,3 +172,7 @@ Official references:
 - [VlessServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer)
 - [TrojanClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient)
 - [TrojanServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer)
+- [Socks5Client](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client)
+- [Socks5Server](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server)
+- [TcpUdpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener)
+- [TcpUdpConnector](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector)
