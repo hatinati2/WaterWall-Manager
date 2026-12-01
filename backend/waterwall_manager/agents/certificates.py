@@ -1,9 +1,9 @@
 """Manager-side issuance of short-lived WaterWall Agent client certificates.
 
-This module never creates a listener or writes key material. The Manager CA
-certificate and private key are supplied by the caller; the CA key must remain
-in the Manager's private state storage. Only an explicitly approved Agent's
-already-enrolled Ed25519 public key can receive a client certificate.
+This module never creates a listener or exposes private key material. A caller
+may supply validated CA material, or use the Manager-owned CA store. Only an
+explicitly approved Agent's already-enrolled Ed25519 public key can receive a
+client certificate.
 """
 from __future__ import annotations
 
@@ -232,4 +232,42 @@ def issue_approved_agent_certificate(
         serial_number=certificate.serial_number,
         not_before_epoch=int(not_before.timestamp()),
         not_after_epoch=int(not_after.timestamp()),
+    )
+
+
+def issue_approved_agent_certificate_from_store(
+    database_path: str | os.PathLike[str],
+    *,
+    state_directory: str | os.PathLike[str],
+    agent_id: str,
+    ttl_seconds: int = DEFAULT_AGENT_CERTIFICATE_TTL_SECONDS,
+    now_epoch: int | None = None,
+) -> IssuedAgentCertificate:
+    """Issue a client certificate using the Manager's private, persistent CA.
+
+    The CA is provisioned on first explicit use and then reused. Its private
+    key remains in the Manager state directory and is never part of the return
+    value. This function performs no network distribution or listener action.
+    """
+    now_value = _now_epoch(now_epoch)
+    from waterwall_manager.agents.ca_store import (
+        ManagerCAStoreError,
+        _load_or_create_manager_ca_material,
+    )
+
+    try:
+        ca_certificate_pem, ca_private_key_pem, _ = _load_or_create_manager_ca_material(
+            state_directory,
+            now_epoch=now_value,
+        )
+    except ManagerCAStoreError:
+        raise AgentCertificateError("Manager CA storage is unavailable or invalid") from None
+
+    return issue_approved_agent_certificate(
+        database_path,
+        agent_id=agent_id,
+        ca_certificate_pem=ca_certificate_pem,
+        ca_private_key_pem=ca_private_key_pem,
+        ttl_seconds=ttl_seconds,
+        now_epoch=now_value,
     )
