@@ -714,6 +714,361 @@ def _check_http_split_pair(
     return checks
 
 
+
+TLS_VERSION_ORDER = {
+    "tlsv1": 10,
+    "tls1.0": 10,
+    "1.0": 10,
+    "tlsv1.1": 11,
+    "tls1.1": 11,
+    "1.1": 11,
+    "tlsv1.2": 12,
+    "tls1.2": 12,
+    "1.2": 12,
+    "tlsv1.3": 13,
+    "tls1.3": 13,
+    "1.3": 13,
+}
+
+
+def _tls_sni_value(
+    value: Any,
+    path: str,
+    side: str,
+    add_error: Any,
+    *,
+    required: bool,
+) -> str | None:
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value:
+        add_error(
+            f"{path}.{side}.sni",
+            f"Tls{side.title()} SNI must be a non-empty string.",
+        )
+        return None
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        add_error(
+            f"{path}.{side}.sni",
+            f"Tls{side.title()} SNI must be valid UTF-8.",
+        )
+        return None
+    if len(encoded) > 255:
+        add_error(
+            f"{path}.{side}.sni",
+            f"Tls{side.title()} SNI must not exceed 255 UTF-8 bytes.",
+        )
+        return None
+    return value
+
+
+def _tls_client_alpns(
+    settings: dict[str, Any],
+    path: str,
+    add_error: Any,
+) -> list[str] | None:
+    value = settings.get("alpns", ["h2", "http/1.1"])
+    if not isinstance(value, list):
+        add_error(
+            f"{path}.client.alpns",
+            "TlsClient alpns must be an array of protocol-name strings.",
+        )
+        return None
+
+    result: list[str] = []
+    seen: set[str] = set()
+    for index, item in enumerate(value):
+        if not isinstance(item, str) or not item:
+            add_error(
+                f"{path}.client.alpns[{index}]",
+                "TlsClient ALPN entries must be non-empty strings.",
+            )
+            continue
+        try:
+            size = len(item.encode("utf-8"))
+        except UnicodeEncodeError:
+            size = 256
+        if size > 255:
+            add_error(
+                f"{path}.client.alpns[{index}]",
+                "TlsClient ALPN entries must not exceed 255 UTF-8 bytes.",
+            )
+            continue
+        if item in seen:
+            add_error(
+                f"{path}.client.alpns[{index}]",
+                "TlsClient ALPN entries must be unique.",
+            )
+            continue
+        seen.add(item)
+        result.append(item)
+    return result
+
+
+def _tls_server_alpns(
+    settings: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str] | None:
+    select_present = "select-alpns" in settings
+    legacy_present = "alpns" in settings
+    select_value = settings.get("select-alpns")
+    legacy_value = settings.get("alpns")
+
+    select_list: list[str] | None = None
+    if select_present:
+        if not isinstance(select_value, list):
+            add_error(
+                f"{path}.server.select-alpns",
+                "TlsServer select-alpns must be an array of protocol-name strings.",
+            )
+        else:
+            select_list = []
+            seen_select: set[str] = set()
+            for index, item in enumerate(select_value):
+                if not isinstance(item, str) or not item:
+                    add_error(
+                        f"{path}.server.select-alpns[{index}]",
+                        "TlsServer select-alpns entries must be non-empty strings.",
+                    )
+                    continue
+                try:
+                    size = len(item.encode("utf-8"))
+                except UnicodeEncodeError:
+                    size = 256
+                if size > 255:
+                    add_error(
+                        f"{path}.server.select-alpns[{index}]",
+                        "TlsServer ALPN entries must not exceed 255 UTF-8 bytes.",
+                    )
+                    continue
+                if item in seen_select:
+                    add_error(
+                        f"{path}.server.select-alpns[{index}]",
+                        "TlsServer select-alpns entries must be unique.",
+                    )
+                    continue
+                seen_select.add(item)
+                select_list.append(item)
+
+    legacy_list: list[str] | None = None
+    if legacy_present:
+        if not isinstance(legacy_value, list):
+            add_error(
+                f"{path}.server.alpns",
+                "Deprecated TlsServer alpns must be an array of strings or objects with a value field.",
+            )
+        else:
+            legacy_list = []
+            seen_legacy: set[str] = set()
+            for index, item in enumerate(legacy_value):
+                if isinstance(item, str):
+                    protocol = item
+                elif isinstance(item, dict):
+                    protocol = item.get("value")
+                else:
+                    protocol = None
+                if not isinstance(protocol, str) or not protocol:
+                    add_error(
+                        f"{path}.server.alpns[{index}]",
+                        "Deprecated TlsServer alpns entries must be non-empty strings or objects with a non-empty value.",
+                    )
+                    continue
+                try:
+                    size = len(protocol.encode("utf-8"))
+                except UnicodeEncodeError:
+                    size = 256
+                if size > 255:
+                    add_error(
+                        f"{path}.server.alpns[{index}]",
+                        "TlsServer ALPN entries must not exceed 255 UTF-8 bytes.",
+                    )
+                    continue
+                if protocol in seen_legacy:
+                    add_error(
+                        f"{path}.server.alpns[{index}]",
+                        "Deprecated TlsServer alpns entries must be unique.",
+                    )
+                    continue
+                seen_legacy.add(protocol)
+                legacy_list.append(protocol)
+
+    if select_present and legacy_present:
+        if select_list and legacy_list:
+            add_error(
+                f"{path}.server.alpns",
+                "TlsServer must not configure non-empty select-alpns and deprecated alpns together; use select-alpns.",
+            )
+        elif select_list is not None:
+            if not select_list and legacy_list:
+                add_warning(
+                    f"{path}.server.select-alpns",
+                    "An empty select-alpns list disables server ALPN selection; the deprecated alpns list is not used.",
+                )
+            return select_list
+        elif legacy_list is not None:
+            return legacy_list
+
+    if select_present:
+        return select_list
+    if legacy_present:
+        return legacy_list
+    return ["http/1.1"]
+
+
+def _tls_version_number(
+    value: Any,
+    path: str,
+    field: str,
+    add_error: Any,
+) -> int | None:
+    if not isinstance(value, str):
+        add_error(
+            f"{path}.server.{field}",
+            f"TlsServer {field} must be a documented TLS version string.",
+        )
+        return None
+    normalized = TLS_VERSION_ORDER.get(value.casefold())
+    if normalized is None:
+        add_error(
+            f"{path}.server.{field}",
+            f"TlsServer {field} must be one of TLSv1/TLS1.0 through TLSv1.3.",
+        )
+    return normalized
+
+
+def _check_tls_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare documented WaterWall TLS SNI, ALPN and server-version settings."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if (
+        not isinstance(client_settings, dict)
+        or not isinstance(server_settings, dict)
+    ):
+        add_warning(
+            path,
+            "TLS settings are not objects; per-node schema validation is required.",
+        )
+        return ["TLS node-type pairing only"]
+
+    client_sni = _tls_sni_value(
+        client_settings.get("sni"),
+        path,
+        "client",
+        add_error,
+        required=True,
+    )
+    server_sni = _tls_sni_value(
+        server_settings.get("sni"),
+        path,
+        "server",
+        add_error,
+        required=False,
+    )
+    if server_sni is None:
+        if "sni" not in server_settings:
+            checks.append("TlsServer accepts any Client SNI")
+    elif client_sni is not None:
+        if client_sni.casefold() != server_sni.casefold():
+            add_error(
+                f"{path}.sni",
+                "TlsClient SNI does not match the TlsServer SNI filter; the server routes this handshake to its configured fallback or rejects it.",
+            )
+        else:
+            checks.append("TlsClient SNI matches TlsServer SNI filter")
+
+    client_alpns = _tls_client_alpns(client_settings, path, add_error)
+    server_alpns = _tls_server_alpns(
+        server_settings,
+        path,
+        add_error,
+        add_warning,
+    )
+    if client_alpns is not None and server_alpns is not None:
+        if not server_alpns:
+            add_warning(
+                f"{path}.alpn",
+                "TlsServer ALPN selection is disabled; the TLS handshake can continue without a negotiated ALPN.",
+            )
+        else:
+            negotiated = next(
+                (protocol for protocol in server_alpns if protocol in client_alpns),
+                None,
+            )
+            if negotiated is None:
+                add_warning(
+                    f"{path}.alpn",
+                    "TlsClient and TlsServer have no common ALPN; WaterWall TlsServer can continue the TLS handshake without selecting ALPN, so this is not itself a TLS handshake failure.",
+                )
+            else:
+                checks.append(f"TLS ALPN intersection includes {negotiated}")
+
+    verify = client_settings.get("verify", True)
+    if type(verify) is not bool:
+        add_error(
+            f"{path}.client.verify",
+            "TlsClient verify must be a JSON boolean.",
+        )
+    elif verify:
+        add_warning(
+            f"{path}.client.verify",
+            "TlsClient verifies the certificate using the CA bundle embedded in the WaterWall build; these config files cannot prove the server certificate chain or SAN matches the configured SNI. Validate the real certificate with the exact installed client binary.",
+        )
+    else:
+        add_warning(
+            f"{path}.client.verify",
+            "TlsClient verify=false skips server certificate verification; the TLS handshake remains encrypted but is vulnerable to active man-in-the-middle attacks.",
+        )
+
+    for field in ("cert-file", "key-file"):
+        value = server_settings.get(field)
+        if not isinstance(value, str) or not value:
+            add_error(
+                f"{path}.server.{field}",
+                f"TlsServer {field} must be a non-empty file path.",
+            )
+    add_warning(
+        f"{path}.server.certificate",
+        "TlsServer certificate/key file existence, readability, matching public key, validity period and SAN coverage cannot be checked from the config document.",
+    )
+
+    minimum = _tls_version_number(
+        server_settings.get("min-version", "TLSv1.2"),
+        path,
+        "min-version",
+        add_error,
+    )
+    maximum = _tls_version_number(
+        server_settings.get("max-version", "TLSv1.3"),
+        path,
+        "max-version",
+        add_error,
+    )
+    if minimum is not None and maximum is not None:
+        if minimum > maximum:
+            add_error(
+                f"{path}.server.tls-version",
+                "TlsServer min-version must not be greater than max-version.",
+            )
+        else:
+            checks.append("TlsServer minimum/maximum TLS version range is ordered")
+            add_warning(
+                f"{path}.server.tls-version",
+                "TlsClient does not expose a min/max TLS version setting; common TLS-version support depends on the installed WaterWall/BoringSSL build and requires runtime validation.",
+            )
+
+    return checks
+
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -1784,6 +2139,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 server_nodes,
                 client_name,
                 server_name,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "TlsClient":
+            checks = _check_tls_pair(
+                client_node,
+                server_node,
                 pair_path,
                 add_error,
                 add_warning,
