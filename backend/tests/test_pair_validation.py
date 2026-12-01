@@ -751,6 +751,21 @@ def test_socks5_pair_rejects_nul_in_credentials() -> None:
     assert any("NUL byte" in item["message"] for item in result["errors"])
 
 
+
+def test_socks5_pair_rejects_non_string_protocol_without_crashing() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "protocol": ["udp"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("protocol must be a string" in item["message"] for item in result["errors"])
+
 def test_socks5_pair_accepts_udp_with_dual_protocol_listener_and_connector() -> None:
     request = socks5_pair_request(
         client_settings={
