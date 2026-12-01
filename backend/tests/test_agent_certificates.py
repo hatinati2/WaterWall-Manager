@@ -167,7 +167,7 @@ def test_certificate_issuance_rejects_ca_key_mismatch(tmp_path):
 def test_certificate_issuance_rejects_expired_ca_and_invalid_lifetime(tmp_path):
     database = tmp_path / "agents.sqlite3"
     _, peer = _approved_agent(database)
-    expired_ca_pem, expired_key_pem, _ = _ca_material(expires_in_days=-1)
+    expired_ca_pem, expired_key_pem, _ = _ca_material(expires_in_days=0)
 
     with pytest.raises(AgentCertificateError, match="not currently valid"):
         issue_approved_agent_certificate(
@@ -175,7 +175,7 @@ def test_certificate_issuance_rejects_expired_ca_and_invalid_lifetime(tmp_path):
             agent_id=peer.agent_id,
             ca_certificate_pem=expired_ca_pem,
             ca_private_key_pem=expired_key_pem,
-            now_epoch=NOW,
+            now_epoch=NOW + 1,
         )
 
     ca_pem, ca_key_pem, _ = _ca_material()
