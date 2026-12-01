@@ -538,10 +538,15 @@ def _check_socks5_pair(
         field for field in ("protocol", "proto") if field in client_settings
     ]
     protocol = client_settings.get(protocol_fields[0]) if len(protocol_fields) == 1 else "tcp"
-    dynamic_protocol = protocol in {
+    protocol_is_string = isinstance(protocol, str)
+    dynamic_protocol = protocol_is_string and protocol in {
         "dest_context->protocol",
         "line->dest_ctx->protocol",
-    } if isinstance(protocol, str) else False
+    }
+    static_udp_protocol = protocol_is_string and protocol in {
+        "udp",
+        "udp-associate",
+    }
     if dynamic_protocol and not client_input_known:
         add_warning(
             f"{path}.client.protocol",
@@ -634,12 +639,11 @@ def _check_socks5_pair(
                 "The Socks5Server next path is not a direct TcpUdpConnector. Confirm that it carries UDP datagrams and any enabled TCP CONNECT streams.",
             )
 
-    client_uses_udp = (
-        protocol in {"udp", "udp-associate"}
-        or (dynamic_protocol and "udp" in dynamic_commands)
-    ) if isinstance(protocol, str) else False
+    client_uses_udp = static_udp_protocol or (
+        dynamic_protocol and "udp" in dynamic_commands
+    )
     if (
-        protocol in {"udp", "udp-associate"}
+        static_udp_protocol
         and client_input_known
         and "udp" not in client_input_commands
     ):
@@ -647,10 +651,7 @@ def _check_socks5_pair(
             f"{path}.client.protocol",
             "Static SOCKS5 UDP mode requires an upstream UDP-capable source such as UdpListener, TcpUdpListener or PacketsToConnection.",
         )
-    elif (
-        protocol in {"udp", "udp-associate"}
-        and not client_input_known
-    ):
+    elif static_udp_protocol and not client_input_known:
         add_warning(
             f"{path}.client.protocol",
             "The upstream source type is not recognized; verify that it supplies UDP application lines to Socks5Client.",
