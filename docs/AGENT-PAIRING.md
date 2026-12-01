@@ -2,7 +2,7 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC, TLS/mTLS transport, or frontend peer-management screen. No host is enrolled or connected by merging this code.
+The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC, or TLS/mTLS transport. No host is enrolled or connected by merging this code.
 
 ## Manager identity and storage
 
@@ -17,7 +17,7 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 
 ## One-time invitation flow
 
-1. An authenticated administrator calls POST /api/agents/pairing-invitations (CSRF protected) to request a pairing invitation.
+1. An authenticated administrator creates an invitation from the Servers page or calls POST /api/agents/pairing-invitations (CSRF protected). The UI offers 1, 5 or 10 minute lifetimes.
 2. The Manager returns a wwm1. token once. Its default lifetime is 10 minutes and the allowed lifetime is 30–600 seconds.
 3. The Agent generates an Ed25519 keypair locally. The private key stays on that Agent and must be saved with owner-only permissions.
 4. The Agent presents its public key and signs a domain-separated proof message that binds the Manager UUID, invitation token and public key.
@@ -35,7 +35,6 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 
 ## Not yet implemented
 
-- Frontend UI for issuing tokens, reviewing pending peers, approving or revoking them.
 - A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
 - Outbound Agent-to-Manager TLS 1.3 mutual authentication and certificate/trust management.
 - Durable per-Agent replay tracking, session rotation/revocation enforcement and response signing.
@@ -43,4 +42,4 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 - Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
 - Any write/deployment or service lifecycle operations.
 
-The current panel is HTTP-only, but this does not relax the Agent transport requirement: Agent communication must use authenticated encryption and must never downgrade to plaintext. The enrollment primitives must not be exposed over the network until the transport and replay controls are implemented and tested.
+The current panel is HTTP-only, but this does not relax the Agent transport requirement: Agent communication must use authenticated encryption and must never downgrade to plaintext. The enrollment proof-verification primitive must not be exposed over the network until the transport and replay controls are implemented and tested.
