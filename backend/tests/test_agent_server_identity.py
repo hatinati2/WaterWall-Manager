@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ipaddress
 import ssl
 import stat
 from concurrent.futures import ThreadPoolExecutor
@@ -54,12 +53,9 @@ def test_manager_server_identity_is_ca_signed_and_owner_only(tmp_path):
         "manager.internal",
     ]
     san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    assert [ip.compressed for ip in san.get_values_for_type(ipaddress.IPv4Address)] == [
-        "192.0.2.10"
-    ]
-    assert [ip.compressed for ip in san.get_values_for_type(ipaddress.IPv6Address)] == [
-        "2001:db8::10"
-    ]
+    assert [
+        ip.compressed for ip in san.get_values_for_type(x509.IPAddress)
+    ] == ["192.0.2.10", "2001:db8::10"]
     assert certificate.extensions.get_extension_for_class(
         x509.BasicConstraints
     ).value.ca is False
