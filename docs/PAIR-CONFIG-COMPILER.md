@@ -171,7 +171,11 @@ validation checks local UUID membership (normalizing dashed/compact forms) and
 ensures the client's TCP/UDP command is enabled by the server. With
 \`AuthenticationClient\` database mode, it checks the local node reference but
 cannot inspect the database's user membership; that remains a warning.
-TLS, HTTP, SOCKS5, and Trojan currently have explicit node-type pairing checks,
+Trojan pair validation compares SHA224 digests derived from raw local passwords
+with the client's raw or precomputed digest, checks server command flags, and
+validates the \`AuthenticationClient\` reference in database mode. Database
+password membership is not visible in the config documents and remains a
+warning. TLS, HTTP and SOCKS5 currently have explicit node-type pairing checks,
 but not every protocol-specific cross-side setting is compared yet.
 
 ## Security and deployment boundary
