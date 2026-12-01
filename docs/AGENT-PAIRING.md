@@ -2,7 +2,7 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, short-lived CA-signed Agent client-certificate issuance for approved registry identities, strict certificate URI/EKU binding and durable request replay checks as library primitives. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. No host is enrolled or connected by merging this code.
+The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, short-lived CA-signed Agent client-certificate issuance for approved registry identities, strict certificate URI/EKU binding and durable request replay checks as library primitives. A Manager-owned Ed25519 CA is provisioned on first explicit use and reused from private state storage. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. No host is enrolled or connected by merging this code.
 
 ## Manager identity and storage
 
@@ -11,7 +11,7 @@ The current implementation provides local cryptographic and persistent registry 
 - The database file is created with mode 0600; an existing file must be a regular file, owned by the Manager service account, and have no group/other permission bits.
 - Symlink paths, noncanonical paths and insecure database files are rejected.
 - The registry uses SQLite transactions with BEGIN IMMEDIATE so invitation consumption and peer creation are atomic under concurrent requests.
-- Only SHA-256 hashes of invitation tokens are stored. The plaintext is returned once at issue time and must never be logged.
+- Only SHA-256 hashes of invitation tokens are stored. The plaintext is returned once at issue time and must never be logged.\n- The Manager Agent CA is stored as one PEM bundle at `manager-ca/manager-ca.pem` below the state directory. The subdirectory is mode 0700 and the bundle is mode 0600, owned by the Manager service account. The private key is unencrypted PEM protected by these filesystem permissions; it is never returned by the public provisioning result or certificate-issuance result.\n- CA creation is serialized with a Manager-local file lock. Provisioning is idempotent and never replaces an existing bundle; invalid, expired, symlinked, hard-linked or insecure material fails closed. The root is self-signed Ed25519 with a 10-year validity and path length zero.
 
 The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and configures WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager. The API also verifies that the configured directory is canonical, service-owned, and private before opening the registry. This affects future installations/updates only; no running panel or VPS was modified here.
 
@@ -36,7 +36,7 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 ## Not yet implemented
 
 - A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
-- Secure creation, private storage, backup and rotation of the Manager CA; Manager server-certificate provisioning; and CA trust distribution to Agents. The Agent client-certificate signing primitive is present, but its CA material is supplied by the caller.
+- Backup and rotation of the Manager CA, Manager server-certificate provisioning, and CA trust distribution to Agents. A first-use CA store and a certificate-issuance wrapper now exist as library primitives only; no administrator endpoint or UI for CA lifecycle has been added.
 - Wiring the TLS contexts into a dedicated listener and outbound Agent connector, with connection limits, rate limits and operational shutdown handling.
 - Agent daemon packaging, restricted systemd unit and local capability sandbox.
 - Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
