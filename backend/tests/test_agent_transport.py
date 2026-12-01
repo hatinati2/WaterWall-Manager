@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import socket
 import ssl
 import threading
@@ -17,7 +16,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from waterwall_manager.agents.registry import (
-    AgentRegistryError,
     approve_agent,
     complete_pairing,
     generate_agent_keypair,
@@ -67,8 +65,8 @@ def _issue_certificate(
                 key_agreement=False,
                 key_cert_sign=ca,
                 crl_sign=ca,
-                encipher_only=False,
-                decipher_only=False,
+                encipher_only=None,
+                decipher_only=None,
             ),
             critical=True,
         )
