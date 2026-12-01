@@ -2193,6 +2193,73 @@ def test_mux_pair_rejects_non_boolean_keepalive() -> None:
 
 
 
+
+def test_mux_pair_rejects_server_per_parent_cap_above_aggregate_cap() -> None:
+    request = pair_request()
+    request["server_config"]["nodes"][2]["settings"]["max-children"] = 10000
+    request["server_config"]["nodes"][2]["settings"]["max-live-children"] = 5000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must not exceed non-zero max-live-children" in item["message"] for item in result["errors"])
+
+
+def test_mux_pair_accepts_server_per_parent_cap_within_aggregate_cap() -> None:
+    request = pair_request()
+    settings = request["server_config"]["nodes"][2]["settings"]
+    settings["max-children"] = 500
+    settings["max-live-children"] = 1000
+    settings["memory-fallback-max-live-children"] = 800
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("per-parent max-children does not exceed aggregate" in check for check in result["pair_checks"][1]["checks"])
+    assert any("memory fallback live-child ceiling is positive" in check for check in result["pair_checks"][1]["checks"])
+
+
+def test_mux_pair_rejects_non_positive_memory_fallback_ceiling() -> None:
+    request = pair_request()
+    request["server_config"]["nodes"][2]["settings"]["memory-fallback-max-live-children"] = 0
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must be a positive JSON integer" in item["message"] for item in result["errors"])
+
+
+def test_mux_pair_rejects_memory_fallback_ceiling_above_aggregate_cap() -> None:
+    request = pair_request()
+    settings = request["server_config"]["nodes"][2]["settings"]
+    settings["max-live-children"] = 5000
+    settings["memory-fallback-max-live-children"] = 6000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("memory-fallback-max-live-children must not exceed" in item["message"] for item in result["errors"])
+
+
+def test_mux_pair_warns_when_profile_default_fallback_cannot_be_checked() -> None:
+    request = pair_request()
+    request["server_config"]["nodes"][2]["settings"]["max-live-children"] = 10000
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("derived from the WaterWall RAM profile" in item["message"] for item in result["warnings"])
+
+
+def test_mux_pair_rejects_boolean_memory_fallback_ceiling() -> None:
+    request = pair_request()
+    request["server_config"]["nodes"][2]["settings"]["memory-fallback-max-live-children"] = True
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must be a positive JSON integer" in item["message"] for item in result["errors"])
+
 def test_mux_pair_rejects_non_string_mode_without_crashing() -> None:
     request = pair_request()
     request["client_config"]["nodes"][2]["settings"]["mode"] = ["timer"]
