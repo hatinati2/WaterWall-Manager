@@ -299,12 +299,15 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
         max_bytes = settings.get("max-buffered-bytes", 2097152)
         max_buffers = settings.get("max-buffered-buffers", 1024)
-        if type(max_bytes) is int and type(max_buffers) is int:
-            if (max_buffers + 1) * 24 > max_bytes:
-                add(
-                    "settings.max-buffered-buffers",
-                    "QUIC event descriptor storage ((max-buffered-buffers + 1) * 24 bytes) must fit max-buffered-bytes.",
-                )
+        if (
+            type(max_bytes) is int
+            and type(max_buffers) is int
+            and (max_buffers + 1) * 24 > max_bytes
+        ):
+            add(
+                "settings.max-buffered-buffers",
+                "QUIC event descriptor storage ((max-buffered-buffers + 1) * 24 bytes) must fit max-buffered-bytes.",
+            )
 
         receive_window = settings.get("receive-window-bytes", 1048576)
         if (
