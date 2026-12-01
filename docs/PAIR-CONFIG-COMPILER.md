@@ -304,6 +304,11 @@ re-implement Reality, TLS, or cryptography. Each schema is
 `reference-extracted`; compatibility with the actual installed WaterWall
 build still requires its own runtime validation.
 
+QUIC pair validation compares only the shared ALPN setting `protocol`.
+Both QuicClient and QuicServer default it to `h3`; configured identifiers
+must match exactly, including case. SNI, trust/certificate paths, timeouts,
+packet sizes and buffer limits are local settings and are not compared
+between peers. QUIC's internal TLS 1.3 is not a TlsClient/TlsServer pair.
 ## Security and deployment boundary
 
 The returned config artifacts contain the full config documents, including
