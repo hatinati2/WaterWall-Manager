@@ -516,7 +516,7 @@ def _check_header_pair(
         if not isinstance(override, str) or override not in HEADER_DEST_PORT_OVERRIDE:
             add_error(
                 f"{path}.server.override",
-                "A WaterWall two-byte port header requires HeaderServer override dest_context->port (or its documented alias).",
+                "A WaterWall port header (two-byte) requires HeaderServer override dest_context->port (or its documented alias).",
             )
         else:
             checks.append("HeaderServer consumes the WaterWall destination-port header")
@@ -2444,6 +2444,21 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             raise PairValidationError("Client graph validation is unavailable") from exc
         client_nodes, client_positions = _named_nodes(client_document)
         for item in client_graph["errors"]:
+            mark_path = re.fullmatch(r"nodes\[(\d+)\]\.settings\.mark", item["path"])
+            raw_nodes = client_document.get("nodes")
+            if mark_path and isinstance(raw_nodes, list):
+                mark_index = int(mark_path.group(1))
+                if (
+                    mark_index < len(raw_nodes)
+                    and isinstance(raw_nodes[mark_index], dict)
+                    and raw_nodes[mark_index].get("type") == "HeaderClient"
+                ):
+                    # JSON Schema pattern errors include the rejected value. Keep
+                    # the path and rule while preventing the configured mark from
+                    # being echoed in either nested or top-level pair diagnostics.
+                    item["message"] = (
+                        "HeaderClient mark must contain exactly 32 hexadecimal characters."
+                    )
             add_error(f"client_config.{item['path']}", item["message"])
         for item in client_graph["warnings"]:
             add_warning(f"client_config.{item['path']}", item["message"])
