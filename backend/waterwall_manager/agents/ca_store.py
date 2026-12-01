@@ -383,3 +383,123 @@ def provision_manager_ca(
         now_epoch=now_epoch,
     )
     return info
+
+
+
+def _read_ca_trust_file(path: Path, expected_pem: bytes) -> None:
+    try:
+        if path.resolve(strict=True) != path:
+            raise ManagerCAStoreError("Manager CA trust file must not be a symlink")
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except ManagerCAStoreError:
+        raise
+    except (OSError, RuntimeError):
+        raise ManagerCAStoreError("Manager CA trust file is unavailable") from None
+
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o644
+            or info.st_nlink != 1
+            or info.st_size <= 0
+            or info.st_size > _MAX_BUNDLE_BYTES
+        ):
+            raise ManagerCAStoreError(
+                "Manager CA trust file must be a regular mode-0644 file owned by this service"
+            )
+        chunks: list[bytes] = []
+        remaining = _MAX_BUNDLE_BYTES + 1
+        while remaining:
+            chunk = os.read(descriptor, min(remaining, 8192))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        actual = b"".join(chunks)
+        if len(actual) > _MAX_BUNDLE_BYTES or len(actual) != info.st_size:
+            raise ManagerCAStoreError("Manager CA trust file has an invalid size")
+        if actual != expected_pem:
+            raise ManagerCAStoreError(
+                "Manager CA trust file does not match the stored Manager CA"
+            )
+        if b"PRIVATE KEY" in actual:
+            raise ManagerCAStoreError("Manager CA trust file must never contain private key material")
+    finally:
+        os.close(descriptor)
+
+
+def ensure_manager_ca_trust_file(
+    state_directory: str | os.PathLike[str],
+    *,
+    now_epoch: int | None = None,
+) -> Path:
+    """Create or verify a public-only CA trust file for local TLS context loading.
+
+    The PEM file contains only the CA certificate, never the CA private key.
+    It remains inside the Manager's mode-0700 state directory; this function
+    does not transmit or copy trust material to an Agent or another host.
+    """
+    state_path = _private_directory(state_directory)
+    try:
+        certificate_pem, _, _ = _load_or_create_manager_ca_material(
+            state_path,
+            now_epoch=now_epoch,
+        )
+    except ManagerCAStoreError:
+        raise
+    except OSError:
+        raise ManagerCAStoreError("Manager CA storage is unavailable or invalid") from None
+
+    ca_directory = _private_directory(state_path / _CA_DIRECTORY_NAME)
+    trust_path = ca_directory / "ca-cert.pem"
+    if os.path.lexists(trust_path):
+        _read_ca_trust_file(trust_path, certificate_pem)
+        return trust_path
+
+    try:
+        descriptor = os.open(
+            trust_path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o644,
+        )
+    except FileExistsError:
+        _read_ca_trust_file(trust_path, certificate_pem)
+        return trust_path
+    except OSError:
+        raise ManagerCAStoreError("Manager CA trust file could not be created") from None
+
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+        ):
+            raise ManagerCAStoreError("New Manager CA trust file has unsafe file metadata")
+        os.fchmod(descriptor, 0o644)
+        view = memoryview(certificate_pem)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("short write")
+            view = view[written:]
+        os.fsync(descriptor)
+    except (OSError, ManagerCAStoreError):
+        os.close(descriptor)
+        raise ManagerCAStoreError("Manager CA trust file could not be stored safely") from None
+    else:
+        os.close(descriptor)
+
+    directory_descriptor = os.open(
+        ca_directory,
+        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+    )
+    try:
+        os.fsync(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+
+    _read_ca_trust_file(trust_path, certificate_pem)
+    return trust_path
