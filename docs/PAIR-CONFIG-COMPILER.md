@@ -166,9 +166,13 @@ reported as a warning; the compiler does not silently overwrite an operator's
 choice. Packet mode omits the stream-only frame-size default.
 
 Mux performance settings are not forced to be identical. Header wire-format
-compatibility is checked where the validator has documented rules. TLS, HTTP,
-SOCKS5, VLESS, and Trojan currently have explicit node-type pairing checks, but
-not every protocol-specific cross-side setting is compared yet.
+compatibility is checked where the validator has documented rules. VLESS pair
+validation checks local UUID membership (normalizing dashed/compact forms) and
+ensures the client's TCP/UDP command is enabled by the server. With
+\`AuthenticationClient\` database mode, it checks the local node reference but
+cannot inspect the database's user membership; that remains a warning.
+TLS, HTTP, SOCKS5, and Trojan currently have explicit node-type pairing checks,
+but not every protocol-specific cross-side setting is compared yet.
 
 ## Security and deployment boundary
 
