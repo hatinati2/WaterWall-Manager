@@ -5,7 +5,7 @@ import socket
 import ssl
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -47,7 +47,7 @@ def _issue_certificate(
     extended_usage: ExtendedKeyUsageOID | None = None,
     server_name: str | None = None,
 ) -> x509.Certificate:
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)])
     builder = (
         x509.CertificateBuilder()
@@ -180,7 +180,7 @@ def _handshake(server_context: ssl.SSLContext, client_context: ssl.SSLContext) -
                 tls_socket.do_handshake()
                 results["peer_certificate"] = tls_socket.getpeercert(binary_form=True)
                 results["version"] = tls_socket.version()
-        except Exception as exc:  # captured for assertion in the calling test
+        except (OSError, ssl.SSLError, ValueError) as exc:  # captured for assertion
             results["error"] = exc
 
     thread = threading.Thread(target=server_handshake, daemon=True)
