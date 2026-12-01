@@ -45,6 +45,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "HttpServer",
     "TlsClient",
     "TlsServer",
+    "RealityClient",
+    "RealityServer",
 }
 
 
@@ -275,6 +277,69 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             value = settings.get(key)
             if isinstance(value, str) and len(value.encode("utf-8")) > 255:
                 add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
+
+    if node_type in {"RealityClient", "RealityServer"}:
+        # Reality derives the same root key independently on both peers. Keep
+        # diagnostics value-free because password and salt are credentials.
+        for key in ("password", "salt"):
+            if key not in settings:
+                continue
+            value = settings.get(key)
+            if not isinstance(value, str) or "\x00" in value:
+                add(f"settings.{key}", f"Reality {key} must be a non-empty UTF-8 string without NUL.")
+                continue
+            try:
+                encoded = value.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                add(f"settings.{key}", f"Reality {key} must be valid UTF-8.")
+                continue
+            if not 1 <= len(encoded) <= 32:
+                add(f"settings.{key}", f"Reality {key} must contain 1..32 UTF-8 bytes.")
+
+        algorithm_key = "algorithm" if "algorithm" in settings else "method"
+        algorithm = settings.get(algorithm_key, "chacha20-poly1305")
+        if not isinstance(algorithm, str):
+            add(f"settings.{algorithm_key}", "Reality algorithm must be a supported string.")
+        else:
+            normalized = algorithm.casefold()
+            aliases = {
+                "chacha20poly1305": "chacha20-poly1305",
+                "chacha20-poly1305": "chacha20-poly1305",
+                "aes256gcm": "aes-256-gcm",
+                "aes-256-gcm": "aes-256-gcm",
+                "aes-gcm": "aes-256-gcm",
+            }
+            if normalized not in aliases:
+                add(f"settings.{algorithm_key}", "Reality algorithm must be chacha20-poly1305 or aes-gcm.")
+        iterations = settings.get("kdf-iterations", 12000)
+        if type(iterations) is not int or not 1 <= iterations <= 1000000:
+            add("settings.kdf-iterations", "Reality kdf-iterations must be an integer from 1 through 1000000.")
+
+        if node_type == "RealityClient":
+            sni = settings.get("sni")
+            if not isinstance(sni, str) or "\x00" in sni:
+                add("settings.sni", "RealityClient sni must be a non-empty string without NUL.")
+            else:
+                try:
+                    sni_bytes = sni.encode("utf-8", errors="strict")
+                except UnicodeEncodeError:
+                    sni_bytes = b""
+                if not 1 <= len(sni_bytes) <= 255:
+                    add("settings.sni", "RealityClient sni must contain 1..255 UTF-8 bytes.")
+        else:
+            destination = settings.get("destination")
+            if not isinstance(destination, str) or not destination:
+                add("settings.destination", "RealityServer destination must name a visitor-target node.")
+            sniffing_key = "sniffing-attempts" if "sniffing-attempts" in settings else "sniffing-counter"
+            sniffing = settings.get(sniffing_key, 8)
+            if type(sniffing) is not int or not 1 <= sniffing <= 1024:
+                add(f"settings.{sniffing_key}", "RealityServer sniffing attempts must be an integer from 1 through 1024.")
+            nonce_policy = settings.get("tls12-gcm-server-nonce-policy", "auto")
+            if not isinstance(nonce_policy, str) or nonce_policy.casefold() not in {"auto", "sequence", "counter", "random"}:
+                add(
+                    "settings.tls12-gcm-server-nonce-policy",
+                    "RealityServer TLS 1.2 GCM nonce policy must be auto, sequence, counter or random.",
+                )
 
     if node_type == "VmessClient":
         credential_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
