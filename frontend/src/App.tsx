@@ -1624,7 +1624,7 @@ function DashboardApp() {
                                 </div>
                               ))}
                             </div>
-                            <p>Dependencies are systemd unit relationships, not geographic locations. Exit information is the last metadata reported by systemd; unknown values are not inferred.</p>
+                            <p>Dependency links show systemd requirement and ordering relationships; they do not prove that linked units are healthy. Exit information is the last metadata reported by systemd; unknown values are not inferred.</p>
                           </section>
                         )}
                         {service.inspection_status === "read" && (
