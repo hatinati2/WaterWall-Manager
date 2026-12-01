@@ -1,4 +1,5 @@
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -106,8 +107,6 @@ def _agent_registry_path() -> Path:
         info = directory.stat()
     except (OSError, RuntimeError, ValueError):
         raise HTTPException(status_code=503, detail="Agent registry storage is unavailable.") from None
-    import stat
-
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
         raise HTTPException(status_code=503, detail="Agent registry storage is not private.")
     return directory / "agents.sqlite3"
