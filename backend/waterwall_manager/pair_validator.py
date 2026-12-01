@@ -5,6 +5,7 @@ and explicitly mapped client/server node pairs; it never writes or deploys files
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 
@@ -241,6 +242,240 @@ def _normalize_vless_uuid(value: Any) -> str | None:
     return None
 
 
+
+def _check_protocol_command_pair(
+    client_settings: dict[str, Any],
+    server_settings: dict[str, Any],
+    path: str,
+    client_type: str,
+    server_type: str,
+    add_error: Any,
+) -> list[str]:
+    """Match the client's documented TCP/UDP command selection to server flags."""
+    protocol_fields = [
+        field for field in ("protocol", "proto") if field in client_settings
+    ]
+    if len(protocol_fields) > 1:
+        add_error(
+            f"{path}.client.protocol",
+            f"{client_type} must use only one of protocol or proto.",
+        )
+        return []
+
+    protocol = client_settings.get(protocol_fields[0]) if protocol_fields else "tcp"
+    if not isinstance(protocol, str):
+        add_error(
+            f"{path}.client.protocol",
+            f"{client_type} protocol must be a string.",
+        )
+        return []
+
+    if protocol in {"tcp", "connect"}:
+        required_commands = ("connect",)
+    elif protocol in {"udp", "udp-associate"}:
+        required_commands = ("udp",)
+    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+        required_commands = ("connect", "udp")
+    else:
+        add_error(
+            f"{path}.client.protocol",
+            f"{client_type} protocol must be tcp, connect, udp, udp-associate or a documented destination-context token.",
+        )
+        return []
+
+    for command in required_commands:
+        enabled = server_settings.get(command, True)
+        if not isinstance(enabled, bool):
+            add_error(
+                f"{path}.server.{command}",
+                f"{server_type} {command} must be a boolean when explicitly configured.",
+            )
+        elif not enabled:
+            add_error(
+                f"{path}.server.{command}",
+                f"{client_type} protocol selection requires {server_type} {command}=true.",
+            )
+
+    return [f"{client_type} command selection versus {server_type} connect/udp flags"]
+
+
+def _trojan_raw_password_hash(value: Any) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    return hashlib.sha224(value.encode("utf-8")).hexdigest()
+
+
+def _trojan_client_password_hash(
+    settings: dict[str, Any],
+    path: str,
+    add_error: Any,
+) -> str | None:
+    raw_fields = ("password", "pass")
+    digest_fields = ("sha224", "password-sha224", "password_sha224")
+    configured = [
+        field for field in (*raw_fields, *digest_fields) if field in settings
+    ]
+    if len(configured) != 1:
+        add_error(
+            f"{path}.client.password",
+            "TrojanClient must configure exactly one raw password or SHA224 digest field.",
+        )
+        return None
+
+    field = configured[0]
+    value = settings.get(field)
+    if field in raw_fields:
+        digest = _trojan_raw_password_hash(value)
+        if digest is None:
+            add_error(
+                f"{path}.client.{field}",
+                "TrojanClient raw password must be a non-empty string.",
+            )
+        return digest
+
+    if not isinstance(value, str) or re.fullmatch(r"[0-9a-fA-F]{56}", value) is None:
+        add_error(
+            f"{path}.client.{field}",
+            "TrojanClient SHA224 digest must contain exactly 56 hexadecimal characters.",
+        )
+        return None
+    return value.casefold()
+
+
+def _check_trojan_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    server_nodes: dict[str, dict[str, Any]],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare Trojan SHA224 credentials and documented TCP/UDP command flags."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Trojan settings are not objects; per-node schema validation is required.",
+        )
+        return ["Trojan node-type pairing only"]
+
+    client_digest = _trojan_client_password_hash(
+        client_settings,
+        path,
+        add_error,
+    )
+
+    database_mode = "auth-client-node-name" in server_settings
+    local_fields = [
+        field
+        for field in ("password", "pass", "passwords", "users", "clients")
+        if field in server_settings
+    ]
+    local_server_digests: set[str] = set()
+
+    if database_mode:
+        if local_fields:
+            add_error(
+                f"{path}.server.authentication",
+                "TrojanServer must choose either AuthenticationClient database auth or local passwords, not both.",
+            )
+        reference = server_settings.get("auth-client-node-name")
+        if not isinstance(reference, str) or not reference.strip():
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "Database authentication requires an AuthenticationClient node name.",
+            )
+        else:
+            auth_node = server_nodes.get(reference)
+            if auth_node is None or auth_node.get("type") != "AuthenticationClient":
+                add_error(
+                    f"{path}.server.auth-client-node-name",
+                    "TrojanServer auth-client-node-name must reference an existing AuthenticationClient in the server config.",
+                )
+            else:
+                add_warning(
+                    f"{path}.server.authentication",
+                    "Password membership is managed by AuthenticationClient and cannot be verified from these two config documents.",
+                )
+        checks.append("TrojanServer AuthenticationClient reference")
+    else:
+        scalar_fields = [field for field in ("password", "pass") if field in server_settings]
+        array_fields = [
+            field for field in ("passwords", "users", "clients") if field in server_settings
+        ]
+        if len(scalar_fields) > 1 or len(array_fields) > 1 or len(scalar_fields) + len(array_fields) != 1:
+            add_error(
+                f"{path}.server.authentication",
+                "TrojanServer must configure exactly one local password mode: password/pass, passwords, users or clients.",
+            )
+        else:
+            field = (scalar_fields + array_fields)[0]
+            raw_entries = server_settings.get(field)
+            if field in scalar_fields:
+                entries = [raw_entries]
+            elif isinstance(raw_entries, list) and raw_entries:
+                entries = raw_entries
+            else:
+                entries = []
+                add_error(
+                    f"{path}.server.{field}",
+                    "TrojanServer local password entries must be a non-empty list.",
+                )
+
+            for index, entry in enumerate(entries):
+                password_value = entry
+                password_path = f"{path}.server.{field}"
+                if field in {"users", "clients"}:
+                    password_path += f"[{index}]"
+                    if isinstance(entry, dict):
+                        aliases = [
+                            key for key in ("password", "pass") if key in entry
+                        ]
+                        if len(aliases) != 1:
+                            add_error(
+                                password_path,
+                                "Each TrojanServer user object must contain exactly one password field.",
+                            )
+                            continue
+                        password_value = entry.get(aliases[0])
+                        password_path += f".{aliases[0]}"
+
+                digest = _trojan_raw_password_hash(password_value)
+                if digest is None:
+                    add_error(
+                        password_path,
+                        "TrojanServer local password entries must be non-empty strings.",
+                    )
+                    continue
+                if digest in local_server_digests:
+                    add_error(
+                        password_path,
+                        "TrojanServer local authentication entries must not contain duplicate passwords.",
+                    )
+                    continue
+                local_server_digests.add(digest)
+
+            checks.append("TrojanClient SHA224 password membership in TrojanServer local password entries")
+            if client_digest is not None and local_server_digests and client_digest not in local_server_digests:
+                add_error(
+                    f"{path}.password",
+                    "The TrojanClient password does not match any TrojanServer local authentication entry.",
+                )
+
+    checks.extend(
+        _check_protocol_command_pair(
+            client_settings,
+            server_settings,
+            path,
+            "TrojanClient",
+            "TrojanServer",
+            add_error,
+        )
+    )
+    return checks
+
 def _check_vless_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -373,53 +608,16 @@ def _check_vless_pair(
                     "The VlessClient UUID is not present in the VlessServer local authentication entries.",
                 )
 
-    protocol_fields = [
-        field for field in ("protocol", "proto") if field in client_settings
-    ]
-    if len(protocol_fields) > 1:
-        add_error(
-            f"{path}.client.protocol",
-            "VlessClient must use only one of protocol or proto.",
+    checks.extend(
+        _check_protocol_command_pair(
+            client_settings,
+            server_settings,
+            path,
+            "VlessClient",
+            "VlessServer",
+            add_error,
         )
-        protocol = None
-    else:
-        protocol = client_settings.get(protocol_fields[0]) if protocol_fields else "tcp"
-        if not isinstance(protocol, str):
-            add_error(
-                f"{path}.client.protocol",
-                "VlessClient protocol must be a string.",
-            )
-            protocol = None
-
-    required_commands: tuple[str, ...] = ()
-    if protocol in {"tcp", "connect"}:
-        required_commands = ("connect",)
-    elif protocol in {"udp", "udp-associate"}:
-        required_commands = ("udp",)
-    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
-        required_commands = ("connect", "udp")
-    elif protocol is not None:
-        add_error(
-            f"{path}.client.protocol",
-            "VlessClient protocol must be tcp, connect, udp, udp-associate or a documented destination-context token.",
-        )
-
-    for command in required_commands:
-        enabled = server_settings.get(command, True)
-        if not isinstance(enabled, bool):
-            add_error(
-                f"{path}.server.{command}",
-                f"VlessServer {command} must be a boolean when explicitly configured.",
-            )
-        elif not enabled:
-            add_error(
-                f"{path}.server.{command}",
-                f"VlessClient protocol selection requires VlessServer {command}=true.",
-            )
-
-    if required_commands:
-        checks.append("VlessClient command selection versus VlessServer connect/udp flags")
-
+    )
     return checks
 
 def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
@@ -583,6 +781,15 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             )
         elif client_type == "VlessClient":
             checks = _check_vless_pair(
+                client_node,
+                server_node,
+                server_nodes,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "TrojanClient":
+            checks = _check_trojan_pair(
                 client_node,
                 server_node,
                 server_nodes,
