@@ -2492,6 +2492,272 @@ def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
     assert any("scheme=https is HTTP metadata only" in item["message"] for item in result["warnings"])
 
 
+
+def reality_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {
+            "sni": "www.example.net",
+            "password": "shared-reality-secret",
+        }
+    if server_settings is None:
+        server_settings = {
+            "destination": "visitor",
+            "password": "shared-reality-secret",
+        }
+    return {
+        "client_config": {
+            "name": "reality-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "reality-out",
+                },
+                {
+                    "name": "reality-out",
+                    "type": "RealityClient",
+                    "settings": client_settings,
+                    "next": "transport",
+                },
+                {
+                    "name": "transport",
+                    "type": "TcpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "reality-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "reality-in",
+                },
+                {
+                    "name": "reality-in",
+                    "type": "RealityServer",
+                    "settings": server_settings,
+                    "next": "protected",
+                },
+                {
+                    "name": "protected",
+                    "type": "TcpConnector",
+                    "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+                },
+                {
+                    "name": "visitor-entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 9443},
+                    "next": "visitor",
+                },
+                {
+                    "name": "visitor",
+                    "type": "TcpConnector",
+                    "settings": {"address": "www.example.net", "port": 443},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "reality-out", "server_node": "reality-in"}],
+    }
+
+
+def test_reality_pair_accepts_matching_shared_settings_and_defaults() -> None:
+    result = validate_config_pair(reality_pair_request())
+
+    assert result["valid"] is True
+    assert any("shared Reality password matches" in check for check in result["pair_checks"][0]["checks"])
+    assert any("shared Reality algorithm matches" in check for check in result["pair_checks"][0]["checks"])
+    assert any("shared Reality salt matches" in check for check in result["pair_checks"][0]["checks"])
+    assert any("shared Reality KDF iteration count matches" in check for check in result["pair_checks"][0]["checks"])
+    assert any("visitor destination reference exists" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_reality_pair_accepts_equivalent_algorithm_aliases_and_case() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "algorithm": "AES-GCM",
+                "method": "ignored-client-alias",
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "method": "aes256gcm",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared Reality algorithm matches" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_reality_pair_uses_algorithm_over_method_alias() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "algorithm": "aes-gcm",
+                "method": "chacha20-poly1305",
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "algorithm": "aes-256-gcm",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared Reality algorithm matches" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_reality_pair_rejects_password_mismatch_without_echoing_credentials() -> None:
+    client_secret = "private-client-reality-secret"
+    server_secret = "private-server-reality-secret"
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={"sni": "www.example.net", "password": client_secret},
+            server_settings={"destination": "visitor", "password": server_secret},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("same shared password" in item["message"] for item in result["errors"])
+    assert client_secret not in str(result)
+    assert server_secret not in str(result)
+
+
+def test_reality_pair_rejects_algorithm_mismatch() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "algorithm": "chacha20-poly1305",
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "algorithm": "aes-gcm",
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("effective algorithms do not match" in item["message"] for item in result["errors"])
+
+
+def test_reality_pair_compares_effective_salt_default_with_explicit_default() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "salt": "waterwall-reality",
+            }
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared Reality salt matches" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_reality_pair_rejects_salt_mismatch_without_echoing_salt() -> None:
+    private_salt = "client-private-salt"
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "salt": private_salt,
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "salt": "different-private-salt",
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("effective salts do not match" in item["message"] for item in result["errors"])
+    assert private_salt not in str(result)
+    assert "different-private-salt" not in str(result)
+
+
+def test_reality_pair_rejects_kdf_iteration_mismatch() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "kdf-iterations": 12000,
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "kdf-iterations": 16000,
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("kdf-iterations must match" in item["message"] for item in result["errors"])
+
+
+def test_reality_pair_does_not_compare_server_local_settings() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            client_settings={
+                "sni": "www.example.net",
+                "password": "shared-reality-secret",
+                "algorithm": "aes-gcm",
+                "salt": "same-salt",
+                "kdf-iterations": 3333,
+            },
+            server_settings={
+                "destination": "visitor",
+                "password": "shared-reality-secret",
+                "algorithm": "aes-256-gcm",
+                "salt": "same-salt",
+                "kdf-iterations": 3333,
+                "sniffing-attempts": 12,
+                "tls12-gcm-server-nonce-policy": "random",
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert not any("sniffing" in item["message"] or "nonce-policy" in item["message"] for item in result["errors"])
+
+
+def test_reality_pair_rejects_missing_server_visitor_destination_reference() -> None:
+    result = validate_config_pair(
+        reality_pair_request(
+            server_settings={
+                "destination": "missing-visitor-node",
+                "password": "shared-reality-secret",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("visitor-target node" in item["message"] for item in result["errors"])
+
+
+
 def tls_pair_request(
     *,
     client_settings: dict | None = None,

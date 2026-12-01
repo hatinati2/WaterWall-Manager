@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "RealityServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "type": "string",
+          "minLength": 1
+        },
+        "password": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "algorithm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "salt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "kdf-iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "default": 12000
+        },
+        "sniffing-attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 8
+        },
+        "sniffing-counter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "tls12-gcm-server-nonce-policy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "default": "auto"
+        },
+        "max-frame-size": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "destination",
+        "password"
+      ],
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "max-frame-size"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Password is 1..32 UTF-8 bytes; the byte limit must be checked semantically.",
+        "algorithm defaults to chacha20-poly1305 and accepts chacha20poly1305/chacha20-poly1305 or aes256gcm/aes-256-gcm/aes-gcm case-insensitively. method is consulted only when algorithm is absent.",
+        "salt defaults to waterwall-reality and explicit values must be 1..32 UTF-8 bytes.",
+        "kdf-iterations defaults to 12000 and must be an integer from 1 through 1000000.",
+        "destination must name an existing visitor-target node in this config; RealityServer.next is the separate authorized/protected branch.",
+        "sniffing-attempts takes precedence over sniffing-counter and defaults to 8, range 1..1024.",
+        "tls12-gcm-server-nonce-policy defaults to auto and accepts auto, sequence, counter or random case-insensitively. This is a local server policy, not a shared peer setting.",
+        "max-frame-size is obsolete and makes construction fail."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "RealityServer",
+    "documentation_version": 155,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/RealityServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "RealityClient"
+  }
+}

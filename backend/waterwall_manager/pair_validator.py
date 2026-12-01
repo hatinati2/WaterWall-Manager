@@ -22,6 +22,7 @@ CLIENT_SERVER_PAIRS = {
     "MuxClient": "MuxServer",
     "HeaderClient": "HeaderServer",
     "TlsClient": "TlsServer",
+    "RealityClient": "RealityServer",
     "HttpClient": "HttpServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
@@ -1920,6 +1921,104 @@ def _check_tls_pair(
 
     return checks
 
+
+REALITY_ALGORITHM_ALIASES = {
+    "chacha20poly1305": "chacha20-poly1305",
+    "chacha20-poly1305": "chacha20-poly1305",
+    "aes256gcm": "aes-256-gcm",
+    "aes-256-gcm": "aes-256-gcm",
+    "aes-gcm": "aes-256-gcm",
+}
+
+
+def _reality_effective_algorithm(settings: dict[str, Any]) -> str | None:
+    if "algorithm" in settings:
+        value = settings.get("algorithm")
+    elif "method" in settings:
+        value = settings.get("method")
+    else:
+        value = "chacha20-poly1305"
+    if not isinstance(value, str):
+        return None
+    return REALITY_ALGORITHM_ALIASES.get(value.casefold())
+
+
+def _check_reality_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    server_nodes: dict[str, dict[str, Any]],
+    path: str,
+    add_error: Any,
+) -> list[str]:
+    """Compare only Reality settings that WaterWall requires both peers to share."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        return ["Reality node-type pairing only"]
+
+    client_password = client_settings.get("password")
+    server_password = server_settings.get("password")
+    if isinstance(client_password, str) and isinstance(server_password, str):
+        if client_password != server_password:
+            add_error(
+                f"{path}.password",
+                "RealityClient and RealityServer must use the same shared password.",
+            )
+        else:
+            checks.append("shared Reality password matches")
+
+    client_algorithm = _reality_effective_algorithm(client_settings)
+    server_algorithm = _reality_effective_algorithm(server_settings)
+    if client_algorithm is not None and server_algorithm is not None:
+        if client_algorithm != server_algorithm:
+            add_error(
+                f"{path}.algorithm",
+                "RealityClient and RealityServer effective algorithms do not match.",
+            )
+        else:
+            checks.append("shared Reality algorithm matches")
+
+    client_salt = client_settings.get("salt", "waterwall-reality")
+    server_salt = server_settings.get("salt", "waterwall-reality")
+    if isinstance(client_salt, str) and isinstance(server_salt, str):
+        if client_salt != server_salt:
+            add_error(
+                f"{path}.salt",
+                "RealityClient and RealityServer effective salts do not match.",
+            )
+        else:
+            checks.append("shared Reality salt matches")
+
+    client_iterations = client_settings.get("kdf-iterations", 12000)
+    server_iterations = server_settings.get("kdf-iterations", 12000)
+    if (
+        type(client_iterations) is int
+        and type(server_iterations) is int
+        and 1 <= client_iterations <= 1000000
+        and 1 <= server_iterations <= 1000000
+    ):
+        if client_iterations != server_iterations:
+            add_error(
+                f"{path}.kdf-iterations",
+                "RealityClient and RealityServer kdf-iterations must match.",
+            )
+        else:
+            checks.append("shared Reality KDF iteration count matches")
+
+    destination = server_settings.get("destination")
+    if isinstance(destination, str) and destination:
+        if destination not in server_nodes:
+            add_error(
+                f"{path}.server.destination",
+                "RealityServer destination must reference an existing visitor-target node in the server config.",
+            )
+        else:
+            checks.append("RealityServer visitor destination reference exists")
+
+    return checks
+
+
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3156,6 +3255,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 pair_path,
                 add_error,
                 add_warning,
+            )
+        elif client_type == "RealityClient":
+            checks = _check_reality_pair(
+                client_node,
+                server_node,
+                server_nodes,
+                pair_path,
+                add_error,
             )
         elif client_type == "TlsClient":
             checks = _check_tls_pair(
