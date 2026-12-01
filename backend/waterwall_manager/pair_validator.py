@@ -2058,6 +2058,10 @@ def _check_kcp_pair(
     """Compare only KCP settings exchanged by the WaterWall session handshake."""
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
+    if client_settings is None:
+        client_settings = {}
+    if server_settings is None:
+        server_settings = {}
     if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
         return ["KCP node-type pairing only"]
 
