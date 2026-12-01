@@ -162,7 +162,7 @@ def vless_pair_request(
                 {
                     "name": "vless-in",
                     "type": "VlessServer",
-                    "settings": server_settings,
+                    "settings": server_settings if server_settings is not None else {},
                     "next": "service",
                 },
                 {
@@ -402,7 +402,7 @@ def vmess_pair_request(
                 {
                     "name": "vmess-out",
                     "type": "VmessClient",
-                    "settings": client_settings,
+                    "settings": client_settings if client_settings is not None else {},
                     "next": "relay",
                 },
                 {
@@ -4226,7 +4226,10 @@ def test_keepalive_pair_rejects_non_boolean_sensitive_mode() -> None:
     )
 
     assert result["valid"] is False
-    assert any("sensitive-mode must be a JSON boolean" in item["message"] for item in result["errors"])
+    assert any(
+        "sensitive-mode must be a JSON boolean" in item["message"]
+        for item in result["errors"]
+    )
 
 
 def test_keepalive_peer_local_watchdog_settings_do_not_need_to_match() -> None:
@@ -4253,6 +4256,9 @@ def test_keepalive_server_unknown_settings_are_reported_as_warning() -> None:
     )
 
     assert result["valid"] is True
-    assert any("no server-specific settings" in item["message"] for item in result["warnings"])
+    assert any(
+        "no server-specific settings" in item["message"]
+        for item in result["warnings"]
+    )
 
 
