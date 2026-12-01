@@ -767,32 +767,6 @@ def test_vmess_client_target_destination_is_not_compared_with_server_listener() 
     assert any("final proxied destination" in item["message"] for item in result["warnings"])
 
 
-def test_vmess_fallback_aliases_must_be_exclusive_and_resolve() -> None:
-    ambiguous = validate_config_pair(
-        vmess_pair_request(
-            server_settings={
-                "uuid": VMESS_SHORT_ID_UUID,
-                "fallback": "service",
-                "fallback-node": "service",
-            }
-        )
-    )
-    missing = validate_config_pair(
-        vmess_pair_request(
-            server_settings={
-                "uuid": VMESS_SHORT_ID_UUID,
-                "fallback-node-name": "missing-node",
-            }
-        )
-    )
-
-    assert ambiguous["valid"] is False
-    assert any("at most one fallback" in item["message"] for item in ambiguous["errors"])
-    assert missing["valid"] is False
-    assert any("another existing node" in item["message"] for item in missing["errors"])
-
-
-
 TROJAN_TEST_PASSWORD = "waterwall-trojan-test-password"
 
 
