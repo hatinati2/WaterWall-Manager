@@ -118,9 +118,9 @@ def _check_encryption_pair(
             field for field in ("algorithm", "method") if field in settings
         ]
         if len(algorithm_fields) == 2:
-            add_warning(
+            add_error(
                 f"{path}.{side}.algorithm",
-                f"Encryption{side.title()} method is a compatibility alias used only when algorithm is absent; the configured algorithm takes precedence.",
+                f"Encryption{side.title()} must not configure both algorithm and its method compatibility alias.",
             )
 
         raw_algorithm = settings.get(
