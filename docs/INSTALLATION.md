@@ -11,8 +11,8 @@
 
 After the installer change is merged into \`main\`, run:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+```
+bash curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 ```
 
 The installer reads sensitive answers directly from the controlling terminal, not from the curl pipe.
