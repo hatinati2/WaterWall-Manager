@@ -6,11 +6,13 @@ and explicitly mapped client/server node pairs; it never writes or deploys files
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 from typing import Any
 
 from waterwall_manager.graph_validator import (
     GraphValidationError,
+    _router_targets,
     validate_config_graph,
 )
 
@@ -250,6 +252,7 @@ def _check_protocol_command_pair(
     client_type: str,
     server_type: str,
     add_error: Any,
+    dynamic_commands: tuple[str, ...] = ("connect", "udp"),
 ) -> list[str]:
     """Match the client's documented TCP/UDP command selection to server flags."""
     protocol_fields = [
@@ -275,7 +278,7 @@ def _check_protocol_command_pair(
     elif protocol in {"udp", "udp-associate"}:
         required_commands = ("udp",)
     elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
-        required_commands = ("connect", "udp")
+        required_commands = dynamic_commands
     else:
         add_error(
             f"{path}.client.protocol",
@@ -298,6 +301,401 @@ def _check_protocol_command_pair(
 
     return [f"{client_type} command selection versus {server_type} connect/udp flags"]
 
+
+
+
+def _known_input_commands(
+    node_name: str,
+    nodes: dict[str, dict[str, Any]],
+) -> tuple[set[str], bool]:
+    """Infer TCP/UDP line types only from documented upstream source nodes."""
+    _, reverse = _config_adjacency(nodes)
+    upstream = _reachable_nodes(node_name, reverse)
+    upstream_types = {
+        nodes[name].get("type")
+        for name in upstream
+        if name in nodes
+    }
+    commands: set[str] = set()
+    if upstream_types & {"TcpListener", "TcpUdpListener", "PacketsToConnection"}:
+        commands.add("connect")
+    if upstream_types & {"UdpListener", "TcpUdpListener", "PacketsToConnection"}:
+        commands.add("udp")
+    known_source = bool(
+        upstream_types
+        & {
+            "TcpListener",
+            "UdpListener",
+            "TcpUdpListener",
+            "PacketsToConnection",
+        }
+    )
+    return commands, known_source
+
+def _config_adjacency(
+    nodes: dict[str, dict[str, Any]],
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Build the same next/Router target edges used by graph validation."""
+    forward = {name: set() for name in nodes}
+    reverse = {name: set() for name in nodes}
+    for source, node in nodes.items():
+        targets: set[str] = set()
+        next_name = node.get("next")
+        if isinstance(next_name, str) and next_name:
+            targets.add(next_name)
+        targets.update(target for _, target in _router_targets(node))
+        for target in targets:
+            if target in nodes:
+                forward[source].add(target)
+                reverse[target].add(source)
+    return forward, reverse
+
+
+def _reachable_nodes(
+    start: str,
+    adjacency: dict[str, set[str]],
+) -> set[str]:
+    reached: set[str] = set()
+    pending = list(adjacency.get(start, set()))
+    while pending:
+        current = pending.pop()
+        if current == start or current in reached:
+            continue
+        reached.add(current)
+        pending.extend(adjacency.get(current, set()) - reached)
+    return reached
+
+
+def _validate_socks_credential(
+    value: Any,
+    path: str,
+    label: str,
+    add_error: Any,
+) -> bool:
+    if not isinstance(value, str) or not value:
+        add_error(path, f"SOCKS5 {label} must be a non-empty string.")
+        return False
+    if "\x00" in value:
+        add_error(path, f"SOCKS5 {label} must not contain a NUL byte.")
+        return False
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        add_error(path, f"SOCKS5 {label} must be valid UTF-8.")
+        return False
+    if len(encoded) > 255:
+        add_error(path, f"SOCKS5 {label} must not exceed 255 UTF-8 bytes.")
+        return False
+    return True
+
+
+def _check_socks5_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    client_nodes: dict[str, dict[str, Any]],
+    server_nodes: dict[str, dict[str, Any]],
+    client_name: str,
+    server_name: str,
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Check SOCKS5 authentication, command and documented UDP carrier requirements."""
+    checks: list[str] = []
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "SOCKS5 settings are not objects; per-node schema validation is required.",
+        )
+        return ["SOCKS5 node-type pairing only"]
+
+    username_fields = [
+        field for field in ("user", "username") if field in client_settings
+    ]
+    password_fields = [
+        field for field in ("pass", "password") if field in client_settings
+    ]
+    if len(username_fields) > 1:
+        add_error(
+            f"{path}.client.user",
+            "Socks5Client must use only one username alias: user or username.",
+        )
+    if len(password_fields) > 1:
+        add_error(
+            f"{path}.client.pass",
+            "Socks5Client must use only one password alias: pass or password.",
+        )
+    if (
+        len(username_fields) == 1
+        and len(password_fields) == 1
+        and (username_fields[0], password_fields[0]) not in {
+            ("user", "pass"),
+            ("username", "password"),
+        }
+    ):
+        add_error(
+            f"{path}.client.credentials",
+            "Socks5Client must use matching aliases: user/pass or username/password.",
+        )
+    if bool(username_fields) != bool(password_fields):
+        add_error(
+            f"{path}.client.credentials",
+            "Socks5Client must configure username and password together.",
+        )
+
+    client_credentials_valid = False
+    if len(username_fields) == 1 and len(password_fields) == 1:
+        username_valid = _validate_socks_credential(
+            client_settings.get(username_fields[0]),
+            f"{path}.client.{username_fields[0]}",
+            "username",
+            add_error,
+        )
+        password_valid = _validate_socks_credential(
+            client_settings.get(password_fields[0]),
+            f"{path}.client.{password_fields[0]}",
+            "password",
+            add_error,
+        )
+        client_credentials_valid = username_valid and password_valid
+        if client_credentials_valid:
+            checks.append("Socks5Client username/password pair shape and byte limits")
+
+    auth_reference_present = "auth-client-node-name" in server_settings
+    no_auth_present = "no-auth" in server_settings
+    no_auth_value = server_settings.get("no-auth")
+    if no_auth_present and type(no_auth_value) is not bool:
+        add_error(
+            f"{path}.server.no-auth",
+            "Socks5Server no-auth must be a JSON boolean.",
+        )
+
+    if auth_reference_present and no_auth_value is True:
+        add_error(
+            f"{path}.server.authentication",
+            "Socks5Server must choose authenticated mode or no-auth=true, not both.",
+        )
+    elif auth_reference_present:
+        reference = server_settings.get("auth-client-node-name")
+        if not isinstance(reference, str) or not reference.strip():
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "Authenticated SOCKS5 mode requires a non-empty AuthenticationClient node name.",
+            )
+        else:
+            auth_node = server_nodes.get(reference)
+            if auth_node is None or auth_node.get("type") != "AuthenticationClient":
+                add_error(
+                    f"{path}.server.auth-client-node-name",
+                    "Socks5Server auth-client-node-name must reference an existing AuthenticationClient in the server config.",
+                )
+            else:
+                checks.append("Socks5Server AuthenticationClient reference")
+                if not client_credentials_valid:
+                    add_error(
+                        f"{path}.client.credentials",
+                        "An authenticated Socks5Server requires Socks5Client username and password credentials.",
+                    )
+                else:
+                    add_warning(
+                        f"{path}.server.authentication",
+                        "The SOCKS username:password lookup is handled by AuthenticationClient and cannot be verified from these two config documents.",
+                    )
+    elif no_auth_value is True:
+        checks.append("Socks5Server explicit no-auth mode")
+        add_warning(
+            f"{path}.server.authentication",
+            "no-auth mode creates no authenticated user identity for per-user policy; restrict who can reach this SOCKS5 listener.",
+        )
+        if client_credentials_valid:
+            add_warning(
+                f"{path}.client.credentials",
+                "The client has credentials configured while the server selects no-auth mode; the credentials are not used to authenticate this server.",
+            )
+    else:
+        add_error(
+            f"{path}.server.authentication",
+            "Socks5Server must select exactly one authentication mode: auth-client-node-name or no-auth=true.",
+        )
+
+    for field, default in (("connect", True), ("udp", False)):
+        value = server_settings.get(field, default)
+        if type(value) is not bool:
+            add_error(
+                f"{path}.server.{field}",
+                f"Socks5Server {field} must be a JSON boolean.",
+            )
+    connect_enabled = server_settings.get("connect", True) is True
+    udp_enabled = server_settings.get("udp", False) is True
+    if not connect_enabled and not udp_enabled:
+        add_error(
+            f"{path}.server.commands",
+            "Socks5Server must enable at least one of connect or udp.",
+        )
+
+    client_input_commands, client_input_known = _known_input_commands(
+        client_name,
+        client_nodes,
+    )
+    protocol_fields = [
+        field for field in ("protocol", "proto") if field in client_settings
+    ]
+    protocol = client_settings.get(protocol_fields[0]) if len(protocol_fields) == 1 else "tcp"
+    protocol_is_string = isinstance(protocol, str)
+    dynamic_protocol = protocol_is_string and protocol in {
+        "dest_context->protocol",
+        "line->dest_ctx->protocol",
+    }
+    static_udp_protocol = protocol_is_string and protocol in {
+        "udp",
+        "udp-associate",
+    }
+    if dynamic_protocol and not client_input_known:
+        add_warning(
+            f"{path}.client.protocol",
+            "The upstream source does not identify a documented TCP/UDP line type; both server commands are required conservatively for dynamic protocol selection.",
+        )
+    dynamic_commands = (
+        tuple(sorted(client_input_commands))
+        if dynamic_protocol and client_input_known
+        else ("connect", "udp")
+    )
+    checks.extend(
+        _check_protocol_command_pair(
+            client_settings,
+            server_settings,
+            path,
+            "Socks5Client",
+            "Socks5Server",
+            add_error,
+            dynamic_commands,
+        )
+    )
+
+    if udp_enabled:
+        advertised_fields = [
+            field for field in ("ipv4", "udp-ipv4") if field in server_settings
+        ]
+        if len(advertised_fields) != 1:
+            add_error(
+                f"{path}.server.udp-address",
+                "Socks5Server with udp=true must configure exactly one advertised IPv4 address: ipv4 or udp-ipv4.",
+            )
+        elif isinstance(server_settings.get(advertised_fields[0]), str):
+            try:
+                advertised_address = ipaddress.ip_address(
+                    server_settings[advertised_fields[0]]
+                )
+            except ValueError:
+                advertised_address = None
+            if advertised_address is not None and advertised_address.is_unspecified:
+                add_error(
+                    f"{path}.server.{advertised_fields[0]}",
+                    "Socks5Server UDP relay address must be a concrete address reachable by clients, not an unspecified wildcard bind address.",
+                )
+
+        _, reverse = _config_adjacency(server_nodes)
+        upstream = _reachable_nodes(server_name, reverse)
+        upstream_types = {
+            server_nodes[name].get("type")
+            for name in upstream
+            if name in server_nodes
+        }
+        has_tcp_control = bool(upstream_types & {"TcpListener", "TcpUdpListener"})
+        has_udp_provider = bool(upstream_types & {"UdpListener", "TcpUdpListener"})
+        if not has_tcp_control:
+            add_error(
+                f"{path}.server.udp-carrier",
+                "Socks5Server UDP ASSOCIATE requires an upstream TCP control listener; use TcpUdpListener for the normal topology.",
+            )
+        if not has_udp_provider:
+            add_error(
+                f"{path}.server.udp-carrier",
+                "Socks5Server udp=true requires an upstream dynamic UDP provider, normally TcpUdpListener; TcpListener alone is insufficient.",
+            )
+        if (
+            has_tcp_control
+            and has_udp_provider
+            and "TcpUdpListener" not in upstream_types
+        ):
+            add_warning(
+                f"{path}.server.udp-carrier",
+                "Separate TCP and UDP listener ancestors were found. Confirm they converge on the same finalized callback path into Socks5Server.",
+            )
+        if has_tcp_control and has_udp_provider:
+            checks.append("Socks5Server upstream TCP control and dynamic UDP provider")
+
+        server_next = server_node.get("next")
+        server_next_node = (
+            server_nodes.get(server_next)
+            if isinstance(server_next, str)
+            else None
+        )
+        server_next_type = (
+            server_next_node.get("type")
+            if isinstance(server_next_node, dict)
+            else None
+        )
+        if server_next_type == "TcpConnector":
+            add_error(
+                f"{path}.server.next",
+                "Socks5Server udp=true cannot send UDP relay datagrams through a direct TcpConnector-only next node; use TcpUdpConnector or a UDP-capable custom path.",
+            )
+        elif server_next_type == "UdpConnector" and connect_enabled:
+            add_error(
+                f"{path}.server.next",
+                "Socks5Server with connect=true and udp=true needs a next path for both TCP and UDP; a direct UdpConnector is UDP-only.",
+            )
+        elif server_next_type == "TcpUdpConnector":
+            checks.append("Socks5Server UDP output uses TcpUdpConnector")
+        elif server_next_type == "UdpConnector":
+            add_warning(
+                f"{path}.server.next",
+                "A direct UdpConnector is selected for UDP-only output. Confirm that connect is disabled and this UDP-only downstream is supported by the installed WaterWall build.",
+            )
+        else:
+            add_warning(
+                f"{path}.server.next",
+                "The Socks5Server next path is not a direct TcpUdpConnector. Confirm that it carries UDP datagrams and any enabled TCP CONNECT streams.",
+            )
+
+    client_uses_udp = static_udp_protocol or (
+        dynamic_protocol and "udp" in dynamic_commands
+    )
+    if (
+        static_udp_protocol
+        and client_input_known
+        and "udp" not in client_input_commands
+    ):
+        add_error(
+            f"{path}.client.protocol",
+            "Static SOCKS5 UDP mode requires an upstream UDP-capable source such as UdpListener, TcpUdpListener or PacketsToConnection.",
+        )
+    elif static_udp_protocol and not client_input_known:
+        add_warning(
+            f"{path}.client.protocol",
+            "The upstream source type is not recognized; verify that it supplies UDP application lines to Socks5Client.",
+        )
+    if client_uses_udp:
+        next_name = client_node.get("next")
+        next_node = client_nodes.get(next_name) if isinstance(next_name, str) else None
+        next_type = next_node.get("type") if isinstance(next_node, dict) else None
+        if next_type in {"TcpConnector", "UdpConnector"}:
+            add_error(
+                f"{path}.client.next",
+                "Socks5Client UDP ASSOCIATE needs both a TCP control line and UDP relay line; a direct single-protocol connector cannot carry both. Use TcpUdpConnector or a documented custom carrier.",
+            )
+        elif next_type != "TcpUdpConnector":
+            add_warning(
+                f"{path}.client.next",
+                "The Socks5Client next path is not a direct TcpUdpConnector. Confirm that the complete carrier path supports both TCP control and UDP relay lines.",
+            )
+        else:
+            checks.append("Socks5Client UDP control/relay carrier uses TcpUdpConnector")
+
+    return checks
 
 def _trojan_raw_password_hash(value: Any) -> str | None:
     if not isinstance(value, str) or not value:
@@ -793,6 +1191,18 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 client_node,
                 server_node,
                 server_nodes,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "Socks5Client":
+            checks = _check_socks5_pair(
+                client_node,
+                server_node,
+                client_nodes,
+                server_nodes,
+                client_name,
+                server_name,
                 pair_path,
                 add_error,
                 add_warning,

@@ -499,6 +499,543 @@ def test_trojan_pair_rejects_malformed_precomputed_digest() -> None:
     assert result["valid"] is False
     assert any("56 hexadecimal characters" in item["message"] for item in result["errors"])
 
+
+def socks5_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+    client_transport: str = "TcpConnector",
+    server_transport: str = "TcpConnector",
+    server_listener: str = "TcpListener",
+    client_listener: str = "TcpListener",
+    auth_chain: bool = False,
+) -> dict:
+    if client_settings is None:
+        client_settings = {
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "tcp",
+        }
+    if server_settings is None:
+        server_settings = {"no-auth": True, "connect": True, "udp": False}
+    client_next = "proxy-transport"
+    client_nodes = [
+        {
+            "name": "entry",
+            "type": client_listener,
+            "settings": {"address": "127.0.0.1", "port": 1080},
+            "next": "socks-out",
+        },
+        {
+            "name": "socks-out",
+            "type": "Socks5Client",
+            "settings": client_settings,
+            "next": client_next,
+        },
+        {
+            "name": client_next,
+            "type": client_transport,
+            "settings": {"address": "proxy.example.net", "port": 1080},
+        },
+    ]
+    server_nodes = [
+        {
+            "name": "entry",
+            "type": server_listener,
+            "settings": {"address": "0.0.0.0", "port": 1080},
+            "next": "socks-in",
+        },
+        {
+            "name": "socks-in",
+            "type": "Socks5Server",
+            "settings": server_settings,
+            "next": "outbound",
+        },
+        {
+            "name": "outbound",
+            "type": server_transport,
+            "settings": {
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+            },
+        },
+    ]
+    if auth_chain:
+        server_nodes.extend(
+            [
+                {
+                    "name": "auth-db",
+                    "type": "AuthenticationClient",
+                    "settings": {"name": "edge-test", "secret": "secret-for-tests"},
+                    "next": "auth-transport",
+                },
+                {
+                    "name": "auth-transport",
+                    "type": "TcpConnector",
+                    "settings": {"address": "auth.example.net", "port": 9000},
+                },
+            ]
+        )
+    return {
+        "client_config": {
+            "name": "socks-client-config",
+            "config-version": 1,
+            "nodes": client_nodes,
+        },
+        "server_config": {
+            "name": "socks-server-config",
+            "config-version": 1,
+            "nodes": server_nodes,
+        },
+        "pairs": [{"client_node": "socks-out", "server_node": "socks-in"}],
+    }
+
+
+def test_socks5_pair_accepts_explicit_no_auth_tcp_mode() -> None:
+    result = validate_config_pair(socks5_pair_request())
+
+    assert result["valid"] is True
+    assert any("no-auth mode" in check for check in result["pair_checks"][0]["checks"])
+    assert any("no authenticated user identity" in item["message"] for item in result["warnings"])
+
+
+def test_socks5_pair_accepts_authenticated_mode_with_client_credentials() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "example.net",
+            "port": 443,
+            "user": "proxy-user",
+            "pass": "proxy-password",
+        },
+        server_settings={
+            "auth-client-node-name": "auth-db",
+            "connect": True,
+            "udp": False,
+        },
+        auth_chain=True,
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("AuthenticationClient reference" in check for check in result["pair_checks"][0]["checks"])
+    assert any("cannot be verified" in item["message"] for item in result["warnings"])
+
+
+def test_socks5_pair_rejects_authenticated_server_without_client_credentials() -> None:
+    request = socks5_pair_request(
+        server_settings={
+            "auth-client-node-name": "auth-db",
+            "connect": True,
+            "udp": False,
+        },
+        auth_chain=True,
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("requires Socks5Client username and password" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_missing_authentication_client_reference() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "example.net",
+            "port": 443,
+            "username": "proxy-user",
+            "password": "proxy-password",
+        },
+        server_settings={
+            "auth-client-node-name": "missing-auth-db",
+            "connect": True,
+            "udp": False,
+        },
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("existing AuthenticationClient" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_conflicting_authentication_modes() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            server_settings={
+                "auth-client-node-name": "auth-db",
+                "no-auth": True,
+                "connect": True,
+                "udp": False,
+            },
+            auth_chain=True,
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("not both" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_requires_exactly_one_explicit_authentication_mode() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            server_settings={"connect": True, "udp": False}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("exactly one authentication mode" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_incomplete_client_credentials() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "user": "proxy-user",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("username and password together" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_mixed_client_credential_aliases() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "user": "proxy-user",
+                "password": "proxy-password",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("matching aliases" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_credentials_over_255_utf8_bytes_without_echoing() -> None:
+    private_value = "é" * 128
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "username": private_value,
+                "password": "proxy-password",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("255 UTF-8 bytes" in item["message"] for item in result["errors"])
+    assert private_value not in str(result)
+
+
+def test_socks5_pair_rejects_nul_in_credentials() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "user": "proxy\x00user",
+                "pass": "proxy-password",
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("NUL byte" in item["message"] for item in result["errors"])
+
+
+
+def test_socks5_pair_rejects_non_string_protocol_without_crashing() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "example.net",
+                "port": 443,
+                "protocol": ["udp"],
+            }
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("protocol must be a string" in item["message"] for item in result["errors"])
+
+def test_socks5_pair_accepts_udp_with_dual_protocol_listener_and_connector() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+            "ipv4": "203.0.113.10",
+        },
+        client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("dynamic UDP provider" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TcpUdpConnector" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_socks5_pair_rejects_udp_server_with_tcp_only_listener() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+            "ipv4": "203.0.113.10",
+        },
+        client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
+        client_transport="TcpUdpConnector",
+        server_listener="TcpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("dynamic UDP provider" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_udp_client_with_direct_tcp_connector() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+            "ipv4": "203.0.113.10",
+        },
+        client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
+        client_transport="TcpConnector",
+        server_listener="TcpUdpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("single-protocol connector cannot carry both" in item["message"] for item in result["errors"])
+
+
+
+def test_socks5_pair_rejects_udp_server_with_tcp_only_downstream_connector() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("cannot send UDP relay datagrams" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_udp_client_with_direct_udp_only_connector() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="UdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("single-protocol connector cannot carry both" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_accepts_udp_ipv4_alias() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "udp-ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is True
+
+def test_socks5_pair_rejects_udp_server_without_advertised_ipv4() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+        },
+        client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("advertised IPv4 address" in item["message"] for item in result["errors"])
+
+
+def test_socks5_dynamic_protocol_on_tcp_only_input_needs_only_connect() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "dest_context->protocol",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": False,
+        },
+        client_transport="TcpConnector",
+        client_listener="TcpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("command selection" in check for check in result["pair_checks"][0]["checks"])
+
+
+
+def test_socks5_pair_rejects_unspecified_udp_advertised_address() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "0.0.0.0",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("unspecified wildcard bind" in item["message"] for item in result["errors"])
+
+def test_socks5_dynamic_protocol_on_tcp_udp_input_requires_both_server_commands() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "dest_context->protocol",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": False,
+        },
+        server_transport="TcpUdpConnector",
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+        client_listener="TcpUdpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("Socks5Server udp=true" in item["message"] for item in result["errors"])
+
+
+def test_socks5_static_udp_rejects_tcp_only_client_input() -> None:
+    request = socks5_pair_request(
+        client_settings={
+            "address": "dest_context->address",
+            "port": "dest_context->port",
+            "protocol": "udp",
+        },
+        server_settings={
+            "no-auth": True,
+            "connect": True,
+            "udp": True,
+            "ipv4": "203.0.113.10",
+        },
+        server_transport="TcpUdpConnector",
+        client_transport="TcpUdpConnector",
+        server_listener="TcpUdpListener",
+        client_listener="TcpListener",
+    )
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("upstream UDP-capable source" in item["message"] for item in result["errors"])
+
 def test_two_endpoint_pairing_accepts_compatible_graphs_and_settings() -> None:
     result = validate_config_pair(pair_request())
 
