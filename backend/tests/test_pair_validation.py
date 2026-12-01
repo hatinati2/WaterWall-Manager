@@ -2298,14 +2298,14 @@ def test_encryption_method_alias_is_accepted_when_algorithm_is_absent() -> None:
     assert result["valid"] is True
 
 
-def test_encryption_algorithm_takes_precedence_over_method_alias() -> None:
+def test_encryption_rejects_algorithm_and_method_configured_together() -> None:
     request = pair_request()
     request["client_config"]["nodes"][3]["settings"]["method"] = "aes-gcm"
 
     result = validate_config_pair(request)
 
-    assert result["valid"] is True
-    assert any("method is a compatibility alias" in item["message"] for item in result["warnings"])
+    assert result["valid"] is False
+    assert any("must not configure both algorithm and its method" in item["message"] for item in result["errors"])
 
 
 
