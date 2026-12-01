@@ -848,7 +848,7 @@ def test_vmess_server_direct_dual_protocol_output_requires_tcp_udp_connector() -
     )
 
     assert result["valid"] is True
-    assert any("TcpUdpConnector" in check for check in result["pair_checks"][0]["checks"])
+    assert any("direct outbound connector" in check for check in result["pair_checks"][0]["checks"])
 
 
 def test_vmess_dual_protocol_server_rejects_tcp_only_direct_connector() -> None:
@@ -863,6 +863,7 @@ def test_vmess_dual_protocol_server_rejects_tcp_only_direct_connector() -> None:
 
 def test_vmess_udp_only_server_accepts_tcp_udp_direct_connector() -> None:
     request = vmess_pair_request(
+        protocol="udp",
         server_settings={
             "uuid": VMESS_SHORT_ID_UUID,
             "connect": False,
@@ -894,6 +895,7 @@ def test_vmess_server_tcp_only_rejects_direct_udp_connector() -> None:
 
 def test_vmess_server_udp_only_rejects_direct_tcp_connector() -> None:
     request = vmess_pair_request(
+        protocol="udp",
         server_settings={
             "uuid": VMESS_SHORT_ID_UUID,
             "connect": False,
@@ -910,6 +912,7 @@ def test_vmess_server_udp_only_rejects_direct_tcp_connector() -> None:
 
 def test_vmess_server_udp_only_accepts_udp_connector() -> None:
     request = vmess_pair_request(
+        protocol="udp",
         server_settings={
             "uuid": VMESS_SHORT_ID_UUID,
             "connect": False,
@@ -994,6 +997,7 @@ def test_vmess_none_security_with_chunked_udp_is_compatible() -> None:
                 "uuid": VMESS_SHORT_ID_UUID,
                 "address": "final.example",
                 "port": 53,
+                "protocol": "udp",
                 "security": "none",
             },
             server_settings={
