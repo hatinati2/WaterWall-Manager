@@ -97,82 +97,274 @@ def _check_encryption_pair(
     add_error: Any,
     add_warning: Any,
 ) -> list[str]:
+    """Validate shared WaterWall AEAD settings for normal-line and packet modes."""
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
     if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
-        return ["node-level schema validation reports missing or invalid settings"]
+        add_warning(
+            path,
+            "Encryption settings are not objects; per-node schema validation is required.",
+        )
+        return ["EncryptionClient/EncryptionServer node-type pairing only"]
 
-    checks = [
-        "password",
-        "salt",
-        "kdf-iterations",
-    ]
-    defaults = {
-        "salt": "waterwall-encryption",
-        "kdf-iterations": 12000,
+    settings_by_side = {
+        "client": client_settings,
+        "server": server_settings,
     }
-    for field in checks:
-        client_value = client_settings.get(field, defaults.get(field))
-        server_value = server_settings.get(field, defaults.get(field))
-        if client_value is not None and server_value is not None and client_value != server_value:
+    effective: dict[str, dict[str, Any]] = {}
+
+    for side, settings in settings_by_side.items():
+        side_values: dict[str, Any] = {}
+        packet_mode = settings.get("packet-mode", False)
+        if type(packet_mode) is not bool:
             add_error(
-                f"{path}.{field}",
-                f"EncryptionClient and EncryptionServer must use the same {field}.",
+                f"{path}.{side}.packet-mode",
+                f"Encryption{side.title()} packet-mode must be a JSON boolean.",
+            )
+            packet_mode = None
+        side_values["packet-mode"] = packet_mode
+
+        algorithm_fields = [
+            field for field in ("algorithm", "method") if field in settings
+        ]
+        if len(algorithm_fields) == 2:
+            add_warning(
+                f"{path}.{side}.algorithm",
+                f"Encryption{side.title()} method is a compatibility alias used only when algorithm is absent; the configured algorithm takes precedence.",
             )
 
-    client_packet = client_settings.get("packet-mode", False)
-    server_packet = server_settings.get("packet-mode", False)
-    if client_packet != server_packet:
+        raw_algorithm = settings.get(
+            "algorithm",
+            settings.get("method"),
+        )
+        if raw_algorithm is None and not any(
+            field in settings for field in ("algorithm", "method")
+        ):
+            raw_algorithm = (
+                "xchacha20-poly1305"
+                if packet_mode is True
+                else "chacha20-poly1305"
+            )
+
+        algorithm: Any = None
+        if type(raw_algorithm) is int:
+            algorithm = raw_algorithm
+            add_warning(
+                f"{path}.{side}.algorithm",
+                f"Encryption{side.title()} uses a numeric algorithm enum; its meaning must be confirmed against the exact installed WaterWall build.",
+            )
+        elif isinstance(raw_algorithm, str) and raw_algorithm:
+            normalized = raw_algorithm.casefold()
+            if packet_mode is True:
+                if normalized == "xchacha20-poly1305":
+                    algorithm = "xchacha20-poly1305"
+                else:
+                    add_error(
+                        f"{path}.{side}.algorithm",
+                        "Encryption packet mode accepts only the documented xchacha20-poly1305 algorithm string.",
+                    )
+            else:
+                algorithm = ALGORITHM_ALIASES.get(normalized)
+                if algorithm not in {"chacha20-poly1305", "aes-256-gcm"}:
+                    add_error(
+                        f"{path}.{side}.algorithm",
+                        "Normal-line Encryption accepts ChaCha20-Poly1305 or AES-256-GCM; XChaCha20-Poly1305 is packet-mode only.",
+                    )
+                    algorithm = None
+        else:
+            add_error(
+                f"{path}.{side}.algorithm",
+                f"Encryption{side.title()} algorithm must be a documented string or integer enum.",
+            )
+        side_values["algorithm"] = algorithm
+
+        password = settings.get("password")
+        password_bytes: bytes | None = None
+        if not isinstance(password, str) or not password:
+            add_error(
+                f"{path}.{side}.password",
+                f"Encryption{side.title()} password must be a non-empty string.",
+            )
+        else:
+            try:
+                password_bytes = password.encode("utf-8")
+            except UnicodeEncodeError:
+                add_error(
+                    f"{path}.{side}.password",
+                    f"Encryption{side.title()} password must be valid UTF-8.",
+                )
+                password_bytes = None
+
+        salt = settings.get("salt", "waterwall-encryption")
+        salt_bytes: bytes | None = None
+        if not isinstance(salt, str):
+            add_error(
+                f"{path}.{side}.salt",
+                f"Encryption{side.title()} salt must be a string.",
+            )
+        else:
+            try:
+                salt_bytes = salt.encode("utf-8")
+            except UnicodeEncodeError:
+                add_error(
+                    f"{path}.{side}.salt",
+                    f"Encryption{side.title()} salt must be valid UTF-8.",
+                )
+                salt_bytes = None
+            if salt_bytes is not None and len(salt_bytes) > 32:
+                add_error(
+                    f"{path}.{side}.salt",
+                    f"Encryption{side.title()} salt must not exceed 32 UTF-8 bytes.",
+                )
+
+        kdf_iterations = settings.get("kdf-iterations", 12000)
+        if (
+            type(kdf_iterations) is not int
+            or not 1 <= kdf_iterations <= 1_000_000
+        ):
+            add_error(
+                f"{path}.{side}.kdf-iterations",
+                f"Encryption{side.title()} kdf-iterations must be a JSON integer from 1 through 1000000.",
+            )
+            valid_kdf: int | None = None
+        else:
+            valid_kdf = kdf_iterations
+
+        if (
+            packet_mode is not True
+            and valid_kdf is not None
+            and valid_kdf > 1
+            and password_bytes is not None
+            and len(password_bytes) > 32
+        ):
+            add_error(
+                f"{path}.{side}.password",
+                f"Normal-line Encryption passwords must not exceed 32 UTF-8 bytes when kdf-iterations is greater than 1.",
+            )
+
+        if packet_mode is True:
+            if "max-frame-size" in settings:
+                add_error(
+                    f"{path}.{side}.max-frame-size",
+                    "max-frame-size is a normal-line setting and is rejected in packet mode.",
+                )
+            frame_size: int | None = None
+        else:
+            frame_size_value = settings.get("max-frame-size", 16356)
+            if (
+                type(frame_size_value) is not int
+                or not 1 <= frame_size_value <= 16356
+            ):
+                add_error(
+                    f"{path}.{side}.max-frame-size",
+                    f"Encryption{side.title()} max-frame-size must be a JSON integer from 1 through 16356.",
+                )
+                frame_size = None
+            else:
+                frame_size = frame_size_value
+
+        side_values.update(
+            {
+                "password": password if isinstance(password, str) else None,
+                "salt": salt if isinstance(salt, str) else None,
+                "kdf-iterations": valid_kdf,
+                "max-frame-size": frame_size,
+                "salt-valid": salt_bytes is not None and len(salt_bytes) <= 32,
+                "password-valid": password_bytes is not None and bool(password),
+            }
+        )
+        effective[side] = side_values
+
+        if algorithm == "aes-256-gcm":
+            add_warning(
+                f"{path}.{side}.algorithm",
+                "AES-256-GCM startup support depends on the crypto backend in the installed WaterWall build; confirm it with the target binary.",
+            )
+
+    client = effective["client"]
+    server = effective["server"]
+
+    client_packet = client["packet-mode"]
+    server_packet = server["packet-mode"]
+    if (
+        client_packet is not None
+        and server_packet is not None
+        and client_packet != server_packet
+    ):
         add_error(
             f"{path}.packet-mode",
             "EncryptionClient and EncryptionServer must use the same packet-mode value.",
         )
 
-    client_algorithm = _effective_algorithm(client_settings, client_packet is True)
-    server_algorithm = _effective_algorithm(server_settings, server_packet is True)
-    if client_algorithm != server_algorithm:
-        add_error(
-            f"{path}.algorithm",
-            "The effective encryption algorithms are not compatible.",
-        )
-    elif type(client_algorithm) is int:
-        add_warning(
-            f"{path}.algorithm",
-            "A numeric algorithm enum matched on both sides; confirm its meaning in both installed builds.",
-        )
-
-    if client_packet is True:
-        for side, settings in (
-            ("client", client_settings),
-            ("server", server_settings),
+    if (
+        client_packet is not None
+        and server_packet is not None
+        and client_packet == server_packet
+    ):
+        if client["algorithm"] is not None and server["algorithm"] is not None:
+            if client["algorithm"] != server["algorithm"]:
+                add_error(
+                    f"{path}.algorithm",
+                    "The effective encryption algorithms are not compatible.",
+                )
+        if (
+            client["password-valid"]
+            and server["password-valid"]
+            and client["password"] != server["password"]
         ):
-            algorithm = settings.get("algorithm", settings.get("method"))
-            if isinstance(algorithm, str) and algorithm.casefold() != "xchacha20-poly1305":
-                add_error(
-                    f"{path}.{side}.algorithm",
-                    "Packet mode accepts only xchacha20-poly1305.",
-                )
-            if "max-frame-size" in settings:
-                add_error(
-                    f"{path}.{side}.max-frame-size",
-                    "max-frame-size is a stream-mode setting and must be omitted in packet mode.",
-                )
-    else:
-        client_frame = client_settings.get("max-frame-size", 16356)
-        server_frame = server_settings.get("max-frame-size", 16356)
-        if client_frame != server_frame:
-            add_warning(
-                f"{path}.max-frame-size",
-                "The values differ. WaterWall recommends matching max-frame-size; a receiver "
-                "rejects encrypted records larger than its configured limit.",
+            add_error(
+                f"{path}.password",
+                "EncryptionClient and EncryptionServer must use the same password.",
+            )
+        if (
+            client["salt-valid"]
+            and server["salt-valid"]
+            and client["salt"] != server["salt"]
+        ):
+            add_error(
+                f"{path}.salt",
+                "EncryptionClient and EncryptionServer must use the same salt.",
+            )
+        if (
+            client["kdf-iterations"] is not None
+            and server["kdf-iterations"] is not None
+            and client["kdf-iterations"] != server["kdf-iterations"]
+        ):
+            add_error(
+                f"{path}.kdf-iterations",
+                "EncryptionClient and EncryptionServer must use the same kdf-iterations.",
             )
 
-    return [
-        "shared password, salt and KDF iterations",
-        "packet-mode and effective AEAD algorithm",
-        "stream frame-size compatibility",
-    ]
+        if client_packet is True:
+            checks = [
+                "shared password, salt and KDF iterations",
+                "packet-mode and XChaCha20-Poly1305 compatibility",
+                "complete IPv4 TCP/UDP packet profile",
+            ]
+            add_warning(
+                f"{path}.packet-mode",
+                "Packet mode encrypts complete IPv4 TCP/UDP packets; it does not infer packet mode from neighboring adapters, authenticate mutable IP/transport fields or reject replay. Confirm that both nodes receive complete supported IPv4 packets.",
+            )
+        else:
+            client_frame = client["max-frame-size"]
+            server_frame = server["max-frame-size"]
+            if client_frame is not None and server_frame is not None:
+                if client_frame != server_frame:
+                    add_warning(
+                        f"{path}.max-frame-size",
+                        "The values differ. WaterWall recommends matching max-frame-size; a receiver rejects encrypted records larger than its configured limit.",
+                    )
+            checks = [
+                "shared password, salt and KDF iterations",
+                "packet-mode and effective AEAD algorithm",
+                "stream frame-size compatibility",
+            ]
+    else:
+        checks = [
+            "encryption settings validated independently; pair values cannot be compared while packet-mode is invalid or mismatched"
+        ]
 
+    return checks
 
 def _check_header_pair(
     client_node: dict[str, Any],
