@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The first 20 schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 22 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -89,3 +89,13 @@ This batch adds protocol command selection, final destination aliases, proxy-sid
 | TlsServer | 157 |
 
 This batch captures HTTP/1.1 and HTTP/2 modes, h2c upgrade, WebSocket, request metadata, split upload/download pairing, TLS certificate paths and verification, version bounds, ALPN, session cache, SNI fallback, ECH options, StreamFragmenter integration and experimental TLS 1.3 record shaping. Nested and version-dependent behavior is supplemented by semantic validation. The installed binary still must be probed before deployment.
+
+## Fourth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| VmessClient | 7 |
+| VmessServer | 4 |
+
+This batch models VMess identity aliases and UUIDv5 short IDs, final destination fields, DNS resolution modes, body security/framing options, local or AuthenticationClient-backed server users, replay/authentication budgets, packetaddr settings and fallback controls. Client settings reject unknown keys because the current WaterWall Client parser does so; Server settings preserve unrecognized keys because its current parser does not expose a strict unknown-key rejection pass. The schema files still declare `must-probe-installed-build`: they do not prove that the target binary includes VMess or has the required OpenSSL cipher provider.
+

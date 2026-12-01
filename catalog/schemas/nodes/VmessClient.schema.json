@@ -1,0 +1,388 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "VmessClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "uuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "user-id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "target-address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "dest_context->port",
+                "line->dest_ctx->port"
+              ]
+            }
+          ]
+        },
+        "protocol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "default": "tcp"
+        },
+        "proto": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "dns-behaviour": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": false
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "resolve": {
+                  "const": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "direct",
+                    "chain"
+                  ],
+                  "default": "native"
+                },
+                "strategy": {
+                  "type": "string",
+                  "enum": [
+                    "core-settings",
+                    "accept-dns-returned-order",
+                    "prefer-ipv4",
+                    "prefer-ipv6",
+                    "only-ipv4",
+                    "only-ipv6"
+                  ]
+                },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "dns-next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "resolve"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "direct",
+                          "chain"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "servers"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "native"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "servers"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "dns-next"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "mode": {
+                        "const": "direct"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "not": {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "DNS server endpoints must be numeric IP, IP:port, or [IPv6]:port.",
+                "Chain mode may omit dns-next to use the same VmessClient following transport; a separate dns-next must name another DNS branch.",
+                "With resolve=false, mode, strategy, servers and dns-next are rejected."
+              ]
+            }
+          ]
+        },
+        "first-payload-timeout-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 400
+        },
+        "security": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "aes-128-gcm"
+        },
+        "chunk-masking": {
+          "type": "boolean"
+        },
+        "global-padding": {
+          "type": "boolean"
+        },
+        "authenticated-length": {
+          "type": "boolean",
+          "default": false
+        },
+        "encrypted-counter-policy": {
+          "type": "string",
+          "enum": [
+            "wrap",
+            "strict"
+          ],
+          "default": "wrap"
+        },
+        "send-termination": {
+          "type": "boolean",
+          "default": true
+        },
+        "packet-encoding": {
+          "type": "string",
+          "enum": [
+            "none",
+            "packetaddr"
+          ],
+          "default": "none"
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "uuid"
+              ]
+            },
+            {
+              "required": [
+                "id"
+              ]
+            },
+            {
+              "required": [
+                "user-id"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "target-address"
+              ]
+            },
+            {
+              "required": [
+                "address"
+              ]
+            },
+            {
+              "required": [
+                "target"
+              ]
+            }
+          ]
+        },
+        {
+          "required": [
+            "port"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "uuid",
+              "id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "uuid",
+              "user-id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "id",
+              "user-id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "target-address",
+              "address"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "target-address",
+              "target"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "address",
+              "target"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "protocol",
+              "proto"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false,
+      "x-waterwall-validation": [
+        "Exactly one credential alias (uuid, id or user-id) and exactly one target-address alias (target-address, address or target) are required; protocol and proto are mutually exclusive.",
+        "Credential accepts strict dashed/compact hexadecimal UUID or an exact UTF-8 short ID of 1..30 bytes mapped with UUIDv5 and the nil namespace. Short IDs are not trimmed, case-folded or Unicode-normalized.",
+        "Credential byte length, embedded NUL, malformed UTF-8 and UUID-sized malformed values are checked semantically; JSON Schema character length is only a conservative outer bound.",
+        "Protocol values are case-insensitive: tcp/connect, udp/udp-associate, dest_context->protocol or line->dest_ctx->protocol. Fixed and dynamic offers must also match configured VMess framing.",
+        "Security values are case-insensitive: aes-128-gcm, chacha20-poly1305, auto, none or zero. chunk-masking/global-padding defaults depend on the effective body mode; authenticated-length is valid only for encrypted modes.",
+        "zero is unframed TCP-only. packetaddr requires UDP-capable framing and an IP target after optional resolution; it is not valid with fixed TCP.",
+        "The following transport node carries VMess to the server over a byte stream; address and port here describe the final proxied destination."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "VmessClient",
+    "documentation_version": 7,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/VmessClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "VmessServer"
+  }
+}

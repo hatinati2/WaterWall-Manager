@@ -10,6 +10,7 @@ import base64
 import ipaddress
 import json
 import re
+import uuid as uuidlib
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "Socks5Server",
     "VlessClient",
     "VlessServer",
+    "VmessClient",
+    "VmessServer",
     "TrojanClient",
     "TrojanServer",
     "HttpClient",
@@ -148,6 +151,36 @@ def _validate_tls_record_shaping(
     if probability_total > 100:
         add(f"{path}.outcomes", "The sum of outcome probabilities must not exceed 100.")
 
+
+
+VMESS_UUID_COMPACT_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
+VMESS_UUID_DASHED_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _normalize_vmess_identity(value: Any) -> str | None:
+    """Mirror WaterWall vmessNormalizeId and return canonical UUID hex."""
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return None
+    if not encoded or len(encoded) > 36:
+        return None
+    if len(encoded) == 32:
+        return value.casefold() if VMESS_UUID_COMPACT_PATTERN.fullmatch(value) else None
+    if len(encoded) == 36:
+        if VMESS_UUID_DASHED_PATTERN.fullmatch(value) is None:
+            return None
+        return value.replace("-", "").casefold()
+    if len(encoded) > 30:
+        return None
+    return uuidlib.uuid5(uuidlib.UUID(int=0), value).hex
+
+
 def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
     settings = config.get("settings")
@@ -195,7 +228,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             if mode == "chain":
                 if "servers" not in dns:
                     add("settings.dns-behaviour.servers", "Chain mode requires DNS server endpoints.")
-                if not dns.get("dns-next"):
+                if not dns.get("dns-next") and node_type != "VmessClient":
                     add("settings.dns-behaviour.dns-next", "Chain mode requires the name of a separate DNS branch.")
             servers = dns.get("servers")
             if isinstance(servers, list):
@@ -243,6 +276,134 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             if isinstance(value, str) and len(value.encode("utf-8")) > 255:
                 add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
 
+    if node_type == "VmessClient":
+        credential_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+        if len(credential_aliases) != 1:
+            add("settings.uuid", "Configure exactly one of uuid, id, or user-id.")
+        elif _normalize_vmess_identity(settings.get(credential_aliases[0])) is None:
+            add(
+                f"settings.{credential_aliases[0]}",
+                "VMess identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.",
+            )
+
+        address_aliases = [key for key in ("target-address", "address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.target-address", "Configure exactly one target-address, address, or target alias.")
+        elif isinstance(settings.get(address_aliases[0]), str):
+            address = settings[address_aliases[0]]
+            try:
+                address_bytes = address.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                address_bytes = b""
+            if not 1 <= len(address_bytes) <= 255 or b"\x00" in address_bytes:
+                add(
+                    f"settings.{address_aliases[0]}",
+                    "VMess target address must contain 1..255 valid UTF-8 bytes and no NUL.",
+                )
+
+        protocol_aliases = [key for key in ("protocol", "proto") if key in settings]
+        if len(protocol_aliases) > 1:
+            add("settings.protocol", "Use only one of protocol or proto.")
+        protocol = settings.get(protocol_aliases[0], "tcp") if protocol_aliases else "tcp"
+        if isinstance(protocol, str):
+            protocol = protocol.casefold()
+            if protocol not in {
+                "tcp", "connect", "udp", "udp-associate",
+                "dest_context->protocol", "line->dest_ctx->protocol",
+            }:
+                add(
+                    f"settings.{protocol_aliases[0] if protocol_aliases else 'protocol'}",
+                    "VMess protocol must be tcp/connect, udp/udp-associate or a destination-context protocol token.",
+                )
+
+        security = settings.get("security", "aes-128-gcm")
+        if isinstance(security, str):
+            security = security.casefold()
+            if security not in {"aes-128-gcm", "chacha20-poly1305", "auto", "none", "zero"}:
+                add("settings.security", "VMess security must be aes-128-gcm, chacha20-poly1305, auto, none or zero.")
+            if security == "zero":
+                if any(settings.get(key) is True for key in ("chunk-masking", "global-padding", "authenticated-length")):
+                    add("settings.security", "VMess zero security requires chunk-masking, global-padding and authenticated-length to be false or omitted.")
+                if protocol in {"udp", "udp-associate"}:
+                    add("settings.security", "VMess zero security is unframed and supports TCP only.")
+        if settings.get("authenticated-length") is True and security in {"none", "zero"}:
+            add("settings.authenticated-length", "VMess authenticated-length is only supported by encrypted body-security modes.")
+
+        if settings.get("packet-encoding") == "packetaddr" and protocol in {"tcp", "connect"}:
+            add("settings.packet-encoding", "VMess packetaddr is not valid with a fixed TCP protocol.")
+
+        dns = settings.get("dns-behaviour")
+        if (
+            isinstance(dns, dict)
+            and dns.get("resolve") is True
+            and dns.get("mode", "native") == "chain"
+            and dns.get("dns-next") == config.get("name")
+        ):
+            add("settings.dns-behaviour.dns-next", "dns-next must name a separate DNS branch, not this VmessClient node.")
+
+    if node_type == "VmessServer":
+        auth_client = settings.get("auth-client-node-name")
+        local_keys = ("uuid", "id", "user-id", "uuids", "users", "clients")
+        local_present = [key for key in local_keys if key in settings]
+        if auth_client:
+            if local_present:
+                add("settings.authentication", "Choose AuthenticationClient or local credentials, not both.")
+        elif not local_present:
+            add("settings.authentication", "Configure auth-client-node-name or at least one local UUID credential source.")
+
+        top_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+        if len(top_aliases) > 1:
+            add("settings.uuid", "Use only one top-level uuid, id, or user-id alias.")
+        if "users" in settings and "clients" in settings:
+            add("settings.users", "Use either users or clients, not both.")
+
+        normalized_ids: set[str] = set()
+        local_entries: list[tuple[str, Any]] = [
+            (f"settings.{alias}", settings.get(alias)) for alias in top_aliases
+        ]
+        for key in ("uuids", "users", "clients"):
+            entries = settings.get(key)
+            if isinstance(entries, list):
+                local_entries.extend(
+                    (f"settings.{key}[{index}]", item)
+                    for index, item in enumerate(entries)
+                )
+
+        if not auth_client:
+            for path, entry in local_entries:
+                identity_value: Any = entry
+                if isinstance(entry, dict):
+                    aliases = [key for key in ("uuid", "id", "user-id") if key in entry]
+                    if len(aliases) != 1:
+                        add(path, "Each VMess user object must contain exactly one of uuid, id, or user-id.")
+                        continue
+                    identity_value = entry[aliases[0]]
+                elif not isinstance(entry, str):
+                    add(path, "Each VMess local identity must be a UUID/short-ID string or a user object.")
+                    continue
+
+                normalized = _normalize_vmess_identity(identity_value)
+                if normalized is None:
+                    add(path, "VMess local identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.")
+                    continue
+                if normalized in normalized_ids:
+                    add(path, "Duplicate normalized VMess identity in local authentication entries.")
+                normalized_ids.add(normalized)
+
+        connect = settings.get("connect", True)
+        udp = settings.get("udp", True)
+        if connect is False and udp is False:
+            add("settings.connect", "At least one of connect or udp must be enabled.")
+
+        allowed = settings.get("allowed-security")
+        if connect is False and isinstance(allowed, list):
+            udp_modes = {"aes-128-gcm", "chacha20-poly1305", "none"}
+            if not any(item in udp_modes for item in allowed):
+                add(
+                    "settings.allowed-security",
+                    "UDP-only VmessServer cannot allow only raw zero because zero cannot preserve UDP datagram boundaries.",
+                )
+
     if node_type in {"VlessClient", "TrojanClient"}:
         address_aliases = [key for key in ("target-address", "address", "target") if key in settings]
         if len(address_aliases) != 1:
@@ -263,7 +424,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         if "protocol" in settings and "proto" in settings:
             add("settings.protocol", "Use only one of protocol or its compatibility alias proto.")
 
-    if node_type in {"Socks5Client", "VlessClient", "TrojanClient"}:
+    if node_type in {"Socks5Client", "VlessClient", "TrojanClient", "VmessClient"}:
         dns = settings.get("dns-behaviour")
         if isinstance(dns, dict) and dns.get("resolve") is True:
             mode = dns.get("mode", "native")
