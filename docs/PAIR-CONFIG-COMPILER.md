@@ -267,6 +267,16 @@ references and actual account membership remain graph/runtime checks. Passing
 the schema still does not establish that the exact target binary includes VMess,
 can load the required OpenSSL ciphers, or can interoperate at runtime.
 
+
+KeepAliveClient/KeepAliveServer pairing checks the documented client-local
+`ping-interval`, `sensitive-mode` and `tolerance-ms` defaults and bounds.
+These settings are not peer-equality fields: the server has no keepalive timer
+or matching interval/watchdog configuration. The pair validator warns that the
+intermediate path must preserve the five-byte KeepAlive frame headers and
+payload bytes exactly over a TCP-capable stream; a config-only pair check cannot
+prove every intermediate node preserves that byte stream. This check does not
+claim to validate runtime connectivity or watchdog timing.
+
 Header wire-format compatibility is checked where the validator has documented rules. VLESS pair
 validation checks local UUID membership (normalizing dashed/compact forms) and
 ensures the client's TCP/UDP command is enabled by the server. With
