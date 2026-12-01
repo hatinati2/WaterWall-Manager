@@ -2102,6 +2102,38 @@ def test_encryption_kdf_mismatch_is_rejected() -> None:
 
 
 
+
+def test_encryption_salt_mismatch_is_rejected_without_echoing_salt() -> None:
+    request = pair_request()
+    private_salt = "client-private-salt"
+    request["client_config"]["nodes"][3]["settings"]["salt"] = private_salt
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(item["path"].endswith(".salt") for item in result["errors"])
+    assert private_salt not in str(result)
+
+
+def test_encryption_algorithm_mismatch_is_rejected() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = "aes-gcm"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(item["path"].endswith(".algorithm") for item in result["errors"])
+
+
+def test_encryption_frame_size_mismatch_is_a_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["max-frame-size"] = 8192
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("receiver rejects encrypted records" in item["message"] for item in result["warnings"])
+
 def test_encryption_rejects_normal_line_password_over_32_bytes_without_echoing() -> None:
     request = pair_request()
     private_password = "this-normal-line-password-is-longer-than-thirty-two-bytes"
