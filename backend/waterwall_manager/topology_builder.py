@@ -6,6 +6,7 @@ to the existing config compiler. It does not write files or contact hosts.
 """
 from __future__ import annotations
 
+import ipaddress
 from typing import Any
 
 from waterwall_manager.config_compiler import compile_config_pair
@@ -48,6 +49,37 @@ def _address(
         )
         return ""
     return value.strip()
+
+
+def _connector_address(
+    data: dict[str, Any],
+    field: str,
+    path: str,
+    errors: list[dict[str, str]],
+) -> str:
+    """Validate a TcpConnector destination, not a local listener bind."""
+    value = _address(data, field, path, errors)
+    if not value:
+        return value
+
+    try:
+        parsed = ipaddress.ip_address(value)
+    except ValueError:
+        # Hostnames are valid TcpConnector destinations.
+        return value
+
+    is_unspecified = parsed.is_unspecified
+    if parsed.version == 6 and parsed.ipv4_mapped is not None:
+        is_unspecified = is_unspecified or parsed.ipv4_mapped.is_unspecified
+    if is_unspecified:
+        errors.append(
+            _issue(
+                f"{path}.{field}",
+                "Use a concrete reachable IP address or hostname for TcpConnector. "
+                "0.0.0.0 and :: are listener bind addresses, not connector destinations.",
+            )
+        )
+    return value
 
 
 def _port(
@@ -145,17 +177,34 @@ def build_topology(request: dict[str, Any]) -> dict[str, Any]:
         client, "listen_address", "client", errors
     )
     client_listen_port = _port(client, "listen_port", "client", errors)
-    remote_address = _address(client, "remote_address", "client", errors)
+    remote_address = _connector_address(client, "remote_address", "client", errors)
     remote_port = _port(client, "remote_port", "client", errors)
 
     server_listen_address = _address(
         server, "listen_address", "server", errors
     )
     server_listen_port = _port(server, "listen_port", "server", errors)
-    destination_address = _address(
+    destination_address = _connector_address(
         server, "destination_address", "server", errors
     )
     destination_port = _port(server, "destination_port", "server", errors)
+
+    requested_remote_port = client.get("remote_port")
+    requested_listener_port = server.get("listen_port")
+    if (
+        type(requested_remote_port) is int
+        and 1 <= requested_remote_port <= 65535
+        and type(requested_listener_port) is int
+        and 1 <= requested_listener_port <= 65535
+        and remote_port != server_listen_port
+    ):
+        errors.append(
+            _issue(
+                "client.remote_port",
+                "Must match server.listen_port so the client TcpConnector reaches "
+                "the server TcpListener.",
+            )
+        )
 
     encryption: dict[str, Any] | None = None
     if template == "tcp-encrypted":

@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from waterwall_manager.main import app
@@ -147,3 +148,56 @@ def test_password_byte_limit_is_not_applied_when_kdf_iterations_is_one() -> None
     result = build_topology(request)
 
     assert result["built"] is True
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "address"),
+    [
+        ("client", "remote_address", "0.0.0.0"),
+        ("client", "remote_address", "::"),
+        ("server", "destination_address", "0.0.0.0"),
+        ("server", "destination_address", "::"),
+    ],
+)
+def test_blueprint_rejects_wildcard_tcp_connector_destinations(
+    section: str, field: str, address: str
+) -> None:
+    request = blueprint()
+    request[section][field] = address
+
+    result = build_topology(request)
+
+    assert result["built"] is False
+    assert result["artifacts"] is None
+    assert any(item["path"] == f"{section}.{field}" for item in result["errors"])
+
+
+def test_blueprint_accepts_wildcard_addresses_for_tcp_listeners() -> None:
+    request = blueprint()
+    request["client"]["listen_address"] = "0.0.0.0"
+    request["server"]["listen_address"] = "::"
+
+    result = build_topology(request)
+
+    assert result["built"] is True
+    assert (
+        result["artifacts"]["client"]["config"]["nodes"][0]["settings"]["address"]
+        == "0.0.0.0"
+    )
+    assert (
+        result["artifacts"]["server"]["config"]["nodes"][0]["settings"]["address"]
+        == "::"
+    )
+
+
+def test_blueprint_rejects_client_remote_port_not_matching_server_listener() -> None:
+    request = blueprint()
+    request["client"]["remote_port"] = 9444
+    request["server"]["listen_port"] = 9443
+
+    result = build_topology(request)
+
+    assert result["built"] is False
+    assert result["artifacts"] is None
+    assert any(item["path"] == "client.remote_port" for item in result["errors"])
+
