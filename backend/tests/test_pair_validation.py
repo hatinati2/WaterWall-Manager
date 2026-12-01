@@ -2308,6 +2308,44 @@ def test_encryption_algorithm_takes_precedence_over_method_alias() -> None:
     assert any("method is a compatibility alias" in item["message"] for item in result["warnings"])
 
 
+
+def test_encryption_numeric_algorithm_vs_textual_name_is_unverifiable_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = 1
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("cannot map that enum" in item["message"] for item in result["warnings"])
+
+
+def test_encryption_different_numeric_algorithm_enums_are_unverifiable_warning() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][3]["settings"]["algorithm"] = 1
+    request["server_config"]["nodes"][1]["settings"]["algorithm"] = 2
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("numeric WaterWall algorithm enum" in item["message"] for item in result["warnings"])
+
+
+def test_encryption_packet_mode_uses_xchacha_default_when_algorithm_is_omitted() -> None:
+    request = pair_request()
+    for document, index in (
+        ("client_config", 3),
+        ("server_config", 1),
+    ):
+        settings = request[document]["nodes"][index]["settings"]
+        settings["packet-mode"] = True
+        settings.pop("algorithm", None)
+        settings.pop("max-frame-size", None)
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("XChaCha20-Poly1305 compatibility" in check for check in result["pair_checks"][0]["checks"])
+
 def test_encryption_rejects_unknown_algorithm_string() -> None:
     request = pair_request()
     request["client_config"]["nodes"][3]["settings"]["algorithm"] = "made-up-cipher"
