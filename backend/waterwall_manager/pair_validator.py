@@ -810,10 +810,7 @@ def _check_http_pair(
             "HttpClient host must be configured when HttpServer validates an expected host.",
         )
 
-    if split_mode:
-        # Split mode has independent upload/download request methods and paths.
-        pass
-    elif not client_websocket and not server_websocket:
+    if not split_mode:
         client_path = client_settings.get("path", "/")
         server_path = server_settings.get("path", "/")
         if client_path != server_path:
@@ -824,16 +821,16 @@ def _check_http_pair(
         else:
             checks.append("HTTP request path match")
 
-        client_method = client_settings.get("method", "POST")
-        server_method = server_settings.get("method", "POST")
-        methods_match = client_method == server_method
-        if not methods_match:
-            add_error(
-                f"{path}.method",
-                "HttpClient request method must match the expected HttpServer method.",
-            )
-        else:
-            checks.append("HTTP request method match")
+        if not client_websocket and not server_websocket:
+            client_method = client_settings.get("method", "POST")
+            server_method = server_settings.get("method", "POST")
+            if client_method != server_method:
+                add_error(
+                    f"{path}.method",
+                    "HttpClient request method must match the expected HttpServer method.",
+                )
+            else:
+                checks.append("HTTP request method match")
 
     client_scheme = client_settings.get("scheme", "https")
     if client_scheme == "https":
