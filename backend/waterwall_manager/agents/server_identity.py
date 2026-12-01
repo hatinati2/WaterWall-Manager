@@ -452,7 +452,7 @@ def provision_manager_server_identity(
         certificate_path = identity_directory / _CERTIFICATE_FILE_NAME
         private_key_path = identity_directory / _PRIVATE_KEY_FILE_NAME
 
-        if identity_directory.exists():
+        if os.path.lexists(identity_directory):
             try:
                 if identity_directory.resolve(strict=True) != identity_directory:
                     raise ManagerServerIdentityError(
@@ -510,7 +510,7 @@ def provision_manager_server_identity(
                     os.fsync(directory_descriptor)
                 finally:
                     os.close(directory_descriptor)
-                if identity_directory.exists():
+                if os.path.lexists(identity_directory):
                     raise ManagerServerIdentityError(
                         "Manager server identity was provisioned concurrently"
                     )
