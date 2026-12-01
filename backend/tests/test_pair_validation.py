@@ -4135,3 +4135,124 @@ def test_input_documents_are_not_mutated() -> None:
     validate_config_pair(request)
 
     assert request == before
+
+def keepalive_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "keepalive-client-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "keepalive-out",
+                },
+                {
+                    "name": "keepalive-out",
+                    "type": "KeepAliveClient",
+                    "settings": client_settings,
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "keepalive.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "keepalive-server-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "keepalive-in",
+                },
+                {
+                    "name": "keepalive-in",
+                    "type": "KeepAliveServer",
+                    "settings": server_settings,
+                    "next": "service",
+                },
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 8080},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "keepalive-out", "server_node": "keepalive-in"}],
+    }
+
+
+def test_keepalive_pair_accepts_documented_defaults_and_empty_server_settings() -> None:
+    result = validate_config_pair(
+        keepalive_pair_request(client_settings={}, server_settings={})
+    )
+
+    assert result["valid"] is True
+    assert any("ping interval" in item for item in result["pair_checks"][0]["checks"])
+    assert any("five-byte frame headers" in item["message"] for item in result["warnings"])
+
+
+def test_keepalive_pair_validates_client_interval_and_watchdog_bounds() -> None:
+    result = validate_config_pair(
+        keepalive_pair_request(
+            client_settings={
+                "ping-interval": 0,
+                "sensitive-mode": True,
+                "tolerance-ms": 2147483648,
+            },
+            server_settings={},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("ping-interval" in item["path"] for item in result["errors"])
+    assert any("tolerance-ms" in item["path"] for item in result["errors"])
+
+
+def test_keepalive_pair_rejects_non_boolean_sensitive_mode() -> None:
+    result = validate_config_pair(
+        keepalive_pair_request(
+            client_settings={"sensitive-mode": "true"},
+            server_settings={},
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("sensitive-mode must be a JSON boolean" in item["message"] for item in result["errors"])
+
+
+def test_keepalive_peer_local_watchdog_settings_do_not_need_to_match() -> None:
+    result = validate_config_pair(
+        keepalive_pair_request(
+            client_settings={
+                "ping-interval": 15000,
+                "sensitive-mode": True,
+                "tolerance-ms": 45000,
+            },
+            server_settings={},
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_keepalive_server_unknown_settings_are_reported_as_warning() -> None:
+    result = validate_config_pair(
+        keepalive_pair_request(
+            client_settings={},
+            server_settings={"ping-interval": 5000},
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("no server-specific settings" in item["message"] for item in result["warnings"])
+
+
