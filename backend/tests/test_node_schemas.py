@@ -488,6 +488,320 @@ def test_tls_client_validates_fragment_cut_order_and_record_shaping_probability(
     assert "settings.tls13-record-shaping.outcomes" in paths
 
 
+
+
+def test_vmess_client_schema_accepts_reference_settings_and_case_insensitive_modes() -> None:
+    config = {
+        "name": "vmess-out",
+        "type": "VmessClient",
+        "next": "tls",
+        "settings": {
+            "id": "waterwall",
+            "address": "dest_context->address",
+            "port": "line->dest_ctx->port",
+            "protocol": "UDP-ASSOCIATE",
+            "security": "CHACHA20-POLY1305",
+            "dns-behaviour": {
+                "resolve": True,
+                "mode": "chain",
+                "servers": ["1.1.1.1:53"],
+            },
+            "first-payload-timeout-ms": 0,
+            "encrypted-counter-policy": "strict",
+            "send-termination": False,
+            "packet-encoding": "none",
+        },
+    }
+
+    result = validate_node_config("VmessClient", config)
+
+    assert result["valid"] is True
+    assert result["schema_status"] == "reference-extracted"
+    assert result["documentation_version"] == 7
+
+
+def test_vmess_client_schema_accepts_dns_chain_using_following_transport() -> None:
+    config = {
+        "name": "vmess-out",
+        "type": "VmessClient",
+        "next": "tls",
+        "settings": {
+            "uuid": "5783a3e7e37351cd8642c83782b807c5",
+            "target-address": "example.com",
+            "port": 443,
+            "dns-behaviour": {
+                "resolve": True,
+                "mode": "chain",
+                "servers": ["[2001:4860:4860::8888]:53"],
+            },
+        },
+    }
+
+    result = validate_node_config("VmessClient", config)
+
+    assert result["valid"] is True
+
+
+def test_vmess_client_rejects_duplicate_aliases_and_unknown_settings() -> None:
+    config = {
+        "name": "vmess-out",
+        "type": "VmessClient",
+        "next": "tls",
+        "settings": {
+            "uuid": "waterwall",
+            "id": "waterwall",
+            "address": "example.com",
+            "target": "other.example",
+            "port": 443,
+            "protocol": "tcp",
+            "proto": "udp",
+            "unsupported-setting": True,
+        },
+    }
+
+    result = validate_node_config("VmessClient", config)
+
+    paths = {item["path"] for item in result["errors"]}
+    assert result["valid"] is False
+    assert "settings" in paths
+    assert "settings.uuid" in paths
+    assert "settings.target-address" in paths
+    assert "settings.protocol" in paths
+
+
+def test_vmess_client_checks_exact_short_id_byte_length_and_malformed_uuid() -> None:
+    def client(identity: str) -> dict:
+        return {
+            "name": "vmess-out",
+            "type": "VmessClient",
+            "next": "carrier",
+            "settings": {
+                "uuid": identity,
+                "address": "example.com",
+                "port": 443,
+            },
+        }
+
+    too_long = validate_node_config("VmessClient", client("a" * 31))
+    malformed_uuid = validate_node_config("VmessClient", client("g" + "0" * 31))
+    too_many_utf8_bytes = validate_node_config("VmessClient", client(("é" * 15) + "a"))
+
+    assert too_long["valid"] is False
+    assert malformed_uuid["valid"] is False
+    assert too_many_utf8_bytes["valid"] is False
+    assert "a" * 31 not in str(too_long)
+
+
+def test_vmess_client_rejects_zero_security_with_framing_flags_or_udp() -> None:
+    base = {
+        "name": "vmess-out",
+        "type": "VmessClient",
+        "next": "carrier",
+        "settings": {
+            "uuid": "waterwall",
+            "address": "example.com",
+            "port": 443,
+            "security": "zero",
+        },
+    }
+    fixed_tcp_zero = validate_node_config("VmessClient", base)
+
+    masked = {
+        **base,
+        "settings": {**base["settings"], "chunk-masking": True},
+    }
+    masked_result = validate_node_config("VmessClient", masked)
+
+    udp = {
+        **base,
+        "settings": {**base["settings"], "protocol": "udp"},
+    }
+    udp_result = validate_node_config("VmessClient", udp)
+
+    assert fixed_tcp_zero["valid"] is True
+    assert masked_result["valid"] is False
+    assert udp_result["valid"] is False
+
+
+def test_vmess_client_rejects_packetaddr_for_fixed_tcp_and_auth_length_for_none() -> None:
+    tcp_packetaddr = {
+        "name": "vmess-out",
+        "type": "VmessClient",
+        "next": "carrier",
+        "settings": {
+            "id": "waterwall",
+            "address": "example.com",
+            "port": 443,
+            "packet-encoding": "packetaddr",
+        },
+    }
+    none_auth_length = {
+        **tcp_packetaddr,
+        "settings": {
+            **tcp_packetaddr["settings"],
+            "packet-encoding": "none",
+            "security": "none",
+            "authenticated-length": True,
+        },
+    }
+
+    packet_result = validate_node_config("VmessClient", tcp_packetaddr)
+    auth_length_result = validate_node_config("VmessClient", none_auth_length)
+
+    assert packet_result["valid"] is False
+    assert auth_length_result["valid"] is False
+
+
+def test_vmess_server_schema_accepts_local_and_managed_auth_modes() -> None:
+    local = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {
+            "uuid": "waterwall",
+            "uuids": [{"user-id": "another", "username": "demo"}],
+            "users": [{"id": "third", "username": "alice"}],
+            "connect": True,
+            "udp": True,
+            "handshake-timeout-ms": 10000,
+            "auth-max-pending": 4096,
+            "auth-pending-max-bytes": 67108864,
+            "auth-cache-max-bytes": 67108864,
+            "replay-max-entries": 262144,
+            "fallback-intentional-delay-ms": 7,
+            "fallback-intentional-delay-jitter-ms": 1,
+            "encrypted-counter-policy": "strict",
+            "allowed-security": ["aes-128-gcm", "chacha20-poly1305", "none"],
+            "send-termination": True,
+            "packetaddr": True,
+            "packetaddr-max-destinations": 64,
+        },
+    }
+    managed = {
+        "name": "vmess-managed",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {"auth-client-node-name": "auth-db"},
+    }
+
+    local_result = validate_node_config("VmessServer", local)
+    managed_result = validate_node_config("VmessServer", managed)
+
+    assert local_result["valid"] is True
+    assert managed_result["valid"] is True
+    assert local_result["schema_status"] == "reference-extracted"
+    assert local_result["documentation_version"] == 4
+
+
+def test_vmess_server_rejects_mixed_auth_sources_and_alias_collisions() -> None:
+    config = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {
+            "uuid": "waterwall",
+            "id": "another",
+            "auth-client-node-name": "auth-db",
+            "users": ["third"],
+            "clients": ["fourth"],
+            "fallback": "plain",
+            "fallback-node-name": "tls",
+        },
+    }
+
+    result = validate_node_config("VmessServer", config)
+
+    paths = {item["path"] for item in result["errors"]}
+    assert result["valid"] is False
+    assert "settings.authentication" in paths
+    assert "settings.uuid" in paths
+    assert "settings.users" in paths
+
+
+def test_vmess_server_rejects_duplicate_normalized_ids_and_invalid_short_id_bytes() -> None:
+    duplicate = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {
+            "uuid": "waterwall",
+            "uuids": ["106b9dde356b5769b2f67ea4193ec5f7"],
+        },
+    }
+    overlong = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {"users": ["é" * 16]},
+    }
+
+    duplicate_result = validate_node_config("VmessServer", duplicate)
+    overlong_result = validate_node_config("VmessServer", overlong)
+
+    assert duplicate_result["valid"] is False
+    assert any("Duplicate normalized VMess identity" in item["message"] for item in duplicate_result["errors"])
+    assert overlong_result["valid"] is False
+
+
+def test_vmess_server_rejects_udp_only_zero_security_and_bad_resource_bounds() -> None:
+    zero_only = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {
+            "uuid": "waterwall",
+            "connect": False,
+            "udp": True,
+            "allowed-security": ["zero"],
+        },
+    }
+    bad_limits = {
+        **zero_only,
+        "settings": {
+            **zero_only["settings"],
+            "allowed-security": ["none"],
+            "packetaddr-max-destinations": 0,
+            "replay-max-entries": 0,
+        },
+    }
+
+    zero_result = validate_node_config("VmessServer", zero_only)
+    limits_result = validate_node_config("VmessServer", bad_limits)
+
+    assert zero_result["valid"] is False
+    assert any("raw zero" in item["message"] for item in zero_result["errors"])
+    assert limits_result["valid"] is False
+    assert any(item["path"] == "settings.packetaddr-max-destinations" for item in limits_result["errors"])
+    assert any(item["path"] == "settings.replay-max-entries" for item in limits_result["errors"])
+
+
+def test_vmess_server_rejects_duplicate_security_modes_and_both_commands_disabled() -> None:
+    duplicate = {
+        "name": "vmess-in",
+        "type": "VmessServer",
+        "next": "outbound",
+        "settings": {
+            "uuid": "waterwall",
+            "allowed-security": ["none", "none"],
+        },
+    }
+    disabled = {
+        **duplicate,
+        "settings": {
+            **duplicate["settings"],
+            "connect": False,
+            "udp": False,
+        },
+    }
+
+    duplicate_result = validate_node_config("VmessServer", duplicate)
+    disabled_result = validate_node_config("VmessServer", disabled)
+
+    assert duplicate_result["valid"] is False
+    assert disabled_result["valid"] is False
+
+
+
 def test_tls_server_checks_required_files_version_order_and_alpn_aliases() -> None:
     config = {
         "name": "tls-server",
