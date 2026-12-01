@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "QuicServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "default": "h3"
+        },
+        "handshake-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000,
+          "default": 10000
+        },
+        "idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000,
+          "default": 60000
+        },
+        "close-drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400000,
+          "default": 30000
+        },
+        "max-packet-size": {
+          "type": "integer",
+          "minimum": 1200,
+          "maximum": 1452,
+          "default": 1350
+        },
+        "max-buffered-bytes": {
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 67108864,
+          "default": 2097152
+        },
+        "max-buffered-buffers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 1024
+        },
+        "receive-window-bytes": {
+          "type": "integer",
+          "minimum": 16384,
+          "maximum": 16777216,
+          "default": 1048576
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "cert-file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key-file": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "cert-file",
+        "key-file"
+      ],
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "carrier-mode"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "cert-file and key-file are required readable PEM certificate/private-key paths; the server checks that the key matches its certificate chain at startup.",
+        "QUIC protocol is one exact printable ASCII ALPN identifier of 1..255 bytes; both peers must use the exact same identifier. The default on both sides is h3.",
+        "handshake-timeout-ms, idle-timeout-ms and close-drain-timeout-ms each range from 1 through 86400000 ms.",
+        "max-packet-size ranges from 1200 through 1452 bytes.",
+        "max-buffered-bytes ranges from 65536 through 67108864; max-buffered-buffers ranges from 1 through 65536.",
+        "receive-window-bytes ranges from 16384 through 16777216 and must not exceed max-buffered-bytes.",
+        "(max-buffered-buffers + 1) * 24 bytes of event descriptor storage must fit inside max-buffered-bytes.",
+        "carrier-mode is removed and its presence rejects node construction. Use UdpOverTcpClient/UdpOverTcpServer for a TCP carrier.",
+        "The per-node settings schemas do not establish that the exact installed WaterWall binary includes QUICHE or that runtime interoperability succeeds."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "QuicServer",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/QuicServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "QuicClient"
+  }
+}
