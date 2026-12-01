@@ -32,7 +32,7 @@ PROPERTY_NAMES = (
     "RestartUSec", "Result", "ExecMainStatus",
 )
 SYSTEMD_DEPENDENCY_UNIT_PATTERN = re.compile(
-    r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,254}\\."
+    r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,254}\."
     r"(?:service|target|socket|mount|automount|swap|slice|scope|path|timer|device)$"
 )
 MAX_SYSTEMD_DEPENDENCIES = 64
@@ -331,8 +331,8 @@ def _systemd_service_diagnostics(properties: Mapping[str, str]) -> dict[str, Any
     restart_mode = raw_restart if raw_restart in SYSTEMD_RESTART_MODES else None
     raw_delay = (properties.get("RestartUSec") or "").strip()
     delay_pattern = re.compile(
-        r"(?:[0-9]+(?:\\.[0-9]+)?(?:us|ms|s|min|h|d)"
-        r"(?:\\s+[0-9]+(?:\\.[0-9]+)?(?:us|ms|s|min|h|d))*)|infinity"
+        r"(?:[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d)"
+        r"(?:\s+[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d))*)|infinity"
     )
     restart_delay = (
         raw_delay
