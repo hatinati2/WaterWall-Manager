@@ -26,6 +26,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Generic pair config compiler](docs/PAIR-CONFIG-COMPILER.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [Agent protocol v1 (schema only; no Agent transport yet)](docs/AGENT-PROTOCOL.md)
+- [Agent pairing and identity (local primitives only; no listener)](docs/AGENT-PAIRING.md)
 
 ## Repository layout
 

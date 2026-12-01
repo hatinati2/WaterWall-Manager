@@ -71,3 +71,8 @@ The HTTP-only panel requirement applies to browser access. It does not permit pl
 ## Future write operations
 
 Configuration deployment and service lifecycle actions are intentionally absent from v1. They require a separate versioned operation contract, per-operation authorization, immutable prepare/commit/verify plans, host identity checks, managed-path confinement, backups, idempotency, explicit rollback behavior and failure-injection tests. Never add a generic `exec`, `run_command` or caller-selected path field.
+
+
+## Pairing and persistent identity
+
+The Manager-local invitation, Ed25519 proof-of-possession and peer approval primitives are documented separately in [Agent pairing and identity](AGENT-PAIRING.md). They remain local library functions only; this protocol is not reachable over a network.
