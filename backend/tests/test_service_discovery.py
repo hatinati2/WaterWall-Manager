@@ -389,3 +389,81 @@ def test_systemd_hardening_summary_marks_unknown_values_without_guessing() -> No
     assert result["protect_system"] is None
     assert result["protect_home"] is None
     assert result["restrict_address_families"] is None
+
+
+
+def test_systemd_service_diagnostics_projects_safe_dependencies_and_exit_state() -> None:
+    result = service_discovery._systemd_service_diagnostics(
+        {
+            "Requires": "network-online.target waterwall.slice",
+            "Wants": "network.target bad;unit.service",
+            "After": "network-online.target",
+            "Before": "shutdown.target",
+            "PartOf": "waterwall.target",
+            "Restart": "always",
+            "RestartUSec": "250ms",
+            "Result": "exit-code",
+            "ExecMainStatus": "23",
+            "ExecStart": "--password=never-return-this",
+        }
+    )
+
+    assert result["dependencies"] == {
+        "requires": ["network-online.target", "waterwall.slice"],
+        "wants": ["network.target"],
+        "after": ["network-online.target"],
+        "before": ["shutdown.target"],
+        "part_of": ["waterwall.target"],
+        "complete": False,
+    }
+    assert result["restart_policy"] == {"mode": "always", "delay": "250ms"}
+    assert result["last_exit"] == {"result": "exit-code", "status": 23}
+    assert "never-return-this" not in str(result)
+    assert "bad;unit.service" not in str(result)
+
+
+def test_systemd_service_diagnostics_fails_closed_for_unknown_and_malformed_values() -> None:
+    result = service_discovery._systemd_service_diagnostics(
+        {
+            "Requires": "/etc/shadow suspicious\nunit",
+            "Wants": "",
+            "After": "network.target",
+            "Before": "",
+            "PartOf": "",
+            "Restart": "always;rm -rf /",
+            "RestartUSec": "250ms;unexpected",
+            "Result": "password=secret",
+            "ExecMainStatus": "7;secret",
+        }
+    )
+
+    assert result["dependencies"]["requires"] == []
+    assert result["dependencies"]["complete"] is False
+    assert result["dependencies"]["wants"] == []
+    assert result["restart_policy"] == {"mode": None, "delay": None}
+    assert result["last_exit"] == {"result": None, "status": None}
+    assert "secret" not in str(result)
+
+
+def test_systemd_service_diagnostics_bounds_dependency_lists() -> None:
+    many_units = " ".join(f"dependency-{index}.service" for index in range(70))
+    result = service_discovery._systemd_service_diagnostics(
+        {
+            "Requires": many_units,
+            "Wants": "",
+            "After": "",
+            "Before": "",
+            "PartOf": "",
+        }
+    )
+
+    assert len(result["dependencies"]["requires"] or []) == 64
+    assert result["dependencies"]["complete"] is False
+
+
+def test_systemd_service_discovery_allowlists_dependency_and_exit_properties() -> None:
+    for property_name in (
+        "Requires", "Wants", "After", "Before", "PartOf",
+        "Restart", "RestartUSec", "Result", "ExecMainStatus",
+    ):
+        assert property_name in service_discovery.PROPERTY_NAMES

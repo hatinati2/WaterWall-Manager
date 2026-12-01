@@ -28,7 +28,23 @@ PROPERTY_NAMES = (
     "ProtectHome", "ProtectKernelTunables", "ProtectKernelModules",
     "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality",
     "MemoryDenyWriteExecute", "PrivateNetwork", "RestrictAddressFamilies",
+    "Requires", "Wants", "After", "Before", "PartOf", "Restart",
+    "RestartUSec", "Result", "ExecMainStatus",
 )
+SYSTEMD_DEPENDENCY_UNIT_PATTERN = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,254}\."
+    r"(?:service|target|socket|mount|automount|swap|slice|scope|path|timer|device)$"
+)
+MAX_SYSTEMD_DEPENDENCIES = 64
+SYSTEMD_RESTART_MODES = frozenset({
+    "no", "on-success", "on-failure", "on-abnormal", "on-watchdog", "on-abort", "always",
+})
+SYSTEMD_RESULT_VALUES = frozenset({
+    "success", "resources", "timeout", "exit-code", "signal", "core-dump",
+    "watchdog", "start-limit-hit", "oom-kill", "protocol", "exec-condition",
+    "exec-start-pre", "exec-start", "exec-start-post", "exec-stop",
+    "exec-stop-post", "exec-reload", "auto-restart",
+})
 ACTIVE_STATE_PRIORITY = {
     "active": 0,
     "activating": 1,
@@ -276,6 +292,70 @@ def _systemd_hardening_summary(properties: Mapping[str, str]) -> dict[str, Any]:
     }
 
 
+def _systemd_dependency_references(value: str | None) -> tuple[list[str] | None, bool]:
+    """Return bounded, syntactically valid unit references without trusting raw metadata."""
+    if value is None:
+        return None, False
+    if len(value) > 8192:
+        return [], False
+
+    tokens = value.split()
+    complete = len(tokens) <= MAX_SYSTEMD_DEPENDENCIES
+    references: set[str] = set()
+    for token in tokens[:MAX_SYSTEMD_DEPENDENCIES]:
+        if SYSTEMD_DEPENDENCY_UNIT_PATTERN.fullmatch(token):
+            references.add(token)
+        else:
+            complete = False
+    return sorted(references, key=str.casefold), complete
+
+
+def _systemd_service_diagnostics(properties: Mapping[str, str]) -> dict[str, Any]:
+    """Project service dependencies and last-exit metadata from a strict allowlist."""
+    dependency_properties = {
+        "requires": "Requires",
+        "wants": "Wants",
+        "after": "After",
+        "before": "Before",
+        "part_of": "PartOf",
+    }
+    dependencies: dict[str, Any] = {}
+    dependency_complete = True
+    for field, property_name in dependency_properties.items():
+        references, complete = _systemd_dependency_references(properties.get(property_name))
+        dependencies[field] = references
+        dependency_complete = dependency_complete and complete
+    dependencies["complete"] = dependency_complete
+
+    raw_restart = (properties.get("Restart") or "").strip().casefold()
+    restart_mode = raw_restart if raw_restart in SYSTEMD_RESTART_MODES else None
+    raw_delay = (properties.get("RestartUSec") or "").strip()
+    delay_pattern = re.compile(
+        r"(?:[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d)"
+        r"(?:\s+[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d))*)|infinity"
+    )
+    restart_delay = (
+        raw_delay
+        if len(raw_delay) <= 64 and delay_pattern.fullmatch(raw_delay)
+        else None
+    )
+
+    raw_result = (properties.get("Result") or "").strip().casefold()
+    last_result = raw_result if raw_result in SYSTEMD_RESULT_VALUES else None
+    raw_status = (properties.get("ExecMainStatus") or "").strip()
+    exit_status: int | None = None
+    if re.fullmatch(r"-?[0-9]{1,10}", raw_status):
+        parsed_status = int(raw_status)
+        if -(2**31) <= parsed_status <= (2**31 - 1):
+            exit_status = parsed_status
+
+    return {
+        "dependencies": dependencies,
+        "restart_policy": {"mode": restart_mode, "delay": restart_delay},
+        "last_exit": {"result": last_result, "status": exit_status},
+    }
+
+
 def _service_summary(
     unit: str,
     discovered: Mapping[str, str],
@@ -308,6 +388,7 @@ def _service_summary(
         "user": (properties.get("User") or "")[:128] or None,
         "group": (properties.get("Group") or "")[:128] or None,
         "hardening": _systemd_hardening_summary(properties),
+        **_systemd_service_diagnostics(properties),
         "working_directory": _absolute_path(properties.get("WorkingDirectory")),
         "control_group": _absolute_path(properties.get("ControlGroup")),
         "binary_path": binary_path,

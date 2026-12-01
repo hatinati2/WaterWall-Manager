@@ -62,6 +62,16 @@ type RuntimeServiceSummary = {
     protect_home: string | null;
     restrict_address_families: string[] | null;
   };
+  dependencies?: {
+    requires: string[] | null;
+    wants: string[] | null;
+    after: string[] | null;
+    before: string[] | null;
+    part_of: string[] | null;
+    complete: boolean;
+  };
+  restart_policy?: { mode: string | null; delay: string | null };
+  last_exit?: { result: string | null; status: number | null };
   inspection_status: string;
   match_reason?: string;
 };
@@ -1515,7 +1525,7 @@ function DashboardApp() {
                   <div>
                     <div className="eyebrow">SYSTEMD DISCOVERY · READ ONLY</div>
                     <h2>Existing WaterWall services</h2>
-                    <p>Reads service status, executable path, working directory and a clear config argument. It never runs ExecStart or changes a unit.</p>
+                    <p>Reads service status, dependencies, restart policy and last exit metadata. It never runs ExecStart or changes a unit.</p>
                   </div>
                   <button
                     className="runtime-probe-button"
@@ -1578,6 +1588,43 @@ function DashboardApp() {
                               <div><span>Allowed address families</span><code>{service.hardening.restrict_address_families?.join(", ") ?? "unknown"}</code></div>
                             </div>
                             <p>These are reported systemd settings only, not a security score or proof of effective isolation.</p>
+                          </section>
+                        )}
+                        {service.inspection_status === "read" && service.dependencies && (
+                          <section className="runtime-dependency-report">
+                            <div className="runtime-hardening-heading">
+                              <strong>Systemd dependencies &amp; last exit</strong>
+                              <span>{service.dependencies.complete ? "Dependency metadata complete" : "Some dependency metadata is unavailable or filtered"}</span>
+                            </div>
+                            <div className="runtime-dependency-status-grid">
+                              <div><span>Restart policy</span><code>{service.restart_policy?.mode ?? "unknown"}</code></div>
+                              <div><span>Restart delay</span><code>{service.restart_policy?.delay ?? "unknown"}</code></div>
+                              <div><span>Last result</span><code>{service.last_exit?.result ?? "unknown"}</code></div>
+                              <div><span>Main-process exit status</span><code>{service.last_exit?.status ?? "unknown"}</code></div>
+                            </div>
+                            <div className="runtime-dependency-grid">
+                              {[
+                                { label: "Requires", units: service.dependencies.requires },
+                                { label: "Wants", units: service.dependencies.wants },
+                                { label: "After", units: service.dependencies.after },
+                                { label: "Before", units: service.dependencies.before },
+                                { label: "Part of", units: service.dependencies.part_of },
+                              ].map(({ label, units }) => (
+                                <div key={label}>
+                                  <span>{label}</span>
+                                  <div className="runtime-dependency-values">
+                                    {units === null ? (
+                                      <code>unknown</code>
+                                    ) : units.length ? (
+                                      units.map((unit) => <code key={unit}>{unit}</code>)
+                                    ) : (
+                                      <code>none</code>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            <p>Dependency links show systemd requirement and ordering relationships; they do not prove that linked units are healthy. Exit information is the last metadata reported by systemd; unknown values are not inferred.</p>
                           </section>
                         )}
                         {service.inspection_status === "read" && (
