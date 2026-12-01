@@ -194,7 +194,7 @@ def test_certificate_issuance_rejects_expired_ca_and_invalid_lifetime(tmp_path):
 def test_certificate_issuance_rejects_ca_without_signing_authority(tmp_path):
     database = tmp_path / "agents.sqlite3"
     _, peer = _approved_agent(database)
-    ca_pem, ca_key_pem, key = _ca_material()
+    _, ca_key_pem, key = _ca_material()
     now = datetime.fromtimestamp(NOW, UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Not a CA")])
     not_ca = (
