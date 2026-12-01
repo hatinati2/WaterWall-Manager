@@ -873,7 +873,7 @@ def _check_vmess_pair(
             client_security = None
 
     allowed_value = server_settings.get("allowed-security")
-    if allowed_value is None:
+    if "allowed-security" not in server_settings:
         server_allowed = set(VMESS_SECURITY_MODES)
     elif not isinstance(allowed_value, list) or not allowed_value:
         add_error(
@@ -897,6 +897,25 @@ def _check_vmess_pair(
                     "Duplicate VmessServer allowed-security mode.",
                 )
             server_allowed.add(item)
+
+    if (
+        server_allowed is not None
+        and {"aes-128-gcm", "chacha20-poly1305"} & server_allowed
+    ):
+        add_warning(
+            f"{path}.server.allowed-security",
+            "WaterWall verifies AES/ChaCha cipher availability through the installed crypto provider; config-only validation cannot prove that the target binary exposes each configured cipher.",
+        )
+
+    if (
+        server_commands.get("connect") is False
+        and server_allowed is not None
+        and not ({"aes-128-gcm", "chacha20-poly1305", "none"} & server_allowed)
+    ):
+        add_error(
+            f"{path}.server.allowed-security",
+            "VmessServer with connect=false must allow a UDP-framed mode; raw zero cannot represent UDP datagram boundaries.",
+        )
 
     if client_security == "auto" and server_allowed is not None:
         auto_modes = {"aes-128-gcm", "chacha20-poly1305"}
