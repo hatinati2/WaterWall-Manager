@@ -316,7 +316,7 @@ def _known_input_commands(
         if name in nodes
     }
     commands: set[str] = set()
-    if upstream_types & {"TcpListener", "TcpUdpListener"}:
+    if upstream_types & {"TcpListener", "TcpUdpListener", "PacketsToConnection"}:
         commands.add("connect")
     if upstream_types & {"UdpListener", "TcpUdpListener", "PacketsToConnection"}:
         commands.add("udp")
@@ -530,6 +530,28 @@ def _check_socks5_pair(
             "Socks5Server must enable at least one of connect or udp.",
         )
 
+    client_input_commands, client_input_known = _known_input_commands(
+        client_name,
+        client_nodes,
+    )
+    protocol_fields = [
+        field for field in ("protocol", "proto") if field in client_settings
+    ]
+    protocol = client_settings.get(protocol_fields[0]) if len(protocol_fields) == 1 else "tcp"
+    dynamic_protocol = protocol in {
+        "dest_context->protocol",
+        "line->dest_ctx->protocol",
+    } if isinstance(protocol, str) else False
+    if dynamic_protocol and not client_input_known:
+        add_warning(
+            f"{path}.client.protocol",
+            "The upstream source does not identify a documented TCP/UDP line type; both server commands are required conservatively for dynamic protocol selection.",
+        )
+    dynamic_commands = (
+        tuple(sorted(client_input_commands))
+        if dynamic_protocol and client_input_known
+        else ("connect", "udp")
+    )
     checks.extend(
         _check_protocol_command_pair(
             client_settings,
@@ -538,6 +560,7 @@ def _check_socks5_pair(
             "Socks5Client",
             "Socks5Server",
             add_error,
+            dynamic_commands,
         )
     )
 
@@ -582,16 +605,27 @@ def _check_socks5_pair(
         if has_tcp_control and has_udp_provider:
             checks.append("Socks5Server upstream TCP control and dynamic UDP provider")
     
-    protocol_fields = [
-        field for field in ("protocol", "proto") if field in client_settings
-    ]
-    protocol = client_settings.get(protocol_fields[0]) if len(protocol_fields) == 1 else "tcp"
-    client_uses_udp = protocol in {
-        "udp",
-        "udp-associate",
-        "dest_context->protocol",
-        "line->dest_ctx->protocol",
-    } if isinstance(protocol, str) else False
+    client_uses_udp = (
+        protocol in {"udp", "udp-associate"}
+        or (dynamic_protocol and "udp" in dynamic_commands)
+    ) if isinstance(protocol, str) else False
+    if (
+        protocol in {"udp", "udp-associate"}
+        and client_input_known
+        and "udp" not in client_input_commands
+    ):
+        add_error(
+            f"{path}.client.protocol",
+            "Static SOCKS5 UDP mode requires an upstream UDP-capable source such as UdpListener, TcpUdpListener or PacketsToConnection.",
+        )
+    elif (
+        protocol in {"udp", "udp-associate"}
+        and not client_input_known
+    ):
+        add_warning(
+            f"{path}.client.protocol",
+            "The upstream source type is not recognized; verify that it supplies UDP application lines to Socks5Client.",
+        )
     if client_uses_udp:
         next_name = client_node.get("next")
         next_node = client_nodes.get(next_name) if isinstance(next_name, str) else None
