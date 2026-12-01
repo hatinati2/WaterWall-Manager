@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 28 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 30 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -137,3 +137,14 @@ timeouts and resource limits remain local settings.
 These schemas cover KCP-local tuning and bounds. Pair validation compares
 the FEC negotiation fields and reports the smaller negotiated close-drain
 interval; MTU, KCP windows and timing/tuning settings remain local.
+
+## Eighth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| UdpOverTcpClient | 153 |
+| UdpOverTcpServer | 153 |
+
+These two nodes have no tunnel-specific settings. Their fixed 2-byte
+big-endian datagram-length framing is documented in the node references
+and recorded by pair validation.
