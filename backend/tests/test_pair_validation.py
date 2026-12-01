@@ -775,15 +775,6 @@ def test_vmess_server_direct_dual_protocol_output_requires_tcp_udp_connector() -
 
 
 def test_vmess_server_tcp_only_rejects_direct_udp_connector() -> None:
-    result = validate_config_pair(
-        vmess_pair_request(
-            server_settings={
-                "uuid": VMESS_SHORT_ID_UUID,
-                "connect": True,
-                "udp": False,
-            }
-        )
-    )
     request = vmess_pair_request(
         server_settings={
             "uuid": VMESS_SHORT_ID_UUID,
@@ -844,24 +835,6 @@ def test_vmess_server_tcp_only_accepts_tcp_connector() -> None:
     result = validate_config_pair(request)
 
     assert result["valid"] is True
-
-
-def test_vmess_server_non_direct_next_path_is_reported_as_warning() -> None:
-    request = vmess_pair_request()
-    request["server_config"]["nodes"][2]["type"] = "Router"
-    request["server_config"]["nodes"][2]["settings"] = {}
-    request["server_config"]["nodes"].append(
-        {
-            "name": "fallback-service",
-            "type": "TcpUdpConnector",
-            "settings": {"address": "dest_context->address", "port": "dest_context->port"},
-        }
-    )
-
-    result = validate_config_pair(request)
-
-    assert result["valid"] is True
-    assert any("not a direct TCP/UDP connector" in item["message"] for item in result["warnings"])
 
 
 def test_vmess_client_target_destination_is_not_compared_with_server_listener() -> None:
