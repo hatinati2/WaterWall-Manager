@@ -614,8 +614,9 @@
       "common_placement": "Before a separate UDP carrier, or a stream carrier with explicit framing; paired with `QuicServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/QuicClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/QuicClient.schema.json"
     },
     {
       "type": "QuicServer",
@@ -625,8 +626,9 @@
       "common_placement": "After a matching datagram or framed stream carrier; raw QUIC, not HTTP/3.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/QuicServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/QuicServer.schema.json"
     },
     {
       "type": "RawSocket",
