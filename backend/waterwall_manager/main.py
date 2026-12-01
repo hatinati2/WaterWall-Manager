@@ -7,6 +7,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agents.registry import (
+    AgentRegistryError,
+    approve_agent,
+    issue_pairing_invitation,
+    list_agents,
+    revoke_agent,
+)
 from waterwall_manager.catalog_service import (
     CatalogError,
     get_catalog_node,
@@ -85,6 +92,89 @@ async def require_single_admin(request: Request, call_next):
         ):
             return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
     return await call_next(request)
+
+
+def _agent_registry_path() -> Path:
+    """Resolve the registry only inside the service-owned systemd state directory."""
+    configured = os.environ.get("WATERWALL_MANAGER_STATE_DIR", "")
+    if not configured:
+        raise HTTPException(status_code=503, detail="Agent registry storage is not configured.")
+    directory = Path(configured)
+    try:
+        if not directory.is_absolute() or directory.resolve(strict=True) != directory:
+            raise ValueError
+        info = directory.stat()
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(status_code=503, detail="Agent registry storage is unavailable.") from None
+    import stat
+
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise HTTPException(status_code=503, detail="Agent registry storage is not private.")
+    return directory / "agents.sqlite3"
+
+
+def _agent_peer_payload(peer) -> dict[str, Any]:
+    return {
+        "agent_id": peer.agent_id,
+        "manager_id": peer.manager_id,
+        "fingerprint": peer.fingerprint,
+        "display_name": peer.display_name,
+        "status": peer.status,
+        "created_at": peer.created_at,
+        "approved_at": peer.approved_at,
+        "revoked_at": peer.revoked_at,
+    }
+
+
+@app.get("/api/agents", tags=["agents"])
+def agents_list(status: str | None = Query(default=None, max_length=32)) -> dict[str, Any]:
+    """List enrolled Agent metadata; private keys and public-key bytes are never returned."""
+    if status not in {None, "pending_approval", "approved", "revoked"}:
+        raise HTTPException(status_code=400, detail="Invalid Agent status filter.")
+    try:
+        peers = list_agents(_agent_registry_path(), status=status)
+    except AgentRegistryError:
+        raise HTTPException(status_code=503, detail="Agent registry is unavailable.") from None
+    return {"agents": [_agent_peer_payload(peer) for peer in peers]}
+
+
+@app.post("/api/agents/pairing-invitations", tags=["agents"])
+def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
+    """Issue a short-lived invitation; its plaintext token is returned only once."""
+    ttl = body.get("ttl_seconds", 600)
+    if isinstance(ttl, bool) or not isinstance(ttl, int) or not 30 <= ttl <= 600:
+        raise HTTPException(status_code=422, detail="ttl_seconds must be between 30 and 600.")
+    try:
+        invitation = issue_pairing_invitation(_agent_registry_path(), ttl_seconds=ttl)
+    except AgentRegistryError:
+        raise HTTPException(status_code=503, detail="Agent registry is unavailable.") from None
+    return {
+        "token": invitation.token,
+        "manager_id": invitation.manager_id,
+        "created_at": invitation.created_at,
+        "expires_at": invitation.expires_at,
+    }
+
+
+@app.post("/api/agents/{agent_id}/approve", tags=["agents"])
+def approve_agent_peer(agent_id: str) -> dict[str, Any]:
+    """Approve one pending Agent identity after explicit administrator action."""
+    try:
+        peer = approve_agent(_agent_registry_path(), agent_id)
+    except AgentRegistryError as exc:
+        status_code = 404 if "not found" in str(exc).lower() or "awaiting approval" in str(exc).lower() else 503
+        raise HTTPException(status_code=status_code, detail="Agent could not be approved.") from None
+    return {"agent": _agent_peer_payload(peer)}
+
+
+@app.post("/api/agents/{agent_id}/revoke", tags=["agents"])
+def revoke_agent_peer(agent_id: str) -> dict[str, Any]:
+    """Revoke one Agent identity; the record remains available for audit."""
+    try:
+        peer = revoke_agent(_agent_registry_path(), agent_id)
+    except AgentRegistryError:
+        raise HTTPException(status_code=404, detail="Agent was not found.") from None
+    return {"agent": _agent_peer_payload(peer)}
 
 
 @app.get("/api/auth/status", tags=["authentication"])
