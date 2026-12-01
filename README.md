@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). The single-admin login, random panel path, Ubuntu one-line installer, and dedicated HTTP systemd service are implemented in code. The installer still needs a controlled live-host acceptance test. Local Agents, full protocol-specific pair checks, runtime capability probing, remote deployment and complete per-node schemas remain outstanding. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Twenty per-node schemas are documentation-extracted (not runtime-verified). The single-admin login, random panel path, Ubuntu one-line installer, and dedicated HTTP systemd service are implemented in code. The installer still needs a controlled live-host acceptance test. Agent identity, administrator pairing APIs and the peer-management page are implemented, but no remote enrollment endpoint or Agent transport is enabled. Local Agent daemon, full protocol-specific pair checks, runtime capability probing, remote deployment and complete per-node schemas remain outstanding. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -26,7 +26,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Generic pair config compiler](docs/PAIR-CONFIG-COMPILER.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [Agent protocol v1 (schema only; no Agent transport yet)](docs/AGENT-PROTOCOL.md)
-- [Agent pairing and identity (local primitives only; no listener)](docs/AGENT-PAIRING.md)
+- [Agent pairing and identity (admin API + UI; no remote listener)](docs/AGENT-PAIRING.md)
 
 ## Repository layout
 
