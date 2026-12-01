@@ -1,8 +1,9 @@
+import base64
 import os
 
 from fastapi.testclient import TestClient
 
-from waterwall_manager import main
+from waterwall_manager import auth, main
 from waterwall_manager.agents.registry import (
     complete_pairing,
     generate_agent_keypair,
@@ -108,3 +109,35 @@ def test_agent_invitation_rejects_invalid_ttl(tmp_path, monkeypatch):
     assert client.post(
         "/api/agents/pairing-invitations", json={"ttl_seconds": 29}
     ).status_code == 422
+
+def test_agent_admin_routes_require_admin_session_and_csrf(tmp_path, monkeypatch):
+    private_state_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.app.state, "_test_auth_bypass", False, raising=False)
+    monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
+    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_user")
+    monkeypatch.setenv(
+        "WATERWALL_MANAGER_ADMIN_PASSWORD_HASH",
+        auth.hash_password("a-very-long-admin-password-2026"),
+    )
+    monkeypatch.setenv(
+        "WATERWALL_MANAGER_SESSION_SECRET",
+        base64.urlsafe_b64encode(b"agent-api-test-secret-material-123456").decode("ascii"),
+    )
+    client.cookies.clear()
+
+    assert client.get(f"{PANEL_PATH}/api/agents").status_code == 401
+    login = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": "a-very-long-admin-password-2026"},
+    )
+    assert login.status_code == 200
+    assert client.post(
+        f"{PANEL_PATH}/api/agents/pairing-invitations", json={}
+    ).status_code == 403
+    response = client.post(
+        f"{PANEL_PATH}/api/agents/pairing-invitations",
+        json={},
+        headers={"x-csrf-token": login.json()["csrf_token"]},
+    )
+    assert response.status_code == 200
+    assert response.json()["token"].startswith("wwm1.")
