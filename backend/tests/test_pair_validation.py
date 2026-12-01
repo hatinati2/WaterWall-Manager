@@ -843,6 +843,80 @@ def test_socks5_pair_rejects_udp_client_with_direct_tcp_connector() -> None:
     assert any("cannot use a direct TcpConnector-only" in item["message"] for item in result["errors"])
 
 
+
+def test_socks5_pair_rejects_udp_server_with_tcp_only_downstream_connector() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("cannot send UDP relay datagrams" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_rejects_udp_client_with_direct_udp_only_connector() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="UdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("single-protocol connector cannot carry both" in item["message"] for item in result["errors"])
+
+
+def test_socks5_pair_accepts_udp_ipv4_alias() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "udp-ipv4": "203.0.113.10",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is True
+
 def test_socks5_pair_rejects_udp_server_without_advertised_ipv4() -> None:
     request = socks5_pair_request(
         client_settings={
