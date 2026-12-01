@@ -74,7 +74,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add administrator-only pairing invitation, peer listing, approval and revocation API routes with CSRF enforcement and private state storage.
 - [x] Add the authenticated Agent inventory UI under Servers, including one-time token display/copy and explicit approval/revocation controls. Remote enrollment and Agent transport remain unimplemented.
 - [x] Add TLS 1.3 mutual-authentication context builders, Ed25519 certificate-to-approved-peer/SAN binding, short-lived CA-signed Agent client-certificate issuance for approved peers, and durable per-Agent replay checks (library primitives only; caller-supplied CA material; no listener or Agent daemon).
-- Provision and securely store/rotate the Manager CA, issue/renew the Manager server certificate, distribute trust to Agents, wire the contexts into a dedicated outbound Agent connector and Manager listener, and apply connection/rate limits.
+- [x] Provision and securely store the Manager Agent CA as a single owner-only PEM bundle with idempotent, fail-closed creation.
+- Back up and rotate the Manager CA; issue/renew the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
 - Multiple independent tunnels per host.
