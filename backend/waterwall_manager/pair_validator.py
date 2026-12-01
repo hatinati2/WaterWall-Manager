@@ -43,6 +43,13 @@ HEADER_PORT_DATA = {
     "src_context->port",
     "line->src_ctx->port",
 }
+HEADER_PROTOCOL_DATA = {
+    "src_context->protocol",
+    "line->src_ctx->protocol",
+    "dest_context->protocol",
+    "line->dest_ctx->protocol",
+}
+HEADER_LINE_MARK_DATA = "line-mark"
 HEADER_PROXY_DATA = {
     "proxy-protocol",
     "proxy-protocol-v1",
@@ -52,6 +59,11 @@ HEADER_DEST_PORT_OVERRIDE = {
     "dest_context->port",
     "line->dest_ctx->port",
 }
+HEADER_DEST_PROTOCOL_OVERRIDE = {
+    "dest_context->protocol",
+    "line->dest_ctx->protocol",
+}
+HEADER_LINE_MARK_OVERRIDE = "line-mark"
 HEADER_PROXY_OVERRIDE = "proxy-protocol->source-fields"
 
 
@@ -380,47 +392,160 @@ def _check_header_pair(
     add_error: Any,
     add_warning: Any,
 ) -> list[str]:
+    """Compare HeaderClient payload mode with the exact HeaderServer reader mode."""
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
     if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
-        return ["node-level schema validation reports missing or invalid settings"]
+        add_warning(
+            path,
+            "Header settings are not objects; per-node schema validation is required.",
+        )
+        return ["HeaderClient/HeaderServer node-type pairing only"]
 
     data = client_settings.get("data")
     override = server_settings.get("override")
+    checks: list[str] = []
+    expected_mode: str | None = None
 
-    expected_override: str | None = None
-    if isinstance(data, int) and not isinstance(data, bool):
-        expected_override = "waterwall-port-header"
-    elif isinstance(data, str):
-        normalized = data.casefold()
-        if normalized in HEADER_PORT_DATA:
-            expected_override = "waterwall-port-header"
-        elif normalized in HEADER_PROXY_DATA:
-            expected_override = "proxy-protocol"
-
-    if expected_override == "waterwall-port-header":
-        if not isinstance(override, str) or override not in HEADER_DEST_PORT_OVERRIDE:
-            add_error(
-                f"{path}.override",
-                "A WaterWall port header requires HeaderServer override "
-                "dest_context->port (or its documented alias).",
-            )
-    elif expected_override == "proxy-protocol":
-        if override != HEADER_PROXY_OVERRIDE:
-            add_error(
-                f"{path}.override",
-                "A PROXY protocol HeaderClient requires HeaderServer override "
-                "proxy-protocol->source-fields.",
-            )
-    else:
-        add_warning(
-            f"{path}.data",
-            "This HeaderClient data mode has no automatic compatibility rule in this "
-            "validator; verify the receiver's expected wire format manually.",
+    if "mark" in client_settings and data != HEADER_LINE_MARK_DATA:
+        add_error(
+            f"{path}.client.mark",
+            "HeaderClient mark is accepted only when data is exactly line-mark.",
         )
 
-    return ["HeaderClient data mode versus HeaderServer override"]
+    if type(data) is int:
+        if not 1 <= data <= 65535:
+            add_error(
+                f"{path}.client.data",
+                "A numeric HeaderClient data port must be an integer from 1 through 65535.",
+            )
+        elif data < 10:
+            add_error(
+                f"{path}.client.data",
+                "HeaderServer rejects decoded WaterWall port headers below 10.",
+            )
+        else:
+            expected_mode = "port"
+            checks.append("WaterWall two-byte destination-port header")
+    elif isinstance(data, str):
+        if data in HEADER_PORT_DATA:
+            expected_mode = "port"
+            checks.append("WaterWall two-byte destination-port header")
+            add_warning(
+                f"{path}.client.data",
+                "HeaderServer rejects decoded port values below 10; the runtime source port must be at least 10.",
+            )
+        elif data in HEADER_PROTOCOL_DATA:
+            expected_mode = "protocol"
+            checks.append("WaterWall one-byte TCP/UDP protocol header")
+            add_warning(
+                f"{path}.client.data",
+                "The one-byte protocol header carries TCP/UDP selection only; it does not frame UDP datagrams or carry datagram lengths.",
+            )
+        elif data == HEADER_LINE_MARK_DATA:
+            expected_mode = "line-mark"
+            checks.append("WaterWall 16-byte line-mark header")
+            mark = client_settings.get("mark")
+            if mark is None:
+                add_warning(
+                    f"{path}.client.mark",
+                    "Without an explicit mark, HeaderClient requires the incoming line to already have a mark; a missing inherited mark closes the line.",
+                )
+            elif not isinstance(mark, str) or re.fullmatch(r"[0-9A-Fa-f]{32}", mark) is None:
+                add_error(
+                    f"{path}.client.mark",
+                    "HeaderClient line-mark must contain exactly 32 hexadecimal characters.",
+                )
+            else:
+                checks.append("HeaderClient static 16-byte line mark format")
+        elif data in HEADER_PROXY_DATA:
+            expected_mode = "proxy"
+            checks.append("HAProxy PROXY protocol v1/v2 header")
+            frontend_ipv4 = client_settings.get("frontend-ipv4")
+            parsed_ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
+            if not isinstance(frontend_ipv4, str) or not frontend_ipv4:
+                add_error(
+                    f"{path}.client.frontend-ipv4",
+                    "HeaderClient PROXY protocol mode requires a valid frontend-ipv4 address.",
+                )
+            else:
+                try:
+                    parsed_ip = ipaddress.ip_address(frontend_ipv4)
+                except ValueError:
+                    add_error(
+                        f"{path}.client.frontend-ipv4",
+                        "HeaderClient PROXY protocol frontend-ipv4 must be an IPv4 address.",
+                    )
+                else:
+                    if not isinstance(parsed_ip, ipaddress.IPv4Address):
+                        add_error(
+                            f"{path}.client.frontend-ipv4",
+                            "HeaderClient PROXY protocol frontend-ipv4 must be an IPv4 address.",
+                        )
+                    elif parsed_ip.is_unspecified:
+                        add_error(
+                            f"{path}.client.frontend-ipv4",
+                            "HeaderClient PROXY protocol frontend-ipv4 must identify the client-facing IPv4 address, not a wildcard address.",
+                        )
+                    else:
+                        checks.append("HeaderClient frontend IPv4 literal")
+            add_warning(
+                f"{path}.client.frontend-ipv4",
+                "The configured frontend IPv4 cannot be verified against the real public/NAT address from config files alone; it must be the address clients actually reach.",
+            )
+            add_warning(
+                f"{path}.proxy-protocol",
+                "HeaderServer accepts only PROXY TCP4 source fields; confirm the HeaderClient source context is IPv4. Non-IPv4 sources produce PROXY UNKNOWN/LOCAL forms that this HeaderServer rejects.",
+            )
+            add_warning(
+                f"{path}.proxy-protocol",
+                "PROXY headers are trusted metadata and can be forged by an untrusted sender; use this mode only behind a trusted proxy or private transport boundary.",
+            )
+        else:
+            add_error(
+                f"{path}.client.data",
+                "HeaderClient data is not an exact WaterWall-supported port, protocol, line-mark or PROXY mode.",
+            )
+    else:
+        add_error(
+            f"{path}.client.data",
+            "HeaderClient data must be a supported WaterWall mode or an integer port.",
+        )
 
+    if expected_mode == "port":
+        if not isinstance(override, str) or override not in HEADER_DEST_PORT_OVERRIDE:
+            add_error(
+                f"{path}.server.override",
+                "A WaterWall port header (two-byte) requires HeaderServer override dest_context->port (or its documented alias).",
+            )
+        else:
+            checks.append("HeaderServer consumes the WaterWall destination-port header")
+    elif expected_mode == "protocol":
+        if not isinstance(override, str) or override not in HEADER_DEST_PROTOCOL_OVERRIDE:
+            add_error(
+                f"{path}.server.override",
+                "A WaterWall one-byte protocol header requires HeaderServer override dest_context->protocol (or its documented alias).",
+            )
+        else:
+            checks.append("HeaderServer consumes the WaterWall TCP/UDP protocol header")
+    elif expected_mode == "line-mark":
+        if override != HEADER_LINE_MARK_OVERRIDE:
+            add_error(
+                f"{path}.server.override",
+                "A WaterWall 16-byte line-mark header requires HeaderServer override line-mark.",
+            )
+        else:
+            checks.append("HeaderServer consumes and restores the 16-byte line mark")
+    elif expected_mode == "proxy":
+        if override != HEADER_PROXY_OVERRIDE:
+            add_error(
+                f"{path}.server.override",
+                "A PROXY protocol HeaderClient requires HeaderServer override proxy-protocol->source-fields.",
+            )
+        else:
+            checks.append("HeaderServer consumes PROXY protocol source fields")
+
+    return checks
 
 
 VLESS_UUID_COMPACT_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -2319,6 +2444,21 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             raise PairValidationError("Client graph validation is unavailable") from exc
         client_nodes, client_positions = _named_nodes(client_document)
         for item in client_graph["errors"]:
+            mark_path = re.fullmatch(r"nodes\[(\d+)\]\.settings\.mark", item["path"])
+            raw_nodes = client_document.get("nodes")
+            if mark_path and isinstance(raw_nodes, list):
+                mark_index = int(mark_path.group(1))
+                if (
+                    mark_index < len(raw_nodes)
+                    and isinstance(raw_nodes[mark_index], dict)
+                    and raw_nodes[mark_index].get("type") == "HeaderClient"
+                ):
+                    # JSON Schema pattern errors include the rejected value. Keep
+                    # the path and rule while preventing the configured mark from
+                    # being echoed in either nested or top-level pair diagnostics.
+                    item["message"] = (
+                        "HeaderClient mark must contain exactly 32 hexadecimal characters."
+                    )
             add_error(f"client_config.{item['path']}", item["message"])
         for item in client_graph["warnings"]:
             add_warning(f"client_config.{item['path']}", item["message"])
