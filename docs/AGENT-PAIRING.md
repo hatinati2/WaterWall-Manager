@@ -42,4 +42,4 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 - Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
 - Any write/deployment or service lifecycle operations.
 
-The current panel is HTTP-only, but this does not relax the Agent transport requirement: Agent communication must use authenticated encryption and must never downgrade to plaintext. The enrollment proof-verification primitive must not be exposed over the network until the transport and replay controls are implemented and tested.
+The current panel is HTTP-only, but this does not relax the Agent transport requirement: Agent communication must use authenticated encryption and must never downgrade to plaintext. The current implementation deliberately exposes no network enrollment or Agent listener. A future listener must use these TLS contexts and replay checks, load only service-owned certificate material, and pass the live handshake/revocation integration tests before any port is opened.
