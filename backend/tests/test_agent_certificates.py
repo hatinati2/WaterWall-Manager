@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -98,13 +97,6 @@ def test_issue_certificate_for_approved_agent_uses_enrolled_ed25519_key(tmp_path
         now_epoch=NOW,
     )
     certificate = x509.load_pem_x509_certificate(issued.certificate_pem)
-    certificate.public_key().verify(
-        ca_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw
-        ),
-        b"not a certificate signature",
-    ) if False else None
     ca_key.public_key().verify(certificate.signature, certificate.tbs_certificate_bytes)
 
     enrolled_public = Ed25519PrivateKey.from_private_bytes(keys.private_key_raw).public_key()
@@ -175,7 +167,7 @@ def test_certificate_issuance_rejects_ca_key_mismatch(tmp_path):
 def test_certificate_issuance_rejects_expired_ca_and_invalid_lifetime(tmp_path):
     database = tmp_path / "agents.sqlite3"
     _, peer = _approved_agent(database)
-    expired_ca_pem, expired_key_pem, _ = _ca_material(expires_in_days=0)
+    expired_ca_pem, expired_key_pem, _ = _ca_material(expires_in_days=-1)
 
     with pytest.raises(AgentCertificateError, match="not currently valid"):
         issue_approved_agent_certificate(
@@ -202,7 +194,7 @@ def test_certificate_issuance_rejects_expired_ca_and_invalid_lifetime(tmp_path):
 def test_certificate_issuance_rejects_ca_without_signing_authority(tmp_path):
     database = tmp_path / "agents.sqlite3"
     _, peer = _approved_agent(database)
-    ca_pem, _, key = _ca_material()
+    ca_pem, ca_key_pem, key = _ca_material()
     now = datetime.fromtimestamp(NOW, UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Not a CA")])
     not_ca = (
@@ -235,6 +227,6 @@ def test_certificate_issuance_rejects_ca_without_signing_authority(tmp_path):
             str(database),
             agent_id=peer.agent_id,
             ca_certificate_pem=not_ca.public_bytes(serialization.Encoding.PEM),
-            ca_private_key_pem=_ca_material()[1],
+            ca_private_key_pem=ca_key_pem,
             now_epoch=NOW,
         )
