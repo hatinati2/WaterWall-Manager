@@ -4,6 +4,7 @@ import json
 import socket
 import ssl
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from waterwall_manager.agents.registry import (
     complete_pairing,
     generate_agent_keypair,
     issue_pairing_invitation,
+    revoke_agent,
     sign_enrollment_proof,
 )
 from waterwall_manager.agents.transport import (
@@ -384,3 +386,66 @@ def test_non_ed25519_certificate_cannot_be_used_as_agent_identity(tmp_path):
 
     with pytest.raises(AgentTransportError, match="Ed25519"):
         agent_fingerprint_from_certificate(certificate.public_bytes(serialization.Encoding.DER))
+
+
+
+def test_concurrent_duplicate_requests_only_allow_one_acceptance(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+
+    def attempt():
+        try:
+            result = authenticate_agent_request(
+                database,
+                peer_certificate_der=certificate,
+                raw_message=_request(),
+                now_epoch=NOW,
+            )
+            return ("accepted", result.peer.agent_id)
+        except AgentTransportError:
+            return ("rejected", None)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: attempt(), range(2)))
+
+    assert sum(result[0] == "accepted" for result in results) == 1
+    assert sum(result[0] == "rejected" for result in results) == 1
+    assert next(value for state, value in results if state == "accepted") == approved.agent_id
+
+
+def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+    revoke_agent(database, approved.agent_id, now_epoch=NOW + 3)
+
+    with pytest.raises(AgentTransportError, match="approved"):
+        authenticate_agent_request(
+            database,
+            peer_certificate_der=certificate,
+            raw_message=_request(),
+            now_epoch=NOW + 4,
+        )
