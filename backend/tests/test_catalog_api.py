@@ -11,7 +11,7 @@ def test_catalog_summary_reports_source_and_family_counts() -> None:
     payload = response.json()
     assert payload["node_count"] == 95
     assert payload["family_count"] >= 8
-    assert payload["schema_extracted_count"] == 26
+    assert payload["schema_extracted_count"] == 28
     assert payload["schema_runtime_verified_count"] == 0
     assert payload["runtime_probe_required"] is True
 

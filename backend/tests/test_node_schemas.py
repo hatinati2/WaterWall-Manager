@@ -42,6 +42,8 @@ SCHEMA_NODE_TYPES = {
     "RealityServer",
     "QuicClient",
     "QuicServer",
+    "KcpClient",
+    "KcpServer",
 }
 
 
@@ -58,7 +60,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 26
+    assert result["schema_count"] == 28
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -239,7 +241,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 26
+    assert listing.json()["schema_count"] == 28
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -1045,5 +1047,80 @@ def test_quic_common_buffer_geometry_and_removed_carrier_mode_are_checked() -> N
     assert any("must not exceed max-buffered-bytes" in item["message"] for item in window_result["errors"])
     assert carrier_result["valid"] is False
     assert any("carrier-mode was removed" in item["message"] for item in carrier_result["errors"])
+
+
+
+
+def test_kcp_client_schema_accepts_defaults_without_tunnel_specific_settings() -> None:
+    config = {
+        "name": "kcp-out",
+        "type": "KcpClient",
+        "next": "udp-carrier",
+    }
+
+    result = validate_node_config("KcpClient", config)
+
+    assert result["valid"] is True
+    assert result["schema_status"] == "reference-extracted"
+    assert result["runtime_validation_required"] is True
+
+
+def test_kcp_server_schema_accepts_documented_settings() -> None:
+    config = {
+        "name": "kcp-in",
+        "type": "KcpServer",
+        "settings": {
+            "fec": True,
+            "fec-data-shards": 10,
+            "fec-parity-shards": 3,
+            "send-mtu": 1500,
+            "kcp-nodelay": True,
+            "kcp-interval-ms": 10,
+            "kcp-resend": 2,
+            "kcp-ack-batch": 1,
+            "kcp-send-window": 8192,
+            "kcp-recv-window": 8192,
+            "kcp-initial-cwnd": 4096,
+            "ping-interval-ms": 10000,
+            "no-recv-timeout-ms": 30000,
+            "close-drain-timeout-ms": 30000,
+        },
+        "next": "application",
+    }
+
+    result = validate_node_config("KcpServer", config)
+
+    assert result["valid"] is True
+    assert result["schema_status"] == "reference-extracted"
+
+
+def test_kcp_client_validates_fec_mtu_windows_and_timeout_relationships() -> None:
+    config = {
+        "name": "kcp-out",
+        "type": "KcpClient",
+        "settings": {
+            "fec": True,
+            "fec-data-shards": 200,
+            "fec-parity-shards": 56,
+            "send-mtu": 120,
+            "kcp-send-window": 100,
+            "kcp-recv-window": 50,
+            "kcp-initial-cwnd": 101,
+            "kcp-ack-batch": 51,
+            "ping-interval-ms": 10000,
+            "no-recv-timeout-ms": 10000,
+        },
+        "next": "udp-carrier",
+    }
+
+    result = validate_node_config("KcpClient", config)
+
+    paths = {item["path"] for item in result["errors"]}
+    assert result["valid"] is False
+    assert "settings.fec-data-shards" in paths
+    assert "settings.send-mtu" in paths
+    assert "settings.kcp-initial-cwnd" in paths
+    assert "settings.kcp-ack-batch" in paths
+    assert "settings.no-recv-timeout-ms" in paths
 
 
