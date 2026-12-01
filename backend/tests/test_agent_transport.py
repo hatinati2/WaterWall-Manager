@@ -5,7 +5,7 @@ import socket
 import ssl
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -47,7 +47,7 @@ def _issue_certificate(
     extended_usage: ExtendedKeyUsageOID | None = None,
     server_name: str | None = None,
 ) -> x509.Certificate:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)])
     builder = (
         x509.CertificateBuilder()
@@ -369,7 +369,7 @@ def test_non_ed25519_certificate_cannot_be_used_as_agent_identity(tmp_path):
     ca_pem = paths["ca"].read_bytes()
     ca_certificate = x509.load_pem_x509_certificate(ca_pem)
     ca_key = Ed25519PrivateKey.generate()
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wrong-key-agent")])
     certificate = (
