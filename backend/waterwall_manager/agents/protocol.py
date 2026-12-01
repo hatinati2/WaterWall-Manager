@@ -20,7 +20,7 @@ _REQUEST_ID_PATTERN = (
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-"
     r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 )
-_UNIT_NAME_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,253}\.service$"
+_UNIT_NAME_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,246}\.service$"
 
 RequestId = Annotated[str, Field(pattern=_REQUEST_ID_PATTERN)]
 UnitName = Annotated[str, Field(min_length=1, max_length=255, pattern=_UNIT_NAME_PATTERN)]
