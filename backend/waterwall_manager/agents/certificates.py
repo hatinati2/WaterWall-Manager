@@ -250,6 +250,19 @@ def issue_approved_agent_certificate_from_store(
     value. This function performs no network distribution or listener action.
     """
     now_value = _now_epoch(now_epoch)
+    if (
+        isinstance(ttl_seconds, bool)
+        or not isinstance(ttl_seconds, int)
+        or not MIN_AGENT_CERTIFICATE_TTL_SECONDS
+        <= ttl_seconds
+        <= MAX_AGENT_CERTIFICATE_TTL_SECONDS
+    ):
+        raise AgentCertificateError("Agent certificate lifetime must be between 1 hour and 90 days")
+    try:
+        get_approved_agent_identity(database_path, agent_id)
+    except AgentRegistryError:
+        raise AgentCertificateError("Only an approved Agent can receive a certificate") from None
+
     from waterwall_manager.agents.ca_store import (
         ManagerCAStoreError,
         _load_or_create_manager_ca_material,
