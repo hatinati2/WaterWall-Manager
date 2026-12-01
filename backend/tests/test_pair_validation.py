@@ -596,6 +596,7 @@ def test_socks5_pair_accepts_explicit_no_auth_tcp_mode() -> None:
 
     assert result["valid"] is True
     assert any("no-auth mode" in check for check in result["pair_checks"][0]["checks"])
+    assert any("no authenticated user identity" in item["message"] for item in result["warnings"])
 
 
 def test_socks5_pair_accepts_authenticated_mode_with_client_credentials() -> None:
@@ -887,6 +888,31 @@ def test_socks5_dynamic_protocol_on_tcp_only_input_needs_only_connect() -> None:
     assert result["valid"] is True
     assert any("command selection" in check for check in result["pair_checks"][0]["checks"])
 
+
+
+def test_socks5_pair_rejects_unspecified_udp_advertised_address() -> None:
+    result = validate_config_pair(
+        socks5_pair_request(
+            client_settings={
+                "address": "dest_context->address",
+                "port": "dest_context->port",
+                "protocol": "udp",
+            },
+            server_settings={
+                "no-auth": True,
+                "connect": True,
+                "udp": True,
+                "ipv4": "0.0.0.0",
+            },
+            client_listener="TcpUdpListener",
+            client_transport="TcpUdpConnector",
+            server_transport="TcpUdpConnector",
+            server_listener="TcpUdpListener",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("unspecified wildcard bind" in item["message"] for item in result["errors"])
 
 def test_socks5_dynamic_protocol_on_tcp_udp_input_requires_both_server_commands() -> None:
     request = socks5_pair_request(
