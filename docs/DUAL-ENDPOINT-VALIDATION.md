@@ -86,7 +86,7 @@ The following client/server node pairs are recognized:
 
 | Client-side node | Server-side node | Pair checks |
 |---|---|---|
-| `EncryptionClient` | `EncryptionServer` | Shared password, salt, KDF iterations, packet mode and effective algorithm |
+| `EncryptionClient` | `EncryptionServer` | Shared password/salt/KDF, mode-specific AEAD algorithm, password/salt byte limits, KDF/frame ranges, stream frame compatibility, packet-mode constraints |
 | `MuxClient` | `MuxServer` | Keepalive/Pong behavior; per-parent `max-children`; warning for Server aggregate child cap; reliable-stream requirement; client-only rotation settings are not compared |
 | `HeaderClient` | `HeaderServer` | WaterWall port-header and PROXY protocol mode compatibility |
 | `TlsClient` | `TlsServer` | SNI filter match; client/server ALPN behavior; server TLS min/max range; certificate-verification and file-inspection limitations are explicit warnings |
@@ -235,6 +235,25 @@ TLS fragment and TLS 1.3 record-shaping settings are not forced to be identical:
 they are directional/local behavior, not a shared peer-identity setting. This
 pair check is separate from Manager-Agent control-channel TLS and does not
 change any Manager-Agent certificate or listener configuration.
+
+The WaterWall `EncryptionClient/EncryptionServer` check validates both
+normal stream/datagram mode and complete-IPv4-packet mode. It checks the shared
+password, salt (at most 32 UTF-8 bytes), and KDF iteration count (1–1,000,000).
+In normal mode, when KDF iterations exceed one, the password is limited to 32
+UTF-8 bytes; packet mode follows its separate packet KDF and permits longer
+passwords. Normal mode accepts the documented ChaCha20-Poly1305 and AES-256-GCM
+aliases; packet mode accepts XChaCha20-Poly1305 only. Numeric algorithm enum
+values remain accepted with a warning because their exact mapping depends on the
+installed WaterWall build. The `method` field is only a compatibility alias
+when `algorithm` is absent.
+
+Normal mode validates `max-frame-size` from 1 through 16,356 bytes. Differing
+Client/Server limits are warnings because a receiver rejects records above its
+configured maximum. Packet mode rejects `max-frame-size` entirely and checks
+the paired XChaCha algorithm. Packet mode is not TLS and operates on complete
+IPv4 TCP/UDP packets; this configuration-only check cannot prove the graph
+delivers complete supported IPv4 packets or validate actual carrier MTU,
+fragmentation, replay, or packet checksums.
 
 ## Result and safety boundary
 
