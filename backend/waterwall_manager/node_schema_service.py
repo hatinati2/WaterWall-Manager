@@ -285,7 +285,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             if key not in settings:
                 continue
             value = settings.get(key)
-            if not isinstance(value, str) or "\\x00" in value:
+            if not isinstance(value, str) or "\x00" in value:
                 add(f"settings.{key}", f"Reality {key} must be a non-empty UTF-8 string without NUL.")
                 continue
             try:
@@ -317,7 +317,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
         if node_type == "RealityClient":
             sni = settings.get("sni")
-            if not isinstance(sni, str) or "\\x00" in sni:
+            if not isinstance(sni, str) or "\x00" in sni:
                 add("settings.sni", "RealityClient sni must be a non-empty string without NUL.")
             else:
                 try:
