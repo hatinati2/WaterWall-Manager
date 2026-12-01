@@ -2619,8 +2619,8 @@ def test_reality_pair_uses_algorithm_over_method_alias() -> None:
         )
     )
 
-    assert result["valid"] is False
-    assert any("effective algorithms do not match" in item["message"] for item in result["errors"])
+    assert result["valid"] is True
+    assert any("shared Reality algorithm matches" in check for check in result["pair_checks"][0]["checks"])
 
 
 def test_reality_pair_rejects_password_mismatch_without_echoing_credentials() -> None:
