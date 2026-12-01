@@ -604,7 +604,36 @@ def _check_socks5_pair(
             )
         if has_tcp_control and has_udp_provider:
             checks.append("Socks5Server upstream TCP control and dynamic UDP provider")
-    
+
+        server_next = server_node.get("next")
+        server_next_node = (
+            server_nodes.get(server_next)
+            if isinstance(server_next, str)
+            else None
+        )
+        server_next_type = (
+            server_next_node.get("type")
+            if isinstance(server_next_node, dict)
+            else None
+        )
+        if server_next_type == "TcpConnector":
+            add_error(
+                f"{path}.server.next",
+                "Socks5Server udp=true cannot send UDP relay datagrams through a direct TcpConnector-only next node; use TcpUdpConnector or a UDP-capable custom path.",
+            )
+        elif server_next_type == "UdpConnector" and connect_enabled:
+            add_error(
+                f"{path}.server.next",
+                "Socks5Server with connect=true and udp=true needs a next path for both TCP and UDP; a direct UdpConnector is UDP-only.",
+            )
+        elif server_next_type == "TcpUdpConnector":
+            checks.append("Socks5Server UDP output uses TcpUdpConnector")
+        elif server_next_type != "UdpConnector":
+            add_warning(
+                f"{path}.server.next",
+                "The Socks5Server next path is not a direct TcpUdpConnector. Confirm that it carries UDP datagrams and any enabled TCP CONNECT streams.",
+            )
+
     client_uses_udp = (
         protocol in {"udp", "udp-associate"}
         or (dynamic_protocol and "udp" in dynamic_commands)
@@ -630,10 +659,10 @@ def _check_socks5_pair(
         next_name = client_node.get("next")
         next_node = client_nodes.get(next_name) if isinstance(next_name, str) else None
         next_type = next_node.get("type") if isinstance(next_node, dict) else None
-        if next_type == "TcpConnector":
+        if next_type in {"TcpConnector", "UdpConnector"}:
             add_error(
                 f"{path}.client.next",
-                "Socks5Client UDP ASSOCIATE cannot use a direct TcpConnector-only next node; use TcpUdpConnector or a documented custom carrier that supports both control and relay lines.",
+                "Socks5Client UDP ASSOCIATE needs both a TCP control line and UDP relay line; a direct single-protocol connector cannot carry both. Use TcpUdpConnector or a documented custom carrier.",
             )
         elif next_type != "TcpUdpConnector":
             add_warning(
