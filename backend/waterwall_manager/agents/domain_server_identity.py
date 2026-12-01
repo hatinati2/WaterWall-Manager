@@ -214,7 +214,13 @@ def _validate_chain_to_system_trust(
         try:
             anchor = x509.load_der_x509_certificate(anchor_der)
             if last.fingerprint(hashes.SHA256()) == anchor.fingerprint(hashes.SHA256()):
-                _validate_ca_certificate(anchor, now)
+                constraints = _validate_ca_certificate(anchor, now)
+                subordinate_ca_count = max(0, len(certificates) - 2)
+                if (
+                    constraints.path_length is not None
+                    and subordinate_ca_count > constraints.path_length
+                ):
+                    continue
                 return
             if last.issuer != anchor.subject:
                 continue
@@ -268,8 +274,15 @@ def _validate_domain_identity(
         ed25519.Ed25519PublicKey,
         ed448.Ed448PublicKey,
     )
-    if not isinstance(private_key, (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey,
-                                   ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
+    if not isinstance(
+        private_key,
+        (
+            rsa.RSAPrivateKey,
+            ec.EllipticCurvePrivateKey,
+            ed25519.Ed25519PrivateKey,
+            ed448.Ed448PrivateKey,
+        ),
+    ):
         raise ManagerDomainCertificateError("Domain private key algorithm is unsupported")
     if not isinstance(leaf_public_key, supported_keys):
         raise ManagerDomainCertificateError("Domain certificate public key is unsupported")
@@ -304,7 +317,11 @@ def _validate_domain_identity(
             "Domain certificate is missing required TLS server extensions"
         ) from None
 
-    if constraints.ca or not usage.digital_signature or x509.oid.ExtendedKeyUsageOID.SERVER_AUTH not in extended_usage:
+    if (
+        constraints.ca
+        or not usage.digital_signature
+        or x509.oid.ExtendedKeyUsageOID.SERVER_AUTH not in extended_usage
+    ):
         raise ManagerDomainCertificateError(
             "Domain certificate is not restricted to TLS server authentication"
         )
@@ -473,7 +490,7 @@ def provision_manager_domain_server_identity(
         ip_addresses=normalized_ips,
         now=now,
     )
-    certificates, normalized_chain = _parse_chain(certificate_chain_pem)
+    _, normalized_chain = _parse_chain(certificate_chain_pem)
 
     lock_descriptor = _open_lock(state_path)
     try:
