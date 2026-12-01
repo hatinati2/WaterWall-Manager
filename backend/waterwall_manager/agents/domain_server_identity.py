@@ -11,15 +11,17 @@ import os
 import re
 import secrets
 import stat
+import ssl
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from cryptography import x509
-from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import (
+    dsa,
     ec,
     ed25519,
     ed448,
@@ -106,13 +108,134 @@ def _parse_chain(
     except (TypeError, ValueError, UnsupportedAlgorithm):
         raise ManagerDomainCertificateError("Domain certificate chain is malformed") from None
 
-    for child, issuer in zip(certificates, certificates[1:]):
+    return certificates, b"\\n".join(block + b"\\n" for block in blocks)
+
+
+
+
+def _verify_certificate_signature(
+    certificate: x509.Certificate,
+    issuer_public_key: object,
+) -> None:
+    try:
+        if isinstance(issuer_public_key, rsa.RSAPublicKey):
+            issuer_public_key.verify(
+                certificate.signature,
+                certificate.tbs_certificate_bytes,
+                certificate.signature_algorithm_parameters,
+                certificate.signature_hash_algorithm,
+            )
+        elif isinstance(issuer_public_key, ec.EllipticCurvePublicKey):
+            issuer_public_key.verify(
+                certificate.signature,
+                certificate.tbs_certificate_bytes,
+                ec.ECDSA(certificate.signature_hash_algorithm),
+            )
+        elif isinstance(issuer_public_key, dsa.DSAPublicKey):
+            issuer_public_key.verify(
+                certificate.signature,
+                certificate.tbs_certificate_bytes,
+                certificate.signature_hash_algorithm,
+            )
+        elif isinstance(
+            issuer_public_key,
+            (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey),
+        ):
+            issuer_public_key.verify(
+                certificate.signature,
+                certificate.tbs_certificate_bytes,
+            )
+        else:
+            raise ManagerDomainCertificateError(
+                "Domain certificate issuer key algorithm is unsupported"
+            )
+    except (InvalidSignature, TypeError, ValueError, UnsupportedAlgorithm):
+        raise ManagerDomainCertificateError(
+            "Domain certificate chain signature is invalid"
+        ) from None
+
+
+def _validate_ca_certificate(
+    certificate: x509.Certificate,
+    now: datetime,
+) -> x509.BasicConstraints:
+    try:
+        constraints = certificate.extensions.get_extension_for_class(
+            x509.BasicConstraints
+        ).value
+        usage = certificate.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound:
+        raise ManagerDomainCertificateError(
+            "Domain certificate chain issuer is missing CA signing extensions"
+        ) from None
+    if not constraints.ca or not usage.key_cert_sign:
+        raise ManagerDomainCertificateError(
+            "Domain certificate chain issuer is not authorized to sign certificates"
+        )
+    if not certificate.not_valid_before_utc <= now <= certificate.not_valid_after_utc:
+        raise ManagerDomainCertificateError(
+            "Domain certificate chain issuer is not currently valid"
+        )
+    return constraints
+
+
+def _validate_chain_to_system_trust(
+    certificates: list[x509.Certificate],
+    *,
+    now: datetime,
+) -> None:
+    for issuer_index in range(1, len(certificates)):
+        child = certificates[issuer_index - 1]
+        issuer = certificates[issuer_index]
         if child.issuer != issuer.subject:
             raise ManagerDomainCertificateError(
                 "Domain certificate chain order or issuer relationship is invalid"
             )
-    return certificates, b"\n".join(block + b"\n" for block in blocks)
+        constraints = _validate_ca_certificate(issuer, now)
+        subordinate_ca_count = issuer_index - 1
+        if (
+            constraints.path_length is not None
+            and subordinate_ca_count > constraints.path_length
+        ):
+            raise ManagerDomainCertificateError(
+                "Domain certificate chain exceeds an issuer path-length constraint"
+            )
+        _verify_certificate_signature(child, issuer.public_key())
 
+    last = certificates[-1]
+    try:
+        anchors_der = ssl.create_default_context().get_ca_certs(binary_form=True)
+    except (OSError, ssl.SSLError):
+        raise ManagerDomainCertificateError(
+            "System trusted CA store is unavailable"
+        ) from None
+
+    for anchor_der in anchors_der:
+        try:
+            anchor = x509.load_der_x509_certificate(anchor_der)
+            if last.fingerprint(hashes.SHA256()) == anchor.fingerprint(hashes.SHA256()):
+                _validate_ca_certificate(anchor, now)
+                return
+            if last.issuer != anchor.subject:
+                continue
+            anchor_constraints = _validate_ca_certificate(anchor, now)
+            if (
+                anchor_constraints.path_length is not None
+                and len(certificates) - 1 > anchor_constraints.path_length
+            ):
+                continue
+            _verify_certificate_signature(last, anchor.public_key())
+            if last is not certificates[0]:
+                _validate_ca_certificate(last, now)
+            return
+        except (TypeError, ValueError, UnsupportedAlgorithm):
+            continue
+        except ManagerDomainCertificateError:
+            continue
+
+    raise ManagerDomainCertificateError(
+        "Domain certificate chain does not terminate at a trusted system CA"
+    )
 
 def _validate_domain_identity(
     *,
@@ -168,6 +291,7 @@ def _validate_domain_identity(
         raise ManagerDomainCertificateError(
             "Domain certificate mode requires a certificate issued by an external CA"
         )
+    _validate_chain_to_system_trust(certificates, now=now)
     try:
         constraints = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
         usage = leaf.extensions.get_extension_for_class(x509.KeyUsage).value
