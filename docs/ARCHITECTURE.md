@@ -15,6 +15,10 @@ Each installation remains usable when remote peers are offline. Paired Agents co
 Browser -> HTTP panel + secret URL path -> FastAPI -> local typed Agent API -> WaterWall runtime/systemd.
 The local Agent communicates with remote Agents through a separate authenticated encrypted channel. Agent credentials are not derived from the web-admin session or secret URL path.
 
+## Current implementation boundary
+
+The current Manager backend still performs its existing bounded, read-only local host and WaterWall inspections directly; a separate Agent daemon and remote transport are not shipped yet. The initial typed Agent request contract is implemented in [Agent protocol v1](AGENT-PROTOCOL.md). It is schema/parser scaffolding only: there is no Agent listener, pairing flow, peer registry, TLS/mTLS transport, replay store or remote command dispatcher. Do not expose this parser as a network endpoint before those controls exist.
+
 ## Target backend modules
 
 - api: authenticated routes and typed request/response models.
