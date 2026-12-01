@@ -36,6 +36,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "Socks5Server",
     "VlessClient",
     "VlessServer",
+    "VmessClient",
+    "VmessServer",
     "TrojanClient",
     "TrojanServer",
     "HttpClient",
@@ -263,7 +265,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         if "protocol" in settings and "proto" in settings:
             add("settings.protocol", "Use only one of protocol or its compatibility alias proto.")
 
-    if node_type in {"Socks5Client", "VlessClient", "TrojanClient"}:
+    if node_type in {"Socks5Client", "VlessClient", "TrojanClient", "VmessClient"}:
         dns = settings.get("dns-behaviour")
         if isinstance(dns, dict) and dns.get("resolve") is True:
             mode = dns.get("mode", "native")
