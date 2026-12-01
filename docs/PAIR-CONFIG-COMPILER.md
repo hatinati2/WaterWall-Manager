@@ -64,7 +64,15 @@ Request shape:
       },
       {
         "name": "encrypt-out",
-        "type": "EncryptionClient",
+        "type": "The pair compiler validates the shared password, salt and KDF iteration
+count, including documented byte/range constraints. It checks mode-specific
+algorithm support, the normal-line frame-size range, and warns when sender and
+receiver frame limits differ. Packet mode requires XChaCha20-Poly1305 and
+rejects `max-frame-size`; complete IPv4 packet input and real carrier MTU still
+require runtime validation. Numeric enum algorithm values are accepted with a
+warning because their mapping is build-specific.
+
+EncryptionClient",
         "settings": {
           "password": "PUT_THE_SAME_SECRET_ON_BOTH_SIDES"
         },
