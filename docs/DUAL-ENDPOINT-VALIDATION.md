@@ -160,9 +160,22 @@ are reported for manual confirmation. The Client's \`address\` and \`port\` are
 the final SOCKS request destination, not the proxy endpoint; the following
 transport selects the proxy endpoint.
 
-TLS and HTTP still receive explicit node-type pairing checks only in this
-version. Their protocol-specific settings, credentials, certificates and
-fallback rules are not comprehensively compared.
+For HTTP, the validator checks the Client/Server HTTP-version capabilities,
+including the HTTP/1.1-first behavior of Client \`both\` mode, and rejects
+incompatible wire-version pairs. It compares Host when the Server configures an
+expected Host, request path and method, WebSocket mode/path/origin/subprotocol,
+and custom HTTP/1.1 upgrade tokens. Split mode must be selected on both nodes,
+uses HTTP/1.1 only, cannot be combined with WebSocket, and compares upload and
+download methods/paths, ID and direction metadata, and the optional shared
+token without echoing token values. Header-name matching is case-insensitive
+when the corresponding placement is an HTTP header. Unsupported negotiated
+WebSocket extensions are reported as a warning.
+
+The HTTP \`scheme\` setting is metadata only. For \`scheme: "https"\`, the
+validator checks for a \`TlsClient\` immediately after \`HttpClient\` and a
+\`TlsServer\` in the upstream path to \`HttpServer\`; missing or asymmetric TLS
+nodes produce a warning. HTTP node validation does not replace checking the
+separate \`TlsClient/TlsServer\` pair, TLS trust, or ALPN compatibility.
 
 ## Result and safety boundary
 
@@ -193,3 +206,5 @@ Official references:
 - [UdpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener)
 - [TcpListener](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener)
 - [PacketsToConnection](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection)
+- [HttpClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpClient)
+- [HttpServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer)
