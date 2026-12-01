@@ -1,0 +1,454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "identity": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36
+    },
+    "userEntry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "uuid": {
+              "$ref": "#/$defs/identity"
+            },
+            "id": {
+              "$ref": "#/$defs/identity"
+            },
+            "user-id": {
+              "$ref": "#/$defs/identity"
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "allOf": [
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "user-id"
+                  ]
+                }
+              ]
+            },
+            {
+              "not": {
+                "required": [
+                  "uuid",
+                  "id"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "uuid",
+                  "user-id"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "id",
+                  "user-id"
+                ]
+              }
+            }
+          ],
+          "additionalProperties": true
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "VmessServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "uuid": {
+          "$ref": "#/$defs/identity"
+        },
+        "id": {
+          "$ref": "#/$defs/identity"
+        },
+        "user-id": {
+          "$ref": "#/$defs/identity"
+        },
+        "uuids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/userEntry"
+          }
+        },
+        "users": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/userEntry"
+          }
+        },
+        "clients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/userEntry"
+          }
+        },
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "connect": {
+          "type": "boolean",
+          "default": true
+        },
+        "udp": {
+          "type": "boolean",
+          "default": true
+        },
+        "handshake-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 10000
+        },
+        "auth-max-pending": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 4096
+        },
+        "auth-pending-max-bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 67108864
+        },
+        "auth-cache-max-bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 67108864
+        },
+        "replay-max-entries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 262144
+        },
+        "fallback-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback-intentional-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 7
+        },
+        "fallback-intentional-delay-jitter-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 1
+        },
+        "encrypted-counter-policy": {
+          "type": "string",
+          "enum": [
+            "wrap",
+            "strict"
+          ],
+          "default": "wrap"
+        },
+        "allowed-security": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "aes-128-gcm",
+              "chacha20-poly1305",
+              "none",
+              "zero"
+            ]
+          },
+          "default": [
+            "aes-128-gcm",
+            "chacha20-poly1305",
+            "none",
+            "zero"
+          ]
+        },
+        "send-termination": {
+          "type": "boolean",
+          "default": true
+        },
+        "packetaddr": {
+          "type": "boolean",
+          "default": true
+        },
+        "packetaddr-max-destinations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 64
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "auth-client-node-name"
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "user-id"
+                  ]
+                },
+                {
+                  "required": [
+                    "uuids"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "auth-client-node-name"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "uuid"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "user-id"
+                  ]
+                },
+                {
+                  "required": [
+                    "uuids"
+                  ]
+                },
+                {
+                  "required": [
+                    "users"
+                  ]
+                },
+                {
+                  "required": [
+                    "clients"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "uuid",
+              "id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "uuid",
+              "user-id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "id",
+              "user-id"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "users",
+              "clients"
+            ]
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "connect": {
+                "const": false
+              },
+              "udp": {
+                "const": false
+              }
+            },
+            "required": [
+              "connect",
+              "udp"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback-node"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node-name",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fallback-node",
+              "fallback"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "connect": {
+                "const": false
+              }
+            },
+            "required": [
+              "connect"
+            ]
+          },
+          "then": {
+            "properties": {
+              "allowed-security": {
+                "contains": {
+                  "enum": [
+                    "aes-128-gcm",
+                    "chacha20-poly1305",
+                    "none"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "minProperties": 1,
+      "x-waterwall-validation": [
+        "Choose either auth-client-node-name or local UUID credentials, never both. Database mode requires an existing AuthenticationClient node; actual account membership cannot be checked by this node schema.",
+        "Local credentials may include one top-level uuid/id/user-id, the uuids array, and one of users or clients. Every array entry is a UUID/short-ID string or an object with exactly one uuid/id/user-id and optional nonempty username. Duplicate normalized UUID identities are rejected semantically.",
+        "UUIDs are strict dashed/compact hexadecimal; short IDs are exact UTF-8 strings of 1..30 bytes mapped with UUIDv5 and the nil namespace. Values are not trimmed, case-folded or Unicode-normalized.",
+        "At least one of connect or udp must be enabled. UDP-only mode cannot allow only raw zero because zero has no datagram framing.",
+        "allowed-security is a nonempty, unique, case-sensitive array. AES/ChaCha availability is checked by the installed VMess crypto provider, not by this schema.",
+        "Authentication and replay budgets are positive integers and replay table geometry must also fit the host. Fallback delay values are non-negative integers.",
+        "VmessServer inserts its own UserController in managed AuthenticationClient mode; do not insert an additional UserController on the next edge."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "VmessServer",
+    "documentation_version": 4,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/VmessServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "VmessClient"
+  }
+}
