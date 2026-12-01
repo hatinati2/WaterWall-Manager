@@ -115,7 +115,7 @@ def test_manager_server_identity_rejects_changed_names_without_overwriting(tmp_p
             now_epoch=NOW,
         )
 
-    assert __import__("pathlib").Path(first.private_key_path).read_bytes() == key_before
+    assert Path(first.private_key_path).read_bytes() == key_before
 
 
 @pytest.mark.parametrize(
