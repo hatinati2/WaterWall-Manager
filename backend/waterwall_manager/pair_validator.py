@@ -633,7 +633,12 @@ def _check_socks5_pair(
             )
         elif server_next_type == "TcpUdpConnector":
             checks.append("Socks5Server UDP output uses TcpUdpConnector")
-        elif server_next_type != "UdpConnector":
+        elif server_next_type == "UdpConnector":
+            add_warning(
+                f"{path}.server.next",
+                "A direct UdpConnector is selected for UDP-only output. Confirm that connect is disabled and this UDP-only downstream is supported by the installed WaterWall build.",
+            )
+        else:
             add_warning(
                 f"{path}.server.next",
                 "The Socks5Server next path is not a direct TcpUdpConnector. Confirm that it carries UDP datagrams and any enabled TCP CONNECT streams.",
