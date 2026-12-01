@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import ipaddress
+import ssl
 import stat
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, UTC
+from pathlib import Path
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from waterwall_manager.agents.ca_store import provision_manager_ca
@@ -46,19 +47,19 @@ def test_manager_server_identity_is_ca_signed_and_owner_only(tmp_path):
     assert identity.dns_names == ("manager.example.test", "manager.internal")
     assert identity.ip_addresses == ("192.0.2.10", "2001:db8::10")
     assert certificate.issuer == ca_certificate.subject
-    assert certificate.subject_alternative_name if False else True
     assert certificate.extensions.get_extension_for_class(
         x509.SubjectAlternativeName
     ).value.get_values_for_type(x509.DNSName) == [
         "manager.example.test",
         "manager.internal",
     ]
-    assert [
-        ip.compressed
-        for ip in certificate.extensions.get_extension_for_class(
-            x509.SubjectAlternativeName
-        ).value.get_values_for_type(__import__("ipaddress").ip_address("192.0.2.10").__class__)
-    ] == ["192.0.2.10", "2001:db8::10"]
+    san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert [ip.compressed for ip in san.get_values_for_type(ipaddress.IPv4Address)] == [
+        "192.0.2.10"
+    ]
+    assert [ip.compressed for ip in san.get_values_for_type(ipaddress.IPv6Address)] == [
+        "2001:db8::10"
+    ]
     assert certificate.extensions.get_extension_for_class(
         x509.BasicConstraints
     ).value.ca is False
@@ -71,8 +72,8 @@ def test_manager_server_identity_is_ca_signed_and_owner_only(tmp_path):
     assert certificate.extensions.get_extension_for_class(x509.KeyUsage).value.digital_signature
     assert identity.not_after_epoch - NOW == DEFAULT_MANAGER_SERVER_CERTIFICATE_TTL_SECONDS
     assert stat.S_IMODE((state_directory / "manager-server-identity").stat().st_mode) == 0o700
-    assert stat.S_IMODE(identity.private_key_path and __import__("pathlib").Path(identity.private_key_path).stat().st_mode) == 0o600
-    assert stat.S_IMODE(__import__("pathlib").Path(identity.certificate_path).stat().st_mode) == 0o600
+    assert stat.S_IMODE(Path(identity.private_key_path).stat().st_mode) == 0o600
+    assert stat.S_IMODE(Path(identity.certificate_path).stat().st_mode) == 0o600
     assert b"PRIVATE KEY" not in identity.certificate_pem
 
 
@@ -105,7 +106,7 @@ def test_manager_server_identity_rejects_changed_names_without_overwriting(tmp_p
         dns_names=("manager.example.test",),
         now_epoch=NOW,
     )
-    key_before = __import__("pathlib").Path(first.private_key_path).read_bytes()
+    key_before = Path(first.private_key_path).read_bytes()
 
     with pytest.raises(ManagerServerIdentityError, match="does not match"):
         provision_manager_server_identity(
@@ -169,7 +170,7 @@ def test_manager_server_identity_rejects_insecure_existing_key(tmp_path):
         dns_names=("manager.example.test",),
         now_epoch=NOW,
     )
-    __import__("pathlib").Path(identity.private_key_path).chmod(0o640)
+    Path(identity.private_key_path).chmod(0o640)
 
     with pytest.raises(ManagerServerIdentityError, match="owner-only"):
         provision_manager_server_identity(
@@ -214,8 +215,6 @@ def test_manager_server_identity_loads_in_existing_tls13_server_context(tmp_path
         private_key_path=identity.private_key_path,
         client_ca_path=ca_path,
     )
-
-    import ssl
 
     assert context.minimum_version == ssl.TLSVersion.TLSv1_3
     assert context.maximum_version == ssl.TLSVersion.TLSv1_3
