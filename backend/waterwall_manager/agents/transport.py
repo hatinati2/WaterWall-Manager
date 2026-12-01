@@ -17,7 +17,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from waterwall_manager.agents.protocol import AgentProtocolError, AgentRequest, parse_agent_request
+from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
 from waterwall_manager.agents.registry import (
     AgentPeer,
     AgentRegistryError,
@@ -183,10 +183,7 @@ def authenticate_agent_request(
     that the request ID has not previously been accepted for that Agent.
     """
     peer = authenticate_agent_certificate(database_path, peer_certificate_der)
-    try:
-        request = parse_agent_request(raw_message, now_epoch=now_epoch)
-    except AgentProtocolError:
-        raise
+    request = parse_agent_request(raw_message, now_epoch=now_epoch)
 
     try:
         accept_agent_request_id(
