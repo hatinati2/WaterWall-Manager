@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Annotated, Literal, TypeAlias, Union
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
@@ -62,7 +62,7 @@ class _RequestBase(_StrictModel):
     expires_at: EpochSeconds
 
     @model_validator(mode="after")
-    def validate_request_window(self) -> "_RequestBase":
+    def validate_request_window(self) -> _RequestBase:
         if self.expires_at <= self.issued_at:
             raise ValueError("Request expiry must follow its issue time")
         if self.expires_at - self.issued_at > MAX_REQUEST_TTL_SECONDS:
@@ -106,15 +106,13 @@ class WaterwallServicePortsObserveRequest(_RequestBase):
 
 
 AgentRequest: TypeAlias = Annotated[
-    Union[
-        AgentPingRequest,
-        HostMetricsReadRequest,
-        WaterwallRuntimeProbeRequest,
-        WaterwallServicesDiscoverRequest,
-        WaterwallServiceConfigInspectRequest,
-        WaterwallServiceMetricsReadRequest,
-        WaterwallServicePortsObserveRequest,
-    ],
+    AgentPingRequest
+    | HostMetricsReadRequest
+    | WaterwallRuntimeProbeRequest
+    | WaterwallServicesDiscoverRequest
+    | WaterwallServiceConfigInspectRequest
+    | WaterwallServiceMetricsReadRequest
+    | WaterwallServicePortsObserveRequest,
     Field(discriminator="operation"),
 ]
 
