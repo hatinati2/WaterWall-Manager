@@ -2,7 +2,7 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives only. It does not expose a pairing API, a network listener, an Agent daemon, remote RPC, TLS/mTLS transport, or a frontend peer-management screen. No host is enrolled or connected by merging this code.
+The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC, TLS/mTLS transport, or frontend peer-management screen. No host is enrolled or connected by merging this code.
 
 ## Manager identity and storage
 
@@ -13,18 +13,18 @@ The current implementation provides local cryptographic and persistent registry 
 - The registry uses SQLite transactions with BEGIN IMMEDIATE so invitation consumption and peer creation are atomic under concurrent requests.
 - Only SHA-256 hashes of invitation tokens are stored. The plaintext is returned once at issue time and must never be logged.
 
-A future installer change must create and own the state directory for the Manager service account before any API endpoint uses this registry. The current installer and running panel are not modified by this feature.
+The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and configures WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager. The API also verifies that the configured directory is canonical, service-owned, and private before opening the registry. This affects future installations/updates only; no running panel or VPS was modified here.
 
 ## One-time invitation flow
 
-1. An authenticated administrator requests a pairing invitation.
+1. An authenticated administrator calls POST /api/agents/pairing-invitations (CSRF protected) to request a pairing invitation.
 2. The Manager returns a wwm1. token once. Its default lifetime is 10 minutes and the allowed lifetime is 30–600 seconds.
 3. The Agent generates an Ed25519 keypair locally. The private key stays on that Agent and must be saved with owner-only permissions.
 4. The Agent presents its public key and signs a domain-separated proof message that binds the Manager UUID, invitation token and public key.
 5. The Manager verifies proof-of-possession, invitation expiry, Manager binding and unused status in one database transaction.
 6. A successful enrollment consumes the token atomically and creates a peer with status pending_approval. A token cannot enroll a second identity.
-7. The administrator reviews the Agent fingerprint and explicitly approves or rejects the pending peer. Only an approved peer may be considered for future authenticated sessions.
-8. The administrator can revoke a pending or approved peer. Revoked identities remain in the registry for auditability and cannot be re-approved through the pending-only approval operation.
+7. An authenticated administrator reviews peers through GET /api/agents and explicitly approves a pending peer with POST /api/agents/{agent_id}/approve. Only an approved peer may be considered for future authenticated sessions.
+8. The administrator can revoke a pending or approved peer with POST /api/agents/{agent_id}/revoke. Revoked identities remain in the registry for auditability and cannot be re-approved through the pending-only approval operation.
 
 ## Peer identity
 
@@ -35,7 +35,8 @@ A future installer change must create and own the state directory for the Manage
 
 ## Not yet implemented
 
-- Authenticated API routes and frontend UI for issuing tokens, reviewing pending peers, approving or revoking them.
+- Frontend UI for issuing tokens, reviewing pending peers, approving or revoking them.
+- A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
 - Outbound Agent-to-Manager TLS 1.3 mutual authentication and certificate/trust management.
 - Durable per-Agent replay tracking, session rotation/revocation enforcement and response signing.
 - Agent daemon packaging, restricted systemd unit and local capability sandbox.
