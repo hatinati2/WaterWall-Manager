@@ -417,6 +417,66 @@ def vmess_pair_request(
     }
 
 
+def test_vmess_static_udp_requires_udp_capable_application_input() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(protocol="udp", client_source_type="TcpListener")
+    )
+
+    assert result["valid"] is False
+    assert any("upstream UDP-capable source" in item["message"] for item in result["errors"])
+
+
+def test_vmess_static_tcp_rejects_udp_only_application_input() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(protocol="tcp", client_source_type="UdpListener")
+    )
+
+    assert result["valid"] is False
+    assert any("upstream TCP-capable source" in item["message"] for item in result["errors"])
+
+
+def test_vmess_dynamic_protocol_uses_known_single_transport_source() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="dest_context->protocol",
+            client_source_type="TcpListener",
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": True,
+                "udp": False,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_dynamic_protocol_on_udp_only_source_requires_udp_command() -> None:
+    result = validate_config_pair(
+        vmess_pair_request(
+            protocol="line->dest_ctx->protocol",
+            client_source_type="UdpListener",
+            server_settings={
+                "uuid": VMESS_SHORT_ID_UUID,
+                "connect": False,
+                "udp": True,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+
+
+def test_vmess_client_rejects_direct_udp_connector_for_stream_carrier() -> None:
+    request = vmess_pair_request()
+    request["client_config"]["nodes"][2]["type"] = "UdpConnector"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("byte stream" in item["message"] for item in result["errors"])
+
+
 def test_vmess_pair_normalizes_short_id_to_waterwall_uuidv5_vector() -> None:
     result = validate_config_pair(vmess_pair_request())
 
