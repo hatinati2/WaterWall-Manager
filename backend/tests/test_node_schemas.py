@@ -38,6 +38,8 @@ SCHEMA_NODE_TYPES = {
     "HttpServer",
     "TlsClient",
     "TlsServer",
+    "RealityClient",
+    "RealityServer",
 }
 
 
@@ -54,7 +56,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 22
+    assert result["schema_count"] == 24
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -820,3 +822,103 @@ def test_tls_server_checks_required_files_version_order_and_alpn_aliases() -> No
     paths = {item["path"] for item in result["errors"]}
     assert "settings.min-version" in paths
     assert "settings.select-alpns" in paths
+
+
+def test_reality_client_schema_accepts_official_settings_and_defaults() -> None:
+    config = {
+        "name": "reality-out",
+        "type": "RealityClient",
+        "settings": {
+            "sni": "www.example.net",
+            "password": "shared-reality-secret",
+            "algorithm": "AES-GCM",
+            "salt": "site-specific-salt",
+            "kdf-iterations": 12000,
+            "verify": True,
+        },
+        "next": "transport",
+    }
+
+    result = validate_node_config("RealityClient", config)
+
+    assert result["valid"] is True
+    assert result["documentation_version"] == 154
+    assert result["schema_status"] == "reference-extracted"
+    assert result["runtime_validation_required"] is True
+
+
+def test_reality_server_schema_accepts_official_settings_and_defaults() -> None:
+    config = {
+        "name": "reality-in",
+        "type": "RealityServer",
+        "settings": {
+            "destination": "visitor",
+            "password": "shared-reality-secret",
+            "method": "chacha20poly1305",
+            "salt": "site-specific-salt",
+            "kdf-iterations": 12000,
+            "sniffing-counter": 12,
+            "tls12-gcm-server-nonce-policy": "random",
+        },
+        "next": "protected",
+    }
+
+    result = validate_node_config("RealityServer", config)
+
+    assert result["valid"] is True
+    assert result["documentation_version"] == 155
+    assert result["schema_status"] == "reference-extracted"
+
+
+def test_reality_secret_byte_limits_and_embedded_nul_are_checked_without_echo() -> None:
+    secret = "é" * 17
+    client = {
+        "name": "reality-out",
+        "type": "RealityClient",
+        "settings": {"sni": "www.example.net", "password": secret},
+        "next": "transport",
+    }
+    nul_secret = {
+        **client,
+        "settings": {"sni": "www.example.net", "password": "secret\x00tail"},
+    }
+
+    overlong_result = validate_node_config("RealityClient", client)
+    nul_result = validate_node_config("RealityClient", nul_secret)
+
+    assert overlong_result["valid"] is False
+    assert any("1..32 UTF-8 bytes" in item["message"] for item in overlong_result["errors"])
+    assert secret not in str(overlong_result)
+    assert nul_result["valid"] is False
+    assert any("without NUL" in item["message"] for item in nul_result["errors"])
+    assert "secret" not in str(nul_result)
+
+
+def test_reality_algorithm_kdf_and_server_local_options_are_validated() -> None:
+    base = {
+        "name": "reality-in",
+        "type": "RealityServer",
+        "settings": {"destination": "visitor", "password": "shared-reality-secret"},
+        "next": "protected",
+    }
+    invalid = {
+        **base,
+        "settings": {
+            **base["settings"],
+            "algorithm": "unsupported",
+            "kdf-iterations": 0,
+            "sniffing-attempts": 0,
+            "tls12-gcm-server-nonce-policy": "guess",
+        },
+    }
+
+    result = validate_node_config("RealityServer", invalid)
+
+    paths = {item["path"] for item in result["errors"]}
+    assert result["valid"] is False
+    assert "settings.algorithm" in paths
+    assert "settings.kdf-iterations" in paths
+    assert "settings.sniffing-attempts" in paths
+    assert "settings.tls12-gcm-server-nonce-policy" in paths
+
+
