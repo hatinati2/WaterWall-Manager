@@ -505,6 +505,7 @@ def socks5_pair_request(
     client_settings: dict | None = None,
     server_settings: dict | None = None,
     client_transport: str = "TcpConnector",
+    server_transport: str = "TcpConnector",
     server_listener: str = "TcpListener",
     client_listener: str = "TcpListener",
     auth_chain: bool = False,
@@ -552,7 +553,7 @@ def socks5_pair_request(
         },
         {
             "name": "outbound",
-            "type": "TcpConnector",
+            "type": server_transport,
             "settings": {
                 "address": "dest_context->address",
                 "port": "dest_context->port",
@@ -764,6 +765,7 @@ def test_socks5_pair_accepts_udp_with_dual_protocol_listener_and_connector() -> 
             "ipv4": "203.0.113.10",
         },
         client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
     )
@@ -789,6 +791,7 @@ def test_socks5_pair_rejects_udp_server_with_tcp_only_listener() -> None:
             "ipv4": "203.0.113.10",
         },
         client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
         client_transport="TcpUdpConnector",
         server_listener="TcpListener",
     )
@@ -813,6 +816,7 @@ def test_socks5_pair_rejects_udp_client_with_direct_tcp_connector() -> None:
             "ipv4": "203.0.113.10",
         },
         client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
         client_transport="TcpConnector",
         server_listener="TcpUdpListener",
     )
@@ -836,6 +840,7 @@ def test_socks5_pair_rejects_udp_server_without_advertised_ipv4() -> None:
             "udp": True,
         },
         client_listener="TcpUdpListener",
+        server_transport="TcpUdpConnector",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
     )
@@ -880,6 +885,7 @@ def test_socks5_dynamic_protocol_on_tcp_udp_input_requires_both_server_commands(
             "connect": True,
             "udp": False,
         },
+        server_transport="TcpUdpConnector",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
         client_listener="TcpUdpListener",
@@ -904,6 +910,7 @@ def test_socks5_static_udp_rejects_tcp_only_client_input() -> None:
             "udp": True,
             "ipv4": "203.0.113.10",
         },
+        server_transport="TcpUdpConnector",
         client_transport="TcpUdpConnector",
         server_listener="TcpUdpListener",
         client_listener="TcpListener",
