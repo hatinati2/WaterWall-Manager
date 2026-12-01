@@ -21,6 +21,7 @@ from waterwall_manager.agents.manager_tls import (
     build_manager_mtls_server_context,
 )
 from waterwall_manager.agents.transport import build_client_tls_context
+from waterwall_manager.agents.server_identity import provision_manager_server_identity
 
 NOW = 1_800_000_000
 
