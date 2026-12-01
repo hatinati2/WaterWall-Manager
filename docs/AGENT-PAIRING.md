@@ -2,7 +2,7 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC, or TLS/mTLS transport. No host is enrolled or connected by merging this code.
+The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, approved-certificate identity binding and durable request replay checks as library primitives. It does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. No host is enrolled or connected by merging this code.
 
 ## Manager identity and storage
 
@@ -36,8 +36,8 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 ## Not yet implemented
 
 - A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
-- Outbound Agent-to-Manager TLS 1.3 mutual authentication and certificate/trust management.
-- Durable per-Agent replay tracking, session rotation/revocation enforcement and response signing.
+- Provisioning, CA signing, trust distribution and rotation for Manager/Agent TLS certificates.
+- Wiring the TLS contexts into a dedicated listener and outbound Agent connector, with connection limits, rate limits and operational shutdown handling.
 - Agent daemon packaging, restricted systemd unit and local capability sandbox.
 - Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
 - Any write/deployment or service lifecycle operations.
