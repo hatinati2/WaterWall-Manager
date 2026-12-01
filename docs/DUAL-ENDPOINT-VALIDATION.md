@@ -185,10 +185,15 @@ client's Ping setting against the server's Pong responder setting. If the Client
 sends keepalive probes while Server replies are disabled, it warns that
 keepalive timeouts and health-based parent replacement are not enforced. It also
 compares the per-parent live-child cap: a larger Client cap than Server cap can
-lead the Server to reject additional `Open` frames when saturated. The optional
-Server `max-live-children` is an aggregate admission ceiling across parents and
-workers and is reported as a warning because the Client has no matching global
-setting.
+lead the Server to reject additional `Open` frames when saturated. The
+Server's own `max-children` must not exceed a non-zero
+`max-live-children`. The optional Server `max-live-children` is an aggregate
+admission ceiling across parents and workers and is reported as a warning
+because the Client has no matching global setting. An explicitly configured
+`memory-fallback-max-live-children` must be positive and, when the aggregate
+cap is non-zero, no greater than it. When omitted, the fallback default comes
+from the WaterWall RAM profile; this config-only validator warns rather than
+assuming the effective profile default.
 
 The MUX `mode`, connection rotation thresholds, and buffering/retention budgets
 are not required to match: these settings control local behavior in different
