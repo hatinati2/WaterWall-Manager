@@ -1,0 +1,73 @@
+# Agent protocol v1
+
+## Status
+
+This document and the accompanying request parser define the first protocol contract only. They do **not** implement an Agent daemon, network listener, peer enrollment, TLS/mTLS, request authentication, replay storage, command dispatch, or multi-server deployment. The existing Manager continues to perform its current bounded local read-only inspections itself.
+
+No request in this protocol can start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command.
+
+## Request envelope
+
+Every request is a UTF-8 JSON object with these fields:
+
+- `protocol_version`: integer literal `1`.
+- `request_id`: UUID-form request identifier.
+- `issued_at` and `expires_at`: Unix epoch seconds. The lifetime must be positive and no longer than 60 seconds; the parser permits at most 30 seconds of future clock skew.
+- `operation`: one exact operation name from the allowlist below.
+- `args`: an operation-specific object. Unknown fields are rejected.
+
+Example:
+
+```json
+{
+  "protocol_version": 1,
+  "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+  "issued_at": 1800000000,
+  "expires_at": 1800000030,
+  "operation": "waterwall.service.metrics.read",
+  "args": {
+    "unit": "waterwall.service"
+  }
+}
+```
+
+## Initial operation allowlist
+
+| Operation | Arguments | Intended behavior |
+| --- | --- | --- |
+| `agent.ping` | none | Report Agent liveness and protocol compatibility |
+| `host.metrics.read` | none | Return a bounded point-in-time host resource snapshot |
+| `waterwall.runtime.probe` | none | Read the local WaterWall binary version using the documented version probe only |
+| `waterwall.services.discover` | none | Discover WaterWall systemd units through read-only metadata |
+| `waterwall.service.config.inspect` | `unit` | Return only the existing redacted config-inspection projection |
+| `waterwall.service.metrics.read` | `unit` | Return existing bounded cgroup-v2 service counters |
+| `waterwall.service.ports.observe` | `unit` | Return existing port-number observations; no owner attribution |
+
+`unit` must be a bounded, syntactically valid `.service` unit name. The request cannot supply a filesystem path, executable path, command, shell fragment, environment variable, PID, cgroup path, or arbitrary systemd property.
+
+## Parser limits and behavior
+
+- Maximum encoded message size: 64 KiB.
+- UTF-8 JSON only; duplicate object keys are rejected.
+- All models reject unknown fields and use strict types.
+- Dependency on an operation outside the allowlist is rejected; there is no generic command operation.
+- Invalid, expired, or excessively future-dated requests fail closed.
+- The parser returns a typed request object or a generic protocol error. It does not return Pydantic internals or echo caller-supplied secret-like values.
+
+The request ID is not, by itself, replay protection. A future authenticated transport must persist recently accepted request IDs per Agent until expiry and reject duplicates. The transport must authenticate the peer before parsing or dispatching a request and enforce its own connection and rate limits.
+
+## Required transport and enrollment before any listener ships
+
+1. Each Agent generates its own unique private key locally. The private key never leaves that host.
+2. The Manager issues a cryptographically random, single-use enrollment token with a short expiry (target: 10 minutes). Store only a verifier/hash; bind the token to the intended Manager and consume it atomically.
+3. The administrator explicitly approves the new Agent identity and displayed host fingerprint. Enrollment must not create another web administrator.
+4. The Agent initiates an outbound TLS 1.3 mutual-authenticated connection to the Manager. Validate the Manager certificate and Agent certificate against the pairing trust established during enrollment. Never downgrade to plaintext HTTP.
+5. Give each Agent a unique revocable identity. Rotation/revocation must invalidate future sessions and queued requests.
+6. Apply per-Agent operation allowlists, bounded message/response sizes, strict time windows, replay protection, connection limits and audit events.
+7. Do not reuse the panel admin password, session cookie, CSRF token, secret URL path or session signing key for Agent authentication.
+
+The HTTP-only panel requirement applies to browser access. It does not permit plaintext Agent-to-Manager transport.
+
+## Future write operations
+
+Configuration deployment and service lifecycle actions are intentionally absent from v1. They require a separate versioned operation contract, per-operation authorization, immutable prepare/commit/verify plans, host identity checks, managed-path confinement, backups, idempotency, explicit rollback behavior and failure-injection tests. Never add a generic `exec`, `run_command` or caller-selected path field.

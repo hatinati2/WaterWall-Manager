@@ -69,6 +69,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Generic high-level TCP topology blueprint: simple forwarding and AEAD-encrypted forwarding.
 
 ## Phase 5 — multi-server operations
+- [x] Define a bounded, strict, read-only Agent request envelope v1 with an explicit operation allowlist and parser tests. This is protocol scaffolding only; it is not a running Agent or transport.
 - Secure Agent pairing and peer inventory.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
