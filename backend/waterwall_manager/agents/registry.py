@@ -35,6 +35,13 @@ PAIRING_TOKEN_PREFIX = "wwm1."
 PAIRING_TOKEN_PATTERN = re.compile(r"^wwm1\.[A-Za-z0-9_-]{43}$")
 FINGERPRINT_PREFIX = "sha256:"
 PEER_STATUSES = frozenset({"pending_approval", "approved", "revoked"})
+MAX_AGENT_REQUEST_TTL_SECONDS = 60
+MAX_AGENT_REQUEST_CLOCK_SKEW_SECONDS = 30
+MAX_ACTIVE_AGENT_REQUEST_IDS = 4096
+_AGENT_REQUEST_ID_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-"
+    r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS registry_metadata (
@@ -63,6 +70,16 @@ CREATE TABLE IF NOT EXISTS agent_peers (
 );
 CREATE INDEX IF NOT EXISTS agent_peers_manager_status
     ON agent_peers(manager_id, status, created_at);
+CREATE TABLE IF NOT EXISTS agent_request_replays (
+    agent_id TEXT NOT NULL REFERENCES agent_peers(agent_id) ON DELETE RESTRICT,
+    request_id TEXT NOT NULL,
+    issued_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    accepted_at INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, request_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS agent_request_replays_expiry
+    ON agent_request_replays(expires_at);
 """
 
 
@@ -551,3 +568,114 @@ def revoke_agent(
         ).fetchone()
         assert updated is not None
         return _peer_from_row(updated)
+
+
+
+def get_approved_agent_by_fingerprint(
+    database_path: str | os.PathLike[str],
+    fingerprint: str,
+) -> AgentPeer:
+    """Resolve an enrolled TLS public-key fingerprint to an approved Agent only."""
+    if (
+        not isinstance(fingerprint, str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", fingerprint)
+    ):
+        raise AgentRegistryError("Agent certificate identity is invalid")
+
+    with _connection(database_path) as connection, _transaction(connection):
+        manager_id = _manager_id(connection)
+        row = connection.execute(
+            """
+            SELECT * FROM agent_peers
+            WHERE manager_id = ? AND fingerprint = ? AND status = 'approved'
+            """,
+            (manager_id, fingerprint),
+        ).fetchone()
+        if row is None:
+            raise AgentRegistryError("Agent certificate is not approved")
+        return _peer_from_row(row)
+
+
+def accept_agent_request_id(
+    database_path: str | os.PathLike[str],
+    *,
+    agent_id: str,
+    request_id: str,
+    issued_at: int,
+    expires_at: int,
+    now_epoch: int | None = None,
+) -> AgentPeer:
+    """Atomically accept one request ID for an approved Agent, rejecting replays.
+
+    The protocol request has already been parsed and its TLS client certificate
+    matched to an approved Agent. This function repeats time-window checks and
+    stores the ID until its expiry so concurrent/restarted workers cannot accept
+    the same request twice.
+    """
+    now = _now(now_epoch)
+    if (
+        isinstance(issued_at, bool)
+        or not isinstance(issued_at, int)
+        or issued_at < 0
+        or isinstance(expires_at, bool)
+        or not isinstance(expires_at, int)
+        or expires_at < 0
+        or issued_at > now + MAX_AGENT_REQUEST_CLOCK_SKEW_SECONDS
+        or expires_at <= now
+        or expires_at <= issued_at
+        or expires_at - issued_at > MAX_AGENT_REQUEST_TTL_SECONDS
+    ):
+        raise AgentRegistryError("Agent request time window is invalid or expired")
+    if not isinstance(request_id, str) or not _AGENT_REQUEST_ID_PATTERN.fullmatch(request_id):
+        raise AgentRegistryError("Agent request ID is invalid")
+    try:
+        canonical_agent_id = str(uuid.UUID(agent_id))
+        canonical_request_id = str(uuid.UUID(request_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentRegistryError("Agent request identity is invalid") from None
+
+    with _connection(database_path) as connection, _transaction(connection):
+        manager_id = _manager_id(connection)
+        peer_row = connection.execute(
+            """
+            SELECT * FROM agent_peers
+            WHERE agent_id = ? AND manager_id = ? AND status = 'approved'
+            """,
+            (canonical_agent_id, manager_id),
+        ).fetchone()
+        if peer_row is None:
+            raise AgentRegistryError("Agent is not approved")
+
+        # Expired IDs no longer protect an accepted request and can be pruned.
+        connection.execute(
+            "DELETE FROM agent_request_replays WHERE expires_at <= ?",
+            (now,),
+        )
+        active_count = connection.execute(
+            """
+            SELECT COUNT(*) AS count FROM agent_request_replays
+            WHERE agent_id = ? AND expires_at > ?
+            """,
+            (canonical_agent_id, now),
+        ).fetchone()["count"]
+        if active_count >= MAX_ACTIVE_AGENT_REQUEST_IDS:
+            raise AgentRegistryError("Agent request replay window is full")
+
+        try:
+            connection.execute(
+                """
+                INSERT INTO agent_request_replays(
+                    agent_id, request_id, issued_at, expires_at, accepted_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    canonical_agent_id,
+                    canonical_request_id,
+                    issued_at,
+                    expires_at,
+                    now,
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise AgentRegistryError("Agent request replay was rejected") from None
+        return _peer_from_row(peer_row)
