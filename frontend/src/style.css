@@ -902,3 +902,68 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 @media (max-width:500px) {
   .runtime-hardening-grid { grid-template-columns:1fr; }
 }
+
+
+
+/* Read-only systemd dependencies and last-exit summary */
+.runtime-dependency-report {
+  margin-top:11px;
+  padding:10px;
+  border:1px solid #29394e;
+  border-radius:7px;
+  background:rgba(13,21,32,.72);
+}
+.runtime-dependency-status-grid,
+.runtime-dependency-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:7px;
+  margin-top:9px;
+}
+.runtime-dependency-status-grid > div,
+.runtime-dependency-grid > div {
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+  padding:7px;
+  border:1px solid #26374b;
+  border-radius:5px;
+  background:#131e2c;
+}
+.runtime-dependency-status-grid span,
+.runtime-dependency-grid > div > span {
+  color:#8798ad;
+  font-size:8px;
+}
+.runtime-dependency-status-grid code,
+.runtime-dependency-values code {
+  color:#afbed1;
+  font-size:9px;
+  overflow-wrap:anywhere;
+}
+.runtime-dependency-values {
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.runtime-dependency-values code {
+  padding:3px 5px;
+  border:1px solid #304258;
+  border-radius:4px;
+  background:#172536;
+}
+.runtime-dependency-report p {
+  margin:8px 0 0;
+  color:#8798ad;
+  font-size:8px;
+  line-height:1.55;
+}
+@media (max-width:750px) {
+  .runtime-dependency-status-grid,
+  .runtime-dependency-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:500px) {
+  .runtime-dependency-status-grid,
+  .runtime-dependency-grid { grid-template-columns:1fr; }
+}
