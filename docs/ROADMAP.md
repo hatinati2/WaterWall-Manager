@@ -58,6 +58,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add documented Trojan client/server checks for SHA224 credential compatibility, AuthenticationClient references, and TCP/UDP command compatibility.
 - [x] Add documented SOCKS5 client/server authentication, TCP/UDP command, listener-provider, and dual-transport compatibility checks.
 - [x] Add documented HTTP client/server version, Host/path/method, WebSocket, HTTP/1.1 split, upgrade-token, and TLS-presence compatibility checks.
+- [x] Add documented WaterWall TlsClient/TlsServer SNI, ALPN, TLS-version and certificate-trust boundary checks.
 - Broader client/server pair validation and binary-version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
