@@ -333,9 +333,13 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             add("settings.packet-encoding", "VMess packetaddr is not valid with a fixed TCP protocol.")
 
         dns = settings.get("dns-behaviour")
-        if isinstance(dns, dict) and dns.get("resolve") is True:
-            if dns.get("mode", "native") == "chain" and dns.get("dns-next") == config.get("name"):
-                add("settings.dns-behaviour.dns-next", "dns-next must name a separate DNS branch, not this VmessClient node.")
+        if (
+            isinstance(dns, dict)
+            and dns.get("resolve") is True
+            and dns.get("mode", "native") == "chain"
+            and dns.get("dns-next") == config.get("name")
+        ):
+            add("settings.dns-behaviour.dns-next", "dns-next must name a separate DNS branch, not this VmessClient node.")
 
     if node_type == "VmessServer":
         auth_client = settings.get("auth-client-node-name")
