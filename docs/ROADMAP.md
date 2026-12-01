@@ -54,7 +54,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Schema tests against official examples.
 - [x] Add full config-graph validation for duplicate names, missing `next`/Router targets, chain heads/ends, disconnected nodes and cycles.
 - Stream/datagram/packet/control graph type system.
-- Client/server pair validation and binary-version gates.
+- [x] Add documented VLESS client/server checks for UUID membership, AuthenticationClient references, and TCP/UDP command compatibility.
+- Broader client/server pair validation and binary-version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
