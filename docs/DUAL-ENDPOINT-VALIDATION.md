@@ -93,7 +93,7 @@ The following client/server node pairs are recognized:
 | `HttpClient` | `HttpServer` | Node-type pairing only |
 | `Socks5Client` | `Socks5Server` | Node-type pairing only |
 | `VlessClient` | `VlessServer` | Local UUID membership; client TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
-| `TrojanClient` | `TrojanServer` | Node-type pairing only |
+| `TrojanClient` | `TrojanServer` | SHA224 password membership against local server credentials; TCP/UDP command versus server `connect`/`udp`; `AuthenticationClient` reference in database-auth mode |
 
 For Encryption, supported stream algorithm aliases are canonicalized before
 comparison. Packet mode must agree on both ends. Different `max-frame-size` values
@@ -121,9 +121,19 @@ In database-auth mode, it verifies that \`auth-client-node-name\` names an
 AuthenticationClient's user database; UUID membership is reported as a warning
 instead of being claimed as verified.
 
-TLS, HTTP, SOCKS5 and Trojan still receive explicit node-type pairing checks only
-in this version. Their protocol-specific settings, credentials, certificates and
-fallback rules are not comprehensively compared.
+For Trojan, the validator computes SHA224 for raw client/server passwords
+and compares that digest with a precomputed client SHA224 value when supplied.
+It accepts the documented local server password/passwords/users/clients forms,
+rejects duplicate local password hashes, and never copies a raw password or digest
+into a diagnostic. It also checks the client's CONNECT/UDP ASSOCIATE selection
+against the server's \`connect\` and \`udp\` flags. In database-auth mode, it checks
+that \`auth-client-node-name\` names an \`AuthenticationClient\` in the server
+config, but cannot inspect that database's password membership; the result is
+reported as a warning.
+
+TLS, HTTP and SOCKS5 still receive explicit node-type pairing checks only in this
+version. Their protocol-specific settings, credentials, certificates and fallback
+rules are not comprehensively compared.
 
 ## Result and safety boundary
 
@@ -145,3 +155,5 @@ Official references:
 - [HeaderServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HeaderServer)
 - [VlessClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient)
 - [VlessServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer)
+- [TrojanClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient)
+- [TrojanServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer)
