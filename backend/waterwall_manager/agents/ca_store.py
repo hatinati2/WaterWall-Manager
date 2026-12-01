@@ -313,7 +313,7 @@ def _write_bundle_exclusive(path: Path, bundle: bytes) -> None:
                 raise OSError("short write")
             view = view[written:]
         os.fsync(descriptor)
-    except Exception:
+    except (OSError, ManagerCAStoreError):
         os.close(descriptor)
         try:
             path.unlink()
