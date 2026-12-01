@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Cpu, Database,
-  FileSearch, GitBranch, Globe, LockKeyhole, Network, Server, ShieldCheck, TerminalSquare, XCircle,
-  SlidersHorizontal
+  Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
+  FileSearch, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
+  TerminalSquare, XCircle, SlidersHorizontal
 } from "lucide-react";
 
 type Health = {
@@ -847,6 +847,277 @@ const sections = [
   { icon: Network, title: "Monitoring & Logs", detail: "Traffic, resources and runtime logs" },
   { icon: Database, title: "Backups", detail: "Snapshots, diffs and rollback" },
 ];
+
+
+type AgentPeer = {
+  agent_id: string;
+  manager_id: string;
+  fingerprint: string;
+  display_name: string;
+  status: "pending_approval" | "approved" | "revoked";
+  created_at: number;
+  approved_at: number | null;
+  revoked_at: number | null;
+};
+
+type AgentInvitation = {
+  token: string;
+  manager_id: string;
+  created_at: number;
+  expires_at: number;
+};
+
+function AgentManagement() {
+  const [agents, setAgents] = useState<AgentPeer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | AgentPeer["status"]>("all");
+  const [ttlSeconds, setTtlSeconds] = useState(600);
+  const [inviting, setInviting] = useState(false);
+  const [invitation, setInvitation] = useState<AgentInvitation | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState("");
+  const [actingAgentId, setActingAgentId] = useState<string | null>(null);
+
+  async function refreshAgents() {
+    setRefreshing(true);
+    setError("");
+    try {
+      const response = await panelFetch("/api/agents");
+      const payload = (await response.json().catch(() => null)) as
+        | { agents?: AgentPeer[]; detail?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(payload?.detail ?? "Agent registry could not be loaded.");
+      }
+      setAgents(Array.isArray(payload?.agents) ? payload.agents : []);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Agent registry unavailable.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshAgents();
+  }, []);
+
+  const counts = useMemo(
+    () => ({
+      all: agents.length,
+      pending_approval: agents.filter((agent) => agent.status === "pending_approval").length,
+      approved: agents.filter((agent) => agent.status === "approved").length,
+      revoked: agents.filter((agent) => agent.status === "revoked").length,
+    }),
+    [agents],
+  );
+
+  const visibleAgents = statusFilter === "all"
+    ? agents
+    : agents.filter((agent) => agent.status === statusFilter);
+
+  async function createInvitation() {
+    setInviting(true);
+    setActionError("");
+    setCopyFeedback("");
+    setInvitation(null);
+    try {
+      const response = await panelFetch("/api/agents/pairing-invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl_seconds: ttlSeconds }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | (AgentInvitation & { detail?: string })
+        | null;
+      if (!response.ok || !payload?.token) {
+        throw new Error(payload?.detail ?? "Pairing invitation could not be created.");
+      }
+      setInvitation(payload);
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Pairing invitation failed.");
+    } finally {
+      setInviting(false);
+    }
+  }
+
+  async function copyInvitation() {
+    if (!invitation) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(invitation.token);
+      setCopyFeedback("Token copied. Keep it private and use it before it expires.");
+    } catch {
+      setCopyFeedback("Automatic copy is unavailable on this HTTP connection. Select the token above and copy it manually.");
+    }
+  }
+
+  async function updateAgent(agent: AgentPeer, action: "approve" | "revoke") {
+    const verb = action === "approve" ? "approve" : "revoke access to";
+    if (!window.confirm("Are you sure you want to " + verb + " Agent “" + agent.display_name + "”?")) {
+      return;
+    }
+    setActingAgentId(agent.agent_id);
+    setActionError("");
+    try {
+      const response = await panelFetch(
+        "/api/agents/" + encodeURIComponent(agent.agent_id) + "/" + action,
+        { method: "POST" },
+      );
+      const payload = (await response.json().catch(() => null)) as
+        | { detail?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(payload?.detail ?? "Agent status could not be changed.");
+      }
+      await refreshAgents();
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Agent action failed.");
+    } finally {
+      setActingAgentId(null);
+    }
+  }
+
+  return (
+    <section className="agent-management">
+      <div className="agent-security-note">
+        <ShieldCheck size={18} />
+        <div>
+          <strong>Administrator-controlled Agent registry</strong>
+          <p>Only the signed-in administrator can issue invitations, approve peers or revoke access. New Agents remain pending until explicitly approved.</p>
+        </div>
+      </div>
+
+      <div className="agent-summary">
+        <button className={statusFilter === "all" ? "active" : ""} onClick={() => setStatusFilter("all")}>
+          <strong>{counts.all}</strong><span>All Agents</span>
+        </button>
+        <button className={statusFilter === "pending_approval" ? "active" : ""} onClick={() => setStatusFilter("pending_approval")}>
+          <strong>{counts.pending_approval}</strong><span>Pending approval</span>
+        </button>
+        <button className={statusFilter === "approved" ? "active" : ""} onClick={() => setStatusFilter("approved")}>
+          <strong>{counts.approved}</strong><span>Approved</span>
+        </button>
+        <button className={statusFilter === "revoked" ? "active" : ""} onClick={() => setStatusFilter("revoked")}>
+          <strong>{counts.revoked}</strong><span>Revoked</span>
+        </button>
+      </div>
+
+      <div className="agent-invitation-panel">
+        <div className="agent-panel-heading">
+          <div>
+            <div className="section-title"><span>PAIR A NEW AGENT</span><i /></div>
+            <h2>Create a one-time invitation</h2>
+            <p>The token is displayed only in this response. It is not retrievable later and expires automatically.</p>
+          </div>
+          <KeyRound size={22} />
+        </div>
+        <div className="agent-invitation-controls">
+          <label>
+            Invitation lifetime
+            <select value={ttlSeconds} onChange={(event) => setTtlSeconds(Number(event.target.value))} disabled={inviting}>
+              <option value={60}>1 minute</option>
+              <option value={300}>5 minutes</option>
+              <option value={600}>10 minutes</option>
+            </select>
+          </label>
+          <button className="primary-button" onClick={() => void createInvitation()} disabled={inviting}>
+            <KeyRound size={15} /> {inviting ? "Creating…" : "Create invitation"}
+          </button>
+        </div>
+        {invitation && (
+          <div className="agent-token-card">
+            <div className="agent-token-heading">
+              <strong>One-time pairing token</strong>
+              <span><Clock3 size={12} /> Expires {new Date(invitation.expires_at * 1000).toLocaleString()}</span>
+            </div>
+            <input className="agent-token-value" aria-label="One-time pairing token" readOnly value={invitation.token} onFocus={(event) => event.currentTarget.select()} />
+            <div className="agent-token-actions">
+              <button className="secondary-button" onClick={() => void copyInvitation()}><Copy size={13} /> Copy token</button>
+              <button className="text-button" onClick={() => { setInvitation(null); setCopyFeedback(""); }}>Hide token</button>
+            </div>
+            {copyFeedback && <p className="agent-copy-feedback">{copyFeedback}</p>}
+            <p className="agent-manager-id">Manager ID: <code>{invitation.manager_id}</code></p>
+          </div>
+        )}
+        {actionError && <div className="agent-error" role="alert">{actionError}</div>}
+      </div>
+
+      <div className="agent-list-heading">
+        <div>
+          <div className="section-title"><span>REGISTERED PEERS</span><i /></div>
+          <h2>Agent inventory</h2>
+        </div>
+        <button className="secondary-button" onClick={() => void refreshAgents()} disabled={refreshing}>
+          <RefreshCw size={13} className={refreshing ? "spin" : ""} /> {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+
+      {error && (
+        <div className="agent-error" role="alert">
+          <AlertTriangle size={15} /> <span>{error}</span>
+          <button className="secondary-button" onClick={() => void refreshAgents()}>Retry</button>
+        </div>
+      )}
+      {loading ? (
+        <div className="agent-empty-state">Loading Agent registry…</div>
+      ) : visibleAgents.length === 0 ? (
+        <div className="agent-empty-state">
+          <Server size={25} />
+          <strong>{statusFilter === "all" ? "No Agents registered yet" : "No Agents in this state"}</strong>
+          <p>{statusFilter === "all" ? "Create an invitation above to begin a controlled enrollment. Nothing connects until a separate secure Agent transport is implemented." : "Choose another status filter to view the remaining Agent records."}</p>
+        </div>
+      ) : (
+        <div className="agent-list">
+          {visibleAgents.map((agent) => (
+            <article className="agent-card" key={agent.agent_id}>
+              <div className="agent-card-top">
+                <div className="agent-identity">
+                  <div className="agent-avatar"><Fingerprint size={19} /></div>
+                  <div>
+                    <strong>{agent.display_name}</strong>
+                    <span>{agent.agent_id}</span>
+                  </div>
+                </div>
+                <span className={"agent-status " + agent.status}>
+                  {agent.status === "pending_approval" ? "Pending approval" : agent.status === "approved" ? "Approved" : "Revoked"}
+                </span>
+              </div>
+              <div className="agent-fingerprint">
+                <span>IDENTITY FINGERPRINT</span>
+                <code>{agent.fingerprint}</code>
+              </div>
+              <div className="agent-card-meta">
+                <span>Registered {new Date(agent.created_at * 1000).toLocaleString()}</span>
+                {agent.approved_at && <span>Approved {new Date(agent.approved_at * 1000).toLocaleString()}</span>}
+                {agent.revoked_at && <span>Revoked {new Date(agent.revoked_at * 1000).toLocaleString()}</span>}
+              </div>
+              <div className="agent-card-actions">
+                {agent.status === "pending_approval" && (
+                  <button className="approve-button" onClick={() => void updateAgent(agent, "approve")} disabled={actingAgentId === agent.agent_id}>
+                    <CheckCircle2 size={13} /> {actingAgentId === agent.agent_id ? "Working…" : "Approve Agent"}
+                  </button>
+                )}
+                {agent.status !== "revoked" && (
+                  <button className="revoke-button" onClick={() => void updateAgent(agent, "revoke")} disabled={actingAgentId === agent.agent_id}>
+                    <XCircle size={13} /> Revoke access
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <div className="agent-transport-note">
+        <LockKeyhole size={15} />
+        <p><strong>Transport not enabled.</strong> Pairing tokens and approval records are ready, but this panel does not yet accept remote Agent connections. Agent traffic will remain disabled until mutually authenticated TLS, replay protection and a restricted Agent runtime are implemented.</p>
+      </div>
+    </section>
+  );
+}
 
 function DashboardApp() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -2677,7 +2948,9 @@ function DashboardApp() {
             </section>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && (
+          {activePage === "Servers" && <AgentManagement />}
+
+          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>

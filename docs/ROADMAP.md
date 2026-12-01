@@ -70,8 +70,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 5 — multi-server operations
 - [x] Define a bounded, strict, read-only Agent request envelope v1 with an explicit operation allowlist and parser tests. This is protocol scaffolding only; it is not a running Agent or transport.
-- [x] Add durable one-time pairing invitations, Ed25519 proof-of-possession and explicit pending/approved/revoked peer states (registry primitives only; no pairing API or transport).
-- Authenticated pairing API and peer inventory UI.
+- [x] Add durable one-time pairing invitations, Ed25519 proof-of-possession and explicit pending/approved/revoked peer states.
+- [x] Add administrator-only pairing invitation, peer listing, approval and revocation API routes with CSRF enforcement and private state storage.
+- [x] Add the authenticated Agent inventory UI under Servers, including one-time token display/copy and explicit approval/revocation controls. Remote enrollment and Agent transport remain unimplemented.
 - Secure Agent pairing transport, mutual TLS and replay protection.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
