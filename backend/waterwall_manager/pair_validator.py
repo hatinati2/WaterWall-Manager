@@ -80,16 +80,6 @@ def _named_nodes(document: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], d
     return by_name, positions
 
 
-def _effective_algorithm(settings: dict[str, Any], packet_mode: bool) -> Any:
-    value = settings.get("algorithm", settings.get("method"))
-    if value is None:
-        return "xchacha20-poly1305" if packet_mode else "chacha20-poly1305"
-    if isinstance(value, str):
-        normalized = value.casefold()
-        return ALGORITHM_ALIASES.get(normalized, normalized)
-    return value
-
-
 def _check_encryption_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
