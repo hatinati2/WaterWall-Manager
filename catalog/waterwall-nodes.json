@@ -647,8 +647,10 @@
       "common_placement": "Client side, before a transport to `RealityServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/RealityClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/RealityClient.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "RealityServer",
@@ -658,8 +660,10 @@
       "common_placement": "Server side after a listener.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/RealityServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/RealityServer.schema.json",
+      "schema_documentation_version": 155
     },
     {
       "type": "ReverseClient",
