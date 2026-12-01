@@ -384,15 +384,21 @@ def _check_vless_pair(
         protocol = None
     else:
         protocol = client_settings.get(protocol_fields[0]) if protocol_fields else "tcp"
+        if not isinstance(protocol, str):
+            add_error(
+                f"{path}.client.protocol",
+                "VlessClient protocol must be a string.",
+            )
+            protocol = None
 
     required_commands: tuple[str, ...] = ()
-    if protocol in {"tcp", "connect"} if isinstance(protocol, str) else False:
+    if protocol in {"tcp", "connect"}:
         required_commands = ("connect",)
-    elif protocol in {"udp", "udp-associate"} if isinstance(protocol, str) else False:
+    elif protocol in {"udp", "udp-associate"}:
         required_commands = ("udp",)
-    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"} if isinstance(protocol, str) else False:
+    elif protocol in {"dest_context->protocol", "line->dest_ctx->protocol"}:
         required_commands = ("connect", "udp")
-    else:
+    elif protocol is not None:
         add_error(
             f"{path}.client.protocol",
             "VlessClient protocol must be tcp, connect, udp, udp-associate or a documented destination-context token.",
