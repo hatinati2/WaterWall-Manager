@@ -428,7 +428,7 @@ def test_non_ed25519_certificate_cannot_be_used_as_agent_identity(tmp_path):
 def test_concurrent_duplicate_requests_only_allow_one_acceptance(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
-    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
@@ -464,7 +464,7 @@ def test_concurrent_duplicate_requests_only_allow_one_acceptance(tmp_path):
 def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
-    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
