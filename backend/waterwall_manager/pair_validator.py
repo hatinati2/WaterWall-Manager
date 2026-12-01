@@ -21,6 +21,7 @@ CLIENT_SERVER_PAIRS = {
     "EncryptionClient": "EncryptionServer",
     "MuxClient": "MuxServer",
     "HeaderClient": "HeaderServer",
+    "KeepAliveClient": "KeepAliveServer",
     "TlsClient": "TlsServer",
     "RealityClient": "RealityServer",
     "QuicClient": "QuicServer",
@@ -2971,6 +2972,67 @@ def _check_mux_pair(
     )
     return checks
 
+def _check_keepalive_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Validate documented KeepAliveClient local settings and peer pairing."""
+    client_settings = client_node.get("settings", {})
+    server_settings = server_node.get("settings", {})
+    if not isinstance(client_settings, dict):
+        add_warning(
+            f"{path}.client.settings",
+            "KeepAliveClient settings are not an object; per-node schema validation is required.",
+        )
+        client_settings = {}
+    if not isinstance(server_settings, dict):
+        add_warning(
+            f"{path}.server.settings",
+            "KeepAliveServer settings are not an object; per-node schema validation is required.",
+        )
+        server_settings = {}
+
+    ping_interval = client_settings.get("ping-interval", 30000)
+    if type(ping_interval) is not int or ping_interval < 1:
+        add_error(
+            f"{path}.client.ping-interval",
+            "KeepAliveClient ping-interval must be a JSON integer of at least 1 millisecond.",
+        )
+
+    sensitive_mode = client_settings.get("sensitive-mode", False)
+    if type(sensitive_mode) is not bool:
+        add_error(
+            f"{path}.client.sensitive-mode",
+            "KeepAliveClient sensitive-mode must be a JSON boolean.",
+        )
+
+    tolerance = client_settings.get("tolerance-ms", 90000)
+    if type(tolerance) is not int or not 1 <= tolerance <= 2147483647:
+        add_error(
+            f"{path}.client.tolerance-ms",
+            "KeepAliveClient tolerance-ms must be a JSON integer from 1 through 2147483647.",
+        )
+
+    if server_settings:
+        add_warning(
+            f"{path}.server.settings",
+            "The current KeepAliveServer documentation defines no server-specific settings; verify any supplied keys against the exact installed WaterWall version.",
+        )
+
+    add_warning(
+        path,
+        "KeepAlive framing requires a TCP-capable path that preserves the five-byte frame headers and payload bytes exactly between peers. This config-pair check cannot prove every intermediate node or transport preserves that byte stream.",
+    )
+    return [
+        "KeepAliveClient/KeepAliveServer node-type pairing",
+        "KeepAliveClient ping interval and watchdog settings validated locally",
+        "KeepAliveServer has no documented peer-equality settings",
+    ]
+
+
 def _check_vless_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3339,6 +3401,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 server_nodes,
                 client_name,
                 server_name,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "KeepAliveClient":
+            checks = _check_keepalive_pair(
+                client_node,
+                server_node,
                 pair_path,
                 add_error,
                 add_warning,
