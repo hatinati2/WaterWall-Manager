@@ -478,7 +478,7 @@ def test_vmess_pair_rejects_invalid_uuid_sized_identity() -> None:
 
 
 def test_vmess_pair_rejects_short_identity_over_30_utf8_bytes() -> None:
-    result = validate_config_pair(vmess_pair_request(client_id="é" * 16))
+    result = validate_config_pair(vmess_pair_request(client_id=("é" * 15) + "a"))
 
     assert result["valid"] is False
     assert any("1..30 bytes" in item["message"] for item in result["errors"])
@@ -701,14 +701,6 @@ def test_vmess_auto_security_rejects_server_with_no_encrypted_modes() -> None:
 
 
 def test_vmess_zero_security_rejects_udp_and_warns_for_dynamic_protocol() -> None:
-    fixed_udp = validate_config_pair(
-        vmess_pair_request(
-            protocol="udp",
-            client_settings=None,
-            server_settings={"uuid": VMESS_SHORT_ID_UUID},
-        )
-    )
-    # Rebuild with the client-only zero mode.
     request = vmess_pair_request(protocol="udp")
     request["client_config"]["nodes"][1]["settings"]["security"] = "zero"
     fixed_udp = validate_config_pair(request)
