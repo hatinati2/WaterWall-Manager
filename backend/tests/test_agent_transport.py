@@ -46,6 +46,7 @@ def _issue_certificate(
     ca: bool,
     extended_usage: ExtendedKeyUsageOID | None = None,
     server_name: str | None = None,
+    agent_id: str | None = None,
 ) -> x509.Certificate:
     now = datetime.now(UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)])
@@ -80,6 +81,13 @@ def _issue_certificate(
             x509.SubjectAlternativeName([x509.DNSName(server_name)]),
             critical=False,
         )
+    if agent_id is not None:
+        builder = builder.add_extension(
+            x509.SubjectAlternativeName(
+                [x509.UniformResourceIdentifier(f"urn:waterwall-manager:agent:{agent_id}")]
+            ),
+            critical=False,
+        )
     return builder.sign(private_key=issuer_key, algorithm=None)
 
 
@@ -94,7 +102,12 @@ def _write_private_key(key: Ed25519PrivateKey, path: Path) -> None:
     path.chmod(0o600)
 
 
-def _tls_material(tmp_path: Path, agent_private_raw: bytes) -> dict[str, Path]:
+def _tls_material(
+    tmp_path: Path,
+    agent_private_raw: bytes,
+    *,
+    agent_id: str | None = None,
+) -> dict[str, Path]:
     directory = tmp_path / "agent-tls"
     directory.mkdir(mode=0o700)
     directory.chmod(0o700)
@@ -128,6 +141,7 @@ def _tls_material(tmp_path: Path, agent_private_raw: bytes) -> dict[str, Path]:
         issuer_key=ca_key,
         ca=False,
         extended_usage=ExtendedKeyUsageOID.CLIENT_AUTH,
+        agent_id=agent_id,
     )
 
     paths = {
@@ -243,7 +257,7 @@ def test_tls_contexts_enforce_tls13_and_both_certificate_directions(tmp_path):
 def test_authenticated_tls_identity_matches_approved_registry_agent(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
-    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
@@ -266,7 +280,7 @@ def test_authenticated_tls_identity_matches_approved_registry_agent(tmp_path):
 def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
-    paths = _tls_material(tmp_path, keys.private_key_raw)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=pending.agent_id)
     server_context = build_server_tls_context(
         certificate_path=paths["server_cert"],
         private_key_path=paths["server_key"],
