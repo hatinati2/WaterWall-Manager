@@ -177,7 +177,7 @@ def build_topology(request: dict[str, Any]) -> dict[str, Any]:
         client, "listen_address", "client", errors
     )
     client_listen_port = _port(client, "listen_port", "client", errors)
-    remote_address = _address(client, "remote_address", "client", errors)
+    remote_address = _connector_address(client, "remote_address", "client", errors)
     remote_port = _port(client, "remote_port", "client", errors)
 
     server_listen_address = _address(
