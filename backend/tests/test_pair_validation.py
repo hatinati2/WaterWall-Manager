@@ -2574,6 +2574,204 @@ def test_header_proxy_protocol_requires_source_fields_reader() -> None:
     )
 
 
+
+def test_header_protocol_metadata_requires_protocol_header_reader() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "dest_context->protocol",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "line->dest_ctx->protocol",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("protocol header" in check for check in result["pair_checks"][2]["checks"])
+
+
+def test_header_protocol_metadata_warns_that_it_does_not_frame_udp() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "src_context->protocol",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "dest_context->protocol",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("does not frame UDP datagrams" in item["message"] for item in result["warnings"])
+
+
+def test_header_protocol_metadata_rejects_port_header_reader() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "src_context->protocol",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "dest_context->port",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("one-byte protocol header requires" in item["message"] for item in result["errors"])
+
+
+def test_header_line_mark_matches_line_mark_reader_and_accepts_zero_mark() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "line-mark",
+        "mark": "00" * 16,
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "line-mark",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("16-byte line mark" in check for check in result["pair_checks"][2]["checks"])
+
+
+def test_header_line_mark_without_configured_mark_warns_about_inherited_mark() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {"data": "line-mark"}
+    request["server_config"]["nodes"][3]["settings"] = {"override": "line-mark"}
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("incoming line to already have a mark" in item["message"] for item in result["warnings"])
+
+
+def test_header_line_mark_rejects_invalid_mark_without_echoing_it() -> None:
+    private_mark = "zz" * 16
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "line-mark",
+        "mark": private_mark,
+    }
+    request["server_config"]["nodes"][3]["settings"] = {"override": "line-mark"}
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("exactly 32 hexadecimal characters" in item["message"] for item in result["errors"])
+    assert private_mark not in str(result)
+
+
+def test_header_mark_is_rejected_outside_line_mark_mode() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "src_context->port",
+        "mark": "00112233445566778899aabbccddeeff",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "dest_context->port",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("only when data is exactly line-mark" in item["message"] for item in result["errors"])
+
+
+def test_header_proxy_protocol_accepts_ipv4_and_warns_about_limits() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "proxy-protocol-v2",
+        "frontend-ipv4": "203.0.113.10",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "proxy-protocol->source-fields",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("TCP4" in item["message"] for item in result["warnings"])
+    assert any("can be forged" in item["message"] for item in result["warnings"])
+
+
+def test_header_proxy_protocol_rejects_non_ipv4_frontend() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "proxy-protocol",
+        "frontend-ipv4": "2001:db8::10",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "proxy-protocol->source-fields",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("must be an IPv4 address" in item["message"] for item in result["errors"])
+
+
+def test_header_proxy_protocol_rejects_wildcard_frontend_ipv4() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "proxy-protocol-v1",
+        "frontend-ipv4": "0.0.0.0",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "proxy-protocol->source-fields",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("not a wildcard address" in item["message"] for item in result["errors"])
+
+
+def test_header_mode_strings_are_case_sensitive_like_waterwall_runtime() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "Proxy-Protocol-v2",
+        "frontend-ipv4": "203.0.113.10",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "proxy-protocol->source-fields",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("not an exact WaterWall-supported" in item["message"] for item in result["errors"])
+
+
+def test_header_constant_port_below_server_minimum_is_rejected() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {"data": 9}
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "dest_context->port",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("rejects decoded WaterWall port headers below 10" in item["message"] for item in result["errors"])
+
+
+def test_header_source_port_warns_about_server_minimum() -> None:
+    request = pair_request()
+    request["client_config"]["nodes"][1]["settings"] = {
+        "data": "line->src_ctx->port",
+    }
+    request["server_config"]["nodes"][3]["settings"] = {
+        "override": "line->dest_ctx->port",
+    }
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any("runtime source port must be at least 10" in item["message"] for item in result["warnings"])
+
+
 def test_missing_explicit_pair_mapping_is_rejected() -> None:
     request = pair_request()
     request["pairs"] = request["pairs"][:2]
