@@ -767,31 +767,6 @@ def _check_vmess_pair(
                     "VmessClient identity is not present in VmessServer local authentication entries.",
                 )
 
-    # The fallback aliases refer to another node in this server graph; they
-    # are not peer credentials and must never point back to the VMess node.
-    fallback_fields = [
-        field
-        for field in ("fallback-node-name", "fallback-node", "fallback")
-        if field in server_settings
-    ]
-    if len(fallback_fields) > 1:
-        add_error(
-            f"{path}.server.fallback",
-            "VmessServer must configure at most one fallback-node-name/fallback-node/fallback alias.",
-        )
-    elif fallback_fields:
-        fallback_name = server_settings.get(fallback_fields[0])
-        if not isinstance(fallback_name, str) or fallback_name == "":
-            add_error(
-                f"{path}.server.{fallback_fields[0]}",
-                "VmessServer fallback node reference must be a non-empty string.",
-            )
-        elif fallback_name == server_node.get("name") or fallback_name not in server_nodes:
-            add_error(
-                f"{path}.server.{fallback_fields[0]}",
-                "VmessServer fallback must reference another existing node in the server config.",
-            )
-
     # VMess commands are CONNECT/TCP and UDP. The Client protocol selector is
     # case-insensitive in WaterWall; absent selector defaults to TCP.
     protocol_fields = [
