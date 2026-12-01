@@ -76,6 +76,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add TLS 1.3 mutual-authentication context builders, Ed25519 certificate-to-approved-peer/SAN binding, short-lived CA-signed Agent client-certificate issuance for approved peers, and durable per-Agent replay checks (library primitives only; caller-supplied CA material; no listener or Agent daemon).
 - [x] Provision and securely store the Manager Agent CA as a single owner-only PEM bundle with idempotent, fail-closed creation.
 - [x] Provision and persist a CA-signed Manager server TLS identity from explicit DNS/IP SANs; validate its serverAuth usage, SAN set, CA signature and private file permissions.
+- [x] Stage a separate public-only Manager Agent CA trust certificate and assemble a TLS 1.3 mTLS server context requiring client certificates; no listener or Agent trust distribution.
+- [x] Add an alternative import path for externally issued Manager domain certificate chains and matching keys; verify chain signatures against the system trusted CA store. No ACME issuance or renewal automation.
 - Back up and rotate the Manager CA; renew/rotate the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.

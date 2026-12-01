@@ -111,20 +111,34 @@ def build_client_tls_context(
     *,
     certificate_path: str | os.PathLike[str],
     private_key_path: str | os.PathLike[str],
-    server_ca_path: str | os.PathLike[str],
+    server_ca_path: str | os.PathLike[str] | None = None,
 ) -> ssl.SSLContext:
-    """Build a TLS 1.3 client context that verifies the Manager certificate and hostname."""
+    """Build a TLS 1.3 client context and verify the Manager hostname.
+
+    Supply server_ca_path for a private/self-signed Manager CA. Leave it
+    unset for a publicly trusted domain certificate so the operating system's
+    standard CA store is used. Certificate verification and hostname checking
+    remain mandatory in both modes.
+    """
     certificate = _secure_tls_file(certificate_path, private=False)
     private_key = _secure_tls_file(private_key_path, private=True)
-    server_ca = _secure_tls_file(server_ca_path, private=False)
-    if len({certificate, private_key, server_ca}) != 3:
-        raise AgentTransportError("TLS certificate, key and trust bundle must be separate files")
 
-    context = _configure_tls13(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    if server_ca_path is None:
+        context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+    else:
+        server_ca = _secure_tls_file(server_ca_path, private=False)
+        if len({certificate, private_key, server_ca}) != 3:
+            raise AgentTransportError("TLS certificate, key and trust bundle must be separate files")
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        try:
+            context.load_verify_locations(cafile=server_ca)
+        except (OSError, ssl.SSLError):
+            raise AgentTransportError("TLS server trust bundle is invalid") from None
+
+    _configure_tls13(context)
     context.verify_mode = ssl.CERT_REQUIRED
     context.check_hostname = True
     try:
-        context.load_verify_locations(cafile=server_ca)
         context.load_cert_chain(certfile=certificate, keyfile=private_key)
     except (OSError, ssl.SSLError):
         raise AgentTransportError("TLS client identity or server trust bundle is invalid") from None
