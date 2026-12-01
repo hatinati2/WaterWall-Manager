@@ -108,7 +108,7 @@ def _parse_chain(
     except (TypeError, ValueError, UnsupportedAlgorithm):
         raise ManagerDomainCertificateError("Domain certificate chain is malformed") from None
 
-    return certificates, b"\\n".join(block + b"\\n" for block in blocks)
+    return certificates, b"\n".join(block + b"\n" for block in blocks)
 
 
 
