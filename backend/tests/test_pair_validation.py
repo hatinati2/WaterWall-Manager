@@ -2493,6 +2493,154 @@ def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
 
 
 
+
+def quic_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    if client_settings is None:
+        client_settings = {"sni": "quic.example.net"}
+    if server_settings is None:
+        server_settings = {
+            "cert-file": "/etc/waterwall/quic/server.crt",
+            "key-file": "/etc/waterwall/quic/server.key",
+        }
+    return {
+        "client_config": {
+            "name": "quic-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "quic-out",
+                },
+                {
+                    "name": "quic-out",
+                    "type": "QuicClient",
+                    "settings": client_settings,
+                    "next": "carrier",
+                },
+                {
+                    "name": "carrier",
+                    "type": "UdpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "quic-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "UdpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "quic-in",
+                },
+                {
+                    "name": "quic-in",
+                    "type": "QuicServer",
+                    "settings": server_settings,
+                    "next": "application",
+                },
+                {
+                    "name": "application",
+                    "type": "TcpConnector",
+                    "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "quic-out", "server_node": "quic-in"}],
+    }
+
+
+def test_quic_pair_accepts_matching_default_alpn() -> None:
+    result = validate_config_pair(quic_pair_request())
+
+    assert result["valid"] is True
+    assert any("shared QUIC ALPN protocol matches (h3)" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_quic_pair_accepts_default_and_explicit_matching_alpn() -> None:
+    result = validate_config_pair(
+        quic_pair_request(
+            client_settings={"sni": "quic.example.net", "protocol": "h3"},
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared QUIC ALPN protocol matches (h3)" in check for check in result["pair_checks"][0]["checks"])
+
+
+def test_quic_pair_rejects_mismatched_alpn_identifiers() -> None:
+    result = validate_config_pair(
+        quic_pair_request(
+            client_settings={"sni": "quic.example.net", "protocol": "h3"},
+            server_settings={
+                "cert-file": "/etc/waterwall/quic/server.crt",
+                "key-file": "/etc/waterwall/quic/server.key",
+                "protocol": "h2",
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("exact same ALPN protocol identifier" in item["message"] for item in result["errors"])
+
+
+def test_quic_pair_compares_alpn_identifiers_case_sensitively() -> None:
+    result = validate_config_pair(
+        quic_pair_request(
+            client_settings={"sni": "quic.example.net", "protocol": "H3"},
+            server_settings={
+                "cert-file": "/etc/waterwall/quic/server.crt",
+                "key-file": "/etc/waterwall/quic/server.key",
+                "protocol": "h3",
+            },
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("exact same ALPN protocol identifier" in item["message"] for item in result["errors"])
+
+
+def test_quic_pair_does_not_compare_local_tls_or_resource_settings() -> None:
+    result = validate_config_pair(
+        quic_pair_request(
+            client_settings={
+                "sni": "quic.example.net",
+                "verify": False,
+                "ca-file": "/client/private/roots.pem",
+                "handshake-timeout-ms": 20000,
+                "idle-timeout-ms": 90000,
+                "close-drain-timeout-ms": 15000,
+                "max-packet-size": 1200,
+                "max-buffered-bytes": 131072,
+                "max-buffered-buffers": 1000,
+                "receive-window-bytes": 65536,
+            },
+            server_settings={
+                "cert-file": "/server/certs/fullchain.pem",
+                "key-file": "/server/private/server.key",
+                "handshake-timeout-ms": 30000,
+                "idle-timeout-ms": 120000,
+                "close-drain-timeout-ms": 25000,
+                "max-packet-size": 1452,
+                "max-buffered-bytes": 262144,
+                "max-buffered-buffers": 2048,
+                "receive-window-bytes": 131072,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    assert any("shared QUIC ALPN protocol matches (h3)" in check for check in result["pair_checks"][0]["checks"])
+
+
+
 def reality_pair_request(
     *,
     client_settings: dict | None = None,
