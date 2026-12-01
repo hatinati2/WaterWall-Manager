@@ -291,12 +291,26 @@ def _check_encryption_pair(
         and server_packet is not None
         and client_packet == server_packet
     ):
-        if client["algorithm"] is not None and server["algorithm"] is not None:
-            if client["algorithm"] != server["algorithm"]:
-                add_error(
+        client_algorithm = client["algorithm"]
+        server_algorithm = server["algorithm"]
+        if (
+            type(client_algorithm) is int
+            or type(server_algorithm) is int
+        ):
+            if client_algorithm != server_algorithm:
+                add_warning(
                     f"{path}.algorithm",
-                    "The effective encryption algorithms are not compatible.",
+                    "At least one peer uses a numeric WaterWall algorithm enum. This validator cannot map that enum to its textual algorithm without the exact installed binary, so algorithm compatibility requires runtime confirmation.",
                 )
+        elif (
+            client_algorithm is not None
+            and server_algorithm is not None
+            and client_algorithm != server_algorithm
+        ):
+            add_error(
+                f"{path}.algorithm",
+                "The effective encryption algorithms are not compatible.",
+            )
         if (
             client["password-valid"]
             and server["password-valid"]
