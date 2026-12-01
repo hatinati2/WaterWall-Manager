@@ -665,10 +665,13 @@ def _check_http_split_pair(
                 if field == "token-placement"
                 else server_value
             )
+            token_placement = _normalize_http_placement(
+                client_split.get("token-placement", "header")
+            )
             if not _http_split_name_equal(
                 client_value,
                 server_value,
-                client_split.get("token-placement", "header"),
+                token_placement,
             ):
                 add_error(
                     f"{path}.split.{field}",
@@ -684,6 +687,10 @@ def _check_http_split_pair(
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
+    client_nodes: dict[str, dict[str, Any]],
+    server_nodes: dict[str, dict[str, Any]],
+    client_name: str,
+    server_name: str,
     path: str,
     add_error: Any,
     add_warning: Any,
@@ -740,6 +747,21 @@ def _check_http_pair(
         )
     else:
         checks.append("HTTP wire-version capability intersection")
+
+    client_version_value = client_settings.get("http-version", 2)
+    client_starts_with_http1 = (
+        isinstance(client_version_value, str)
+        and client_version_value.casefold() in HTTP_BOTH_VERSION_ALIASES
+    )
+    if (
+        client_starts_with_http1
+        and not client_websocket
+        and "1" not in server_modes
+    ):
+        add_error(
+            f"{path}.http-version",
+            "HttpClient both/auto mode starts with HTTP/1.1 and cannot reach an HttpServer configured for direct HTTP/2 only; use client http-version=2 or enable HTTP/1.1 on the server.",
+        )
 
     client_http1_mode = _http1_mode(client_settings, path, "client", add_error)
     server_http1_mode = _http1_mode(server_settings, path, "server", add_error)
@@ -804,13 +826,46 @@ def _check_http_pair(
 
         client_method = client_settings.get("method", "POST")
         server_method = server_settings.get("method", "POST")
-        if client_method.casefold() != server_method.casefold() if isinstance(client_method, str) and isinstance(server_method, str) else client_method != server_method:
+        methods_match = client_method == server_method
+        if not methods_match:
             add_error(
                 f"{path}.method",
                 "HttpClient request method must match the expected HttpServer method.",
             )
         else:
             checks.append("HTTP request method match")
+
+    client_scheme = client_settings.get("scheme", "https")
+    if client_scheme == "https":
+        client_next = client_node.get("next")
+        client_next_node = (
+            client_nodes.get(client_next)
+            if isinstance(client_next, str)
+            else None
+        )
+        client_has_tls = (
+            isinstance(client_next_node, dict)
+            and client_next_node.get("type") == "TlsClient"
+        )
+        _, server_reverse = _config_adjacency(server_nodes)
+        server_upstream = _reachable_nodes(server_name, server_reverse)
+        server_has_tls = any(
+            server_nodes[name].get("type") == "TlsServer"
+            for name in server_upstream
+            if name in server_nodes
+        )
+        if client_has_tls and server_has_tls:
+            checks.append("HTTPS wire transport has TlsClient/TlsServer nodes")
+        elif client_has_tls != server_has_tls:
+            add_warning(
+                f"{path}.tls",
+                "The HTTP Client and Server graphs do not both contain the corresponding TLS node for scheme=https.",
+            )
+        else:
+            add_warning(
+                f"{path}.tls",
+                "scheme=https is HTTP metadata only; HttpClient/HttpServer do not create or terminate TLS without TlsClient/TlsServer nodes.",
+            )
 
     if client_websocket and server_websocket:
         for field, label in (
@@ -830,9 +885,9 @@ def _check_http_pair(
                     f"HttpClient sends a {label}, but HttpServer does not validate or require that value.",
                 )
         if client_settings.get("websocket-extensions") is not None:
-            add_error(
+            add_warning(
                 f"{path}.client.websocket-extensions",
-                "WaterWall does not implement negotiated WebSocket extensions; this setting is rejected by the peer.",
+                "WaterWall does not implement negotiated WebSocket extensions; ensure the peer does not negotiate the offered extension.",
             )
         checks.append("WebSocket mode and handshake expectations")
 
@@ -1698,6 +1753,10 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             checks = _check_http_pair(
                 client_node,
                 server_node,
+                client_nodes,
+                server_nodes,
+                client_name,
+                server_name,
                 pair_path,
                 add_error,
                 add_warning,
