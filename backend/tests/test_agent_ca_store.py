@@ -12,6 +12,7 @@ from waterwall_manager.agents.ca_store import (
     provision_manager_ca,
 )
 from waterwall_manager.agents.certificates import (
+    AgentCertificateError,
     issue_approved_agent_certificate_from_store,
 )
 from waterwall_manager.agents.registry import (
@@ -168,3 +169,36 @@ def test_certificate_issuance_uses_persisted_manager_ca(tmp_path):
     assert stat.S_IMODE(
         (state_directory / "manager-ca" / "manager-ca.pem").stat().st_mode
     ) == 0o600
+
+
+
+def test_pending_agent_cannot_trigger_ca_provisioning(tmp_path):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+    database = state_directory / "agents.sqlite3"
+    invitation = issue_pairing_invitation(database, now_epoch=NOW)
+    keys = generate_agent_keypair()
+    proof = sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="pending-agent",
+        public_key=keys.public_key,
+        proof_signature=proof,
+        now_epoch=NOW + 1,
+    )
+
+    with pytest.raises(AgentCertificateError, match="approved"):
+        issue_approved_agent_certificate_from_store(
+            database,
+            state_directory=state_directory,
+            agent_id=pending.agent_id,
+            now_epoch=NOW + 2,
+        )
+
+    assert not (state_directory / "manager-ca").exists()
