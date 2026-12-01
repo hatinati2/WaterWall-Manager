@@ -30,12 +30,18 @@ The Manager can import an externally issued server certificate chain and its
 matching private key. A typical source is an existing ACME/Certbot-managed
 fullchain.pem and privkey.pem.
 
-The import checks the requested DNS/IP SANs, key/certificate match, leaf
-server-auth usage, chain order and signatures, certificate validity, CA
-constraints, and termination at a CA in the Manager host's operating-system
-trust store. The files are then held in a private Manager-owned directory.
-Renewal or replacement is not automatic: changed material is rejected until
-a deliberate renewal/rotation process is designed.
+The import checks the requested DNS and/or IP Subject Alternative Names (SANs),
+key/certificate match, leaf server-auth usage, chain order and signatures,
+certificate validity, CA constraints, and termination at a CA in the Manager
+host's operating-system trust store. The files are then held in a private
+Manager-owned directory. Renewal or replacement is not automatic: changed
+material is rejected until a deliberate renewal/rotation process is designed.
+
+Both DNS names and IP addresses are valid Manager endpoint identities. For an
+IP endpoint in public-certificate mode, the issuing CA must provide a trusted
+certificate with that exact address encoded as an IP SAN; an IP written only
+as a DNS SAN or Common Name is not sufficient. Private-CA mode can issue the
+Manager's own certificate with either DNS SANs, IP SANs, or both.
 
 No certificate authority is contacted by this Manager code. It does not run
 ACME challenges, open port 80/443, modify DNS, install Certbot, or change any

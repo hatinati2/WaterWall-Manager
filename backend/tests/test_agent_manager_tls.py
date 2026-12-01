@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import ssl
 import stat
 from datetime import UTC, datetime, timedelta
@@ -152,7 +153,7 @@ def test_manager_mtls_context_rejects_changed_server_names(tmp_path):
 
 
 
-def _external_domain_certificate():
+def _external_domain_certificate(*, ip_address: str | None = None):
     now = datetime.fromtimestamp(NOW, UTC)
     root_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     root_name = x509.Name(
@@ -188,6 +189,10 @@ def _external_domain_certificate():
     server_name = x509.Name(
         [x509.NameAttribute(NameOID.COMMON_NAME, "manager.example.test")]
     )
+    server_sans = [x509.DNSName("manager.example.test")]
+    if ip_address is not None:
+        server_sans.append(x509.IPAddress(ipaddress.ip_address(ip_address)))
+
     server_certificate = (
         x509.CertificateBuilder()
         .subject_name(server_name)
@@ -216,7 +221,7 @@ def _external_domain_certificate():
             critical=False,
         )
         .add_extension(
-            x509.SubjectAlternativeName([x509.DNSName("manager.example.test")]),
+            x509.SubjectAlternativeName(server_sans),
             critical=False,
         )
         .sign(root_key, hashes.SHA256())
@@ -271,6 +276,71 @@ def test_manager_domain_mode_imports_valid_external_certificate_and_keeps_agent_
     assert Path(result.identity.certificate_path).read_bytes() == certificate_pem
     assert Path(result.identity.private_key_path).read_bytes() == key_pem
     assert stat.S_IMODE(Path(result.identity.private_key_path).stat().st_mode) == 0o600
+    assert result.context.verify_mode == ssl.CERT_REQUIRED
+    assert result.context.minimum_version == ssl.TLSVersion.TLSv1_3
+
+
+
+
+def test_manager_mtls_context_supports_ip_only_private_ca_identity(tmp_path):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+
+    result = build_manager_mtls_server_context(
+        state_directory,
+        ip_addresses=("2001:db8::10",),
+        now_epoch=NOW,
+    )
+    leaf = x509.load_pem_x509_certificate(result.identity.certificate_pem)
+    alternative_names = leaf.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value
+
+    assert result.identity.dns_names == ()
+    assert result.identity.ip_addresses == ("2001:db8::10",)
+    assert alternative_names.get_values_for_type(x509.IPAddress) == [
+        ipaddress.ip_address("2001:db8::10")
+    ]
+
+
+def test_manager_domain_mode_imports_external_certificate_for_ip_identity(
+    tmp_path,
+    monkeypatch,
+):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+    certificate_pem, key_pem, root_der = _external_domain_certificate(
+        ip_address="192.0.2.55"
+    )
+
+    class TestTrustStore:
+        @staticmethod
+        def get_ca_certs(binary_form=False):
+            return [root_der] if binary_form else []
+
+    monkeypatch.setattr(
+        "waterwall_manager.agents.domain_server_identity.ssl.create_default_context",
+        lambda *args, **kwargs: TestTrustStore(),
+    )
+    result = build_manager_mtls_server_context(
+        state_directory,
+        ip_addresses=("192.0.2.55",),
+        certificate_mode="domain",
+        domain_certificate_chain_pem=certificate_pem,
+        domain_private_key_pem=key_pem,
+        now_epoch=NOW,
+    )
+    leaf = x509.load_pem_x509_certificate(result.identity.certificate_pem)
+    alternative_names = leaf.extensions.get_extension_for_class(
+        x509.SubjectAlternativeName
+    ).value
+
+    assert result.certificate_mode == "domain"
+    assert result.identity.dns_names == ()
+    assert result.identity.ip_addresses == ("192.0.2.55",)
+    assert alternative_names.get_values_for_type(x509.IPAddress) == [
+        ipaddress.ip_address("192.0.2.55")
+    ]
     assert result.context.verify_mode == ssl.CERT_REQUIRED
     assert result.context.minimum_version == ssl.TLSVersion.TLSv1_3
 
