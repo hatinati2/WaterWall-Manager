@@ -51,6 +51,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "QuicServer",
     "KcpClient",
     "KcpServer",
+    "UdpOverTcpClient",
+    "UdpOverTcpServer",
 }
 
 
