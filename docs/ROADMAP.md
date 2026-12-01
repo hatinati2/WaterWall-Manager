@@ -58,6 +58,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add documented Trojan client/server checks for SHA224 credential compatibility, AuthenticationClient references, and TCP/UDP command compatibility.
 - [x] Add documented SOCKS5 client/server authentication, TCP/UDP command, listener-provider, and dual-transport compatibility checks.
 - [x] Add documented HTTP client/server version, Host/path/method, WebSocket, HTTP/1.1 split, upgrade-token, and TLS-presence compatibility checks.
+- [x] Add source-confirmed VMess UUIDv5/local-or-managed identity, TCP/UDP command, body-security, and packetaddr pair checks.
 - [x] Add documented WaterWall TlsClient/TlsServer SNI, ALPN, TLS-version and certificate-trust boundary checks.
 - [x] Add documented WaterWall MuxClient/MuxServer keepalive, per-parent child-cap and aggregate-admission compatibility checks.
 - [x] Add documented WaterWall Encryption normal/packet mode byte limits, KDF/frame ranges and AEAD algorithm constraints.
