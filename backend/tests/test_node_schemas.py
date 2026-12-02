@@ -54,6 +54,7 @@ SCHEMA_NODE_TYPES = {
     "SpeedLimit",
     "Disturber",
     "PacketCounter",
+    "PacketSplitStream",
 }
 
 
@@ -70,7 +71,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 38
+    assert result["schema_count"] == 39
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -788,7 +789,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 38
+    assert listing.json()["schema_count"] == 39
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -1696,4 +1697,59 @@ def test_udp_over_tcp_client_and_server_schemas_accept_nodes_without_settings() 
     assert client_result["documentation_version"] == 153
     assert server_result["documentation_version"] == 153
 
+
+def test_packet_split_stream_schema_requires_two_named_branches_and_rejects_next() -> None:
+    config = {
+        "name": "splitter",
+        "type": "PacketSplitStream",
+        "settings": {"up": "upload-entry", "down": "return-entry"},
+    }
+    result = validate_node_config("PacketSplitStream", config)
+    schema = get_node_schema("PacketSplitStream")
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 153
+    assert schema["properties"]["settings"]["required"] == ["up", "down"]
+    assert schema["properties"]["next"] is False
+
+    missing_down = {
+        **config,
+        "settings": {"up": "upload-entry"},
+    }
+    with_next = {**config, "next": "forbidden-sequential-next"}
+    assert validate_node_config("PacketSplitStream", missing_down)["valid"] is False
+    assert validate_node_config("PacketSplitStream", with_next)["valid"] is False
+
+
+def test_packet_split_stream_rejects_equal_and_self_referential_branches() -> None:
+    same_target = validate_node_config(
+        "PacketSplitStream",
+        {
+            "name": "splitter",
+            "type": "PacketSplitStream",
+            "settings": {"up": "same-entry", "down": "same-entry"},
+        },
+    )
+    self_up = validate_node_config(
+        "PacketSplitStream",
+        {
+            "name": "splitter",
+            "type": "PacketSplitStream",
+            "settings": {"up": "splitter", "down": "return-entry"},
+        },
+    )
+    self_down = validate_node_config(
+        "PacketSplitStream",
+        {
+            "name": "splitter",
+            "type": "PacketSplitStream",
+            "settings": {"up": "upload-entry", "down": "splitter"},
+        },
+    )
+
+    assert same_target["valid"] is False
+    assert any(item["path"] == "settings.down" for item in same_target["errors"])
+    assert self_up["valid"] is False
+    assert any(item["path"] == "settings.up" for item in self_up["errors"])
+    assert self_down["valid"] is False
+    assert any(item["path"] == "settings.down" for item in self_down["errors"])
 
