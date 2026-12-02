@@ -1,8 +1,8 @@
 {
   "schema_name": "WaterWall core.json settings inventory",
-  "snapshot_date": "2026-11-30",
+  "snapshot_date": "2026-12-03",
   "source": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/01-getting-started/tutorial-part1.mdx",
-  "note": "Reference snapshot from WaterWall-Docs core settings documentation version 165. Confirm runtime support against the exact installed WaterWall build. Paths in core.json are resolved from the process working directory.",
+  "note": "Reference snapshot from the pinned WaterWall-Docs main commit (Core Settings documentation version 165) and WaterWall core 1.6.1 source commit. This is a documentation-derived reference, not a substitute for checking the exact installed binary.",
   "required": [
     "configs"
   ],
@@ -419,5 +419,9 @@
       "condition": "When windows-kill-switch is enabled and multiple TUN devices qualify, exactly one eligible device may own the protected uplink."
     }
   },
-  "documentation_version": 165
+  "documentation_version": 165,
+  "source_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
+  "core_repository": "https://github.com/radkesvat/WaterWall",
+  "core_repository_commit": "560377f5f07d4617e86f84649c04755edcd9f031",
+  "core_version": "1.6.1"
 }
