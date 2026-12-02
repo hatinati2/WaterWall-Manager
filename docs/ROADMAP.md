@@ -22,6 +22,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add installer helpers for one admin username and password (hidden input + confirmation).
 - [x] Generate a random secret URL path and session key; write settings to a mode-0600 environment file.
 - [x] Add backend single-admin login, path restriction, session cookie, CSRF checks and basic login throttling.
+- [x] Persist failed-login throttling across Manager restarts and expose a bounded, privacy-preserving administrator login audit in Monitoring & Logs.
 - [x] Add the frontend login page and serve built assets under the secret panel path.
 - [x] Complete the top-level one-line installer and connect port/admin prompts to the panel service.
 - [x] Add a dedicated unprivileged systemd service, frontend build/static serving, and local health check.
