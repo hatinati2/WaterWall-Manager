@@ -356,7 +356,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 32
+    assert listing.json()["schema_count"] == 34
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
