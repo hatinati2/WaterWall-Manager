@@ -553,8 +553,10 @@
       "common_placement": "Specialized packet-line helper using `settings.up` and `settings.down`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketSplitStream",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PacketSplitStream.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/PacketSplitStream.schema.json",
+      "schema_documentation_version": 153
     },
     {
       "type": "PacketsToConnection",

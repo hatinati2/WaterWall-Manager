@@ -118,3 +118,15 @@ def test_packet_counter_inventory_references_its_extracted_schema() -> None:
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 154
     assert node["schema_path"] == "catalog/schemas/nodes/PacketCounter.schema.json"
+
+
+def test_packet_split_stream_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "PacketSplitStream")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 153
+    assert node["schema_path"] == "catalog/schemas/nodes/PacketSplitStream.schema.json"
