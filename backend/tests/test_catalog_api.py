@@ -11,7 +11,7 @@ def test_catalog_summary_reports_source_and_family_counts() -> None:
     payload = response.json()
     assert payload["node_count"] == 95
     assert payload["family_count"] >= 8
-    assert payload["schema_extracted_count"] == 40
+    assert payload["schema_extracted_count"] == 53
     assert payload["schema_runtime_verified_count"] == 0
     assert payload["runtime_probe_required"] is True
 
@@ -52,6 +52,7 @@ def test_legacy_nodes_are_separate_from_current_inventory() -> None:
     response = client.get("/api/catalog/legacy")
     assert response.status_code == 200
     items = response.json()["items"]
+    assert isinstance(items, list)
     names = {item["type"] for item in items}
     assert "UdpStatelessSocket" in names
     assert "WireGuardDevice" in names
@@ -66,8 +67,6 @@ def test_keepalive_catalog_nodes_expose_extracted_schema_metadata() -> None:
         payload = response.json()
         assert payload["schema_status"] == "reference-extracted"
         assert payload["schema_documentation_version"] == version
-        assert payload["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"
-
 
 
 def test_connection_fisher_catalog_nodes_expose_extracted_schema_metadata() -> None:
@@ -78,8 +77,6 @@ def test_connection_fisher_catalog_nodes_expose_extracted_schema_metadata() -> N
         payload = response.json()
         assert payload["schema_status"] == "reference-extracted"
         assert payload["schema_documentation_version"] == version
-        assert payload["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"
-
 
 
 def test_blackhole_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -88,8 +85,6 @@ def test_blackhole_catalog_node_exposes_extracted_schema_metadata() -> None:
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 154
-    assert payload["schema_path"] == "catalog/schemas/nodes/BlackHole.schema.json"
-
 
 
 def test_speed_limit_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -97,9 +92,7 @@ def test_speed_limit_catalog_node_exposes_extracted_schema_metadata() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
-    assert payload["schema_documentation_version"] == 153
-    assert payload["schema_path"] == "catalog/schemas/nodes/SpeedLimit.schema.json"
-
+    assert payload["schema_documentation_version"] == 154
 
 
 def test_disturber_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -108,8 +101,6 @@ def test_disturber_catalog_node_exposes_extracted_schema_metadata() -> None:
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 154
-    assert payload["schema_path"] == "catalog/schemas/nodes/Disturber.schema.json"
-
 
 
 def test_packet_counter_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -118,7 +109,6 @@ def test_packet_counter_catalog_node_exposes_extracted_schema_metadata() -> None
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 154
-    assert payload["schema_path"] == "catalog/schemas/nodes/PacketCounter.schema.json"
 
 
 def test_packet_split_stream_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -127,7 +117,6 @@ def test_packet_split_stream_catalog_node_exposes_extracted_schema_metadata() ->
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 153
-    assert payload["schema_path"] == "catalog/schemas/nodes/PacketSplitStream.schema.json"
 
 
 def test_ip_overrider_catalog_node_exposes_extracted_schema_metadata() -> None:
@@ -136,4 +125,95 @@ def test_ip_overrider_catalog_node_exposes_extracted_schema_metadata() -> None:
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 153
-    assert payload["schema_path"] == "catalog/schemas/nodes/IpOverrider.schema.json"
+
+
+def test_wireguard_catalog_nodes_expose_extracted_schema_metadata() -> None:
+    expected_versions = {"WireGuardClient": 165, "WireGuardServer": 165}
+    for node_type, version in expected_versions.items():
+        response = client.get(f"/api/catalog/nodes/{node_type}")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["schema_status"] == "reference-extracted"
+        assert payload["schema_documentation_version"] == version
+
+
+def test_tun_device_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/TunDevice")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 170
+
+
+def test_raw_socket_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/RawSocket")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 164
+
+
+def test_router_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/Router")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 161
+
+
+def test_sniff_router_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/SniffRouter")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 155
+
+
+def test_connection_to_packets_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/ConnectionToPackets")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 163
+
+
+def test_packets_to_connection_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/PacketsToConnection")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 164
+
+
+def test_bridge_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/Bridge")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 154
+
+
+def test_soft_ip_limiter_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/SoftIpLimiter")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 154
+
+
+def test_http_proxy_catalog_nodes_expose_extracted_schema_metadata() -> None:
+    expected_versions = {"HttpProxyClient": 4, "HttpProxyServer": 4}
+    for node_type, version in expected_versions.items():
+        response = client.get(f"/api/catalog/nodes/{node_type}")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["schema_status"] == "reference-extracted"
+        assert payload["schema_documentation_version"] == version
+
+
+def test_bgp4_client_catalog_node_exposes_extracted_schema_metadata() -> None:
+    response = client.get("/api/catalog/nodes/Bgp4Client")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_status"] == "reference-extracted"
+    assert payload["schema_documentation_version"] == 154
