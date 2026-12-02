@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "WireGuardClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "privatekey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}=$",
+          "description": "Client's WireGuard private key, canonical Base64 of 32 bytes (44 chars ending in =)."
+        },
+        "peers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "publickey": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/]{43}=$",
+                "description": "Server's WireGuard public key, canonical Base64 of 32 bytes."
+              },
+              "allowedips": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Comma-separated string of 1-16 IPv4 or IPv6 CIDRs for inner destination selection and source authorization."
+              },
+              "endpoint": {
+                "type": "string",
+                "pattern": "^(\\[.+\\]|[^:]+):[1-9][0-9]{0,4}$",
+                "description": "Initial transport destination in host:port or [IPv6]:port form, port 1-65535."
+              },
+              "presharedkey": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/]{43}=$",
+                "description": "Optional preshared key, canonical Base64 of 32 bytes."
+              },
+              "persistentkeepalive": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535,
+                "default": 0,
+                "description": "Persistent keepalive interval in whole seconds. 0 disables."
+              }
+            },
+            "required": ["publickey", "allowedips", "endpoint"],
+            "additionalProperties": false
+          }
+        },
+        "mtu": {
+          "type": "integer",
+          "minimum": 68,
+          "maximum": 65535,
+          "description": "Inner IP size ceiling in bytes up to which WireGuard may add padding. Defaults to min(core.misc.mtu, 1420)."
+        }
+      },
+      "required": ["privatekey", "peers"],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "privatekey, peer publickey, and optional presharedkey must be canonical Base64 of exactly 32 bytes (44 chars ending in =).",
+        "peers array must contain exactly one peer object.",
+        "allowedips is a comma-separated string of 1-16 IPv4 or IPv6 CIDRs; overlapping ranges are not validated here.",
+        "endpoint must be host:port or [IPv6]:port with port 1-65535.",
+        "persistentkeepalive defaults to 0 (disabled).",
+        "mtu defaults to the smaller of core.misc.mtu and 1420. Before encryption, WireGuard rounds inner IP packet length up to a multiple of 16 bytes, capping padding at mtu bytes total plaintext.",
+        "WireGuardClient creates no OS interface or routes; for TUN setup, configure TunDevice and route intended traffic into it.",
+        "The transport must deliver each WireGuard message in one complete payload callback. Direct UDP uses UdpConnector; TCP relay needs UdpOverTcpClient + TcpConnector."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "WireGuardClient",
+    "documentation_version": 165,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/WireGuardClient",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/WireGuardClient/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3",
+    "paired_node": "WireGuardServer"
+  }
+}
