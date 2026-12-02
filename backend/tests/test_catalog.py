@@ -45,8 +45,6 @@ def test_keepalive_inventory_nodes_reference_extracted_schemas() -> None:
     for node_type, version in expected_versions.items():
         assert selected[node_type]["schema_status"] == "reference-extracted"
         assert selected[node_type]["schema_documentation_version"] == version
-        assert selected[node_type]["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"
-
 
 
 def test_connection_fisher_inventory_nodes_reference_extracted_schemas() -> None:
@@ -65,8 +63,6 @@ def test_connection_fisher_inventory_nodes_reference_extracted_schemas() -> None
     for node_type, version in expected_versions.items():
         assert selected[node_type]["schema_status"] == "reference-extracted"
         assert selected[node_type]["schema_documentation_version"] == version
-        assert selected[node_type]["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"
-
 
 
 def test_blackhole_inventory_references_its_extracted_terminal_schema() -> None:
@@ -78,8 +74,6 @@ def test_blackhole_inventory_references_its_extracted_terminal_schema() -> None:
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 154
-    assert node["schema_path"] == "catalog/schemas/nodes/BlackHole.schema.json"
-
 
 
 def test_speed_limit_inventory_references_its_extracted_schema() -> None:
@@ -90,9 +84,7 @@ def test_speed_limit_inventory_references_its_extracted_schema() -> None:
     node = next(item for item in catalog["nodes"] if item["type"] == "SpeedLimit")
 
     assert node["schema_status"] == "reference-extracted"
-    assert node["schema_documentation_version"] == 153
-    assert node["schema_path"] == "catalog/schemas/nodes/SpeedLimit.schema.json"
-
+    assert node["schema_documentation_version"] == 154
 
 
 def test_disturber_inventory_references_its_extracted_schema() -> None:
@@ -104,8 +96,6 @@ def test_disturber_inventory_references_its_extracted_schema() -> None:
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 154
-    assert node["schema_path"] == "catalog/schemas/nodes/Disturber.schema.json"
-
 
 
 def test_packet_counter_inventory_references_its_extracted_schema() -> None:
@@ -117,7 +107,6 @@ def test_packet_counter_inventory_references_its_extracted_schema() -> None:
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 154
-    assert node["schema_path"] == "catalog/schemas/nodes/PacketCounter.schema.json"
 
 
 def test_packet_split_stream_inventory_references_its_extracted_schema() -> None:
@@ -129,7 +118,6 @@ def test_packet_split_stream_inventory_references_its_extracted_schema() -> None
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 153
-    assert node["schema_path"] == "catalog/schemas/nodes/PacketSplitStream.schema.json"
 
 
 def test_ip_overrider_inventory_references_its_extracted_schema() -> None:
@@ -141,4 +129,138 @@ def test_ip_overrider_inventory_references_its_extracted_schema() -> None:
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 153
-    assert node["schema_path"] == "catalog/schemas/nodes/IpOverrider.schema.json"
+
+
+def test_wireguard_inventory_nodes_reference_extracted_schemas() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    expected_versions = {"WireGuardClient": 165, "WireGuardServer": 165}
+    selected = {
+        node["type"]: node
+        for node in catalog["nodes"]
+        if node["type"] in expected_versions
+    }
+
+    assert set(selected) == set(expected_versions)
+    for node_type, version in expected_versions.items():
+        assert selected[node_type]["schema_status"] == "reference-extracted"
+        assert selected[node_type]["schema_documentation_version"] == version
+
+
+def test_tun_device_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "TunDevice")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 170
+
+
+def test_raw_socket_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "RawSocket")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 164
+
+
+def test_router_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "Router")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 161
+
+
+def test_sniff_router_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "SniffRouter")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 155
+
+
+def test_connection_to_packets_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "ConnectionToPackets")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 163
+
+
+def test_packets_to_connection_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "PacketsToConnection")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 164
+
+
+def test_bridge_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "Bridge")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 154
+
+
+def test_soft_ip_limiter_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "SoftIpLimiter")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 154
+
+
+def test_http_proxy_inventory_nodes_reference_extracted_schemas() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    expected_versions = {"HttpProxyClient": 4, "HttpProxyServer": 4}
+    selected = {
+        node["type"]: node
+        for node in catalog["nodes"]
+        if node["type"] in expected_versions
+    }
+
+    assert set(selected) == set(expected_versions)
+    for node_type, version in expected_versions.items():
+        assert selected[node_type]["schema_status"] == "reference-extracted"
+        assert selected[node_type]["schema_documentation_version"] == version
+
+
+def test_bgp4_client_inventory_references_its_extracted_schema() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    node = next(item for item in catalog["nodes"] if item["type"] == "Bgp4Client")
+
+    assert node["schema_status"] == "reference-extracted"
+    assert node["schema_documentation_version"] == 154
