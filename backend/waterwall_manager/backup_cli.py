@@ -13,10 +13,11 @@ import sqlite3
 import stat
 import sys
 import tarfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator
+from typing import Any
 
 FORMAT_NAME = "waterwall-manager-state-backup"
 FORMAT_VERSION = 1
@@ -476,7 +477,7 @@ def _safe_member_path(value: str) -> str:
         raise BackupError("The archive contains an unsafe path.")
     if "//" in value or value.endswith("//"):
         raise BackupError("The archive contains a non-canonical path.")
-    normalized = value[:-1] if value.endswith("/") else value
+    normalized = value.removesuffix("/")
     path = PurePosixPath(normalized)
     if (
         not normalized
