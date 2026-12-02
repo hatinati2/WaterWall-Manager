@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "KeepAliveClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "ping-interval": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30000,
+          "description": "Periodic ping interval in milliseconds. WaterWall requires a value of at least 1."
+        },
+        "sensitive-mode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allows one outstanding ping per line and closes the line when its matching pong is missing or late."
+        },
+        "tolerance-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 90000,
+          "description": "Reply deadline in milliseconds. Used by the optional sensitive-mode watchdog."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object is optional. When omitted, ping-interval defaults to 30000 ms, sensitive-mode to false, and tolerance-ms to 90000 ms.",
+        "ping-interval is a local KeepAliveClient timer setting; the first ping is due one interval after downstream transport Est. The implementation requires a value of at least 1.",
+        "sensitive-mode enables one outstanding ping per line. Only an empty pong on that same line acknowledges it; a missing or late pong closes the borrowed connection through the normal Finish path.",
+        "tolerance-ms is validated in the inclusive range 1..2147483647 and is used only when sensitive-mode is enabled.",
+        "KeepAliveClient must reach a matching KeepAliveServer. Both peers use a fixed five-byte frame prefix: a four-byte unsigned big-endian body length including the one-byte frame kind, followed by frame kind 1 (normal), 2 (ping), or 3 (pong).",
+        "The intervening path must preserve the framed byte stream over a TCP-capable transport. This node does not encrypt or authenticate the payload, and config-only validation cannot prove every intermediate node preserves the bytes."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "KeepAliveClient",
+    "documentation_version": 156,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveClient",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/KeepAliveClient/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "KeepAliveServer"
+  }
+}
