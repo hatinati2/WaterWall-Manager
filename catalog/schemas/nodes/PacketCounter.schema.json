@@ -126,7 +126,8 @@
         "output-file defaults to packet-counter-report.txt and must be non-empty. The WaterWall runtime passes this path directly to fopen(..., wb), so an existing file at that path is truncated. The Manager schema validator does not create, inspect, resolve, or write this path.",
         "The runtime computes expected_packets_per_ip × selected_protocol_count × source_IP_count using uint64 arithmetic and rejects configurations whose total expected packet count would overflow.",
         "When the report timer expires, the runtime writes and closes the report, then requests normal WaterWall program shutdown after a successful write. The report is also finalized during tunnel destruction if it has not already been written.",
-        "PacketCounter consumes IPv4 packet payloads from either its upstream or downstream side; it can be placed at either end of a layer-3 packet chain. It is an observational endpoint, not a packet forwarder."
+        "PacketCounter consumes IPv4 packet payloads from either its upstream or downstream side; it can be placed at either end of a layer-3 packet chain. It is an observational endpoint, not a packet forwarder.",
+        "The runtime also needs addressable memory for one uint64 counter per source IPv4 address and selected protocol; the installed build's address-space and available-memory limits are checked only during WaterWall runtime preparation."
       ]
     },
     "next": {
@@ -143,7 +144,7 @@
   "x-waterwall": {
     "node_type": "PacketCounter",
     "documentation_version": 154,
-    "documentation_url": "https://radkesvat/WaterWall-Docs/docs/noderefs/PacketCounter",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketCounter",
     "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketCounter/description.md",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
