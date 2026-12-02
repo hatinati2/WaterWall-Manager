@@ -37,18 +37,14 @@
         "Active mode sends downstream Finish toward the previous side during upstream Init and drops/recycles any later upstream payload.",
         "BlackHole does not forward, transform, frame, encrypt, decode or rewrite payload. It is not a middle node and does not change stream/packet semantics."
       ]
-    }
+    },
+    "next": false
   },
   "required": [
     "name",
     "type",
     "settings"
   ],
-  "not": {
-    "required": [
-      "next"
-    ]
-  },
   "additionalProperties": true,
   "x-waterwall": {
     "node_type": "BlackHole",
