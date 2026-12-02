@@ -5,7 +5,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 ## Phase 0 — foundation
 - [x] Confirm repository access and document product constraints.
 - [x] Add backend and frontend development scaffolds.
-- [x] Snapshot the 95-node public configurable-node inventory from source documentation version 157.
+- [x] Snapshot the 96-entry public configurable-node inventory from WaterWall-Docs commit `${docsSha}` (All Nodes documentation version 157), preserving the deprecated-node marker.
 - [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
 - [x] Add CodeQL scanning for Python, JavaScript/TypeScript and GitHub Actions workflows on pull requests, pushes to `main`, and a weekly schedule.
 - [x] Configure Dependabot weekly version-update pull requests for backend pip dependencies, frontend npm dependencies and GitHub Actions.
@@ -49,7 +49,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Safe service lifecycle, live redacted logs, WaterWall-process metrics, and precise port ownership/conflict detection.
 - Preserve unmanaged services/configs.
 
-## Phase 3 — catalog and config engine
+## Phase 3 — catalog and config engine\n- [ ] Keep the catalog and Core Settings snapshots pinned to explicit WaterWall / WaterWall-Docs commits and check for upstream drift before each catalog update.
 - Exact settings schemas for every public documented node.
 - [x] JSON Schema meta-validation and cross-field tests for 53 extracted node schemas.
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
