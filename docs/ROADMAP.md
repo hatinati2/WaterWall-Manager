@@ -7,7 +7,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add backend and frontend development scaffolds.
 - [x] Snapshot the 95-node public configurable-node inventory from source documentation version 157.
 - [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
-- [ ] Add security scanning and dependency review.
+- [x] Add CodeQL scanning for Python, JavaScript/TypeScript and GitHub Actions workflows on pull requests, pushes to `main`, and a weekly schedule.
+- [x] Configure Dependabot weekly version-update pull requests for backend pip dependencies, frontend npm dependencies and GitHub Actions.
+- [ ] Enable and verify Dependency Graph, Dependabot alerts/security updates, dependency review, and required `main` branch protection in repository settings.
 - [x] Add global core.json settings reference and machine-readable inventory.
 - [x] Add read-only backend APIs for node/core catalogs, summary, family filtering and node lookup.
 - [x] Connect the frontend Node Catalog page to the backend API instead of a static JSON import.
