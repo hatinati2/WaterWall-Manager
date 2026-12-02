@@ -639,6 +639,11 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 "settings.kcp-initial-cwnd",
                 "KCP kcp-initial-cwnd must be between 1 and the effective kcp-send-window.",
             )
+            if initial_cwnd > send_window:
+                add(
+                    "settings.kcp-send-window",
+                    "KCP send window must be at least the configured initial congestion window.",
+                )
 
         ping_interval = settings.get("ping-interval-ms", 10000)
         no_recv_timeout = settings.get("no-recv-timeout-ms", 30000)
@@ -1243,7 +1248,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             "counter": "connection-capacity",
             "fixed-connections-count": "per-worker-connections-count",
         }
-        required_setting = required_by_mode.get(mode)
+        required_setting = required_by_mode.get(mode) if isinstance(mode, str) else None
         if required_setting and required_setting not in settings:
             add("settings.mode", f"Mux mode '{mode}' requires {required_setting}.")
 
