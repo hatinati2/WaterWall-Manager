@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "KeepAliveServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object is optional and the current KeepAliveServer implementation defines no server-specific settings or periodic timer.",
+        "Periodic pings and the optional reply watchdog are configured on the paired KeepAliveClient, not on KeepAliveServer.",
+        "KeepAliveServer uses the same fixed five-byte frame prefix as KeepAliveClient: a four-byte unsigned big-endian body length including the one-byte frame kind, followed by frame kind 1 (normal), 2 (ping), or 3 (pong).",
+        "KeepAliveServer must be paired with KeepAliveClient. The intervening path must preserve the framed byte stream over a TCP-capable transport; config-only validation cannot prove every intermediate node preserves the bytes."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "KeepAliveServer",
+    "documentation_version": 155,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/KeepAliveServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "KeepAliveClient"
+  }
+}
