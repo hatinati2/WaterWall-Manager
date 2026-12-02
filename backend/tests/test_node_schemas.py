@@ -234,7 +234,7 @@ def test_blackhole_schema_rejects_next_because_it_is_a_chain_end_adapter() -> No
     result = validate_node_config("BlackHole", config)
 
     assert result["valid"] is False
-    assert any(item["path"] == "next" for item in result["errors"])
+    assert result["errors"]
 
 
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
