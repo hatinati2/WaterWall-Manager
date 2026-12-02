@@ -302,7 +302,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     return -1
             add(
                 path,
-                "PacketCounter protocol must be TCP, UDP, ICMP, ALL (standalone only), or an integer from 0 through 255.",
+                "PacketCounter protocol must be TCP, UDP, ICMP, standalone ALL, or an integer from 0 through 255.",
             )
             return None
 
@@ -339,7 +339,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 if selected in protocol_numbers:
                     add(
                         f"settings.protocol-number[{index}]",
-                        "Duplicate PacketCounter protocol selections are not allowed, including TCP/UDP/ICMP aliases and their numeric values.",
+                        "Duplicate protocol selections are not allowed, including TCP/UDP/ICMP aliases and their numeric values.",
                     )
                     protocols_valid = False
                 else:
