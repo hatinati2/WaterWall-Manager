@@ -1,0 +1,512 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "IpOverrider"
+    },
+    "settings": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "chance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 100,
+          "description": "Node-level percentage gate evaluated once per eligible packet."
+        },
+        "only120": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply configured rewrites only to IPv4 packets whose total IP length is 120 bytes or less."
+        },
+        "up": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "source-ip": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "ipv4": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ],
+                  "description": "One IPv4 address literal or a non-empty array of IPv4 address literals. CIDR ranges and hostnames are rejected by WaterWall."
+                },
+                "ipv6": {},
+                "chance": false,
+                "only120": false
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "ipv4"
+                  ]
+                },
+                {
+                  "required": [
+                    "ipv6"
+                  ]
+                }
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "not": {
+                      "required": [
+                        "ipv4"
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "ipv6"
+                    ],
+                    "properties": {
+                      "ipv6": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One IPv6 address literal. CIDR ranges and hostnames are rejected by WaterWall."
+                      }
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": true,
+              "x-waterwall-validation": [
+                "Each rule must contain ipv4 or ipv6. When both are present, WaterWall parses ipv4 first and ignores ipv6.",
+                "ipv4 accepts one address literal or a non-empty array. The array is applied round-robin per rule.",
+                "ipv6 must be an IPv6 literal. The current runtime parses and stores IPv6 replacements but its packet rewrite path does not apply IPv6 rewriting.",
+                "chance and only120 are node-level settings and are rejected inside an individual source-ip or dest-ip rule."
+              ]
+            },
+            "dest-ip": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "ipv4": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ],
+                  "description": "One IPv4 address literal or a non-empty array of IPv4 address literals. CIDR ranges and hostnames are rejected by WaterWall."
+                },
+                "ipv6": {},
+                "chance": false,
+                "only120": false
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "ipv4"
+                  ]
+                },
+                {
+                  "required": [
+                    "ipv6"
+                  ]
+                }
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "not": {
+                      "required": [
+                        "ipv4"
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "ipv6"
+                    ],
+                    "properties": {
+                      "ipv6": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One IPv6 address literal. CIDR ranges and hostnames are rejected by WaterWall."
+                      }
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": true,
+              "x-waterwall-validation": [
+                "Each rule must contain ipv4 or ipv6. When both are present, WaterWall parses ipv4 first and ignores ipv6.",
+                "ipv4 accepts one address literal or a non-empty array. The array is applied round-robin per rule.",
+                "ipv6 must be an IPv6 literal. The current runtime parses and stores IPv6 replacements but its packet rewrite path does not apply IPv6 rewriting.",
+                "chance and only120 are node-level settings and are rejected inside an individual source-ip or dest-ip rule."
+              ]
+            }
+          },
+          "additionalProperties": true
+        },
+        "down": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "source-ip": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "ipv4": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ],
+                  "description": "One IPv4 address literal or a non-empty array of IPv4 address literals. CIDR ranges and hostnames are rejected by WaterWall."
+                },
+                "ipv6": {},
+                "chance": false,
+                "only120": false
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "ipv4"
+                  ]
+                },
+                {
+                  "required": [
+                    "ipv6"
+                  ]
+                }
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "not": {
+                      "required": [
+                        "ipv4"
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "ipv6"
+                    ],
+                    "properties": {
+                      "ipv6": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One IPv6 address literal. CIDR ranges and hostnames are rejected by WaterWall."
+                      }
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": true,
+              "x-waterwall-validation": [
+                "Each rule must contain ipv4 or ipv6. When both are present, WaterWall parses ipv4 first and ignores ipv6.",
+                "ipv4 accepts one address literal or a non-empty array. The array is applied round-robin per rule.",
+                "ipv6 must be an IPv6 literal. The current runtime parses and stores IPv6 replacements but its packet rewrite path does not apply IPv6 rewriting.",
+                "chance and only120 are node-level settings and are rejected inside an individual source-ip or dest-ip rule."
+              ]
+            },
+            "dest-ip": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "ipv4": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ],
+                  "description": "One IPv4 address literal or a non-empty array of IPv4 address literals. CIDR ranges and hostnames are rejected by WaterWall."
+                },
+                "ipv6": {},
+                "chance": false,
+                "only120": false
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "ipv4"
+                  ]
+                },
+                {
+                  "required": [
+                    "ipv6"
+                  ]
+                }
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "not": {
+                      "required": [
+                        "ipv4"
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "ipv6"
+                    ],
+                    "properties": {
+                      "ipv6": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One IPv6 address literal. CIDR ranges and hostnames are rejected by WaterWall."
+                      }
+                    }
+                  }
+                }
+              ],
+              "additionalProperties": true,
+              "x-waterwall-validation": [
+                "Each rule must contain ipv4 or ipv6. When both are present, WaterWall parses ipv4 first and ignores ipv6.",
+                "ipv4 accepts one address literal or a non-empty array. The array is applied round-robin per rule.",
+                "ipv6 must be an IPv6 literal. The current runtime parses and stores IPv6 replacements but its packet rewrite path does not apply IPv6 rewriting.",
+                "chance and only120 are node-level settings and are rejected inside an individual source-ip or dest-ip rule."
+              ]
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "up"
+                ]
+              },
+              {
+                "required": [
+                  "down"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "up"
+                ],
+                "properties": {
+                  "up": {
+                    "required": [
+                      "source-ip"
+                    ]
+                  }
+                }
+              },
+              {
+                "required": [
+                  "up"
+                ],
+                "properties": {
+                  "up": {
+                    "required": [
+                      "dest-ip"
+                    ]
+                  }
+                }
+              },
+              {
+                "required": [
+                  "down"
+                ],
+                "properties": {
+                  "down": {
+                    "required": [
+                      "source-ip"
+                    ]
+                  }
+                }
+              },
+              {
+                "required": [
+                  "down"
+                ],
+                "properties": {
+                  "down": {
+                    "required": [
+                      "dest-ip"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "up"
+                  ]
+                },
+                {
+                  "required": [
+                    "down"
+                  ]
+                }
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "direction",
+              "mode"
+            ],
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "source-ip",
+                  "dest-ip"
+                ]
+              },
+              "ipv4": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                ],
+                "description": "One IPv4 address literal or a non-empty array of IPv4 address literals. CIDR ranges and hostnames are rejected by WaterWall."
+              },
+              "ipv6": {}
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "ipv4"
+                ]
+              },
+              {
+                "required": [
+                  "ipv6"
+                ]
+              }
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "not": {
+                    "required": [
+                      "ipv4"
+                    ]
+                  }
+                },
+                "then": {
+                  "required": [
+                    "ipv6"
+                  ],
+                  "properties": {
+                    "ipv6": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "One IPv6 address literal. CIDR ranges and hostnames are rejected by WaterWall."
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object must be a non-empty object. WaterWall chooses the new format whenever either up or down is present; otherwise it parses the legacy single-rule format.",
+        "New format: up and/or down may contain source-ip and/or dest-ip rule objects. At least one of the four possible rules must be present. Each present rule object must contain ipv4 or ipv6. A present up/down object must be non-empty, although unrecognized extra direction-object keys are ignored by WaterWall.",
+        "Legacy format: direction must be exactly up or down, mode must be exactly source-ip or dest-ip, and the root settings object must contain ipv4 or ipv6.",
+        "chance is an optional integer from 0 through 100 and defaults to 100. It gates the entire node rewrite action once per eligible packet, not each rule independently. Each worker/direction has an independent non-cryptographic percentage gate.",
+        "only120 is an optional boolean defaulting to false. When true, the complete rewrite action is limited to IPv4 packets whose total IP length is 120 bytes or less.",
+        "chance and only120 are node-level options. WaterWall rejects either option inside a source-ip or dest-ip rule object.",
+        "ipv4 accepts one plain IPv4 literal or a non-empty array of literals, applied round-robin per rule. CIDR ranges and hostnames are rejected. If ipv4 is present alongside ipv6, ipv4 is parsed first and ipv6 is ignored.",
+        "ipv6 accepts one IPv6 literal and is parsed/stored, but the current runtime packet rewrite path does not perform IPv6 rewriting.",
+        "IpOverrider rewrites packet address fields; it does not create sockets, resolve DNS names, or introduce a transport. It should be placed in a packet chain with a previous packet node."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "IpOverrider",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpOverrider",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/IpOverrider/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3"
+  }
+}
