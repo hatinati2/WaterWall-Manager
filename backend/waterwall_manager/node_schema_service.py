@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import base64
 import ipaddress
-import socket
 import json
 import math
 import re
+import socket
 import uuid as uuidlib
 from functools import lru_cache
 from pathlib import Path
