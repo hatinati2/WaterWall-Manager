@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "RawSocket"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "opaque-flow-mode": {
+          "type": "string",
+          "enum": ["prefix", "peer", "spread", "auto"],
+          "default": "prefix",
+          "description": "Opaque IPv4 receive worker selection policy."
+        },
+        "capture-ips": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "IPv4 addresses or CIDR ranges for capture filter. Either key accepts one string or an array. IPv6 entries rejected. Empty array disables capture (write-only mode)."
+        },
+        "capture-ip": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Alias for capture-ips with same input shapes."
+        },
+        "listen-ips": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Compatibility alias for capture-ips with same input shapes."
+        },
+        "dont-capture-protocols": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "default": [],
+          "description": "IPv4 Protocol identifiers to exclude from capture (e.g., 1=ICMP, 6=TCP, 17=UDP). Duplicates ignored. Excluded packets skip WaterWall and continue through normal host processing."
+        },
+        "capture-protocols": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "description": "Allowlist of IPv4 Protocol bytes to capture exclusively (e.g., [6] for fake-TCP). Mutually exclusive with dont-capture-protocols. Empty array captures none. Requires Linux iptables bpf match."
+        },
+        "capture-filter-mode": {
+          "type": "string",
+          "enum": ["source-ip", "dest-ip"],
+          "description": "Filter mode for captured traffic. Required when capture ranges configured. Currently only 'source-ip' implemented; 'dest-ip' fails with message to use TunDevice for outgoing capture."
+        },
+        "skip-sysctl": {
+          "type": "boolean",
+          "default": false,
+          "description": "On Linux, skip Capture's best-effort sysctl performance tuning. NFQUEUE socket config and iptables rules still run."
+        },
+        "multi-queue": {
+          "type": "boolean",
+          "default": true,
+          "description": "On Linux, attempt one receive queue per event worker. Unavailable additional queues/steering falls back to one queue owned by worker 0. Windows accepts setting and keeps existing receive arrangement."
+        },
+        "kernel-queue-tune": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tune Linux capture kernel queues at startup (Linux only). False retains baseline NFQUEUE setup and still logs settings."
+        },
+        "kernel-queue-packets": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Requested NFQUEUE packet allowance across this capture device, divided over final active receive queues. Omit for automatic sizing."
+        },
+        "kernel-receive-buffer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Requested Netlink receive buffering in bytes across this capture device, divided over final active receive sockets. Omit for automatic sizing."
+        },
+        "capture-device-name": {
+          "type": "string",
+          "default": "unnamed-capture-device",
+          "description": "User-visible or internal name for the capture device."
+        },
+        "raw-device-name": {
+          "type": "string",
+          "default": "unnamed-raw-device",
+          "description": "User-visible or internal name for the raw output device."
+        },
+        "mark": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Optional Linux output socket mark for routing and NOTRACK conntrack bypass. Must be dedicated to WaterWall traffic. When omitted, automatic mark selected on each start with collision checks."
+        },
+        "fragment-policy": {
+          "type": "string",
+          "enum": ["reassemble", "preserve-fragments"],
+          "default": "reassemble",
+          "description": "IPv4 fragment handling: reassemble (assemble before publication) or preserve-fragments (keep boundaries)."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "capture-filter-mode required when at least one capture range configured; only 'source-ip' currently implemented.",
+        "capture-protocols and dont-capture-protocols are mutually exclusive, even for empty lists.",
+        "capture-ips/capture-ip/listen-ips accept one IPv4 address/CIDR string or array; IPv6 entries rejected; empty array = write-only mode.",
+        "dont-capture-protocols: integers 0-255, duplicates ignored. 0 is literal protocol byte. Excluded packets skip WaterWall capture.",
+        "capture-protocols: integers 0-255, duplicates ignored. Requires Linux iptables bpf match (xt_bpf). Nonempty exclusions require bpf match.",
+        "kernel-queue-packets and kernel-receive-buffer: whole numbers 1..2147483647; zero/negative/fractional/string/boolean/null rejected; automatic only by omission.",
+        "mark: integer 1..4294967295; zero/negative/fractional/nonnumeric rejected. Must be dedicated to WaterWall for NOTRACK.",
+        "opaque-flow-mode: exact strings prefix, peer, spread, auto only; empty/unknown/null fails construction even in write-only mode.",
+        "fragment-policy: reassemble (default) assembles IPv4 fragments; preserve-fragments keeps boundaries. Reassembly emits complete IPv4 up to 65535 bytes.",
+        "Linux capture: NFQUEUE rules in raw PREROUTING with --dst-type LOCAL (local-unicast only). Uses --queue-bypass fail-open policy.",
+        "Linux raw output: bypasses conntrack, requires iptables/CAP_NET_ADMIN. Automatic mark selection checks iptables-save and ip rule show.",
+        "Windows capture uses WinDivert; Windows raw output uses overlapped WinDivert. RawSocket is chain head AND chain end (layer-3 adapter)."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "RawSocket",
+    "documentation_version": 164,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RawSocket",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/RawSocket/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3",
+    "chain_head": true,
+    "chain_end": true,
+    "can_have_prev": true,
+    "can_have_next": true
+  }
+}
