@@ -26,3 +26,23 @@ def test_paired_nodes_exist_in_catalog() -> None:
         paired = node["paired_node"]
         if paired is not None:
             assert paired in names
+
+
+
+def test_keepalive_inventory_nodes_reference_extracted_schemas() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    expected_versions = {"KeepAliveClient": 156, "KeepAliveServer": 155}
+    selected = {
+        node["type"]: node
+        for node in catalog["nodes"]
+        if node["type"] in expected_versions
+    }
+
+    assert set(selected) == set(expected_versions)
+    for node_type, version in expected_versions.items():
+        assert selected[node_type]["schema_status"] == "reference-extracted"
+        assert selected[node_type]["schema_documentation_version"] == version
+        assert selected[node_type]["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"

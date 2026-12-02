@@ -436,8 +436,10 @@
       "common_placement": "Paired with `KeepAliveServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KeepAliveClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/KeepAliveClient.schema.json",
+      "schema_documentation_version": 156
     },
     {
       "type": "KeepAliveServer",
@@ -447,8 +449,10 @@
       "common_placement": "Paired with `KeepAliveClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KeepAliveServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/KeepAliveServer.schema.json",
+      "schema_documentation_version": 155
     },
     {
       "type": "LoggerTunnel",
