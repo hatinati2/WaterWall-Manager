@@ -36,6 +36,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Detect custom-named services beyond the scan limit and expand support for templated instance metadata.
 - Capability probing for installed/custom builds (version probe alone does not establish node support).
 - [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
+- [x] Protect runtime probe and isolated runtime validation endpoints with the single-admin secret path, session authentication and CSRF checks.
+- [ ] Perform the isolated runtime acceptance procedure on a separate staging host with the exact installed WaterWall build; record only the tested node types and version.
 - [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
 - [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
 - [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
