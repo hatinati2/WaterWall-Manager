@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -16,12 +15,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from waterwall_manager.backup_cli import (
-    MAX_ENTRY_BYTES,
     MAX_MANIFEST_BYTES,
-    MAX_TOTAL_BYTES,
     BackupError,
-    _add_member,
-    _check_directory,
     _read_file,
     _safe_member_path,
     create_backup,
@@ -205,22 +200,45 @@ def _transaction_paths(
 
 def _recover_paths(state_dir: Path, env_file: Path, paths: dict[str, Path], phase: str) -> None:
     if phase == "committed":
-        if not state_dir.is_dir() or not env_file.is_file():
-            raise BackupError("Committed restore is missing an installed target; manual recovery is required.")
+        try:
+            state_info = state_dir.lstat()
+            env_info = env_file.lstat()
+        except OSError:
+            raise BackupError("Committed restore is missing an installed target; manual recovery is required.") from None
+        if not stat.S_ISDIR(state_info.st_mode) or stat.S_ISLNK(state_info.st_mode):
+            raise BackupError("Committed state target is not a real directory; manual recovery is required.")
+        if not stat.S_ISREG(env_info.st_mode) or stat.S_ISLNK(env_info.st_mode):
+            raise BackupError("Committed settings target is not a regular file; manual recovery is required.")
         _remove_path(paths["old_state"])
         _remove_path(paths["old_env"])
     else:
-        if paths["old_state"].exists():
+        if os.path.lexists(paths["old_state"]):
+            old_info = paths["old_state"].lstat()
+            if not stat.S_ISDIR(old_info.st_mode) or stat.S_ISLNK(old_info.st_mode):
+                raise BackupError("Previous Manager state path is unsafe; manual recovery is required.")
             _remove_path(state_dir)
             os.replace(paths["old_state"], state_dir)
-        elif not state_dir.is_dir():
-            raise BackupError("Previous Manager state is missing; manual recovery is required.")
+        else:
+            try:
+                current_info = state_dir.lstat()
+            except OSError:
+                raise BackupError("Previous Manager state is missing; manual recovery is required.") from None
+            if not stat.S_ISDIR(current_info.st_mode) or stat.S_ISLNK(current_info.st_mode):
+                raise BackupError("Previous Manager state is missing; manual recovery is required.")
 
-        if paths["old_env"].exists():
+        if os.path.lexists(paths["old_env"]):
+            old_info = paths["old_env"].lstat()
+            if not stat.S_ISREG(old_info.st_mode) or stat.S_ISLNK(old_info.st_mode):
+                raise BackupError("Previous Manager settings path is unsafe; manual recovery is required.")
             _remove_path(env_file)
             os.replace(paths["old_env"], env_file)
-        elif not env_file.is_file():
-            raise BackupError("Previous Manager settings are missing; manual recovery is required.")
+        else:
+            try:
+                current_info = env_file.lstat()
+            except OSError:
+                raise BackupError("Previous Manager settings are missing; manual recovery is required.") from None
+            if not stat.S_ISREG(current_info.st_mode) or stat.S_ISLNK(current_info.st_mode):
+                raise BackupError("Previous Manager settings are missing; manual recovery is required.")
 
     _remove_path(paths["stage_state"])
     _remove_path(paths["stage_env"])
@@ -363,7 +381,6 @@ def _stage_archive(
 ) -> None:
     try:
         os.mkdir(stage_state, 0o700)
-        os.mkdir(stage_env.parent / stage_env.name, 0o700)
     except FileExistsError:
         raise BackupError("Restore staging path already exists.") from None
     except OSError:
@@ -528,12 +545,19 @@ def restore_backup(
         _write_journal(journal_path, journal)
     except Exception as exc:
         try:
-            _recover_paths(state_path, env_path, {
-                "stage_state": stage_state,
-                "old_state": old_state,
-                "stage_env": stage_env,
-                "old_env": old_env,
-            }, journal["phase"])
+            persisted = _read_journal(journal_path)
+            persisted_phase = persisted["phase"]
+            _recover_paths(
+                state_path,
+                env_path,
+                {
+                    "stage_state": stage_state,
+                    "old_state": old_state,
+                    "stage_env": stage_env,
+                    "old_env": old_env,
+                },
+                persisted_phase,
+            )
             journal_path.unlink(missing_ok=True)
             _sync_directory(journal_path.parent)
         except Exception as recovery_error:
@@ -542,6 +566,15 @@ def restore_backup(
                 f"Keep the transaction journal at {journal_path} and run the recover command. "
                 f"Rollback archive: {rollback_path}. Recovery detail: {recovery_error}"
             ) from None
+        if persisted_phase == "committed":
+            return {
+                "status": "restored",
+                "source_archive": str(archive_path),
+                "rollback_archive": str(rollback_path),
+                "cleanup_pending": False,
+                "service_action": "none",
+                "contains_waterwall_configuration": False,
+            }
         if isinstance(exc, BackupError):
             raise BackupError(
                 f"Restore failed; the previous Manager state was restored. "

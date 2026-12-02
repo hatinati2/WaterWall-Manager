@@ -504,14 +504,22 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
         raise
     except (OSError, RuntimeError):
         raise BackupError("The backup archive is unavailable.") from None
+    try:
+        parent_info = path.parent.stat(follow_symlinks=False)
+    except OSError:
+        raise BackupError("The backup archive directory is unavailable.") from None
     if (
-        not stat.S_ISREG(info.st_mode)
+        not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != os.geteuid()
+        or parent_info.st_mode & 0o077
+        or info.st_uid != os.geteuid()
+        or not stat.S_ISREG(info.st_mode)
         or info.st_nlink != 1
         or info.st_mode & 0o077
         or info.st_size <= 0
         or info.st_size > MAX_ARCHIVE_BYTES
     ):
-        raise BackupError("The backup archive has unsafe permissions or size.")
+        raise BackupError("The backup archive has unsafe ownership, permissions or size.")
 
     with path.open("rb") as stream:
         archive_digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -659,6 +667,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify = subparsers.add_parser("verify", help="verify a previously created archive")
     verify.add_argument("archive", help="absolute path to the archive")
+
+    restore = subparsers.add_parser(
+        "restore",
+        help="restore Manager state while waterwall-manager.service is already stopped",
+    )
+    restore.add_argument("archive", help="verified source backup archive")
+    restore.add_argument("--rollback-output", required=True, help="new pre-restore rollback archive")
+    restore.add_argument(
+        "--state-dir",
+        default=os.environ.get("WATERWALL_MANAGER_STATE_DIR", "/var/lib/waterwall-manager"),
+    )
+    restore.add_argument("--env-file", default="/etc/waterwall-manager/manager.env")
+    restore.add_argument("--confirm-restore", action="store_true")
+
+    recover = subparsers.add_parser(
+        "recover",
+        help="recover or clean up an interrupted Manager state restore",
+    )
+    recover.add_argument(
+        "--state-dir",
+        default=os.environ.get("WATERWALL_MANAGER_STATE_DIR", "/var/lib/waterwall-manager"),
+    )
+    recover.add_argument("--env-file", default="/etc/waterwall-manager/manager.env")
     return parser
 
 
@@ -675,8 +706,25 @@ def main(argv: list[str] | None = None) -> int:
                 env_file=args.env_file,
                 output=args.output,
             )
-        else:
+        elif args.command == "verify":
             result = verify_backup(args.archive)
+        elif args.command == "restore":
+            from waterwall_manager.backup_restore import restore_backup
+
+            result = restore_backup(
+                archive=args.archive,
+                rollback_output=args.rollback_output,
+                state_dir=args.state_dir,
+                env_file=args.env_file,
+                confirm_restore=args.confirm_restore,
+            )
+        else:
+            from waterwall_manager.backup_restore import recover_restore
+
+            result = recover_restore(
+                state_dir=args.state_dir,
+                env_file=args.env_file,
+            )
     except BackupError as exc:
         print(f"WaterWall Manager backup failed: {exc}", file=sys.stderr)
         return 2
