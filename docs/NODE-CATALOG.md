@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 38 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 39 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -233,6 +233,21 @@ to WaterWall and opened with truncating write mode; Manager does not inspect or
 touch that path. When the report timer expires, WaterWall writes the report and
 requests normal program shutdown after a successful write. Runtime support
 still requires an installed-build probe.
+
+## Fifteenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| PacketSplitStream | 153 |
+
+PacketSplitStream is a special packet-line chain end with two required named
+branch entries: `settings.up` and `settings.down`. Both references must exist,
+be different, not point to the splitter itself, and not already have another
+previous tunnel. The normal top-level `next` field is forbidden. The graph
+validator treats both named branches as directed edges for reference, cycle,
+and predecessor checks; it does not prove runtime layer compatibility or
+resolve internal nodes inserted during WaterWall chain construction.
+
 
 
 
