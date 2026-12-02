@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 waterwall-manager-agent-cert = "waterwall_manager.agent_cert_cli:main"
+waterwall-manager-backup = "waterwall_manager.backup_cli:main"
 
 [project.optional-dependencies]
 dev = [
