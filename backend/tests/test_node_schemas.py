@@ -52,6 +52,7 @@ SCHEMA_NODE_TYPES = {
     "UdpOverTcpClient",
     "UdpOverTcpServer",
     "SpeedLimit",
+    "Disturber",
 }
 
 
@@ -68,7 +69,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 36
+    assert result["schema_count"] == 37
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -386,6 +387,96 @@ def test_speed_limit_rejects_rate_bucket_and_refill_overflow() -> None:
     assert any("refill calculation" in item["message"] for item in refill_result["errors"])
 
 
+def test_disturber_schema_accepts_omitted_settings_and_documents_defaults() -> None:
+    config = {
+        "name": "disturber",
+        "type": "Disturber",
+        "next": "outbound",
+    }
+
+    result = validate_node_config("Disturber", config)
+    schema = get_node_schema("Disturber")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 154
+    settings = schema["properties"]["settings"]["properties"]
+    assert settings["disturb-upstream"]["default"] is True
+    assert settings["disturb-downstream"]["default"] is False
+    assert settings["chance_payload_loss"]["default"] == 0
+    assert settings["delay_min_ms"]["default"] == 0
+    assert settings["delay_max_ms"]["default"] == 0
+
+
+def test_disturber_schema_accepts_all_official_chance_fields_and_extreme_percentages() -> None:
+    chance_fields = (
+        "chance_instant_close",
+        "chance_middle_close",
+        "chance_payload_corruption",
+        "chance_payload_loss",
+        "chance_payload_duplication",
+        "chance_payload_out_of_order",
+        "chance_payload_delay",
+        "chance_connection_deadhang",
+    )
+    settings = {
+        "disturb-upstream": True,
+        "disturb-downstream": False,
+        "delay_min_ms": 50,
+        "delay_max_ms": 300,
+    }
+    settings.update({key: 101 for key in chance_fields})
+    settings["chance_payload_loss"] = -5
+
+    result = validate_node_config(
+        "Disturber",
+        {
+            "name": "disturber",
+            "type": "Disturber",
+            "settings": settings,
+            "next": "outbound",
+        },
+    )
+
+    assert result["valid"] is True
+
+
+def test_disturber_schema_preserves_delay_clamping_inputs() -> None:
+    result = validate_node_config(
+        "Disturber",
+        {
+            "name": "disturber",
+            "type": "Disturber",
+            "settings": {
+                "delay_min_ms": -50,
+                "delay_max_ms": -100,
+            },
+            "next": "outbound",
+        },
+    )
+
+    assert result["valid"] is True
+
+
+def test_disturber_schema_rejects_non_boolean_direction_flags_and_non_integer_chances() -> None:
+    result = validate_node_config(
+        "Disturber",
+        {
+            "name": "disturber",
+            "type": "Disturber",
+            "settings": {
+                "disturb-upstream": "true",
+                "chance_payload_loss": 2.5,
+            },
+            "next": "outbound",
+        },
+    )
+
+    assert result["valid"] is False
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.disturb-upstream" in paths
+    assert "settings.chance_payload_loss" in paths
+
+
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
     valid = {
         "name": "entry",
@@ -561,7 +652,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 36
+    assert listing.json()["schema_count"] == 37
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
