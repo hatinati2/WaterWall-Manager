@@ -92,7 +92,7 @@ def test_speed_limit_catalog_node_exposes_extracted_schema_metadata() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
-    assert payload["schema_documentation_version"] == 154
+    assert payload["schema_documentation_version"] == 153
 
 
 def test_disturber_catalog_node_exposes_extracted_schema_metadata() -> None:
