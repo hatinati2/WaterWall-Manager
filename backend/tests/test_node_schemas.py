@@ -260,6 +260,29 @@ def test_speed_limit_schema_accepts_single_rate_and_documents_defaults() -> None
     assert result["runtime_validation_required"] is True
 
 
+def test_speed_limit_accepts_all_official_limit_and_work_mode_values() -> None:
+    for limit_mode in (
+        "per-connection",
+        "per-line",
+        "all-connections",
+        "all-lines",
+        "per-worker",
+    ):
+        for work_mode in ("pause", "drop"):
+            config = {
+                "name": "speed-limit",
+                "type": "SpeedLimit",
+                "settings": {
+                    "bytes-per-sec": 1000,
+                    "limit-mode": limit_mode,
+                    "work-mode": work_mode,
+                },
+                "next": "outbound",
+            }
+            result = validate_node_config("SpeedLimit", config)
+            assert result["valid"] is True, (limit_mode, work_mode)
+
+
 def test_speed_limit_requires_exactly_one_rate_field() -> None:
     base = {
         "name": "speed-limit",
