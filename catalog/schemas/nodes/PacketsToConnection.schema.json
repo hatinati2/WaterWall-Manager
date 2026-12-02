@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "PacketsToConnection"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "udp-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 300000,
+          "description": "How long an idle UDP flow line is kept alive before tunnel closes it. Minimum 1."
+        },
+        "max-pending-bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 67108864,
+          "default": 2097152,
+          "description": "Budget for TCP payload retained while lwIP has not yet taken/fully acknowledged it. Admission adds 2-16 MiB delivery headroom based on RAM profile. Exceeding combined bound closes flow."
+        },
+        "fake-dns": {
+          "oneOf": [
+            { "type": "boolean", "default": false },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean", "default": true },
+                "address": {
+                  "type": "string",
+                  "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+                  "default": "198.18.0.2",
+                  "description": "Concrete non-loopback IPv4 unicast source. Wildcard/loopback/multicast/broadcast rejected."
+                },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 53 },
+                "network": {
+                  "type": "string",
+                  "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+                  "default": "100.64.0.0"
+                },
+                "netmask": {
+                  "type": "string",
+                  "description": "Contiguous IPv4 /1 through /31 prefix mask (e.g., 255.192.0.0). /32 rejected (no indexed space), /0 normalizes to zero range rejected."
+                },
+                "cache-size": { "type": "integer", "minimum": 1, "maximum": 262144, "default": 10000 },
+                "ttl": { "type": "integer", "minimum": 0, "maximum": 2147483647, "default": 1 }
+              },
+              "additionalProperties": true
+            }
+          ],
+          "description": "Enables in-tunnel fake DNS responder for IPv4 A queries. Mapped fake-IP destinations converted back to domain destinations on generated TCP/UDP lines. 'mapdns' and 'fake_dns' accepted as aliases. Exactly one spelling allowed."
+        },
+        "mtu": {
+          "type": "integer",
+          "minimum": 68,
+          "maximum": 65535,
+          "description": "Raw IP MTU on every lazy worker-local virtual interface. Default: core misc.mtu (fallback 1500). Range 68..65535. Null/wrong type/fraction/zero/negative/out-of-range reject construction."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "PacketsToConnection bridges Layer 3 (prev) to Layer 4 (next). Requires 'next' node.",
+        "Packet ingress: complete IPv4 datagrams required. MF or nonzero fragment offset = bounded drop before stack delivery; DF alone allowed. Reassemble at device ingress or before PTC for fragmented datagrams.",
+        "IPv6 not supported. ICMP not supported. Unsupported packets dropped conservatively.",
+        "udp-idle-timeout-ms: minimum 1, default 300000ms. UDP pause is lossy (datagrams dropped while paused).",
+        "max-pending-bytes: range 1024-67108864, default 2097152 (2 MiB). Combined with RAM-profile delivery headroom. One TCP flow max 1024 ACK/pause records (internal cap).",
+        "fake-dns: object or boolean. Aliases 'mapdns' and 'fake_dns' accepted; duplicate spellings rejected. Object fields validated even when disabled.",
+        "fake-dns address: concrete non-loopback IPv4 unicast. Listener may share fake network prefix only when host index outside [0, cache-size).",
+        "fake-dns netmask: contiguous /1 through /31. /32 rejected (no indexed space). /0 rejected (zero range). Max records = 2^(32-prefix). cache-size max 262144 (~16 MiB on 64-bit).",
+        "fake-dns names: ASCII letters/digits/hyphens/underscores in labels. Embedded NUL, literal dots, control bytes rejected. Lowercased, explicit byte length = C-string length.",
+        "fake-dns TTL range 0..2147483647. Zero permits immediate reuse; long TTL can prevent new-name admission in full cache. LRU eviction reuses only expired unpinned entries.",
+        "mtu: range 68..65535. Default core misc.mtu. Instance value immutable; other instances/core changes don't affect it.",
+        "Direct TunDevice -> PacketsToConnection on Linux: automatic trust of incoming IPv4 header and TCP/UDP checksums in raw/checksum-only/GSO modes, independent of gso. No extra setting needed.",
+        "Capacity shared process-wide via core.json misc: lwip-memory-budget (512 MiB), lwip-max-tcp-flows (655360), lwip-max-udp-flows (65536), lwip-max-tcp-listeners (1024), lwip-max-tcp-segments (1048576), lwip-max-rx-wrappers (262144).",
+        "Packet emission: worker packet line. Reply larger than mtu leaves as IPv4 fragments. Fake-DNS replies go through same netif. PTC accepts core's legal minimum MTU 68 bytes.",
+        "Upstream packet input rejects IPv4 fragments before fake DNS, route/listener creation, or lwIP input. Reassembled packets follow ordinary buffer ownership."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Next node in connection chain (Layer 4). Required."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "PacketsToConnection",
+    "documentation_version": 164,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketsToConnection/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3|kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer3",
+    "layer_group_next_node": "kNodeLayer4",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_trusted_packet_checksums": true
+  }
+}
