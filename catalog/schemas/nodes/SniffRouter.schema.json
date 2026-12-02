@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SniffRouter"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "domains": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Domain patterns for HTTP/1 Host and TLS SNI matching. Case-insensitive. Exact (example.com), wildcard subdomain (*.example.com), or * (any non-empty Host). Host header ports ignored."
+              },
+              "domain": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Alias for 'domains' for a single domain pattern."
+              },
+              "detection": {
+                "oneOf": [
+                  { "type": "string", "enum": ["http1", "tls", "reverse"] },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "enum": ["http1", "tls", "reverse"] }
+                  }
+                ],
+                "default": ["http1", "tls"],
+                "description": "Detection methods for this route. Omitted means both ['http1', 'tls']. Use 'http1' for HTTP/1 Host, 'tls' for TLS ClientHello SNI, 'reverse' for ReverseClient/ReverseServer private handshake. Old 'http' value migrated to 'http1'; 'client-hello'/'tls-client-hello' migrated to 'tls'."
+              },
+              "next": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Target node name for matching connections. 'target' accepted as alias."
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Alias for 'next'."
+              }
+            },
+            "required": ["next"],
+            "anyOf": [
+              { "required": ["domains"] },
+              { "required": ["domain"] },
+              {
+                "required": ["detection"],
+                "properties": {
+                  "detection": { "const": "reverse" }
+                }
+              }
+            ],
+            "additionalProperties": true,
+            "x-waterwall-validation": [
+              "Each route MUST contain 'next' (or 'target') and at least one domain pattern (via 'domains' or 'domain'), OR 'detection: reverse' which may omit domain patterns.",
+              "Domain matching: case-insensitive. Exact (example.com), wildcard subdomain (*.example.com), * (any non-empty Host). Port ignored (example.com:443 matches example.com).",
+              "detection: omitted = ['http1', 'tls'] (both). Set explicitly to restrict to one method. Valid values: http1 (HTTP/1 Host header), tls (TLS ClientHello SNI), reverse (Reverse handshake).",
+              "TLS SNI accepts split ClientHello across records (max 8192 bytes reassembly). Complete single-record parsed directly.",
+              "Routes checked in order; first matching domain wins. Top-level 'next' is fallback.",
+              "Reverse-handshake route: set 'detection': 'reverse'. May omit domain patterns. Requires reverse-secret and reverse-secret-length at root settings. 'reverse-tls' and 'reverse-handshake' are aliases for 'reverse'.",
+              "If 'detection: reverse' combined with 'http1' or 'tls', domains remain required for those methods."
+            ]
+          },
+          "description": "Ordered list of domain routes. Checked in order; first match wins."
+        },
+        "reverse-secret-length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 640,
+          "description": "Private handshake length for reverse-tunnel routing. Default 640, valid range 1-1024."
+        },
+        "reverse-secret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "XOR secret used to derive the private handshake for reverse detection. Must match both peer ReverseClient and ReverseServer nodes."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Node must define top-level 'next' (default fallback). Routes checked in order; first match wins.",
+        "Route target is folded into same chain during onChain; gets per-line state slot, downstream returns through SniffRouter.",
+        "Upstream Init deferred until first payload selects branch. Buffered bytes replayed intact. Stream: 2 MiB logical-byte limit. UDP: FIFO keeps each delivery, 2 MiB payload, 4 MiB buffer capacity, 1024 deliveries.",
+        "SniffRouter selects transport during Init, preferring TCP when line offers both. UDP replay preserves contents/boundaries/order.",
+        "After fallback Init and replay, router destroys line state and permanently bypasses itself on that line. Configured route targets remain active.",
+        "TLS SNI routing + Nginx camouflage: place SniffRouter BEFORE TlsServer. Matching SNI -> protected TlsServer; default (mismatched/absent SNI, unparseable, plaintext HTTP) -> real nginx via top-level next.",
+        "8192-byte sniff window: complete single-record ClientHellos parsed first even if larger. Fragmented: 8192 reassembly limit. If incomplete and prefix reaches 8192, selects default next. No internal timer; listener idle settings govern timeout.",
+        "Reverse-handshake feature only for ReverseClient/ReverseServer topology. Use detection: 'reverse'. Put SniffRouter AFTER TLS termination (handshake at byte 0 of decrypted stream). Partial prefix logs warning, uses top-level next. PROXY-protocol header must be stripped before SniffRouter.",
+        "Reverse-secret: default signature 640 bytes of 0xFF. SniffRouter derives bytes same as ReverseClient/ReverseServer; all three must use identical settings."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Default fallback when no route matches. Required top-level field."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SniffRouter",
+    "documentation_version": 155,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SniffRouter",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SniffRouter/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer4",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_splice": true
+  }
+}
