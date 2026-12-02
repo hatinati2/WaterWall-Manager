@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Bridge"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "pair": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the other Bridge node to pair with. Must exist in the same loaded configuration and be instantiated by the node manager."
+        }
+      },
+      "required": ["pair"],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Bridge MUST be paired with another Bridge node via the 'pair' setting.",
+        "The paired node name must exist in the same configuration and be instantiated.",
+        "Bridge adds no buffering, protocol parsing, or transport of its own. It only relays events.",
+        "Bridge advertises kNodeLayerAnything and registers logical layer equivalence: Bridge A prev == Bridge B prev, Bridge A next == Bridge B next.",
+        "Startup fails if paired bridges are connected to incompatible network layers (e.g., L3 packet on one side and L4 stream on the other).",
+        "When used with ReverseClient/ReverseServer, keep these connections directly adjacent: Bridge -> ReverseClient and ReverseServer -> Bridge. No node may be inserted in either gap.",
+        "Bridge reserves no per-line state; reroutes callbacks through its partner using the same line.",
+        "Forwards upstream events (init/est/payload/finish/pause/resume) into paired bridge's previous side as downstream events, and vice versa."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Bridge",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bridge",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Bridge/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayerAnything",
+    "layer_group_prev_node": "kNodeLayerAnything",
+    "layer_group_next_node": "kNodeLayerAnything",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "chain_head": true,
+    "chain_end": true,
+    "supports_splice": true
+  }
+}
