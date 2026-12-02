@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Router"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the target node to route to when this rule matches. Must not be the Router itself."
+              },
+              "source-ips": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Match line source IP against single IPs, CIDR ranges, or geoip:<cc> / !geoip:<cc> country tokens. OR-combined."
+              },
+              "source-port": {
+                "oneOf": [
+                  { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                  }
+                ],
+                "description": "Match src_ctx.port (local/inbound port peer connected to) against exact ports."
+              },
+              "source-port-range": {
+                "type": "array",
+                "prefixItems": [
+                  { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  { "type": "integer", "minimum": 1, "maximum": 65535 }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Match src_ctx.port against inclusive range [min, max]. OR-combined with source-port."
+              },
+              "destination-ip": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Match line destination IP (dest_ctx) against single IPs, CIDR ranges, or geoip:<cc> / !geoip:<cc>. OR-combined."
+              },
+              "destination-port": {
+                "oneOf": [
+                  { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+                  }
+                ],
+                "description": "Match dest_ctx.port against exact ports."
+              },
+              "destination-port-range": {
+                "type": "array",
+                "prefixItems": [
+                  { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  { "type": "integer", "minimum": 1, "maximum": 65535 }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Match dest_ctx.port against inclusive range [min, max]. OR-combined with destination-port."
+              },
+              "destination-domain": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Match dest_ctx.domain (case-insensitive): exact domain, wildcard *.example.com, * (any domain), or geosite:<list>. OR-combined."
+              },
+              "network": {
+                "oneOf": [
+                  { "type": "string", "enum": ["tcp", "udp", "icmp", "packet"] },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "enum": ["tcp", "udp", "icmp", "packet"] }
+                  }
+                ],
+                "description": "Match destination offer against tcp, udp, icmp, packet, or combination like 'tcp,udp'. OR within field."
+              },
+              "line-mark": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{32}$",
+                "description": "Exact match against line's 16-byte routing mark (32 hex digits). Unmarked line skips rule."
+              },
+              "resolver-dns": {
+                "type": "boolean",
+                "description": "Match resolver-generated logical DNS traffic (true) or lines without marker (false). Available at Init without sniffing."
+              },
+              "protocol": {
+                "oneOf": [
+                  { "type": "string", "enum": ["http1", "tls", "bittorrent"] },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "enum": ["http1", "tls", "bittorrent"] }
+                  }
+                ],
+                "description": "Match application protocol detected from first upstream payload: http1, tls, bittorrent. OR-combined. Unknown values fatal."
+              },
+              "attributes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "enum": ["http_upgrade_present"]
+                },
+                "description": "Match sniffed facts. Currently only http_upgrade_present. Requires root sniffing with http1. Unknown names fatal."
+              },
+              "username": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Exact case-sensitive match against authenticated credential markers on the line (from Socks5Server, TrojanServer, VlessServer). OR-combined."
+              },
+              "password": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  }
+                ],
+                "description": "Exact case-sensitive match against authenticated credential markers (raw password for Trojan, canonical UUID for Vless). OR-combined. When both username and password in same rule, must match same credential marker."
+              }
+            },
+            "required": ["target"],
+            "additionalProperties": true,
+            "x-waterwall-validation": [
+              "Every rule MUST contain a 'target' (name of existing node, not the Router itself) and at least one condition.",
+              "A rule with only 'target' and no conditions is a configuration error.",
+              "Within one condition: OR (e.g., destination-port: [80,443] matches either).",
+              "Across conditions in one rule: AND (every condition must match).",
+              "Across rules: first match wins in JSON order; later rules skipped.",
+              "No match anywhere: default 'next' route used.",
+              "source-ips/destination-ip: accept single IPs, CIDR ranges, geoip:<cc>, !geoip:<cc>. OR-combined.",
+              "geoip:<cc> and !geoip:<cc> require geoip-db-path configured when any parsed rule uses them.",
+              "destination-domain: exact domain, wildcard *.example.com, * (any), or geosite:<list>. geosite tokens require geosite-db-path.",
+              "network: tcp, udp, icmp, packet, or combination. OR within field.",
+              "line-mark: exactly 32 hex digits (16-byte mark). Unmarked line skips rule.",
+              "resolver-dns: matches DomainResolver-generated DNS traffic marker. Does not identify arbitrary port 53 traffic.",
+              "protocol: http1, tls, bittorrent only. http/http2/quic/http3 are domain-sniffing modes, rejected here.",
+              "attributes: non-empty array. Only http_upgrade_present currently. Requires root sniffing with http1. Unknown names fatal.",
+              "username/password: exact case-sensitive match. SOCKS5=client username/password; Trojan/Vless=account name/UUID. Stacked auth layers don't mix."
+            ]
+          },
+          "description": "Ordered list of routing rule objects. Omitted → everything goes to next; present but empty → configuration error."
+        },
+        "sniffing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["http1", "http2", "http", "tls", "quic", "http3"]
+          },
+          "description": "Domain-sniffing modes. Missing or empty disables domain sniffing. http=alias for http1+http2; http3=alias for quic. http does NOT include http3."
+        },
+        "sniff-even-if-domain-is-already-provided": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, domain sniffing runs even if dest_ctx.domain already set. Default false preserves existing domain."
+        },
+        "dns-behaviour": {
+          "type": "object",
+          "description": "Optional DNS resolution before routing; disabled by default.",
+          "oneOf": [
+            {
+              "properties": { "resolve": { "const": false } },
+              "required": ["resolve"],
+              "additionalProperties": false,
+              "description": "Resolution disabled. Only 'resolve: false' allowed in object."
+            },
+            {
+              "properties": {
+                "resolve": { "const": true },
+                "mode": { "type": "string", "enum": ["native", "direct", "chain"], "default": "native" },
+                "strategy": { "type": "string", "enum": ["core-settings", "accept-dns-returned-order", "prefer-ipv4", "prefer-ipv6", "only-ipv4", "only-ipv6"], "default": "core-settings" },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "dns-next": { "type": "string", "minLength": 1 }
+              },
+              "required": ["resolve"],
+              "allOf": [
+                { "if": { "properties": { "mode": { "enum": ["direct", "chain"] } }, "required": ["mode"] }, "then": { "required": ["servers"] } },
+                { "if": { "properties": { "mode": { "const": "native" } }, "required": ["mode"] }, "then": { "not": { "required": ["servers", "dns-next"] } } },
+                { "if": { "properties": { "mode": { "const": "direct" } }, "required": ["mode"] }, "then": { "not": { "required": ["dns-next"] } } }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "resolve: true enables resolution when needed; false disables. Object must be non-empty with listed fields.",
+                "mode: native (uses core.json DNS), direct (explicit servers via private connector), chain (uses existing VPN path).",
+                "strategy: core-settings (default), accept-dns-returned-order, prefer-ipv4, prefer-ipv6, only-ipv4, only-ipv6.",
+                "servers: required for direct/chain; 1-32 numeric IP, IP:port or [IPv6]:port endpoints. Default port 53. Not allowed for native.",
+                "dns-next: optional separate DNS-entry node name; only allowed for chain. Omit to reuse this Router's branches.",
+                "native: DNS uses core.json config, not Router's rules/branch. No encryption added.",
+                "direct: DNS goes directly to servers via private connector, bypassing Router rules. No encryption added.",
+                "chain: DNS follows WaterWall path (e.g., VlessClient->TlsClient->TcpConnector). DNS and application are separate connections.",
+                "Failed lookup closes application connection; does not try another mode or fall back to default next.",
+                "Unknown fields and numeric strategies rejected. Strategy names must be canonical lowercase strings."
+              ]
+            }
+          ]
+        },
+        "geoip-db-path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to MaxMind country database for geoip:<cc> / !geoip:<cc> tokens in source-ips/destination-ip. Required when any parsed rule uses these tokens."
+        },
+        "geosite-db-path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to Router geosite JSON database for geosite:<list> tokens in destination-domain. Generated by tunnels/Router/geosite_ww_style_generator/do_the_job.py. Required when any parsed rule uses geosite tokens."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Router must define top-level 'next' (default route) and a 'settings' object.",
+        "Router with no rules sends every connection to next (warning logged at startup). Domain sniffing still runs if enabled.",
+        "sniffing values: http1 (HTTP/1 Host), http2 (cleartext HTTP/2 :authority), http (alias http1+http2), tls (TLS ClientHello SNI), quic (QUIC Initial TLS SNI), http3 (alias quic). Parsed case-insensitively.",
+        "http intentionally does NOT include http3; use ['http', 'http3'] for HTTP/1, HTTP/2, HTTP/3 together.",
+        "http2 requires CMake router_enable_http2_sniffing (default ON, needs nghttp2); quic/http3 require router_enable_quic_sniffing (default ON, needs OpenSSL).",
+        "First enabled sniffer that finds a name wins; remaining sniffers skipped.",
+        "dns-behaviour: resolve true resolves unresolved hostname when needed, not every connection. Original hostname preserved for domain matching after resolution.",
+        "Chain mode: with no dns-next, Router sends DNS through its own rules using configured DNS server IP/port as destination. Application waits for DNS result, then goes through rules with resolved destination.",
+        "DNS rule (resolver-dns: true) should be placed before application rules for priority. With no root sniffing, leading DNS rule commits during Init.",
+        "geoip:<cc> and !geoip:<cc> case-insensitive. ! negates only that country token. Exactly one optional ! accepted.",
+        "geoip: A valid IP without country record matches !geoip:<cc>. IPv6 in IPv4-only database matches !geoip:<cc>.",
+        "geosite list types: full (exact domain), domain/root_domain (root + subdomains), plain/keyword (case-insensitive substring), regex/regexp (STC cregex, case-insensitive).",
+        "Missing/invalid geosite-db-path or unknown list name fails Router creation.",
+        "Router vs SniffRouter: Router routes on connection facts (source/dest address, ports, network, protocol, auth identity, domain). SniffRouter routes on first visible bytes (HTTP Host/:authority, TLS/QUIC SNI, Reverse handshake)."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Default route when no rule matches (or no rules configured). Required top-level field."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Router",
+    "documentation_version": 161,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Router",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Router/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer4",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_splice": true
+  }
+}
