@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from waterwall_manager import auth
+from waterwall_manager import main as manager_main
 from waterwall_manager.main import app
 
 client = TestClient(app, follow_redirects=False)
@@ -130,3 +131,44 @@ def test_session_signature_and_expiry_are_checked(monkeypatch):
     assert auth.validate_session(token)
     assert not auth.validate_session(token + "tampered")
     assert not auth.validate_session(None)
+
+
+
+def test_runtime_probe_and_validation_require_session_and_csrf(monkeypatch):
+    password = provision(monkeypatch)
+    monkeypatch.setattr(
+        manager_main,
+        "probe_waterwall_binary",
+        lambda: {"status": "ready", "probe": {"version": "1.46.96"}},
+    )
+    monkeypatch.setattr(
+        manager_main,
+        "validate_runtime_pair",
+        lambda body: {"status": "startup_window_passed", "available": True},
+    )
+
+    probe_url = f"{PANEL_PATH}/api/runtime/probe"
+    validate_url = f"{PANEL_PATH}/api/runtime/validate-pair"
+    assert client.post(probe_url).status_code == 401
+    assert client.post(validate_url, json={}).status_code == 401
+
+    login = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": password},
+    )
+    assert login.status_code == 200
+    csrf = login.json()["csrf_token"]
+
+    assert client.post(probe_url).status_code == 403
+    assert client.post(validate_url, json={}).status_code == 403
+
+    probe = client.post(probe_url, headers={"x-csrf-token": csrf})
+    validation = client.post(
+        validate_url,
+        json={"client_config": {}, "server_config": {}},
+        headers={"x-csrf-token": csrf},
+    )
+    assert probe.status_code == 200
+    assert probe.json()["status"] == "ready"
+    assert validation.status_code == 200
+    assert validation.json()["status"] == "startup_window_passed"
