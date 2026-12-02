@@ -518,6 +518,10 @@ def test_packet_counter_schema_accepts_single_ranges_alias_and_standalone_all() 
         },
         {
             "source-ipv4-range": "203.0.113.0/24",
+            "protocol-number": 6.0,
+        },
+        {
+            "source-ipv4-range": "203.0.113.0/24",
             "protocol-number": 255,
         },
         {
@@ -534,7 +538,7 @@ def test_packet_counter_schema_accepts_single_ranges_alias_and_standalone_all() 
 
 
 def test_packet_counter_rejects_invalid_ipv4_ranges_and_ipv6() -> None:
-    for cidr in ("not-a-cidr", "2001:db8::/32", ""):
+    for cidr in ("not-a-cidr", "2001:db8::/32", "", "192.0.2.1"):
         result = validate_node_config(
             "PacketCounter",
             {
