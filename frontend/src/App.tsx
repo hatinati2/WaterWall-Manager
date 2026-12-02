@@ -838,6 +838,21 @@ function schemaFieldSummary(field: SchemaField): string[] {
   return details;
 }
 
+type AuditEvent = {
+  event_id: number;
+  occurred_at: number;
+  event_type: string;
+  outcome: string;
+  actor: string | null;
+  client_ref: string;
+};
+
+type AuditLogReport = {
+  items: AuditEvent[];
+  total: number;
+  retention_days: number;
+};
+
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
@@ -1173,6 +1188,11 @@ function DashboardApp() {
   const [nodeDraft, setNodeDraft] = useState("");
   const [nodeValidation, setNodeValidation] = useState<NodeValidation | null>(null);
   const [nodeValidating, setNodeValidating] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditRetentionDays, setAuditRetentionDays] = useState(90);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState("");
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -1204,6 +1224,27 @@ function DashboardApp() {
       )
       .finally(() => setCatalogLoading(false));
   }, []);
+
+  async function refreshAuditEvents() {
+    setAuditError("");
+    setAuditLoading(true);
+    try {
+      const response = await panelFetch("/api/audit?limit=100");
+      const payload = (await response.json()) as AuditLogReport;
+      if (!response.ok) throw new Error(`Audit log returned ${response.status}`);
+      setAuditEvents(payload.items);
+      setAuditTotal(payload.total);
+      setAuditRetentionDays(payload.retention_days);
+    } catch (error) {
+      setAuditError(error instanceof Error ? error.message : "Audit log unavailable");
+    } finally {
+      setAuditLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activePage === "Monitoring & Logs") void refreshAuditEvents();
+  }, [activePage]);
 
   const families = useMemo(
     () => [...new Set(catalogNodes.map((node) => node.family))].sort(),
@@ -2955,7 +2996,65 @@ function DashboardApp() {
 
           {activePage === "Servers" && <AgentManagement />}
 
-          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && (
+          {activePage === "Monitoring & Logs" && (
+            <section className="audit-view">
+              <div className="audit-view-heading">
+                <div>
+                  <span className="section-title">SECURITY HISTORY</span>
+                  <h2>Administrator audit log</h2>
+                  <p>Recent panel login outcomes. Passwords, URL paths, raw IP addresses, Agent tokens and configuration data are never shown here.</p>
+                </div>
+                <button className="secondary-button" onClick={() => void refreshAuditEvents()} disabled={auditLoading}>
+                  <RefreshCw size={13} className={auditLoading ? "spin" : ""} />
+                  {auditLoading ? "Refreshing…" : "Refresh"}
+                </button>
+              </div>
+
+              <div className="audit-summary">
+                <div><strong>{auditTotal}</strong><span>Retained events</span></div>
+                <div><strong>{auditRetentionDays} days</strong><span>Retention window</span></div>
+                <div><strong>5 / 5 min</strong><span>Login failure limit</span></div>
+              </div>
+
+              {auditError && <div className="agent-error"><AlertTriangle size={14} /><span>{auditError}</span></div>}
+
+              {auditLoading && auditEvents.length === 0 ? (
+                <div className="audit-empty">Loading audit events…</div>
+              ) : auditEvents.length === 0 ? (
+                <div className="audit-empty">
+                  <ShieldCheck size={24} />
+                  <strong>No audit events yet</strong>
+                  <p>Administrator login outcomes will appear here after the next login attempt.</p>
+                </div>
+              ) : (
+                <div className="audit-table-wrap">
+                  <table className="audit-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Event</th>
+                        <th>Result</th>
+                        <th>Client reference</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditEvents.map((event) => (
+                        <tr key={event.event_id}>
+                          <td>{new Date(event.occurred_at * 1000).toLocaleString()}</td>
+                          <td><code>{event.event_type}</code></td>
+                          <td><span className={`audit-outcome ${event.outcome}`}>{event.outcome}</span></td>
+                          <td><code>{event.client_ref}</code></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="audit-footnote">The client reference is a one-way keyed identifier, not an IP address. This view currently records login success, failure and rate-limit events only.</p>
+            </section>
+          )}
+
+          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "Monitoring & Logs" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>

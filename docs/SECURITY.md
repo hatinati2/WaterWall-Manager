@@ -127,3 +127,21 @@ Dependabot alerts and security updates, and Dependency Review if available
 for the repository plan. The `main` branch is currently unprotected; enable
 protection with required CI and CodeQL checks and disallow force-pushes and
 deletions before treating those checks as merge gates.
+
+
+## Persistent login throttling and administrator audit
+
+Failed administrator login attempts are stored in the Manager-owned systemd state directory, not only in process memory. The limit is five failed attempts per observed client address in a rolling five-minute window; the counter survives application restarts. A successful login clears that client's failure window.
+
+The app does not store raw source IP addresses for this feature. It derives a keyed HMAC client reference from the observed TCP peer address and the panel's session-signing secret. The reference is used for throttling and shown only as a short, non-reversible identifier in the panel. Forwarded client-address headers are not trusted.
+
+The persistent SQLite database is created owner-only (mode 0600) inside the already private Manager state directory (mode 0700). The API fails closed with HTTP 503 when persistent security storage is unavailable; it does not silently fall back to process-local throttling.
+
+The authenticated `GET /api/audit` endpoint and the Monitoring & Logs page show a bounded, newest-first audit of:
+- failed administrator logins;
+- successful administrator logins;
+- rate-limit blocks.
+
+The audit is retained for up to 90 days and capped at 5,000 events. The response never includes entered usernames, passwords, raw IP addresses, the secret panel path, session/CSRF values, Agent invitation tokens, configuration contents or raw request bodies. Client references are truncated in the UI. The audit is a security-history view, not a general HTTP access log; the Uvicorn access log remains disabled so the secret panel path is not written to journald.
+
+This addition does not change the required HTTP-only, single-administrator login contract. HTTP still does not encrypt credentials or session cookies in transit.

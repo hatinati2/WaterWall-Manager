@@ -8,7 +8,6 @@ import os
 import re
 import secrets
 import time
-from collections import defaultdict, deque
 from typing import Any
 
 SESSION_COOKIE = "wwm_session"
@@ -17,7 +16,6 @@ SESSION_TTL_SECONDS = 8 * 60 * 60
 _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
-_login_attempts: dict[str, deque[float]] = defaultdict(deque)
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 _PATH_PATTERN = re.compile(r"^/[A-Za-z0-9_-]{32,100}$")
 
@@ -128,20 +126,15 @@ def csrf_valid(cookie_value: str | None, header_value: str | None) -> bool:
     return bool(cookie_value and header_value and hmac.compare_digest(cookie_value, header_value))
 
 
-def login_allowed(client_key: str, *, now: float | None = None) -> bool:
-    now = time.monotonic() if now is None else now
-    attempts = _login_attempts[client_key]
-    while attempts and now - attempts[0] > 300:
-        attempts.popleft()
-    return len(attempts) < 5
-
-
-def record_failed_login(client_key: str, *, now: float | None = None) -> None:
-    _login_attempts[client_key].append(time.monotonic() if now is None else now)
-
-
-def clear_login_attempts(client_key: str) -> None:
-    _login_attempts.pop(client_key, None)
+def login_client_ref(client_key: str) -> str:
+    """Return a keyed, non-reversible client reference for persistent login controls."""
+    if not isinstance(client_key, str) or not client_key or len(client_key) > 255:
+        client_key = "unknown"
+    secret = _secret()
+    if secret is None:
+        raise RuntimeError("Authentication is not provisioned")
+    message = b"WaterWall Manager login client reference v1\x00" + client_key.encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
 def public_auth_state(*, authenticated: bool = False) -> dict[str, Any]:
