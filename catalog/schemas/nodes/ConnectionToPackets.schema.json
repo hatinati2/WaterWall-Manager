@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ConnectionToPackets"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "source-ipv4": {
+          "type": "string",
+          "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+          "description": "Virtual IPv4 source assigned to per-worker lwIP netifs and every active PCB. Must not be 0.0.0.0, loopback, multicast, or broadcast. No default; required."
+        },
+        "target-address": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "const": "dest_context->address" }
+          ],
+          "default": "dest_context->address",
+          "description": "IPv4 address or domain to connect to. Literal IPv6 rejected. Use 'dest_context->address' to keep incoming destination address."
+        },
+        "port": {
+          "oneOf": [
+            { "type": "integer", "minimum": 1, "maximum": 65535 },
+            { "const": "dest_context->port" }
+          ],
+          "default": "dest_context->port",
+          "description": "Integer destination port 1..65535, or 'dest_context->port' to keep incoming destination port."
+        },
+        "mtu": {
+          "type": "integer",
+          "minimum": 576,
+          "maximum": 9000,
+          "description": "Raw IP MTU of virtual netifs. TCP derives send MSS; UDP fragments above it. Default: core misc.mtu. Core value outside range is configuration error."
+        },
+        "dns-behaviour": {
+          "type": "object",
+          "description": "Controls local lookup and DNS transport. Without it, local resolution enabled in native mode with only-ipv4 strategy.",
+          "oneOf": [
+            {
+              "properties": { "resolve": { "const": false } },
+              "required": ["resolve"],
+              "additionalProperties": false,
+              "description": "Resolution disabled. Only 'resolve: false' allowed."
+            },
+            {
+              "properties": {
+                "resolve": { "const": true },
+                "mode": { "type": "string", "enum": ["native", "direct", "chain"], "default": "native" },
+                "strategy": { "type": "string", "enum": ["only-ipv4", "core-settings"], "default": "only-ipv4" },
+                "servers": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "dns-next": { "type": "string", "minLength": 1 }
+              },
+              "required": ["resolve"],
+              "allOf": [
+                { "if": { "properties": { "mode": { "enum": ["direct", "chain"] } }, "required": ["mode"] }, "then": { "required": ["servers"] } },
+                { "if": { "properties": { "mode": { "const": "native" } }, "required": ["mode"] }, "then": { "not": { "required": ["servers", "dns-next"] } } },
+                { "if": { "properties": { "mode": { "const": "direct" } }, "required": ["mode"] }, "then": { "not": { "required": ["dns-next"] } } }
+              ],
+              "additionalProperties": false,
+              "x-waterwall-validation": [
+                "resolve: true allows lookup of unresolved hostnames; false disables local lookup.",
+                "mode: native (core DNS + shared resolver), direct (private TCP/UDP connector to servers), chain (selected chain with encryption).",
+                "strategy: only-ipv4 (default), or core-settings when core also selects only-ipv4. Other strategies rejected.",
+                "servers: 1-32 endpoints for direct/chain; rejected for native. dns-next: chain only, separate branch, not this node.",
+                "Disabled form is exactly {'resolve': false}; rejects mode, strategy, servers, dns-next.",
+                "When enabled, effective strategy MUST be only-ipv4; core-settings accepted only when core also selects it.",
+                "This node requires explicit dns-next in chain mode."
+              ]
+            }
+          ]
+        },
+        "tcp-connect-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000,
+          "description": "Deadline for active TCP open. On expiry, line closed toward previous node."
+        },
+        "max-pending-bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 67108864,
+          "default": 262144,
+          "description": "Pending-data budget before connection establishment or while lwIP send window full. Admission adds 2-16 MiB delivery headroom based on RAM profile. Passing combined bound closes that flow."
+        }
+      },
+      "required": ["source-ipv4"],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "source-ipv4 REQUIRED. Must be valid IPv4 address string. Must not be 0.0.0.0, loopback, multicast, or broadcast. No default.",
+        "target-address: IPv4 address or domain, or 'dest_context->address'. Literal IPv6 rejected.",
+        "port: integer 1-65535, or 'dest_context->port'.",
+        "mtu: range 576-9000. Default core misc.mtu. Core value outside range = config error (not rounded).",
+        "dns-behaviour: resolve true enables lookup; false disables. mode: native/direct/chain. strategy: only-ipv4 or core-settings.",
+        "servers: 1-32 endpoints for direct/chain; rejected for native. dns-next: chain only, separate branch, not this node.",
+        "tcp-connect-timeout-ms: default 30000ms. Expiry closes line toward previous node.",
+        "max-pending-bytes: range 1024-67108864, default 262144. Combined with RAM-profile delivery headroom.",
+        "ConnectionToPackets bridges Layer 4 (prev) to Layer 3 (next). Requires 'next' node (where packets go).",
+        "IPv4 ONLY by design. IPv6 permanently rejected: literal IPv6 target-address = config error; IPv6 destination closes line with error; DNS strategy must be only-ipv4 (or core-settings when core selects it).",
+        "All optional numbers validated rather than defaulted on error. Wrong type/fractional/out-of-range = config error with field named.",
+        "Capacity limits shared process-wide via core.json misc: lwip-memory-budget (512 MiB default), lwip-max-tcp-flows (655360), lwip-max-udp-flows (65536), etc."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Next node in packet chain (Layer 3). Required."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ConnectionToPackets",
+    "documentation_version": 163,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionToPackets",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/ConnectionToPackets/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3|kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4",
+    "layer_group_next_node": "kNodeLayer3",
+    "can_have_prev": true,
+    "can_have_next": true
+  }
+}
