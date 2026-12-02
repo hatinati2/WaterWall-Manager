@@ -320,6 +320,15 @@ UdpOverTcpClient/UdpOverTcpServer have no tunnel-specific peer settings.
 Their fixed wire format is a 2-byte unsigned big-endian datagram length
 followed by the datagram bytes. Pair validation records this fixed framing
 contract; it does not invent configurable framing or transport settings.
+ConnectionFisherClient/ConnectionFisherServer pairing validates the client-local
+`simultaneous-tries-perline` setting (default 2, minimum 1). The Server has no
+parsed settings, so no peer setting needs to match. The fixed public five-byte
+`FISH?` / `FISH!` probes identify the expected peer but do not authenticate,
+encrypt, or integrity-protect traffic. The pair validator warns about the
+TCP-capable stream requirement and this security boundary; it cannot prove
+that every intermediate node preserves the stream or that a remote peer is
+reachable. Raising the candidate count increases concurrent connection load.
+
 KeepAliveClient/KeepAliveServer pairing checks the documented client-local
 `ping-interval`, `sensitive-mode` and `tolerance-ms` defaults and bounds.
 These settings are not peer-equality fields: the server has no keepalive timer
