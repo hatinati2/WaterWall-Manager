@@ -283,6 +283,13 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         def protocol_number(value: Any, path: str, *, allow_all: bool) -> int | None:
             if type(value) is int and 0 <= value <= 255:
                 return value
+            if (
+                type(value) is float
+                and math.isfinite(value)
+                and value.is_integer()
+                and 0 <= value <= 255
+            ):
+                return int(value)
             if isinstance(value, str):
                 normalized = value.casefold()
                 if normalized in named_protocols:
@@ -339,9 +346,10 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         def effective_positive_int(value: Any, default: int) -> int | None:
             selected = default if value is None else value
             if type(selected) is int:
-                return selected if selected > 0 else None
+                return selected if 1 <= selected <= 2147483647 else None
             if type(selected) is float and math.isfinite(selected) and selected.is_integer():
-                return int(selected) if selected > 0 else None
+                converted = int(selected)
+                return converted if 1 <= converted <= 2147483647 else None
             return None
 
         expected_packets = effective_positive_int(settings.get("expected-packets-per-ip"), 1)
