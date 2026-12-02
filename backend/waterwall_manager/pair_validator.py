@@ -28,6 +28,7 @@ CLIENT_SERVER_PAIRS = {
     "UdpOverTcpClient": "UdpOverTcpServer",
     "HttpClient": "HttpServer",
     "KeepAliveClient": "KeepAliveServer",
+    "ConnectionFisherClient": "ConnectionFisherServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
     "VmessClient": "VmessServer",
@@ -3042,6 +3043,53 @@ def _check_keepalive_pair(
 
 
 
+def _check_connection_fisher_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Validate ConnectionFisherClient's local candidate count and peer semantics."""
+    client_settings = client_node.get("settings", {})
+    server_settings = server_node.get("settings", {})
+    if not isinstance(client_settings, dict):
+        add_warning(
+            f"{path}.client.settings",
+            "ConnectionFisherClient settings are not an object; per-node schema validation is required.",
+        )
+        client_settings = {}
+    if not isinstance(server_settings, dict):
+        add_warning(
+            f"{path}.server.settings",
+            "ConnectionFisherServer settings are not an object; per-node schema validation is required.",
+        )
+        server_settings = {}
+
+    simultaneous_tries = client_settings.get("simultaneous-tries-perline", 2)
+    if type(simultaneous_tries) is not int or simultaneous_tries < 1:
+        add_error(
+            f"{path}.client.simultaneous-tries-perline",
+            "ConnectionFisherClient simultaneous-tries-perline must be a JSON integer of at least 1.",
+        )
+
+    if server_settings:
+        add_warning(
+            f"{path}.server.settings",
+            "The current ConnectionFisherServer implementation defines no server-specific settings; verify any supplied keys against the exact installed WaterWall version.",
+        )
+
+    add_warning(
+        path,
+        "ConnectionFisher uses fixed public FISH? and FISH! probe markers. They identify a matching peer but do not authenticate, encrypt, or integrity-protect traffic; the pair check also cannot prove that every intermediate node preserves a TCP-capable stream path.",
+    )
+    return [
+        "ConnectionFisherClient/ConnectionFisherServer node-type pairing",
+        "ConnectionFisherClient simultaneous-tries-perline default and minimum validated locally",
+        "ConnectionFisherServer has no documented peer settings",
+    ]
+
+
 def _check_vless_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3418,6 +3466,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             checks = _check_udp_over_tcp_pair()
         elif client_type == "KeepAliveClient":
             checks = _check_keepalive_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "ConnectionFisherClient":
+            checks = _check_connection_fisher_pair(
                 client_node,
                 server_node,
                 pair_path,
