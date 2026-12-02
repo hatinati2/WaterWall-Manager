@@ -181,6 +181,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionToPackets",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/ConnectionToPackets/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 163,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -247,6 +248,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToConnection",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketsToConnection/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -302,6 +304,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RawSocket",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/RawSocket/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -324,6 +327,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TunDevice",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TunDevice/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 170,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -335,6 +339,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/WireGuardClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/WireGuardClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -346,6 +351,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/WireGuardServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/WireGuardServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -357,6 +363,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Client",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Bgp4Client/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -379,6 +386,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/HttpProxyClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 4,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -390,6 +398,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/HttpProxyServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 4,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -401,6 +410,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Client",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Socks5Client/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 162,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -412,6 +422,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Socks5Server",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Socks5Server/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 162,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -423,6 +434,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TrojanClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 160,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -434,6 +446,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TrojanServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TrojanServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 160,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -445,6 +458,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/VlessClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -456,6 +470,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VlessServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/VlessServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -467,6 +482,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/VmessClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -478,6 +494,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/VmessServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/VmessServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -489,6 +506,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bridge",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Bridge/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -500,6 +518,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Router",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Router/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 161,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -511,6 +530,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SniffRouter",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SniffRouter/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 155,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -522,6 +542,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SoftIpLimiter",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SoftIpLimiter/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -544,6 +565,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpConnector",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TcpConnector/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -555,6 +577,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpListener",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TcpListener/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -588,6 +611,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Disturber/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -643,6 +667,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/HttpClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -654,6 +679,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/HttpServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -665,6 +691,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/KcpClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -676,6 +703,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KcpServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/KcpServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -687,6 +715,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/QuicClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -698,6 +727,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/QuicServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/QuicServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 165,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -709,6 +739,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/RealityClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -720,6 +751,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/RealityServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -753,6 +785,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TlsClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -764,6 +797,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TlsServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TlsServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 164,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -775,6 +809,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpConnector",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/UdpConnector/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -786,6 +821,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpListener",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/UdpListener/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -797,6 +833,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpClient",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/UdpOverTcpClient/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -808,6 +845,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpServer",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/UdpOverTcpServer/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -819,6 +857,7 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/BlackHole",
       "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/BlackHole/description.md",
       "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -841,6 +880,114 @@
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamFragmenter",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/StreamFragmenter.mdx",
       "schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KeepAliveClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "KeepAliveServer",
+      "description": "Maintains an active carrier line with directional ping/watchdog settings for stream transports.",
+      "common_placement": "Before a stream transport in a client chain.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveClient",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KeepAliveClient.mdx",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 156,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "KeepAliveServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "KeepAliveClient",
+      "description": "Responds to KeepAliveClient watchdog pings to maintain an active carrier line for stream transports.",
+      "common_placement": "After a stream transport in a server chain.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/KeepAliveServer",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/KeepAliveServer.mdx",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 155,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ConnectionFisherClient",
+      "family": "multiplexing-resilience",
+      "paired_node": "ConnectionFisherServer",
+      "description": "Opens multiple concurrent transport attempts and uses the first successful carrier.",
+      "common_placement": "Between a stream head and parallel transport paths.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherClient",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionFisherClient.mdx",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "ConnectionFisherServer",
+      "family": "multiplexing-resilience",
+      "paired_node": "ConnectionFisherClient",
+      "description": "Accepts multiple concurrent transport attempts and selects the first established carrier.",
+      "common_placement": "After parallel transport paths, before a stream tail.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherServer",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionFisherServer.mdx",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "SpeedLimit",
+      "family": "routing-policy",
+      "paired_node": null,
+      "description": "Token-bucket rate limiter with per-flow, per-line, per-worker, per-connection, and all-connections modes. Exact rate cardinality, mode values, and uint64 bucket/refill arithmetic.",
+      "common_placement": "Anywhere in a stream chain where rate limiting is needed.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedLimit",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SpeedLimit/description.md",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "Disturber",
+      "family": "transports",
+      "paired_node": null,
+      "description": "Applies controlled noise, delay, loss, and reordering to stream traffic for resilience testing.",
+      "common_placement": "Between a stream head and transport.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Disturber/description.md",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketCounter",
+      "family": "packet-l3",
+      "paired_node": null,
+      "description": "Counts packets by source IPv4 range and protocol, reports totals, and requests shutdown.",
+      "common_placement": "Packet chain head or end for observational endpoint.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketCounter",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketCounter/description.md",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 154,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PacketSplitStream",
+      "family": "packet-l3",
+      "paired_node": null,
+      "description": "Splits a packet chain into two named branches (up/down) that are bound directly below the splitter.",
+      "common_placement": "Packet chain end that branches into two packet sub-chains.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketSplitStream",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketSplitStream/description.md",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "IpOverrider",
+      "family": "packet-l3",
+      "paired_node": null,
+      "description": "Rewrites IPv4 source/destination addresses in packets. Supports new multi-rule format and legacy single-rule format with IPv4/IPv6 precedence.",
+      "common_placement": "In a packet chain with a previous packet node.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpOverrider",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/IpOverrider/description.md",
+      "schema_status": "reference-extracted",
+      "schema_documentation_version": 153,
       "runtime_support": "must-probe-installed-build"
     }
   ],
