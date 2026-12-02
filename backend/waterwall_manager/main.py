@@ -43,6 +43,14 @@ from waterwall_manager.service_discovery import (
     UNIT_NAME_PATTERN,
     discover_waterwall_services,
 )
+from waterwall_manager.security_store import (
+    SecurityStoreError,
+    list_audit_events,
+    login_allowed,
+    record_login_failure,
+    record_login_rate_limited,
+    record_login_success,
+)
 from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
@@ -273,6 +281,7 @@ def audit_log(limit: int = Query(default=50, ge=1, le=100)) -> dict[str, Any]:
     for item in report["items"]:
         item["client_ref"] = item["client_ref"][:12]
     return report
+
 
 @app.get("/api/health", tags=["system"])
 async def health() -> dict[str, str]:
