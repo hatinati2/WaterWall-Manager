@@ -9,7 +9,7 @@ def test_catalog_summary_reports_source_and_family_counts() -> None:
     response = client.get("/api/catalog/summary")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["node_count"] == 95
+    assert payload["node_count"] == 96
     assert payload["family_count"] >= 8
     assert payload["schema_extracted_count"] == 53
     assert payload["schema_runtime_verified_count"] == 0
@@ -54,7 +54,7 @@ def test_legacy_nodes_are_separate_from_current_inventory() -> None:
     items = response.json()["items"]
     assert isinstance(items, list)
     names = {item["type"] for item in items}
-    assert "UdpStatelessSocket" in names
+    assert "UdpStatelessSocket" not in names
     assert "WireGuardDevice" in names
 
 
@@ -217,3 +217,11 @@ def test_bgp4_client_catalog_node_exposes_extracted_schema_metadata() -> None:
     payload = response.json()
     assert payload["schema_status"] == "reference-extracted"
     assert payload["schema_documentation_version"] == 154
+
+def test_deprecated_udp_stateless_socket_remains_catalogued_but_not_recommended() -> None:
+    response = client.get("/api/catalog/nodes/UdpStatelessSocket")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["lifecycle_status"] == "deprecated"
+    assert payload["recommended_for_new_configs"] is False
+    assert "DEPRECATED" in payload["description"]

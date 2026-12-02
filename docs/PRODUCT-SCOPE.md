@@ -9,7 +9,7 @@
 - Visual chain builder (simple and advanced), full expert JSON editor, import/export, presets and a version-aware node catalog.
 - Multiple tunnels per host; safe Start/Stop/Restart, live status/logs, metrics, backups, history and rollback.
 
-## WaterWall capability families to cover
+## Immutable source-of-truth boundary\n\nAll WaterWall node types, settings, defaults, protocol semantics, compatibility rules and core.json options must match the official [WaterWall source](https://github.com/radkesvat/WaterWall) and [WaterWall documentation](https://radkesvat.github.io/WaterWall-Docs/) exactly. Do not add unofficial WaterWall features or omit documented public features. Manager-only installation and host-management functions must remain separate from the WaterWall core contract. See [non-negotiable project principles](PROJECT-PRINCIPLES.md).\n\n## WaterWall capability families to cover
 
 1. TCP, UDP, combined TCP/UDP listeners and connectors.
 2. SOCKS5, HTTP Proxy/CONNECT, VLESS, VMess, Trojan and BGP4 adapters.
@@ -32,8 +32,13 @@ The full documented node inventory is stored in `catalog/waterwall-nodes.json`. 
 
 ## Security constraints
 
-HTTP is not encrypted. A secret URL path does not replace encryption. Use a strong admin password, TOTP, rate limits, strict Origin/CSRF checks, IP restrictions where practical, and a private VPN for routine access. Agent-to-Agent traffic must use authenticated encryption independently of panel HTTP. Never commit secrets.
+HTTP is not encrypted. A secret URL path does not replace encryption. Use a strong admin password, login rate limits, strict Origin/CSRF checks, IP restrictions where practical, and a private VPN for routine access. The panel login is username/password only; no TOTP step is part of the specified flow. Agent-to-Agent traffic must use authenticated encryption independently of panel HTTP. Never commit secrets.
 
 ## تنظیمات سراسری core.json
 
 پنل علاوه بر Nodeها باید ویرایشگر جداگانه‌ای برای تنظیمات فرایند WaterWall داشته باشد: فهرست فایل‌های configs، چهار Logger مستقل و log path، تمام فیلدهای misc شامل workers و ram-profile و MTU و splice و tcp-tune و بودجه‌ها/محدودیت‌های lwIP و BBR و libs-path، و تمام گزینه‌های DNS شامل استراتژی IPv4/IPv6، resolver timing/cache، flags، failover، پورت‌ها، bufferها، lookup sourceها، domains، servers و مسیر فایل‌های hosts/resolv.conf. گزینهٔ Windows kill-switch فقط با gate نسخه/پلتفرم مناسب نمایش داده شود. مرجع و snapshot ساخت‌یافته در [CORE-SETTINGS](CORE-SETTINGS.md) و [core-settings.schema.json](../catalog/core-settings.schema.json) قرار دارد.
+
+
+## Immutable panel access contract
+
+The panel stays HTTP-only at `http://SERVER_IP:PORT/RANDOM_PATH`. The configurable default port is 18765. One administrator username/password is provisioned at installation; no registration, second admin, multi-tenant role, TOTP step, HTTPS redirect, or panel TLS requirement may be added. The random path is at least 256 bits. HTTP's lack of transport encryption must remain clearly disclosed. Session, CSRF and rate-limit controls are retained without replacing HTTP.

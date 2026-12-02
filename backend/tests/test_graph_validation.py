@@ -242,7 +242,7 @@ def test_legacy_udp_stateless_socket_is_recognized_as_a_chain_head() -> None:
     }
     result = validate_config_graph(config)
     assert result["chain_heads"] == ["udp-entry"]
-    assert any("no current public schema" in item["message"] for item in result["warnings"])
+    assert any("No extracted field schema is available for UdpStatelessSocket" in item["message"] for item in result["warnings"])
 
 
 def packet_split_stream_config() -> dict:

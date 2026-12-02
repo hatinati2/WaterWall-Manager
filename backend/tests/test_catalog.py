@@ -10,10 +10,19 @@ def test_catalog_contains_unique_documented_nodes() -> None:
     nodes = catalog["nodes"]
     names = [node["type"] for node in nodes]
 
-    assert len(names) == 95
+    assert len(names) == 96
     assert len(names) == len(set(names))
     assert all(node["documentation_url"].startswith("https://") for node in nodes)
     assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 53
+    deprecated = next(node for node in nodes if node["type"] == "UdpStatelessSocket")
+    assert deprecated["lifecycle_status"] == "deprecated"
+    assert deprecated["recommended_for_new_configs"] is False
+    assert "UdpStatelessSocket" not in {
+        item if isinstance(item, str) else item["type"]
+        for item in catalog.get("legacy_or_unlisted_types", [])
+    }
+    assert catalog["source_commit_snapshot"] == "1ce8d08171ffc73bb22db2988fb151a757b80e53"
+    assert catalog["core_repository_commit"] == "560377f5f07d4617e86f84649c04755edcd9f031"
 
 
 def test_paired_nodes_exist_in_catalog() -> None:

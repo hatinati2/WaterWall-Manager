@@ -2,6 +2,8 @@
 
 Source: https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/01-getting-started/tutorial-part1.mdx  
 Documentation version: 165
+WaterWall-Docs source commit: `1ce8d08171ffc73bb22db2988fb151a757b80e53`  
+WaterWall core source commit: `560377f5f07d4617e86f84649c04755edcd9f031` (core version 1.6.1)
 
 This is separate from the per-chain node configuration. The core file controls process-wide logging, worker count, memory profile, MTU defaults, Linux tuning, shared DNS and the list of node config files. The panel must therefore include a dedicated **Core Settings** page in addition to the visual Tunnel Builder.
 
