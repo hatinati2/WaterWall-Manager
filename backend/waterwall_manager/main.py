@@ -36,6 +36,12 @@ from waterwall_manager.node_schema_service import (
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.port_observer import observe_listener_ports
+from waterwall_manager.request_security import (
+    InvalidHostHeader,
+    InvalidOriginHeader,
+    RequestSecurityConfigurationError,
+    validate_panel_request,
+)
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
@@ -74,14 +80,32 @@ async def require_single_admin(request: Request, call_next):
     base_path = admin_auth.get_base_path()
     if base_path is None:
         if request.url.path == "/api/health":
+            try:
+                validate_panel_request(request)
+            except RequestSecurityConfigurationError:
+                return JSONResponse(status_code=503, content={"detail": "Panel request security is not configured."})
+            except InvalidHostHeader:
+                return JSONResponse(status_code=400, content={"detail": "Invalid Host header."})
+            except InvalidOriginHeader:
+                return JSONResponse(status_code=403, content={"detail": "Cross-origin request rejected."})
             return await call_next(request)
         return JSONResponse(status_code=503, content={"detail": "Panel is not provisioned."})
 
     incoming_path = request.scope["path"]
+    if incoming_path != base_path and not incoming_path.startswith(base_path + "/"):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+    try:
+        validate_panel_request(request)
+    except RequestSecurityConfigurationError:
+        return JSONResponse(status_code=503, content={"detail": "Panel request security is not configured."})
+    except InvalidHostHeader:
+        return JSONResponse(status_code=400, content={"detail": "Invalid Host header."})
+    except InvalidOriginHeader:
+        return JSONResponse(status_code=403, content={"detail": "Cross-origin request rejected."})
+
     if incoming_path == base_path:
         return RedirectResponse(url=f"{base_path}/", status_code=307)
-    if not incoming_path.startswith(base_path + "/"):
-        return JSONResponse(status_code=404, content={"detail": "Not found"})
 
     # Strip the external secret prefix so the existing FastAPI routes and SPA
     # fallback can remain simple and independent from the randomly generated URL.
