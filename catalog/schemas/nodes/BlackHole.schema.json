@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "BlackHole"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "pattern": "^(?:[Pp][Aa][Ss][Ss][Ii][Vv][Ee]|[Dd][Rr][Oo][Pp]|[Pp][Aa][Cc][Kk][Ee][Tt]-[Dd][Rr][Oo][Pp]|[Ss][Ii][Ll][Ee][Nn][Tt]|[Cc][Aa][Ll][Mm]|[Aa][Cc][Tt][Ii][Vv][Ee]|[Cc][Ll][Oo][Ss][Ee]|[Aa][Gg][Gg][Rr][Ee][Ss][Ss][Ii][Vv][Ee]|[Kk][Ii][Ll][Ll]|[Kk][Ii][Ll][Ll]-[Cc][Oo][Nn][Nn][Ee][Cc][Tt][Ii][Oo][Nn])$",
+          "description": "Required mode. Accepted values are passive/drop/packet-drop/silent/calm or active/close/aggressive/kill/kill-connection, case-insensitively.",
+          "examples": [
+            "passive",
+            "active",
+            "packet-drop",
+            "kill-connection"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object and settings.mode are required. The current WaterWall implementation provides no mode default.",
+        "Passive aliases are passive, drop, packet-drop, silent and calm. Active aliases are active, close, aggressive, kill and kill-connection.",
+        "The current parser compares every accepted mode alias case-insensitively.",
+        "BlackHole is a terminal sink adapter. The node must not have a node-level next field; the current implementation rejects any next node.",
+        "Passive mode sends downstream Est toward the previous side and silently drops/recycles upstream payload until the previous side closes the line.",
+        "Active mode sends downstream Finish toward the previous side during upstream Init and drops/recycles any later upstream payload.",
+        "BlackHole does not forward, transform, frame, encrypt, decode or rewrite payload. It is not a middle node and does not change stream/packet semantics."
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "not": {
+    "required": [
+      "next"
+    ]
+  },
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "BlackHole",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/BlackHole",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/BlackHole/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "chain_end": true
+  }
+}
