@@ -247,12 +247,21 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         node_name = config.get("name")
         if isinstance(up_target, str) and isinstance(down_target, str):
             if up_target == down_target:
-                add("settings.down", "PacketSplitStream up and down must reference two different nodes.")
+                add(
+                    "settings.down",
+                    "PacketSplitStream up and down must reference different nodes.",
+                )
         if isinstance(node_name, str):
             if up_target == node_name:
-                add("settings.up", "PacketSplitStream up cannot reference the PacketSplitStream node itself.")
+                add(
+                    "settings.up",
+                    "PacketSplitStream up cannot reference the PacketSplitStream itself.",
+                )
             if down_target == node_name:
-                add("settings.down", "PacketSplitStream down cannot reference the PacketSplitStream node itself.")
+                add(
+                    "settings.down",
+                    "PacketSplitStream down cannot reference the PacketSplitStream itself.",
+                )
 
     if node_type == "PacketCounter":
         source_key = "source-ipv4-range" if "source-ipv4-range" in settings else "source-ip4-range"
