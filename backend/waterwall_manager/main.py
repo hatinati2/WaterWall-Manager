@@ -38,11 +38,6 @@ from waterwall_manager.pair_validator import PairValidationError, validate_confi
 from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
-from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
-from waterwall_manager.service_discovery import (
-    UNIT_NAME_PATTERN,
-    discover_waterwall_services,
-)
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
@@ -50,6 +45,11 @@ from waterwall_manager.security_store import (
     record_login_failure,
     record_login_rate_limited,
     record_login_success,
+)
+from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
+from waterwall_manager.service_discovery import (
+    UNIT_NAME_PATTERN,
+    discover_waterwall_services,
 )
 from waterwall_manager.topology_builder import build_topology
 
