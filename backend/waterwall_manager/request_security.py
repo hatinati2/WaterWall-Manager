@@ -36,7 +36,7 @@ def _normalize_host(value: str) -> str:
     ):
         raise InvalidHostHeader("Invalid hostname.")
 
-    candidate = value[:-1] if value.endswith(".") else value
+    candidate = value.removesuffix(".")
     if not candidate:
         raise InvalidHostHeader("Invalid hostname.")
 
