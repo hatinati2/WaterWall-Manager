@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 35 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 36 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -189,6 +189,21 @@ aliases case-insensitively, and has no default mode. It is a chain-end adapter;
 the schema rejects `next` because the current WaterWall implementation rejects
 any next node. Passive mode consumes and drops upstream payload, while active
 mode immediately finishes the previous side.
+
+## Twelfth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| SpeedLimit | 153 |
+
+SpeedLimit requires exactly one positive numeric rate field, a case-sensitive
+`limit-mode`, and a case-sensitive `work-mode`. `token-recharge-rate` is an
+optional positive millisecond interval with default 10. Pair-independent
+semantic validation mirrors the source's unsigned 64-bit rate, bucket-capacity,
+and refill-math overflow checks. `pause` applies stream backpressure and
+queues ordered data; `drop` discards whole chunks that do not fit. Runtime
+support still requires an installed-build probe.
+
 
 
 
