@@ -163,7 +163,7 @@ def test_verify_rejects_modified_archive_content(tmp_path):
     with tarfile.open(original, "r:gz") as source, tarfile.open(modified, "w:gz") as target:
         for member in source.getmembers():
             if member.name == "manager.env":
-                data = b"tampered-manager-environment"
+                data = b"X" * member.size
                 altered = tarfile.TarInfo(member.name)
                 altered.mode = member.mode
                 altered.size = len(data)

@@ -91,7 +91,7 @@ def _read_file(
             or info.st_size < 0
             or info.st_size > max_bytes
         ):
-            raise BackupError("A backup source file has unsafe ownership, permissions or size.")
+            raise BackupError("A backup source file has unsafe ownership or permissions, or size.")
         if expected_stat is not None and (
             info.st_dev,
             info.st_ino,
@@ -474,7 +474,9 @@ def _safe_member_path(value: str) -> str:
         or chr(0) in value
     ):
         raise BackupError("The archive contains an unsafe path.")
-    normalized = value.rstrip("/")
+    if "//" in value or value.endswith("//"):
+        raise BackupError("The archive contains a non-canonical path.")
+    normalized = value[:-1] if value.endswith("/") else value
     path = PurePosixPath(normalized)
     if (
         not normalized
@@ -538,6 +540,8 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
             ):
                 raise BackupError("The backup manifest format is unsupported.")
 
+            if len(manifest["entries"]) > MAX_ENTRIES + 1:
+                raise BackupError("The backup manifest contains too many entries.")
             expected: dict[str, dict[str, Any]] = {}
             for record in manifest["entries"]:
                 if not isinstance(record, dict):
@@ -560,6 +564,11 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                 ):
                     raise BackupError("The backup manifest contains invalid metadata.")
                 if record["type"] == "file":
+                    if member_path == "manager.env":
+                        if mode & 0o037 or mode & 0o600 != 0o600:
+                            raise BackupError("The archived Manager environment has unsafe permissions.")
+                    elif mode & 0o077 or mode & 0o600 != 0o600:
+                        raise BackupError("An archived Manager state file has unsafe permissions.")
                     digest = record.get("sha256")
                     if (
                         not isinstance(digest, str)
@@ -570,6 +579,8 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                         raise BackupError("The backup manifest contains an invalid file digest.")
                 elif size != 0:
                     raise BackupError("A backup directory entry has a nonzero size.")
+                elif mode & 0o077 or mode & 0o500 != 0o500:
+                    raise BackupError("An archived Manager directory has unsafe permissions.")
                 expected[member_path] = record
 
             if "manager.env" not in expected or "state" not in expected:
