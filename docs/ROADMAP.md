@@ -47,7 +47,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 3 — catalog and config engine
 - Exact settings schemas for every public documented node.
-- [x] JSON Schema meta-validation and cross-field tests for 35 extracted node schemas.
+- [x] JSON Schema meta-validation and cross-field tests for 36 extracted node schemas.
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
 - [x] Extract SOCKS5, VLESS and Trojan client/server schemas with local/database authentication rules.
 - [x] Extract HTTP and TLS client/server schemas, including HTTP/1.1 split mode, WebSocket, TLS versions, ALPN, ECH, fragmentation and record shaping.
@@ -68,6 +68,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Extract ConnectionFisherClient/ConnectionFisherServer schemas from version-153 references.
 - [x] Validate ConnectionFisher candidate-count bounds and document its fixed public peer markers.
 - [x] Extract the BlackHole chain-end schema with case-insensitive mode aliases and explicit no-next semantics.
+- [x] Extract the SpeedLimit schema and validate exact rate cardinality, mode values, and uint64 bucket/refill arithmetic.
 - [x] Extract VmessClient and VmessServer schemas from their synchronized official node references, including DNS policy, identity aliases, local/managed authentication, framing modes and bounded server resource settings.
 - [x] Add documented WaterWall TlsClient/TlsServer SNI, ALPN, TLS-version and certificate-trust boundary checks.
 - [x] Add documented WaterWall MuxClient/MuxServer keepalive, per-parent child-cap and aggregate-admission compatibility checks.
