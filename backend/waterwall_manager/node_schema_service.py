@@ -310,7 +310,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 protocol_numbers = [selected]
             else:
                 protocols_valid = False
-        elif type(protocol_value) is int:
+        elif type(protocol_value) in {int, float}:
             selected = protocol_number(protocol_value, "settings.protocol-number", allow_all=False)
             if selected is not None:
                 protocol_numbers = [selected]
