@@ -254,6 +254,10 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     add(path, "PacketCounter source ranges must be non-empty IPv4 CIDR strings.")
                     source_ranges_valid = False
                     continue
+                if "/" not in value:
+                    add(path, "PacketCounter source range must use strict IPv4 CIDR notation with an explicit prefix.")
+                    source_ranges_valid = False
+                    continue
                 try:
                     network = ipaddress.ip_network(value, strict=False)
                 except ValueError:
