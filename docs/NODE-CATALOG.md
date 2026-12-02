@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 40 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 53 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -268,3 +268,24 @@ When both address keys are present in one rule, IPv4 takes precedence.
 
 
 
+
+
+## Additional extracted schema batch
+
+The following 13 schemas are also reference-extracted and available in the schema API. Their individual schema files carry the source documentation version; all remain subject to installed-build capability probing.
+
+| Node | Schema |
+|---|---|
+| Bgp4Client | [Bgp4Client](../catalog/schemas/nodes/Bgp4Client.schema.json) |
+| Bridge | [Bridge](../catalog/schemas/nodes/Bridge.schema.json) |
+| ConnectionToPackets | [ConnectionToPackets](../catalog/schemas/nodes/ConnectionToPackets.schema.json) |
+| HttpProxyClient | [HttpProxyClient](../catalog/schemas/nodes/HttpProxyClient.schema.json) |
+| HttpProxyServer | [HttpProxyServer](../catalog/schemas/nodes/HttpProxyServer.schema.json) |
+| PacketsToConnection | [PacketsToConnection](../catalog/schemas/nodes/PacketsToConnection.schema.json) |
+| RawSocket | [RawSocket](../catalog/schemas/nodes/RawSocket.schema.json) |
+| Router | [Router](../catalog/schemas/nodes/Router.schema.json) |
+| SniffRouter | [SniffRouter](../catalog/schemas/nodes/SniffRouter.schema.json) |
+| SoftIpLimiter | [SoftIpLimiter](../catalog/schemas/nodes/SoftIpLimiter.schema.json) |
+| TunDevice | [TunDevice](../catalog/schemas/nodes/TunDevice.schema.json) |
+| WireGuardClient | [WireGuardClient](../catalog/schemas/nodes/WireGuardClient.schema.json) |
+| WireGuardServer | [WireGuardServer](../catalog/schemas/nodes/WireGuardServer.schema.json) |
