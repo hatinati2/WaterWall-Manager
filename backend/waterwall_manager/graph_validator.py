@@ -36,6 +36,10 @@ EXPLICIT_HEADS = {
     "AuthenticationClient",
     "TesterClient",
     "UdpStatelessSocket",
+    "KeepAliveClient",
+    "ConnectionFisherClient",
+    "PacketGenerator",
+    "StreamToPackets",
 }
 
 EXPLICIT_ENDS = {
@@ -47,6 +51,17 @@ EXPLICIT_ENDS = {
     "TesterServer",
     "APIServer",
     "PacketSplitStream",
+    "KeepAliveServer",
+    "ConnectionFisherServer",
+    "SpeedLimit",
+    "Disturber",
+    "PacketCounter",
+    "IpOverrider",
+    "JunkDatagramSender",
+    "PingClient",
+    "PingServer",
+    "Ping6Client",
+    "Ping6Server",
 }
 
 
@@ -376,3 +391,4 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             else "The WaterWall config graph contains validation errors."
         ),
     }
+
