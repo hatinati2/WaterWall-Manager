@@ -245,12 +245,15 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         up_target = settings.get("up")
         down_target = settings.get("down")
         node_name = config.get("name")
-        if isinstance(up_target, str) and isinstance(down_target, str):
-            if up_target == down_target:
-                add(
-                    "settings.down",
-                    "PacketSplitStream up and down must reference different nodes.",
-                )
+        if (
+            isinstance(up_target, str)
+            and isinstance(down_target, str)
+            and up_target == down_target
+        ):
+            add(
+                "settings.down",
+                "PacketSplitStream up and down must reference different nodes.",
+            )
         if isinstance(node_name, str):
             if up_target == node_name:
                 add(
