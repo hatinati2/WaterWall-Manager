@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Bgp4Client"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "description": "Accepted for compatibility but IGNORED. Provides neither encryption nor authentication."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Bgp4Client wraps upstream stream payloads in BGP-like frames; Bgp4Server unwraps.",
+        "settings.password is accepted but IGNORED - provides NO encryption or authentication.",
+        "Node selects TCP from destination transport offer during Init. Closes lines whose offers do not include TCP.",
+        "Intended pair: TcpListener -> Bgp4Client -> ... -> Bgp4Server -> TcpConnector",
+        "On first upstream payload: prepends synthetic BGP OPEN body, then wraps with 16-byte marker | 2-byte body length | 1-byte BGP type | body. Body length is network byte order, covers BGP type + body.",
+        "Later upstream payloads: wrapped with random non-OPEN BGP type.",
+        "Downstream: parsed by shared splice_frame_reader_t, validated for marker/length/type, stripped, forwarded.",
+        "Supports kNodeFlagSupportsSplice. Required left padding: 39 bytes for client (19 for server).",
+        "Decoder caches 19-byte header, forwards available body bytes incrementally. Client generates 3-10 optional OPEN bytes.",
+        "Frame reader drain limit: 2,162,705 bytes (2 MiB + 65,553). Nested input limit: 4,325,410 bytes retained charge. Output limit: 2,162,705 bytes + 8 MiB retained charge.",
+        "Maximum complete wire frame: 65,553 bytes. Non-OPEN frame max 65,534 application bytes.",
+        "Pause/Resume: transparent default forwarding. Empty deliveries emit nothing, do not consume OPEN state. Exactly one OPEN admitted per client line.",
+        "Malformed data, retention-limit overflow, or queue-capacity refusal closes only the borrowed connection."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Next stream node that receives wrapped frames."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Bgp4Client",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Client",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Bgp4Client/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_splice": true
+  }
+}
