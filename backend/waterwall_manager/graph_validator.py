@@ -46,6 +46,7 @@ EXPLICIT_ENDS = {
     "BlackHole",
     "TesterServer",
     "APIServer",
+    "PacketSplitStream",
 }
 
 
@@ -98,6 +99,21 @@ def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
     for index, rule in enumerate(rules):
         if isinstance(rule, dict) and isinstance(rule.get("target"), str) and rule["target"]:
             targets.append((f"settings.rules[{index}].target", rule["target"]))
+    return targets
+
+
+def _packet_split_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
+    """Extract PacketSplitStream direct branch-entry references."""
+    if node.get("type") != "PacketSplitStream":
+        return []
+    settings = node.get("settings")
+    if not isinstance(settings, dict):
+        return []
+    targets: list[tuple[str, str]] = []
+    for field in ("up", "down"):
+        target = settings.get(field)
+        if isinstance(target, str) and target:
+            targets.append((f"settings.{field}", target))
     return targets
 
 
@@ -218,6 +234,10 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                 edge_paths[(name, next_name)].append("next")
         for field_path, target in _router_targets(node):
             edge_paths[(name, target)].append(field_path)
+        # PacketSplitStream binds both named branch instances below itself;
+        # model those WaterWall previous-link bindings as directed edges.
+        for field_path, target in _packet_split_targets(node):
+            edge_paths[(name, target)].append(field_path)
 
         if inventory_entry is not None and _is_end(node_type, placement) and "next" in node:
             warning(
@@ -237,6 +257,25 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             continue
         adjacency[source].append(target)
         incoming[target].append(source)
+
+    # Each PacketSplitStream branch is bound directly below the splitter.
+    # WaterWall rejects a target that already has another previous tunnel.
+    for name, node in by_name.items():
+        if node.get("type") != "PacketSplitStream":
+            continue
+        for field_path, target in _packet_split_targets(node):
+            if target not in by_name:
+                continue
+            other_predecessors = sorted(
+                predecessor
+                for predecessor in incoming.get(target, [])
+                if predecessor != name
+            )
+            if other_predecessors:
+                error(
+                    f"nodes[{positions[name]}].{field_path}",
+                    f"PacketSplitStream branch target '{target}' is already connected to another previous tunnel.",
+                )
 
     heads: list[str] = []
     for name, node in by_name.items():
