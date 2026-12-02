@@ -95,21 +95,29 @@ async def require_single_admin(request: Request, call_next):
     return await call_next(request)
 
 
-def _agent_registry_path() -> Path:
-    """Resolve the registry only inside the service-owned systemd state directory."""
+def _manager_state_directory() -> Path:
+    """Resolve the private StateDirectory owned by the Manager service account."""
     configured = os.environ.get("WATERWALL_MANAGER_STATE_DIR", "")
     if not configured:
-        raise HTTPException(status_code=503, detail="Agent registry storage is not configured.")
+        raise HTTPException(status_code=503, detail="Manager state storage is not configured.")
     directory = Path(configured)
     try:
         if not directory.is_absolute() or directory.resolve(strict=True) != directory:
             raise ValueError
         info = directory.stat()
     except (OSError, RuntimeError, ValueError):
-        raise HTTPException(status_code=503, detail="Agent registry storage is unavailable.") from None
+        raise HTTPException(status_code=503, detail="Manager state storage is unavailable.") from None
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-        raise HTTPException(status_code=503, detail="Agent registry storage is not private.")
-    return directory / "agents.sqlite3"
+        raise HTTPException(status_code=503, detail="Manager state storage is not private.")
+    return directory
+
+
+def _agent_registry_path() -> Path:
+    return _manager_state_directory() / "agents.sqlite3"
+
+
+def _security_database_path() -> Path:
+    return _manager_state_directory() / "security.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -192,8 +200,14 @@ async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
     if not admin_auth.auth_ready():
         return JSONResponse(status_code=503, content={"detail": "Panel authentication is not provisioned."})
     client_key = request.client.host if request.client else "unknown"
-    if not admin_auth.login_allowed(client_key):
-        return JSONResponse(status_code=429, content={"detail": "Too many login attempts"})
+    try:
+        database_path = _security_database_path()
+        client_ref = admin_auth.login_client_ref(client_key)
+        if not login_allowed(database_path, client_ref):
+            record_login_rate_limited(database_path, client_ref)
+            return JSONResponse(status_code=429, content={"detail": "Too many login attempts"})
+    except (SecurityStoreError, RuntimeError):
+        return JSONResponse(status_code=503, content={"detail": "Persistent security storage is unavailable."})
     username = body.get("username")
     password = body.get("password")
     if (
@@ -201,9 +215,15 @@ async def auth_login(request: Request, body: dict[str, Any]) -> JSONResponse:
         or not isinstance(password, str)
         or not admin_auth.verify_credentials(username, password)
     ):
-        admin_auth.record_failed_login(client_key)
+        try:
+            record_login_failure(database_path, client_ref)
+        except SecurityStoreError:
+            return JSONResponse(status_code=503, content={"detail": "Persistent security storage is unavailable."})
         return JSONResponse(status_code=401, content={"detail": "Invalid username or password"})
-    admin_auth.clear_login_attempts(client_key)
+    try:
+        record_login_success(database_path, client_ref)
+    except SecurityStoreError:
+        return JSONResponse(status_code=503, content={"detail": "Persistent security storage is unavailable."})
     session, csrf = admin_auth.issue_session()
     cookie_path = f"{admin_auth.get_base_path()}/"
     response = JSONResponse(content={"authenticated": True, "csrf_token": csrf})
@@ -240,6 +260,19 @@ async def auth_logout() -> JSONResponse:
     )
     return response
 
+
+
+
+@app.get("/api/audit", tags=["audit"])
+def audit_log(limit: int = Query(default=50, ge=1, le=100)) -> dict[str, Any]:
+    """Return recent privacy-preserving administrator security events."""
+    try:
+        report = list_audit_events(_security_database_path(), limit=limit)
+    except (SecurityStoreError, HTTPException):
+        raise HTTPException(status_code=503, detail="Administrator audit storage is unavailable.") from None
+    for item in report["items"]:
+        item["client_ref"] = item["client_ref"][:12]
+    return report
 
 @app.get("/api/health", tags=["system"])
 async def health() -> dict[str, str]:
