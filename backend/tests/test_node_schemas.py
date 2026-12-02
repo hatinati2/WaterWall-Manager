@@ -55,6 +55,7 @@ SCHEMA_NODE_TYPES = {
     "Disturber",
     "PacketCounter",
     "PacketSplitStream",
+    "IpOverrider",
 }
 
 
@@ -71,7 +72,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 39
+    assert result["schema_count"] == 40
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -789,7 +790,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 39
+    assert listing.json()["schema_count"] == 40
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -1752,4 +1753,103 @@ def test_packet_split_stream_rejects_equal_and_self_referential_branches() -> No
     assert any(item["path"] == "settings.up" for item in self_up["errors"])
     assert self_down["valid"] is False
     assert any(item["path"] == "settings.down" for item in self_down["errors"])
+
+
+def test_ip_overrider_schema_accepts_new_multi_rule_format_and_defaults() -> None:
+    config = {
+        "name": "ip-rewrite",
+        "type": "IpOverrider",
+        "settings": {
+            "up": {
+                "source-ip": {"ipv4": ["10.0.0.1", "10.0.0.2"]},
+                "dest-ip": {"ipv4": "198.51.100.10"},
+            },
+            "down": {"source-ip": {"ipv6": "2001:db8::1"}},
+        },
+        "next": "packet-next",
+    }
+
+    result = validate_node_config("IpOverrider", config)
+    schema = get_node_schema("IpOverrider")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 153
+    settings = schema["properties"]["settings"]
+    assert settings["properties"]["chance"]["default"] == 100
+    assert settings["properties"]["only120"]["default"] is False
+    assert any("IPv6 rewriting is disabled" in item for item in settings["x-waterwall-validation"])
+
+
+def test_ip_overrider_schema_accepts_legacy_single_rule_format() -> None:
+    config = {
+        "name": "legacy-ip-rewrite",
+        "type": "IpOverrider",
+        "settings": {
+            "direction": "up",
+            "mode": "source-ip",
+            "ipv4": "127.1",
+            "chance": 25,
+            "only120": True,
+        },
+        "next": "packet-next",
+    }
+
+    result = validate_node_config("IpOverrider", config)
+
+    assert result["valid"] is True
+
+
+def test_ip_overrider_ipv4_precedence_ignores_ipv6_when_ipv4_is_present() -> None:
+    result = validate_node_config(
+        "IpOverrider",
+        {
+            "name": "ip-rewrite",
+            "type": "IpOverrider",
+            "settings": {
+                "up": {
+                    "source-ip": {
+                        "ipv4": "192.0.2.1",
+                        "ipv6": "not-an-ipv6-address",
+                    }
+                }
+            },
+            "next": "packet-next",
+        },
+    )
+
+    assert result["valid"] is True
+
+
+def test_ip_overrider_rejects_bad_address_literals_and_cidr_ranges() -> None:
+    invalid_rules = [
+        {"ipv4": "192.0.2.0/24"},
+        {"ipv4": "example.com"},
+        {"ipv4": "999.1.1.1"},
+        {"ipv6": "2001:db8::/64"},
+        {"ipv6": "example.com"},
+    ]
+    for rule in invalid_rules:
+        result = validate_node_config(
+            "IpOverrider",
+            {
+                "name": "ip-rewrite",
+                "type": "IpOverrider",
+                "settings": {"up": {"source-ip": rule}},
+                "next": "packet-next",
+            },
+        )
+        assert result["valid"] is False, rule
+
+
+def test_ip_overrider_rejects_invalid_shared_options_and_nested_options() -> None:
+    invalid_configs = [
+        {"settings": {"chance": 101, "up": {"source-ip": {"ipv4": "192.0.2.1"}}}},
+        {"settings": {"only120": "true", "up": {"source-ip": {"ipv4": "192.0.2.1"}}}},
+        {"settings": {"up": {"source-ip": {"ipv4": "192.0.2.1", "chance": 50}}}},
+        {"settings": {"up": {"dest-ip": {"ipv4": "192.0.2.1", "only120": True}}}},
+        {"settings": {"direction": "UP", "mode": "source-ip", "ipv4": "192.0.2.1"}},
+    ]
+    for item in invalid_configs:
+        config = {"name": "ip-rewrite", "type": "IpOverrider", "next": "packet-next", **item}
+        assert validate_node_config("IpOverrider", config)["valid"] is False, item
 
