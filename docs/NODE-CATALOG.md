@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 39 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 40 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -247,6 +247,20 @@ previous tunnel. The normal top-level `next` field is forbidden. The graph
 validator treats both named branches as directed edges for reference, cycle,
 and predecessor checks; it does not prove runtime layer compatibility or
 resolve internal nodes inserted during WaterWall chain construction.
+
+## Sixteenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| IpOverrider | 153 |
+
+IpOverrider supports the new multi-rule `up/down` format and the legacy
+single-rule `direction/mode` format. `chance` (default 100) and `only120`
+(default false) are node-level options; they are rejected inside individual
+rule objects. IPv4 accepts a single address or non-empty round-robin array;
+IPv6 is parsed and stored but is not rewritten by the current runtime path.
+When both address keys are present in one rule, IPv4 takes precedence.
+
 
 
 
