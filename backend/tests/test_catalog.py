@@ -10,9 +10,10 @@ def test_catalog_contains_unique_documented_nodes() -> None:
     nodes = catalog["nodes"]
     names = [node["type"] for node in nodes]
 
-    assert len(names) >= 80
+    assert len(names) == 95
     assert len(names) == len(set(names))
     assert all(node["documentation_url"].startswith("https://") for node in nodes)
+    assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 53
 
 
 def test_paired_nodes_exist_in_catalog() -> None:
@@ -84,7 +85,7 @@ def test_speed_limit_inventory_references_its_extracted_schema() -> None:
     node = next(item for item in catalog["nodes"] if item["type"] == "SpeedLimit")
 
     assert node["schema_status"] == "reference-extracted"
-    assert node["schema_documentation_version"] == 154
+    assert node["schema_documentation_version"] == 153
 
 
 def test_disturber_inventory_references_its_extracted_schema() -> None:

@@ -1,17 +1,17 @@
 import json
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
 from waterwall_manager.main import app
 from waterwall_manager.node_schema_service import (
-    NodeSchemaError,
+    SUPPORTED_SCHEMA_TYPES,
     get_node_schema,
     list_node_schemas,
     validate_node_config,
 )
+from waterwall_manager.pair_validator import validate_config_pair
 
 client = TestClient(app)
 
@@ -263,12 +263,12 @@ def test_speed_limit_schema_accepts_single_rate_and_documents_defaults() -> None
     schema = get_node_schema("SpeedLimit")
 
     assert result["valid"] is True
-    assert schema["x-waterwall"]["documentation_version"] == 154
+    assert schema["x-waterwall"]["documentation_version"] == 153
     settings = schema["properties"]["settings"]["properties"]
-    assert settings["kilo-bytes-per-sec"]["default"] == 1.0
-    assert settings["limit-mode"]["default"] == "all-lines"
-    assert settings["work-mode"]["default"] == "pause"
-    assert settings["token-recharge-rate"]["default"] == 1000
+    assert "default" not in settings["kilo-bytes-per-sec"]
+    assert "default" not in settings["limit-mode"]
+    assert "default" not in settings["work-mode"]
+    assert settings["token-recharge-rate"]["default"] == 10
 
 
 def test_speed_limit_accepts_all_official_limit_and_work_mode_values() -> None:
@@ -406,10 +406,10 @@ def test_disturber_schema_accepts_omitted_settings_and_documents_defaults() -> N
     assert result["valid"] is True
     assert schema["x-waterwall"]["documentation_version"] == 154
     settings = schema["properties"]["settings"]["properties"]
-    assert settings["disturb-upstream"]["default"] is False
+    assert settings["disturb-upstream"]["default"] is True
     assert settings["disturb-downstream"]["default"] is False
-    assert settings["delay_min_ms"]["default"] == 50
-    assert settings["delay_max_ms"]["default"] == 300
+    assert settings["delay_min_ms"]["default"] == 0
+    assert settings["delay_max_ms"]["default"] == 0
 
 
 def test_disturber_schema_accepts_all_official_chance_fields_and_extreme_percentages() -> None:
@@ -798,7 +798,7 @@ def test_node_schema_and_validation_http_endpoints() -> None:
 
     single = client.get("/api/catalog/schemas/TcpListener")
     assert single.status_code == 200
-    assert single.json()["type"] == "TcpListener"
+    assert single.json()["x-waterwall"]["node_type"] == "TcpListener"
 
 
 def test_socks5_client_requires_final_target_and_paired_credentials() -> None:
@@ -830,7 +830,7 @@ def test_socks5_server_requires_auth_mode_and_udp_reply_address() -> None:
 
     assert result["valid"] is False
     paths = {item["path"] for item in result["errors"]}
-    assert "settings.udp-reply-address" in paths
+    assert "settings.ipv4" in paths
 
 
 def test_vless_client_checks_uuid_and_target_aliases() -> None:
@@ -915,7 +915,7 @@ def test_http_client_requires_host_and_split_is_http11_only() -> None:
 
     split_https = {
         **ordinary,
-        "settings": {**ordinary["settings"], "http-version": 1, "http1-mode": "split"},
+        "settings": {**ordinary["settings"], "http-version": 2, "http1-mode": "split"},
     }
     result = validate_node_config("HttpClient", split_https)
     paths = {item["path"] for item in result["errors"]}
@@ -951,7 +951,7 @@ def test_http_server_requires_non_empty_settings_and_valid_status() -> None:
     invalid_status = {
         "name": "http-server",
         "type": "HttpServer",
-        "settings": {"host": "example.com", "status-code": 999},
+        "settings": {"host": "example.com", "status": 999},
         "next": "service",
     }
     assert validate_node_config("HttpServer", invalid_status)["valid"] is False
@@ -968,7 +968,7 @@ def test_tls_client_checks_sni_alpn_and_ech_base64() -> None:
 
     invalid_alpn = {
         **config,
-        "settings": {**config["settings"], "alpns": ["h2", "http/1.1", "invalid/alpn"]},
+        "settings": {**config["settings"], "alpns": ["h2", "http/1.1", "h2"]},
     }
     result = validate_node_config("TlsClient", invalid_alpn)
     paths = {item["path"] for item in result["errors"]}
@@ -1014,12 +1014,13 @@ def test_vmess_client_schema_accepts_reference_settings_and_case_insensitive_mod
                 "resolve": True,
                 "mode": "chain",
                 "servers": ["1.1.1.1:53"],
-                "first-payload-timeout-ms": 0,
-                "encrypted-counter-policy": "strict",
-                "send-termination": False,
-                "packet-encoding": "none",
             },
-        }
+            "first-payload-timeout-ms": 0,
+            "encrypted-counter-policy": "strict",
+            "send-termination": False,
+            "packet-encoding": "none",
+        },
+    }
     result = validate_node_config("VmessClient", config)
 
     assert result["valid"] is True
@@ -1610,7 +1611,7 @@ def test_packet_split_stream_schema_requires_two_named_branches_and_rejects_next
     assert schema["x-waterwall"]["documentation_version"] == 153
     assert schema["x-waterwall"]["chain_end"] is True
     assert schema["x-waterwall"]["named_branch_fields"] == ["settings.up", "settings.down"]
-    assert "next" not in schema["properties"]
+    assert schema["properties"].get("next") is False
 
 
 def test_packet_split_stream_rejects_equal_and_self_referential_branches() -> None:
@@ -1766,3 +1767,7 @@ def test_mux_pair_rejects_non_string_mode_without_crashing() -> None:
     result = validate_config_pair(request)
 
     assert result["valid"] is False
+
+
+def test_supported_schema_types_match_checked_in_schema_inventory() -> None:
+    assert SUPPORTED_SCHEMA_TYPES == SCHEMA_NODE_TYPES

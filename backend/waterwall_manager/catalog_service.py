@@ -142,4 +142,7 @@ def get_catalog_node(node_type: str) -> dict[str, Any] | None:
 
 def get_legacy_nodes() -> list[dict[str, Any]]:
     legacy_types = get_node_catalog().get("legacy_or_unlisted_types", [])
-    return [{"type": name} for name in legacy_types]
+    return [
+        item if isinstance(item, dict) else {"type": item}
+        for item in legacy_types
+    ]
