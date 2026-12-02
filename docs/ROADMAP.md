@@ -5,7 +5,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 ## Phase 0 — foundation
 - [x] Confirm repository access and document product constraints.
 - [x] Add backend and frontend development scaffolds.
-- [x] Snapshot the 96-entry public configurable-node inventory from WaterWall-Docs commit `${docsSha}` (All Nodes documentation version 157), preserving the deprecated-node marker.
+- [x] Snapshot the 96-entry public configurable-node inventory from WaterWall-Docs commit `1ce8d08171ffc73bb22db2988fb151a757b80e53` (All Nodes documentation version 157), preserving the deprecated-node marker.
 - [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
 - [x] Add CodeQL scanning for Python, JavaScript/TypeScript and GitHub Actions workflows on pull requests, pushes to `main`, and a weekly schedule.
 - [x] Configure Dependabot weekly version-update pull requests for backend pip dependencies, frontend npm dependencies and GitHub Actions.
