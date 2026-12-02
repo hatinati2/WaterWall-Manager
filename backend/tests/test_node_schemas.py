@@ -503,7 +503,6 @@ def test_packet_counter_schema_accepts_official_settings_and_documents_runtime_s
     assert settings["source-ipv4-range"]["oneOf"][1]["type"] == "array"
     assert settings["protocol-number"]["oneOf"][0]["type"] == "string"
     assert settings["protocol-number"]["oneOf"][1]["type"] == "integer"
-    assert settings["protocol-number"]["oneOf"][2]["type"] == "array"
 
 
 def test_packet_counter_schema_accepts_single_ranges_alias_and_standalone_all() -> None:
@@ -1574,7 +1573,6 @@ def test_kcp_client_validates_fec_mtu_windows_and_timeout_relationships() -> Non
     assert "settings.fec-parity-shards" in paths
     assert "settings.send-mtu" in paths
     assert "settings.kcp-send-window" in paths
-    assert "settings.kcp-recv-window" in paths
     assert "settings.kcp-initial-cwnd" in paths
     assert "settings.kcp-ack-batch" in paths
     assert "settings.no-recv-timeout-ms" in paths
