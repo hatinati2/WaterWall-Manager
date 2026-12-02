@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 34 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 35 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -177,5 +177,18 @@ five-byte `FISH?` / `FISH!` markers over a TCP-capable stream; these markers do
 not provide authentication, encryption or integrity protection. Pair validation
 checks the client-local count and warns about this security and transport
 boundary, but cannot prove remote reachability or end-to-end TCP capability.
+
+## Eleventh extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| BlackHole | 154 |
+
+BlackHole requires `settings.mode`, accepts the documented passive/active
+aliases case-insensitively, and has no default mode. It is a chain-end adapter;
+the schema rejects `next` because the current WaterWall implementation rejects
+any next node. Passive mode consumes and drops upstream payload, while active
+mode immediately finishes the previous side.
+
 
 
