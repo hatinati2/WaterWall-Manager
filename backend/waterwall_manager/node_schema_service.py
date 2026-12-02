@@ -240,6 +240,142 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                                     "SpeedLimit rate combined with token-recharge-rate overflows token refill calculation.",
                                 )
 
+
+    if node_type == "PacketCounter":
+        source_key = "source-ipv4-range" if "source-ipv4-range" in settings else "source-ip4-range"
+        source_value = settings.get(source_key)
+        source_items = [source_value] if isinstance(source_value, str) else source_value
+        source_count = 0
+        source_ranges_valid = isinstance(source_items, list) and bool(source_items)
+        if source_ranges_valid:
+            for index, value in enumerate(source_items):
+                path = f"settings.{source_key}" if isinstance(source_value, str) else f"settings.{source_key}[{index}]"
+                if not isinstance(value, str) or not value:
+                    add(path, "PacketCounter source ranges must be non-empty IPv4 CIDR strings.")
+                    source_ranges_valid = False
+                    continue
+                try:
+                    network = ipaddress.ip_network(value, strict=False)
+                except ValueError:
+                    add(path, "PacketCounter source range must be a valid IPv4 CIDR.")
+                    source_ranges_valid = False
+                    continue
+                if network.version != 4:
+                    add(path, "PacketCounter source range must use IPv4, not IPv6.")
+                    source_ranges_valid = False
+                    continue
+                source_count += network.num_addresses
+                if source_count > (1 << 64) - 1:
+                    add(path, "PacketCounter total source IP count exceeds the unsigned 64-bit range.")
+                    source_ranges_valid = False
+                    break
+        elif source_value is not None:
+            add(
+                f"settings.{source_key}",
+                "PacketCounter source-ipv4-range must be one CIDR string or a non-empty array of CIDR strings.",
+            )
+
+        protocol_value = settings.get("protocol-number")
+        protocol_numbers: list[int] = []
+        protocols_valid = True
+        named_protocols = {"tcp": 6, "udp": 17, "icmp": 1}
+
+        def protocol_number(value: Any, path: str, *, allow_all: bool) -> int | None:
+            if type(value) is int and 0 <= value <= 255:
+                return value
+            if isinstance(value, str):
+                normalized = value.casefold()
+                if normalized in named_protocols:
+                    return named_protocols[normalized]
+                if allow_all and normalized == "all":
+                    return -1
+            add(
+                path,
+                "PacketCounter protocol must be TCP, UDP, ICMP, ALL (standalone only), or an integer from 0 through 255.",
+            )
+            return None
+
+        if isinstance(protocol_value, str):
+            selected = protocol_number(protocol_value, "settings.protocol-number", allow_all=True)
+            if selected == -1:
+                protocol_numbers = list(range(255))
+            elif selected is not None:
+                protocol_numbers = [selected]
+            else:
+                protocols_valid = False
+        elif type(protocol_value) is int:
+            selected = protocol_number(protocol_value, "settings.protocol-number", allow_all=False)
+            if selected is not None:
+                protocol_numbers = [selected]
+            else:
+                protocols_valid = False
+        elif isinstance(protocol_value, list):
+            if not 1 <= len(protocol_value) <= 256:
+                add(
+                    "settings.protocol-number",
+                    "PacketCounter protocol arrays must contain between 1 and 256 entries.",
+                )
+                protocols_valid = False
+            for index, value in enumerate(protocol_value):
+                selected = protocol_number(
+                    value,
+                    f"settings.protocol-number[{index}]",
+                    allow_all=False,
+                )
+                if selected is None:
+                    protocols_valid = False
+                    continue
+                if selected in protocol_numbers:
+                    add(
+                        f"settings.protocol-number[{index}]",
+                        "Duplicate PacketCounter protocol selections are not allowed, including TCP/UDP/ICMP aliases and their numeric values.",
+                    )
+                    protocols_valid = False
+                else:
+                    protocol_numbers.append(selected)
+        elif protocol_value is not None:
+            protocols_valid = False
+
+        def effective_positive_int(value: Any, default: int) -> int | None:
+            selected = default if value is None else value
+            if type(selected) is int:
+                return selected if selected > 0 else None
+            if type(selected) is float and math.isfinite(selected) and selected.is_integer():
+                return int(selected) if selected > 0 else None
+            return None
+
+        expected_packets = effective_positive_int(settings.get("expected-packets-per-ip"), 1)
+        if expected_packets is None:
+            add(
+                "settings.expected-packets-per-ip",
+                "PacketCounter expected-packets-per-ip must be a positive integer representable by a signed C int.",
+            )
+
+        report_after = effective_positive_int(settings.get("report-after-ms"), 1000)
+        if report_after is None:
+            add(
+                "settings.report-after-ms",
+                "PacketCounter report-after-ms must be a positive integer representable by a signed C int.",
+            )
+
+        output_file = settings.get("output-file", "packet-counter-report.txt")
+        if not isinstance(output_file, str) or not output_file:
+            add("settings.output-file", "PacketCounter output-file must be a non-empty string.")
+
+        if (
+            source_ranges_valid
+            and protocols_valid
+            and protocol_numbers
+            and expected_packets is not None
+        ):
+            expected_per_source = expected_packets * len(protocol_numbers)
+            uint64_max = (1 << 64) - 1
+            if source_count > uint64_max // expected_per_source:
+                add(
+                    f"settings.{source_key}",
+                    "PacketCounter total expected packet count would overflow unsigned 64-bit runtime arithmetic.",
+                )
+
     if node_type in {"TcpListener", "UdpListener"}:
         port_range = settings.get("port-range")
         if (
