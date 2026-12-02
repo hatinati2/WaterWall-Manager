@@ -274,7 +274,8 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             if other_predecessors:
                 error(
                     f"nodes[{positions[name]}].{field_path}",
-                    f"PacketSplitStream branch target '{target}' is already connected to another previous tunnel.",
+                    f"PacketSplitStream branch target '{target}' is already "
+                    "connected to another previous tunnel.",
                 )
 
     heads: list[str] = []
