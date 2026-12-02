@@ -4323,3 +4323,121 @@ def test_keepalive_server_unknown_settings_are_reported_as_warning() -> None:
         "no server-specific settings" in item["message"]
         for item in result["warnings"]
     )
+
+
+def connection_fisher_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    client_node = {
+        "name": "fisher-out",
+        "type": "ConnectionFisherClient",
+        "next": "tcp-out",
+    }
+    if client_settings is not None:
+        client_node["settings"] = client_settings
+
+    server_node = {
+        "name": "fisher-in",
+        "type": "ConnectionFisherServer",
+        "next": "service",
+    }
+    if server_settings is not None:
+        server_node["settings"] = server_settings
+
+    return {
+        "client_config": {
+            "name": "connection-fisher-client-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 15432},
+                    "next": "fisher-out",
+                },
+                client_node,
+                {
+                    "name": "tcp-out",
+                    "type": "TcpConnector",
+                    "settings": {
+                        "address": "gateway.example.net",
+                        "port": 7443,
+                    },
+                },
+            ],
+        },
+        "server_config": {
+            "name": "connection-fisher-server-config",
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 7443},
+                    "next": "fisher-in",
+                },
+                server_node,
+                {
+                    "name": "service",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 5432},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "fisher-out", "server_node": "fisher-in"}],
+    }
+
+
+def test_connection_fisher_pair_accepts_documented_default_and_fixed_peer_markers() -> None:
+    result = validate_config_pair(connection_fisher_pair_request())
+
+    assert result["valid"] is True
+    assert any(
+        "simultaneous-tries-perline" in item
+        for item in result["pair_checks"][0]["checks"]
+    )
+    assert any(
+        "FISH?" in item["message"] and "not authenticate" in item["message"]
+        for item in result["warnings"]
+    )
+
+
+def test_connection_fisher_pair_rejects_simultaneous_tries_below_one() -> None:
+    result = validate_config_pair(
+        connection_fisher_pair_request(
+            client_settings={"simultaneous-tries-perline": 0}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any(
+        item["path"].endswith(".simultaneous-tries-perline")
+        for item in result["errors"]
+    )
+
+
+def test_connection_fisher_pair_rejects_non_integer_simultaneous_tries() -> None:
+    result = validate_config_pair(
+        connection_fisher_pair_request(
+            client_settings={"simultaneous-tries-perline": True}
+        )
+    )
+
+    assert result["valid"] is False
+    assert any(
+        "JSON integer of at least 1" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_connection_fisher_pair_warns_about_undocumented_server_settings() -> None:
+    result = validate_config_pair(
+        connection_fisher_pair_request(server_settings={"custom": True})
+    )
+
+    assert result["valid"] is True
+    assert any(
+        "no server-specific settings" in item["message"]
+        for item in result["warnings"]
+    )
+

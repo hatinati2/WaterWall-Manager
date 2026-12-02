@@ -11,7 +11,7 @@ def test_catalog_summary_reports_source_and_family_counts() -> None:
     payload = response.json()
     assert payload["node_count"] == 95
     assert payload["family_count"] >= 8
-    assert payload["schema_extracted_count"] == 32
+    assert payload["schema_extracted_count"] == 34
     assert payload["schema_runtime_verified_count"] == 0
     assert payload["runtime_probe_required"] is True
 
@@ -60,6 +60,18 @@ def test_legacy_nodes_are_separate_from_current_inventory() -> None:
 
 def test_keepalive_catalog_nodes_expose_extracted_schema_metadata() -> None:
     expected_versions = {"KeepAliveClient": 156, "KeepAliveServer": 155}
+    for node_type, version in expected_versions.items():
+        response = client.get(f"/api/catalog/nodes/{node_type}")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["schema_status"] == "reference-extracted"
+        assert payload["schema_documentation_version"] == version
+        assert payload["schema_path"] == f"catalog/schemas/nodes/{node_type}.schema.json"
+
+
+
+def test_connection_fisher_catalog_nodes_expose_extracted_schema_metadata() -> None:
+    expected_versions = {"ConnectionFisherClient": 153, "ConnectionFisherServer": 153}
     for node_type, version in expected_versions.items():
         response = client.get(f"/api/catalog/nodes/{node_type}")
         assert response.status_code == 200

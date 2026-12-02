@@ -92,8 +92,10 @@
       "common_placement": "Paired with `ConnectionFisherServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionFisherClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/ConnectionFisherClient.schema.json",
+      "schema_documentation_version": 153
     },
     {
       "type": "ConnectionFisherServer",
@@ -103,8 +105,10 @@
       "common_placement": "Paired with `ConnectionFisherClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionFisherServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/ConnectionFisherServer.schema.json",
+      "schema_documentation_version": 153
     },
     {
       "type": "ConnectionStripeClient",
