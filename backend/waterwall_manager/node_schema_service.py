@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import ipaddress
+import socket
 import json
 import math
 import re
@@ -240,6 +241,55 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                                     "SpeedLimit rate combined with token-recharge-rate overflows token refill calculation.",
                                 )
 
+
+    if node_type == "IpOverrider":
+        def validate_rule_address(rule: Any, path: str) -> None:
+            if not isinstance(rule, dict):
+                return
+            if "ipv4" in rule:
+                value = rule["ipv4"]
+                if isinstance(value, str):
+                    addresses = [value]
+                elif isinstance(value, list):
+                    addresses = value
+                else:
+                    return
+                for index, address in enumerate(addresses):
+                    address_path = path if isinstance(value, str) else f"{path}[{index}]"
+                    if not isinstance(address, str) or not address:
+                        continue
+                    try:
+                        socket.inet_aton(address)
+                    except OSError:
+                        add(
+                            address_path,
+                            "IpOverrider IPv4 value must be a plain IPv4 address literal, not CIDR or hostname.",
+                        )
+                return
+            if "ipv6" in rule:
+                address = rule["ipv6"]
+                if isinstance(address, str) and address:
+                    try:
+                        socket.inet_pton(socket.AF_INET6, address)
+                    except OSError:
+                        add(
+                            f"{path}.ipv6",
+                            "IpOverrider ipv6 must be a plain IPv6 address literal, not CIDR or hostname.",
+                        )
+
+        if "up" in settings or "down" in settings:
+            for direction in ("up", "down"):
+                direction_settings = settings.get(direction)
+                if not isinstance(direction_settings, dict):
+                    continue
+                for mode in ("source-ip", "dest-ip"):
+                    if mode in direction_settings:
+                        validate_rule_address(
+                            direction_settings[mode],
+                            f"settings.{direction}.{mode}",
+                        )
+        else:
+            validate_rule_address(settings, "settings")
 
     if node_type == "PacketSplitStream":
         up_target = settings.get("up")
