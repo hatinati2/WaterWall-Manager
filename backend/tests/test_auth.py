@@ -12,9 +12,10 @@ PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
 
 
 @pytest.fixture(autouse=True)
-def enforce_auth_middleware(monkeypatch):
+def enforce_auth_middleware(monkeypatch, tmp_path):
     monkeypatch.setattr(app.state, "_test_auth_bypass", False, raising=False)
-    auth._login_attempts.clear()
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
     client.cookies.clear()
 
 
@@ -172,3 +173,50 @@ def test_runtime_probe_and_validation_require_session_and_csrf(monkeypatch):
     assert probe.json()["status"] == "ready"
     assert validation.status_code == 200
     assert validation.json()["status"] == "startup_window_passed"
+
+
+def test_login_rate_limit_persists_across_client_instances(monkeypatch):
+    password = provision(monkeypatch)
+    for _ in range(5):
+        response = client.post(
+            f"{PANEL_PATH}/api/auth/login",
+            json={"username": "admin_user", "password": "wrong"},
+        )
+        assert response.status_code == 401
+
+    fresh_client = TestClient(app, follow_redirects=False)
+    blocked = fresh_client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": password},
+    )
+    assert blocked.status_code == 429
+
+
+def test_audit_endpoint_requires_auth_and_never_returns_credentials(monkeypatch):
+    password = provision(monkeypatch)
+    audit_url = f"{PANEL_PATH}/api/audit"
+    assert client.get(audit_url).status_code == 401
+
+    failed = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": "wrong-password"},
+    )
+    assert failed.status_code == 401
+    login = client.post(
+        f"{PANEL_PATH}/api/auth/login",
+        json={"username": "admin_user", "password": password},
+    )
+    assert login.status_code == 200
+
+    response = client.get(audit_url)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 2
+    assert [item["event_type"] for item in payload["items"]] == [
+        "login.succeeded",
+        "login.failed",
+    ]
+    serialized = response.text
+    for secret in (password, "wrong-password", "admin_user", PANEL_PATH):
+        assert secret not in serialized
+    assert all(len(item["client_ref"]) == 12 for item in payload["items"])
