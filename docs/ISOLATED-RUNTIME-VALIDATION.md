@@ -64,5 +64,21 @@ server_config objects. It does not accept a command, binary path, working
 directory, timeout or host filesystem path. The service chooses the executable
 from its own WATERWALL_BINARY configuration and fixed system paths.
 
-This endpoint is a local development feature. It must remain behind the future
-single-admin authentication and should not be exposed publicly before that work.
+## Authentication and transport
+
+The endpoint is protected by the same installer-generated secret path and
+single-admin session middleware as the rest of the private API. A valid session
+cookie and matching CSRF cookie/header are required for this POST request. The
+login and authentication-status routes are the only public authentication
+routes below the secret path.
+
+The panel is HTTP-only. Use loopback access or a trusted VPN for this test;
+HTTP does not encrypt the password, session cookie, endpoint configs or API
+responses. Never expose the panel directly to an untrusted network.
+
+## Staging acceptance
+
+Use the separate staging procedure in
+[STAGING-RUNTIME-ACCEPTANCE.md](STAGING-RUNTIME-ACCEPTANCE.md). Do not use a
+production Manager instance or a live tunnel config for the first acceptance
+run.
