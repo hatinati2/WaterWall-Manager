@@ -789,7 +789,7 @@
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedLimit.mdx",
       "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build",
-      "schema_documentation_version": 154
+      "schema_documentation_version": 153
     },
     {
       "type": "SpeedTestClient",
