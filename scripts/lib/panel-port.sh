@@ -50,6 +50,7 @@ PY
 wm_prompt_panel_http_port() {
   local value
   local tty_fd
+  local default_value="18765"
 
   if ! exec {tty_fd}<>/dev/tty 2>/dev/null; then
     printf '%s\n' \
@@ -59,12 +60,14 @@ wm_prompt_panel_http_port() {
   fi
 
   while true; do
-    printf '%s' "HTTP panel TCP port (unused, 1024-65535): " >&"$tty_fd"
+    printf '%s' "HTTP panel TCP port [$default_value] (unused, 1024-65535): " >&"$tty_fd"
     if ! IFS= read -r value <&"$tty_fd"; then
       printf '%s\n' "Could not read the panel port from the terminal." >&2
       exec {tty_fd}>&-
       return 2
     fi
+
+    [[ -n "$value" ]] || value="$default_value"
 
     if ! wm_valid_panel_http_port "$value"; then
       printf '%s\n' "Enter a whole TCP port between 1024 and 65535." >&"$tty_fd"
