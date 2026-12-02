@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "HttpProxyServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "no-auth": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set true for unauthenticated access, omitting users and auth-client-node-name."
+        },
+        "users": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "username": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "1-255 bytes, no control bytes/DEL, cannot contain ':'."
+              },
+              "password": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "1-255 bytes, no control bytes/DEL. Passwords can contain ':' but usernames cannot."
+              }
+            },
+            "required": ["username", "password"],
+            "additionalProperties": false
+          },
+          "description": "Local username/password pairs for unlimited, untracked access. Warning: no per-user quota/IP/bandwidth/expiry enforcement. Use auth-client-node-name for tracked accounts."
+        },
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Existing AuthenticationClient node name for tracked accounts. Exclusive with users and no-auth:true."
+        },
+        "fallback-node-name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional distinct L4 service for first-request authentication failure only. Receives original credential bytes. Inert in no-auth mode."
+        },
+        "sweep-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000,
+          "description": "Tracked-mode UserController enforcement interval in milliseconds."
+        },
+        "max-header-bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65536,
+          "default": 32768,
+          "description": "Per request/response header block limit."
+        },
+        "max-pending-bytes": {
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 1048576,
+          "default": 262144,
+          "description": "Working budget P (at least max-header-bytes). Covers 4 coalesced buffers with charge at most 4*P. Each direction permits one delivered remainder D=2 MiB. Total retained at most P+2*D."
+        },
+        "header-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 15000,
+          "description": "Deadline from first byte of active incomplete header."
+        },
+        "connect-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000,
+          "description": "Child Init through genuine Est, including routing/resolution."
+        },
+        "idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 300000,
+          "description": "No-progress deadline for idle clients, responses, bodies, and relay."
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false,
+          "description": "Extra diagnostics; credentials and complete untrusted headers never logged."
+        }
+      },
+      "required": [],
+      "oneOf": [
+        { "required": ["no-auth"], "properties": { "no-auth": { "const": true } } },
+        { "required": ["users"] },
+        { "required": ["auth-client-node-name"] }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Choose EXACTLY ONE authentication mode: no-auth:true, local users, or auth-client-node-name. Conflicting selectors fail startup.",
+        "no-auth:true: unauthenticated access. users and auth-client-node-name must be absent/false.",
+        "users: nonempty array of {username, password}. Each 1-255 bytes, no control/DEL. Username cannot contain ':'. Duplicate exact pairs or unknown fields fail startup. Local users are UNTRACKED: no quota/IP/bandwidth/expiry enforcement.",
+        "auth-client-node-name: existing AuthenticationClient node for tracked accounts. Exclusive with users and no-auth:true.",
+        "fallback-node-name: optional distinct L4 service for FIRST-REQUEST auth failure only (missing/unsupported/rejected creds, unavailable auth service, account lookup rejection). Inert in no-auth mode.",
+        "Local users warning: unlimited untracked access. Use auth-client-node-name for tracked accounts with limits.",
+        "Basic auth checked on EVERY request including reused connections. 407 on missing/unsupported/rejected. Tracked: unavailable AuthenticationClient = 503.",
+        "Credentials stripped even in no-auth mode; origin Authorization stays origin data. Base64 must be canonical/valid. Username:password must match exactly including UTF-8.",
+        "max-header-bytes: 1024-65536, default 32768. Fixed limits: 8192-byte start line, 128 header fields, 1024-byte chunk-size/extension, 16384-byte/64-field trailer, 32 informational responses.",
+        "max-pending-bytes: 65536-1048576, default 262144 (at least max-header-bytes). Working budget P. Total retained logical bytes at most P+2*D (D=2 MiB per direction).",
+        "header-timeout-ms: 1-2147483647, default 15000. connect-timeout-ms: 1-2147483647, default 30000. idle-timeout-ms: 1-2147483647, default 300000.",
+        "CONNECT success: after child Init returns, queues 200 Connection Established. Before handoff: 502 if child closes, 504 if connect/idle deadline expires. After handoff: events close raw stream.",
+        "One live outbound child per client. Reuse only for same host/port and auth mode. Local: same complete credential pair. Tracked: credential bytes + user ID/generation.",
+        "Domains passed to configured chain; no private DNS/socket path. IPv4 strict dotted decimal, IPv6 bracketed, domain ASCII/A-labels.",
+        "Authentication fallback: fallback-node-name receives original header/body/pipelined tail INCLUDING rejected Proxy-Authorization bytes. Configure trusted service."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Next node (Layer 4 stream). The configured outbound chain."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "HttpProxyServer",
+    "documentation_version": 4,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpProxyServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/HttpProxyServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_splice": true
+  }
+}
