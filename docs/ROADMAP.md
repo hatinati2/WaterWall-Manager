@@ -30,7 +30,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Public and VPN reachability plus firewall preview.
 - [x] Origin/Host hardening, persistent rate limits and audit log.
 - [x] Add the panel systemd unit. A restricted local Agent unit remains planned.
-- Upgrade, backup and uninstall.
+- [x] Create and verify a private, Manager-only state backup archive.
+- Restore with ownership/mode checks and an atomic rollback plan.
+- Upgrade and uninstall.
 
 ## Phase 2 — host/runtime management
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.

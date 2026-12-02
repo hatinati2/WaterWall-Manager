@@ -40,6 +40,10 @@ The first typed Agent request contract is defined in [Agent protocol v1](AGENT-P
 
 Before enabling remote Agents, use unique per-host identities and private keys generated on each Agent; short-lived, single-use enrollment tokens stored only as verifiers; explicit administrator approval; mutually authenticated TLS; request expiry and durable replay protection; bounded messages; key rotation/revocation; and typed operation allowlists. The Agent must initiate an outbound encrypted connection. Agent credentials must never be derived from the web-admin session, CSRF token or secret URL path. Do not provide arbitrary shell-command execution, caller-selected filesystem paths or unrestricted systemd property reads through the API. Write/deploy/lifecycle operations require a separate reviewed protocol and explicit authorization model.
 
+## Manager state backup
+
+The root-only backup command archives only manager.env and the private Manager state directory. It uses SQLite's online backup API for databases, coordinates with Manager Agent identity provisioning locks, rejects symlinks and unsafe file metadata, writes archives with mode 0600 without overwriting existing files, and verifies all archived file hashes. Archives contain plaintext credentials, session secrets and Agent private keys; store and transfer them only using independently protected or encrypted storage. The current implementation creates and verifies archives; it does not restore them.
+
 ## Runtime safety
 
 Never overwrite unmanaged config files or unrelated systemd services. Detect port conflicts before writing. Use atomic writes and rollback snapshots. Redact credentials, tokens, UUIDs, private keys and secret paths from logs/responses. Constrain paths to approved directories.
