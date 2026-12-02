@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TunDevice"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "device-name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the TUN interface to create or open."
+        },
+        "device-ip": {
+          "type": "string",
+          "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$",
+          "description": "IPv4 interface address and subnet in CIDR form (e.g., 10.10.0.1/24). IPv6 is rejected."
+        },
+        "opaque-flow-mode": {
+          "type": "string",
+          "enum": ["prefix", "peer", "spread", "auto"],
+          "default": "prefix",
+          "description": "Opaque IPv4 receive worker selection policy."
+        },
+        "device-mtu": {
+          "type": "integer",
+          "minimum": 68,
+          "maximum": 65535,
+          "description": "MTU to configure on the TUN device. Controls packets the OS transmits into WaterWall. Default: global MTU size."
+        },
+        "multi-queue": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow Linux to create one TUN queue per event worker. Unavailable multiqueue falls back to one queue owned by worker 0."
+        },
+        "kernel-queue-tune": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tune the Linux kernel receive queue at startup (Linux only)."
+        },
+        "kernel-queue-length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Requested Linux TUN queue length in packets per receive queue. Omit for RAM-profile default."
+        },
+        "gso": {
+          "type": "boolean",
+          "default": true,
+          "description": "Request Linux TCPv4 segmentation offload (GSO). Pre-created Linux interfaces must explicitly set false."
+        },
+        "route-table": {
+          "type": "string",
+          "enum": ["off", "main", "auto"],
+          "default": "off",
+          "description": "Controls native system route installation. Linux also accepts numeric/named routing table."
+        },
+        "system-route": {
+          "type": "boolean",
+          "default": false,
+          "description": "Convenience switch for full-device routing. If true and route-table not set, behaves like route-table:main."
+        },
+        "windows-kill-switch-owner": {
+          "type": "boolean",
+          "default": false,
+          "description": "In protected Windows run, set true on one owned full-route IPv4 TunDevice when several qualify."
+        },
+        "route-cidrs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": ["0.0.0.0/0"],
+          "description": "IPv4 CIDRs to route toward the TUN interface when routing is enabled. Mixed IPv4/IPv6 rejected."
+        },
+        "route-exclude-cidrs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "CIDRs to leave out of routes installed by route-cidrs."
+        },
+        "dns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+          },
+          "description": "DNS servers to associate with the TUN interface. 1-2 valid IPv4 addresses."
+        },
+        "loop-protection": {
+          "type": "boolean",
+          "description": "Keeps WaterWall's own outbound traffic from routing back into TUN. Default: enabled when system routing is enabled."
+        },
+        "post-up-script": {
+          "type": "string",
+          "description": "Optional shell command to run after interface is up and native routes installed."
+        },
+        "pre-down-script": {
+          "type": "string",
+          "description": "Optional shell command to run before native routes removed and interface brought down."
+        },
+        "fragment-policy": {
+          "type": "string",
+          "enum": ["reassemble", "preserve-fragments"],
+          "default": "reassemble",
+          "description": "IPv4 fragment handling: reassemble (assemble before publication) or preserve-fragments (keep boundaries)."
+        }
+      },
+      "required": ["device-name", "device-ip"],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "device-ip must be a valid IPv4 CIDR string; IPv6 is rejected.",
+        "device-mtu range is 68..65535; fractional numbers, strings, booleans, null are rejected.",
+        "opaque-flow-mode accepts only exact strings: prefix, peer, spread, auto. Empty/unknown/null/fail construction.",
+        "kernel-queue-length must be whole number 1..2147483647; 0 does not mean automatic.",
+        "gso default is true; pre-created Linux interfaces must explicitly set gso:false.",
+        "route-table accepts off, main, auto; Linux also accepts numeric/named table.",
+        "route-cidrs: IPv6 CIDR anywhere in list rejects at node creation. Mixed IPv4/IPv6 rejected.",
+        "dns array must contain 1-2 valid IPv4 addresses; hostnames, IPv6, empty strings, >2 entries rejected.",
+        "fragment-policy: reassemble (default) assembles IPv4 fragments before publication; preserve-fragments keeps boundaries.",
+        "Windows/macOS route-table values other than main/auto rejected. macOS device-name should be utunN.",
+        "Linux: startup writes 0 to rp_filter for all and TUN interface; not restored on stop. systemd-resolved required for DNS.",
+        "TunDevice is a chain head AND chain end (layer-3 adapter). Can have both prev and next.",
+        "Linux multi-queue default true; unavailable multiqueue/steering falls back to one queue owned by worker 0.",
+        "Windows/macOS/BSD limit queued receive to 8 MiB and 1024 packets per device; unadmitted packets dropped."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TunDevice",
+    "documentation_version": 170,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TunDevice",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/TunDevice/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3",
+    "chain_head": true,
+    "chain_end": true,
+    "can_have_prev": true,
+    "can_have_next": true
+  }
+}
