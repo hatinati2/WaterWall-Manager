@@ -44,6 +44,8 @@ SCHEMA_NODE_TYPES = {
     "QuicServer",
     "KcpClient",
     "KcpServer",
+    "KeepAliveClient",
+    "KeepAliveServer",
     "UdpOverTcpClient",
     "UdpOverTcpServer",
 }
@@ -60,12 +62,69 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
         assert schema["x-waterwall"]["runtime_support"] == "must-probe-installed-build"
 
 
-def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
+def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 30
+    assert result["schema_count"] == 32
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
+
+
+def test_keepalive_client_schema_accepts_omitted_settings_and_documents_defaults() -> None:
+    config = {
+        "name": "keepalive-client",
+        "type": "KeepAliveClient",
+        "next": "transport",
+    }
+
+    result = validate_node_config("KeepAliveClient", config)
+    schema = get_node_schema("KeepAliveClient")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 156
+    settings = schema["properties"]["settings"]["properties"]
+    assert settings["ping-interval"]["default"] == 30000
+    assert settings["sensitive-mode"]["default"] is False
+    assert settings["tolerance-ms"]["default"] == 90000
+
+
+def test_keepalive_client_schema_enforces_documented_types_and_bounds() -> None:
+    config = {
+        "name": "keepalive-client",
+        "type": "KeepAliveClient",
+        "settings": {
+            "ping-interval": 0,
+            "sensitive-mode": "false",
+            "tolerance-ms": 2147483648,
+        },
+        "next": "transport",
+    }
+
+    result = validate_node_config("KeepAliveClient", config)
+
+    assert result["valid"] is False
+    paths = {item["path"] for item in result["errors"]}
+    assert "settings.ping-interval" in paths
+    assert "settings.sensitive-mode" in paths
+    assert "settings.tolerance-ms" in paths
+
+
+def test_keepalive_server_schema_accepts_omitted_or_empty_settings() -> None:
+    without_settings = {
+        "name": "keepalive-server",
+        "type": "KeepAliveServer",
+        "next": "service",
+    }
+    with_empty_settings = {
+        **without_settings,
+        "settings": {},
+    }
+
+    assert validate_node_config("KeepAliveServer", without_settings)["valid"] is True
+    assert validate_node_config("KeepAliveServer", with_empty_settings)["valid"] is True
+    schema = get_node_schema("KeepAliveServer")
+    assert schema["x-waterwall"]["documentation_version"] == 155
+    assert schema["properties"]["settings"]["properties"] == {}
 
 
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
