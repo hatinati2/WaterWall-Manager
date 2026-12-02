@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 30 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 32 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -148,3 +148,18 @@ interval; MTU, KCP windows and timing/tuning settings remain local.
 These two nodes have no tunnel-specific settings. Their fixed 2-byte
 big-endian datagram-length framing is documented in the node references
 and recorded by pair validation.
+
+## Ninth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| KeepAliveClient | 156 |
+| KeepAliveServer | 155 |
+
+KeepAliveClient exposes its documented local ping and optional reply-watchdog
+settings. KeepAliveServer has no server-specific settings or periodic timer.
+Both nodes use the same fixed five-byte frame prefix and must be paired across
+a path that preserves the framed byte stream. Pair validation warns that
+config-only checks cannot prove intermediate-node byte preservation; target
+WaterWall runtime support still requires an installed-build probe.
+
