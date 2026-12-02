@@ -1254,9 +1254,12 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
     if node_type == "HeaderClient":
         data_mode = settings.get("data")
-        if isinstance(data_mode, str) and data_mode.casefold() == "proxy-protocol-v2":
-            if not settings.get("frontend-ipv4"):
-                add("settings.data", "Proxy Protocol v2 requires frontend-ipv4 metadata.")
+        if (
+            isinstance(data_mode, str)
+            and data_mode.casefold() == "proxy-protocol-v2"
+            and not settings.get("frontend-ipv4")
+        ):
+            add("settings.data", "Proxy Protocol v2 requires frontend-ipv4 metadata.")
 
     if node_type == "BlackHole" and "next" in config:
         add("next", "BlackHole is a terminal node and must not define next.")
@@ -1277,9 +1280,8 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     if isinstance(psk, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", psk):
                         errors.append(_issue(["settings", "peers", idx, "presharedkey"], "WireGuard preshared key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
 
-    if node_type == "WireGuardClient":
-        if isinstance(peers, list) and len(peers) != 1:
-            errors.append(_issue(["settings", "peers"], "WireGuardClient peers array must contain exactly one peer"))
+    if node_type == "WireGuardClient" and isinstance(peers, list) and len(peers) != 1:
+        errors.append(_issue(["settings", "peers"], "WireGuardClient peers array must contain exactly one peer"))
 
     if node_type == "WireGuardServer":
         mode = settings.get("mode")
@@ -1321,17 +1323,18 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 errors.append(_issue(["settings", "rules", idx], "Every rule must contain at least one condition (conditions AND, rules first-match-wins)"))
             for cond in condition_keys:
                 vals = rule[cond]
-                if cond in ("source-ips", "destination-ip"):
-                    if isinstance(vals, list):
-                        for v in vals:
-                            if isinstance(v, str) and (v.startswith("geoip:") or v.startswith("!geoip:")):
-                                if not settings.get("geoip-db-path"):
-                                    errors.append(_issue(["settings", "rules", idx, cond], f"geoip token requires geoip-db-path in settings"))
-                if cond in ("destination-domain",) and isinstance(vals, list):
+                if cond in ("source-ips", "destination-ip") and isinstance(vals, list):
                     for v in vals:
-                        if isinstance(v, str) and v.startswith("geosite:"):
-                            if not settings.get("geosite-db-path"):
-                                errors.append(_issue(["settings", "rules", idx, cond], f"geosite token requires geosite-db-path in settings"))
+                        if (
+                            isinstance(v, str)
+                            and v.startswith(("geoip:", "!geoip:"))
+                            and not settings.get("geoip-db-path")
+                        ):
+                            errors.append(_issue(["settings", "rules", idx, cond], "geoip token requires geoip-db-path in settings"))
+                if cond == "destination-domain" and isinstance(vals, list):
+                    for v in vals:
+                        if isinstance(v, str) and v.startswith("geosite:") and not settings.get("geosite-db-path"):
+                            errors.append(_issue(["settings", "rules", idx, cond], "geosite token requires geosite-db-path in settings"))
                 if cond == "protocol":
                     vals = rule[cond] if isinstance(rule[cond], list) else [rule[cond]]
                     for v in vals:
@@ -1342,9 +1345,12 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     for v in vals:
                         if v != "http_upgrade_present":
                             errors.append(_issue(["settings", "rules", idx, cond], f"attributes value '{v}' invalid; only http_upgrade_present is supported"))
-                if cond == "line-mark" and isinstance(rule[cond], str):
-                    if not re.fullmatch(r"[0-9a-fA-F]{32}", rule[cond]):
-                        errors.append(_issue(["settings", "rules", idx, cond], "line-mark must be exactly 32 hex digits"))
+                if (
+                    cond == "line-mark"
+                    and isinstance(rule[cond], str)
+                    and not re.fullmatch(r"[0-9a-fA-F]{32}", rule[cond])
+                ):
+                    errors.append(_issue(["settings", "rules", idx, cond], "line-mark must be exactly 32 hex digits"))
 
     if node_type == "SniffRouter":
         routes = settings.get("routes")
@@ -1355,9 +1361,8 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 if "next" not in route and "target" not in route:
                     errors.append(_issue(["settings", "routes", idx], "Every route must contain 'next' (or 'target')"))
                 det = route.get("detection")
-                if det == "reverse" or (isinstance(det, list) and "reverse" in det):
-                    if not settings.get("reverse-secret"):
-                        errors.append(_issue(["settings", "routes", idx], "reverse detection requires reverse-secret in settings"))
+                if (det == "reverse" or (isinstance(det, list) and "reverse" in det)) and not settings.get("reverse-secret"):
+                    errors.append(_issue(["settings", "routes", idx], "reverse detection requires reverse-secret in settings"))
         if isinstance(routes, list):
             for idx, route in enumerate(routes):
                 if not isinstance(route, dict):
@@ -1370,11 +1375,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
     if node_type == "SoftIpLimiter":
         identifier = settings.get("identifier")
-        if identifier == "vless":
-            pass
-        elif identifier == "trojan":
-            pass
-        elif identifier is not None:
+        if identifier is not None and identifier not in {"vless", "trojan"}:
             errors.append(_issue(["settings", "identifier"], "identifier must be 'vless' or 'trojan'"))
         limit = settings.get("simultaneous-user-limit")
         if isinstance(limit, int) and not (1 <= limit <= 6):
