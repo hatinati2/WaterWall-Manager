@@ -28,7 +28,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a dedicated unprivileged systemd service, frontend build/static serving, and local health check.
 - [x] Add a UFW allow rule for only the selected panel TCP port when UFW is already active; never enable UFW or edit other ports.
 - Public and VPN reachability plus firewall preview.
-- Origin/Host hardening, persistent rate limits and audit log.
+- [x] Origin/Host hardening, persistent rate limits and audit log.
 - [x] Add the panel systemd unit. A restricted local Agent unit remains planned.
 - Upgrade, backup and uninstall.
 

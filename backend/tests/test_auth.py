@@ -16,6 +16,8 @@ def enforce_auth_middleware(monkeypatch, tmp_path):
     monkeypatch.setattr(app.state, "_test_auth_bypass", False, raising=False)
     tmp_path.chmod(0o700)
     monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("WATERWALL_MANAGER_ALLOWED_HOSTS", "testserver")
+    monkeypatch.delenv("WATERWALL_MANAGER_PORT", raising=False)
     client.cookies.clear()
 
 
@@ -220,3 +222,64 @@ def test_audit_endpoint_requires_auth_and_never_returns_credentials(monkeypatch)
     for secret in (password, "wrong-password", "admin_user", PANEL_PATH):
         assert secret not in serialized
     assert all(len(item["client_ref"]) == 12 for item in payload["items"])
+
+
+
+def test_panel_rejects_unlisted_hostnames_and_wrong_ports(monkeypatch):
+    provision(monkeypatch)
+    unlisted = client.get(
+        f"{PANEL_PATH}/api/health",
+        headers={"host": "attacker.example"},
+    )
+    wrong_port = client.get(
+        f"{PANEL_PATH}/api/health",
+        headers={"host": "testserver:81"},
+    )
+    assert unlisted.status_code == 400
+    assert wrong_port.status_code == 400
+
+
+def test_panel_accepts_an_explicitly_allowlisted_dns_host(monkeypatch):
+    provision(monkeypatch)
+    monkeypatch.setenv("WATERWALL_MANAGER_ALLOWED_HOSTS", "panel.example.test")
+    response = client.get(
+        f"{PANEL_PATH}/api/health",
+        headers={"host": "Panel.Example.Test"},
+    )
+    assert response.status_code == 200
+
+
+def test_login_rejects_foreign_null_and_https_origins(monkeypatch):
+    password = provision(monkeypatch)
+    login_url = f"{PANEL_PATH}/api/auth/login"
+    for origin in ("http://attacker.example", "null", "https://testserver", "http://testserver:81"):
+        response = client.post(
+            login_url,
+            json={"username": "admin_user", "password": password},
+            headers={"origin": origin},
+        )
+        assert response.status_code == 403
+
+    accepted = client.post(
+        login_url,
+        json={"username": "admin_user", "password": password},
+        headers={"origin": "http://testserver"},
+    )
+    assert accepted.status_code == 200
+
+
+def test_cross_site_fetch_metadata_and_referer_are_rejected(monkeypatch):
+    provision(monkeypatch)
+    login_url = f"{PANEL_PATH}/api/auth/login"
+    cross_site = client.post(
+        login_url,
+        json={"username": "admin_user", "password": "not-the-password"},
+        headers={"sec-fetch-site": "cross-site"},
+    )
+    foreign_referer = client.post(
+        login_url,
+        json={"username": "admin_user", "password": "not-the-password"},
+        headers={"referer": "http://attacker.example/form"},
+    )
+    assert cross_site.status_code == 403
+    assert foreign_referer.status_code == 403
