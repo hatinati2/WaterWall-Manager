@@ -85,7 +85,7 @@ def test_speed_limit_inventory_references_its_extracted_schema() -> None:
     node = next(item for item in catalog["nodes"] if item["type"] == "SpeedLimit")
 
     assert node["schema_status"] == "reference-extracted"
-    assert node["schema_documentation_version"] == 154
+    assert node["schema_documentation_version"] == 153
 
 
 def test_disturber_inventory_references_its_extracted_schema() -> None:
