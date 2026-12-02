@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SoftIpLimiter"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "type": "string",
+          "enum": ["vless", "trojan"],
+          "description": "Required. 'vless' reads VLESS version byte + UUID; 'trojan' reads 56 hex chars of SHA224 password hash."
+        },
+        "simultaneous-user-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Required. Number of distinct source IP addresses allowed for one identity at the same time. Range 1-6."
+        },
+        "tolerance-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Required. IP row whose last payload activity is older than this (ms) is considered stale and may be removed. No background timer; checked lazily on admission and payload forwarding."
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enables warning logs for rejected admissions and active payload closures. Default false."
+        },
+        "on-identification-failure": {
+          "type": "string",
+          "enum": ["passthrough", "pass", "pass-through", "close"],
+          "default": "passthrough",
+          "description": "Behavior when first upstream bytes are definitely invalid for configured identifier. 'passthrough' (default): forward buffered bytes unchanged, stop IP limiting. 'close': reject line, close both directions. Aliases: pass, pass-through."
+        }
+      },
+      "required": ["identifier", "simultaneous-user-limit", "tolerance-ms"],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "settings must be a non-empty object.",
+        "identifier REQUIRED: exactly 'vless' or 'trojan'.",
+        "simultaneous-user-limit REQUIRED: integer 1-6.",
+        "tolerance-ms REQUIRED: integer >= 1 (milliseconds).",
+        "VLESS mode: first upstream byte must be VLESS version (00), then 16 raw UUID bytes. UUID reduced to 64-bit key via calcHashBytes.",
+        "Trojan mode: first upstream bytes must be 56 ASCII hex chars of SHA224(password). Decoded 28 bytes reduced to 64-bit key via calcHashBytes.",
+        "Bytes NOT consumed or rewritten; complete buffered stream forwarded unchanged to next node.",
+        "Source IP required for recognized identities. Normal stream listeners (TcpListener) provide this. Missing/invalid source IP = rejection.",
+        "on-identification-failure: passthrough (default) = transparent, no identity row created, no IP limits applied. close = strict gate.",
+        "Limit is PER IDENTITY, not global. Multiple connections from same source IP + same identity = one IP row (refcount).",
+        "tolerance-ms checked lazily: on new admission, before upstream/downstream payload forward, when line releases row. No background timer.",
+        "Quiet line may sit idle > tolerance-ms; if another connection touches same identity and removes row, quiet line closed on next payload attempt.",
+        "WebSocket/gRPC/XHTTP/HTTP Host wrappers NOT supported (identity not at start of clear TCP). UDP/packet-chain NOT supported.",
+        "Place AFTER encryption/transport wrapper (e.g., TlsServer), BEFORE protocol parser (VlessServer/TrojanServer) or raw TcpConnector relay.",
+        "SoftIpLimiter is NOT an authentication node; following VlessServer/TrojanServer still authenticates.",
+        "supports kNodeFlagSupportsSplice. While identifying, materializes deliveries via sbufEnsureOrdinary(). After admission/passthrough, forwards splice buffers unchanged."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Required. Accepted traffic forwarded to this node (VlessServer, TrojanServer, or TcpConnector relay)."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SoftIpLimiter",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SoftIpLimiter",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SoftIpLimiter/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "supports_splice": true
+  }
+}
