@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator
 from waterwall_manager.main import app
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
+    SUPPORTED_SCHEMA_TYPES,
     get_node_schema,
     list_node_schemas,
     validate_node_config,
@@ -1019,7 +1020,8 @@ def test_vmess_client_schema_accepts_reference_settings_and_case_insensitive_mod
                 "send-termination": False,
                 "packet-encoding": "none",
             },
-        }
+        },
+    }
     result = validate_node_config("VmessClient", config)
 
     assert result["valid"] is True
@@ -1766,3 +1768,7 @@ def test_mux_pair_rejects_non_string_mode_without_crashing() -> None:
     result = validate_config_pair(request)
 
     assert result["valid"] is False
+
+
+def test_supported_schema_types_match_checked_in_schema_inventory() -> None:
+    assert SUPPORTED_SCHEMA_TYPES == SCHEMA_NODE_TYPES
