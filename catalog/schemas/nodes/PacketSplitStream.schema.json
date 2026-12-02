@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "PacketSplitStream"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "up": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the upload/upstream branch entry node."
+        },
+        "down": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the return/downstream branch entry node."
+        }
+      },
+      "required": [
+        "up",
+        "down"
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Both up and down are required non-empty node names that must resolve inside the same WaterWall config's nodes array.",
+        "up and down must reference two different nodes and neither may reference this PacketSplitStream node itself.",
+        "WaterWall binds both selected branch entry instances directly below PacketSplitStream. Each target must be unbound from any other previous tunnel before this binding; the Manager graph validator checks existing incoming next/Router/PacketSplitStream links.",
+        "The up branch carries the upload/upstream packet direction; the down branch carries the return/downstream packet direction. They are separate branches of the same packet worker line, not ordinary sequential next links.",
+        "PacketSplitStream is a special chain-end node. It has no ordinary node-level next field; settings.up and settings.down supply its two named branch targets.",
+        "The source allows branch nodes to insert internal tunnels before their entry instances. A config graph check can validate names, links and cycles, but cannot resolve those runtime-inserted entries or prove layer/transport compatibility."
+      ]
+    },
+    "next": false
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "PacketSplitStream",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketSplitStream",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketSplitStream/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3",
+    "chain_end": true,
+    "named_branch_fields": [
+      "settings.up",
+      "settings.down"
+    ]
+  }
+}

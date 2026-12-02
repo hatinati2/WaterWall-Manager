@@ -243,3 +243,71 @@ def test_legacy_udp_stateless_socket_is_recognized_as_a_chain_head() -> None:
     result = validate_config_graph(config)
     assert result["chain_heads"] == ["udp-entry"]
     assert any("no current public schema" in item["message"] for item in result["warnings"])
+
+
+def packet_split_stream_config() -> dict:
+    return {
+        "name": "packet-split-stream-config",
+        "nodes": [
+            {
+                "name": "packet-source",
+                "type": "RawSocket",
+                "settings": {},
+                "next": "splitter",
+            },
+            {
+                "name": "splitter",
+                "type": "PacketSplitStream",
+                "settings": {"up": "upload-entry", "down": "return-entry"},
+            },
+            {"name": "upload-entry", "type": "CustomPacketBranch", "settings": {}},
+            {"name": "return-entry", "type": "CustomPacketBranch", "settings": {}},
+        ],
+    }
+
+
+def test_packet_split_stream_named_branches_form_graph_edges() -> None:
+    result = validate_config_graph(packet_split_stream_config())
+
+    assert result["valid"] is True
+    assert result["chain_heads"] == ["packet-source"]
+    assert result["node_count"] == 4
+    assert any("cannot be schema-checked" in item["message"] for item in result["warnings"])
+
+
+def test_packet_split_stream_graph_reports_missing_branch_target() -> None:
+    config = packet_split_stream_config()
+    config["nodes"][1]["settings"]["up"] = "missing-upload-entry"
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any(
+        item["path"] == "nodes[1].settings.up" and "does not exist" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_packet_split_stream_graph_rejects_branch_with_another_predecessor() -> None:
+    config = packet_split_stream_config()
+    config["nodes"][3]["next"] = "upload-entry"
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any(
+        item["path"] == "nodes[1].settings.up"
+        and "another previous tunnel" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_packet_split_stream_named_branch_cycle_is_detected() -> None:
+    config = packet_split_stream_config()
+    config["nodes"][2]["next"] = "splitter"
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any("Circular chain" in item["message"] for item in result["errors"])
+
