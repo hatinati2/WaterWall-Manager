@@ -51,6 +51,7 @@ SCHEMA_NODE_TYPES = {
     "BlackHole",
     "UdpOverTcpClient",
     "UdpOverTcpServer",
+    "SpeedLimit",
 }
 
 
@@ -67,7 +68,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 35
+    assert result["schema_count"] == 36
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -235,6 +236,131 @@ def test_blackhole_schema_rejects_next_because_it_is_a_chain_end_adapter() -> No
 
     assert result["valid"] is False
     assert result["errors"]
+
+
+def test_speed_limit_schema_accepts_single_rate_and_documents_defaults() -> None:
+    config = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {
+            "kilo-bytes-per-sec": 1.5,
+            "limit-mode": "per-line",
+            "work-mode": "pause",
+        },
+        "next": "outbound",
+    }
+
+    result = validate_node_config("SpeedLimit", config)
+    schema = get_node_schema("SpeedLimit")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 153
+    settings = schema["properties"]["settings"]
+    assert settings["properties"]["token-recharge-rate"]["default"] == 10
+    assert result["runtime_validation_required"] is True
+
+
+def test_speed_limit_requires_exactly_one_rate_field() -> None:
+    base = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {"limit-mode": "all-lines", "work-mode": "drop"},
+        "next": "outbound",
+    }
+    missing_rate = validate_node_config("SpeedLimit", base)
+    multiple_rates = validate_node_config(
+        "SpeedLimit",
+        {
+            **base,
+            "settings": {
+                **base["settings"],
+                "bytes-per-sec": 1000,
+                "kilo-bytes-per-sec": 1,
+            },
+        },
+    )
+
+    assert missing_rate["valid"] is False
+    assert multiple_rates["valid"] is False
+
+
+def test_speed_limit_rejects_unknown_or_case_changed_modes() -> None:
+    base = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {
+            "bytes-per-sec": 1000,
+            "limit-mode": "PER-LINE",
+            "work-mode": "pause",
+        },
+        "next": "outbound",
+    }
+    invalid_limit = validate_node_config("SpeedLimit", base)
+    invalid_work = validate_node_config(
+        "SpeedLimit",
+        {
+            **base,
+            "settings": {
+                "bytes-per-sec": 1000,
+                "limit-mode": "per-line",
+                "work-mode": "Pause",
+            },
+        },
+    )
+
+    assert invalid_limit["valid"] is False
+    assert invalid_work["valid"] is False
+
+
+def test_speed_limit_requires_positive_token_recharge_interval() -> None:
+    config = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {
+            "bytes-per-sec": 1000,
+            "limit-mode": "per-worker",
+            "work-mode": "drop",
+            "token-recharge-rate": 0,
+        },
+        "next": "outbound",
+    }
+
+    result = validate_node_config("SpeedLimit", config)
+
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.token-recharge-rate" for item in result["errors"])
+
+
+def test_speed_limit_rejects_rate_bucket_and_refill_overflow() -> None:
+    bucket_overflow = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {
+            "bytes-per-sec": 20_000_000_000_000_000,
+            "limit-mode": "all-lines",
+            "work-mode": "pause",
+        },
+        "next": "outbound",
+    }
+    refill_overflow = {
+        "name": "speed-limit",
+        "type": "SpeedLimit",
+        "settings": {
+            "bytes-per-sec": 2_000_000_000_000_000,
+            "limit-mode": "all-lines",
+            "work-mode": "pause",
+            "token-recharge-rate": 10000,
+        },
+        "next": "outbound",
+    }
+
+    bucket_result = validate_node_config("SpeedLimit", bucket_overflow)
+    refill_result = validate_node_config("SpeedLimit", refill_overflow)
+
+    assert bucket_result["valid"] is False
+    assert any("bucket capacity" in item["message"] for item in bucket_result["errors"])
+    assert refill_result["valid"] is False
+    assert any("refill calculation" in item["message"] for item in refill_result["errors"])
 
 
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
