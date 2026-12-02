@@ -48,6 +48,7 @@ SCHEMA_NODE_TYPES = {
     "KeepAliveServer",
     "ConnectionFisherClient",
     "ConnectionFisherServer",
+    "BlackHole",
     "UdpOverTcpClient",
     "UdpOverTcpServer",
 }
@@ -66,7 +67,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 34
+    assert result["schema_count"] == 35
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -179,6 +180,61 @@ def test_connection_fisher_server_schema_accepts_omitted_or_empty_settings() -> 
     schema = get_node_schema("ConnectionFisherServer")
     assert schema["x-waterwall"]["documentation_version"] == 153
     assert schema["properties"]["settings"]["properties"] == {}
+
+
+def test_blackhole_schema_accepts_all_official_case_insensitive_mode_aliases() -> None:
+    passive_aliases = ["passive", "drop", "packet-drop", "silent", "calm", "PASSIVE"]
+    active_aliases = [
+        "active",
+        "close",
+        "aggressive",
+        "kill",
+        "kill-connection",
+        "Kill-Connection",
+    ]
+
+    for mode in passive_aliases + active_aliases:
+        config = {
+            "name": "blackhole",
+            "type": "BlackHole",
+            "settings": {"mode": mode},
+        }
+        result = validate_node_config("BlackHole", config)
+        assert result["valid"] is True, mode
+        assert result["schema_status"] == "reference-extracted"
+        assert result["documentation_version"] == 154
+
+
+def test_blackhole_schema_requires_mode_and_rejects_unknown_mode() -> None:
+    missing_mode = {
+        "name": "blackhole",
+        "type": "BlackHole",
+        "settings": {},
+    }
+    invalid_mode = {
+        "name": "blackhole",
+        "type": "BlackHole",
+        "settings": {"mode": "discard-everything"},
+    }
+
+    assert validate_node_config("BlackHole", missing_mode)["valid"] is False
+    result = validate_node_config("BlackHole", invalid_mode)
+    assert result["valid"] is False
+    assert any(item["path"] == "settings.mode" for item in result["errors"])
+
+
+def test_blackhole_schema_rejects_next_because_it_is_a_chain_end_adapter() -> None:
+    config = {
+        "name": "blackhole",
+        "type": "BlackHole",
+        "settings": {"mode": "passive"},
+        "next": "forbidden-next",
+    }
+
+    result = validate_node_config("BlackHole", config)
+
+    assert result["valid"] is False
+    assert any(item["path"] == "next" for item in result["errors"])
 
 
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
