@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SpeedLimit"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "bytes-per-sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Bytes per second, rounded by the current implementation to a whole-byte rate."
+        },
+        "kilo-bytes-per-sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Kibibytes per second, multiplied by 1024 before rate limiting."
+        },
+        "mega-bytes-per-sec": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Mebibytes per second, multiplied by 1024 × 1024 before rate limiting."
+        },
+        "limit-mode": {
+          "type": "string",
+          "enum": [
+            "per-connection",
+            "per-line",
+            "all-connections",
+            "all-lines",
+            "per-worker"
+          ],
+          "description": "Case-sensitive bucket scope. per-connection and per-line are aliases; all-connections and all-lines are aliases."
+        },
+        "work-mode": {
+          "type": "string",
+          "enum": [
+            "pause",
+            "drop"
+          ],
+          "description": "pause queues and backpressures stream data; drop discards an entire payload chunk when it does not fit."
+        },
+        "token-recharge-rate": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "Positive token refill interval in milliseconds, not a bandwidth value."
+        }
+      },
+      "required": [
+        "limit-mode",
+        "work-mode"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "bytes-per-sec"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "kilo-bytes-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "mega-bytes-per-sec"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "kilo-bytes-per-sec"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "bytes-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "mega-bytes-per-sec"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "mega-bytes-per-sec"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "bytes-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "kilo-bytes-per-sec"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object must be non-empty. Exactly one of bytes-per-sec, kilo-bytes-per-sec, and mega-bytes-per-sec is required; configuring none or more than one makes node creation fail.",
+        "The selected rate must be a JSON number greater than zero. kilo-bytes-per-sec is multiplied by 1024 and mega-bytes-per-sec by 1024*1024. The current implementation rounds the scaled value to the nearest whole byte per second.",
+        "The current implementation rejects non-finite, zero-after-rounding, uint64 conversion overflow, and rate/bucket/refill multiplication overflow.",
+        "limit-mode is case-sensitive and must be per-connection, per-line, all-connections, all-lines, or per-worker. per-connection/per-line use one bucket per WaterWall line; all-connections/all-lines share one bucket across the whole tunnel instance; per-worker has one bucket per worker.",
+        "work-mode is case-sensitive and must be pause or drop. pause queues ordered stream payload and applies WaterWall backpressure; drop discards the whole current payload chunk when the bucket cannot grant it.",
+        "token-recharge-rate is an optional positive integer interval in milliseconds with default 10. It controls token refill cadence; it is not itself a bandwidth value.",
+        "Each bucket starts with one second of configured rate as its capacity. The configured cap applies to both directions combined in each selected bucket.",
+        "For worker packet lines, per-line refers to the worker's persistent packet helper line, not an individual packet flow. pause waits for a full packet grant; packets larger than the one-second bucket capacity are dropped."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SpeedLimit",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedLimit",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/SpeedLimit/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build"
+  }
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import json
+import math
 import re
 import uuid as uuidlib
 from functools import lru_cache
@@ -197,6 +198,47 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
     def add(path: str, message: str) -> None:
         errors.append({"path": path, "message": message})
+
+
+    if node_type == "SpeedLimit":
+        rate_fields = (
+            ("bytes-per-sec", 1),
+            ("kilo-bytes-per-sec", 1024),
+            ("mega-bytes-per-sec", 1024 * 1024),
+        )
+        selected = [(key, multiplier) for key, multiplier in rate_fields if key in settings]
+        if len(selected) == 1:
+            key, multiplier = selected[0]
+            raw_rate = settings.get(key)
+            if type(raw_rate) in (int, float):
+                try:
+                    numeric_rate = float(raw_rate)
+                except (OverflowError, ValueError):
+                    numeric_rate = math.inf
+
+                if not math.isfinite(numeric_rate):
+                    add(f"settings.{key}", "SpeedLimit rate must be finite and representable.")
+                elif numeric_rate > 0:
+                    rounded_rate = numeric_rate * multiplier + 0.5
+                    if not math.isfinite(rounded_rate) or rounded_rate >= 2**64:
+                        add(f"settings.{key}", "SpeedLimit scaled rate exceeds the unsigned 64-bit conversion range.")
+                    else:
+                        bytes_per_sec = int(rounded_rate)
+                        if bytes_per_sec == 0:
+                            add(f"settings.{key}", "SpeedLimit rate rounds to zero bytes per second.")
+                        else:
+                            uint64_max = (1 << 64) - 1
+                            if bytes_per_sec > uint64_max // 1000:
+                                add(
+                                    f"settings.{key}",
+                                    "SpeedLimit rate overflows the one-second token bucket capacity calculation.",
+                                )
+                            interval = settings.get("token-recharge-rate", 10)
+                            if type(interval) is int and interval > 0 and bytes_per_sec > uint64_max // interval:
+                                add(
+                                    f"settings.{key}",
+                                    "SpeedLimit rate combined with token-recharge-rate overflows token refill calculation.",
+                                )
 
     if node_type in {"TcpListener", "UdpListener"}:
         port_range = settings.get("port-range")
