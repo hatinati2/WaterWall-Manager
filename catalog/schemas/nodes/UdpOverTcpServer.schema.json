@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "UdpOverTcpServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The current implementation defines no tunnel-specific JSON settings; the settings object may be omitted or empty.",
+        "Each datagram is encoded as a 2-byte unsigned big-endian length followed by the raw UDP payload.",
+        "The encoded format is fixed in the node implementation; there is no peer setting or negotiation for framing.",
+        "Maximum outbound UDP datagram size is 65505 bytes. Empty datagrams use a zero length and require both runtime peers to support that behavior.",
+        "The client-facing packet side is UDP and its next side is a stream; the server's previous side is a stream and its next side is UDP."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "UdpOverTcpServer",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/UdpOverTcpServer/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "UdpOverTcpClient"
+  }
+}
