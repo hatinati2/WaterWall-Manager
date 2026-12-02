@@ -106,3 +106,24 @@ in the submitted endpoint configs and must not be used to mark all catalog
 schemas runtime-verified. Use a disposable staging host and the procedure in
 [Staging runtime acceptance](STAGING-RUNTIME-ACCEPTANCE.md). The panel remains
 HTTP-only, so access it over loopback or a trusted VPN.
+
+
+## Repository source and dependency scanning
+
+The repository includes a CodeQL workflow that analyzes Python, JavaScript/TypeScript,
+and GitHub Actions workflow code on pull requests targeting `main`, pushes to
+`main`, manual dispatches, and a weekly schedule. Findings are uploaded to GitHub
+code scanning; this workflow does not claim that a clean scan is a runtime or
+deployment acceptance test.
+
+Dependabot version updates are configured weekly for the backend's pip
+manifest (`backend/pyproject.toml`), frontend npm manifest
+(`frontend/package.json`), and GitHub Actions used by workflows. Proposed
+dependency updates still have to pass the repository's CI before merging.
+
+These committed files do not change repository-level security settings.
+An administrator must separately enable/verify the Dependency Graph,
+Dependabot alerts and security updates, and Dependency Review if available
+for the repository plan. The `main` branch is currently unprotected; enable
+protection with required CI and CodeQL checks and disallow force-pushes and
+deletions before treating those checks as merge gates.
