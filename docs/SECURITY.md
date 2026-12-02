@@ -12,6 +12,16 @@ Only the configured username/password pair is accepted. There is no public regis
 
 HTTP provides no transport encryption. Passwords, session cookies, configuration and API responses can be read or modified by a network observer. A random URL path is not encryption and does not replace authentication.
 
+## Host and origin validation
+
+Every request below the generated panel path must contain exactly one well-formed Host header whose port matches the configured panel listener. By default, the Manager accepts IP-literal hosts (IPv4 or IPv6) and localhost. This supports the public or VPN IP address printed by the installer while rejecting arbitrary DNS Host values that could be used for DNS-rebinding attacks.
+
+An installation that intentionally uses a DNS name must set WATERWALL_MANAGER_ALLOWED_HOSTS in /etc/waterwall-manager/manager.env to a comma-separated list of exact hostnames, for example panel.example.net,panel.vpn.example.net. Wildcards are not supported. The service does not trust Forwarded, X-Forwarded-Host or X-Forwarded-Proto headers; Uvicorn proxy-header processing remains disabled.
+
+When an Origin header is present, it must be a single HTTP origin with the same normalized host and port as the request Host. The literal null origin, HTTPS origins, malformed origins and cross-origin requests are rejected. For state-changing requests without Origin, cross-site or same-site Fetch Metadata is rejected, and a supplied Referer must match the same HTTP origin. The existing session and CSRF-token checks remain mandatory for authenticated state-changing API calls.
+
+These checks are defense in depth only. They do not encrypt HTTP traffic, change the panel's HTTP-only contract, or remove the recommendation to access the panel through a trusted VPN.
+
 Recommended operational posture:
 - Prefer routine access through a trusted VPN.
 - Restrict public source addresses with firewall allowlists where feasible.

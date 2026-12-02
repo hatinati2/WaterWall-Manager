@@ -113,6 +113,8 @@ def test_agent_invitation_rejects_invalid_ttl(tmp_path, monkeypatch):
 def test_agent_admin_routes_require_admin_session_and_csrf(tmp_path, monkeypatch):
     private_state_dir(tmp_path, monkeypatch)
     monkeypatch.setattr(main.app.state, "_test_auth_bypass", False, raising=False)
+    monkeypatch.setenv("WATERWALL_MANAGER_ALLOWED_HOSTS", "testserver")
+    monkeypatch.delenv("WATERWALL_MANAGER_PORT", raising=False)
     monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
     monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_user")
     monkeypatch.setenv(
