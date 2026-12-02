@@ -71,8 +71,10 @@ production Manager or restart a production service for this procedure.
 The example below prompts for the panel URL, administrator username/password
 and a private JSON payload path. It keeps the password out of the command line,
 uses the login response's CSRF token, and prints only status/version fields.
-Run it inside the backend virtual environment where the Manager's `httpx`
-dependency is installed.
+The example uses only Python's standard library. It prompts for the panel
+URL, administrator username/password and a private JSON payload path. The
+password is read without echo, the cookie jar remains in memory, and only
+status/version fields are printed.
 
 The panel URL must include the installer's random path, for example
 `http://127.0.0.1:8000/<random-path>`. When accessing a remote staging Manager,
@@ -81,53 +83,65 @@ use a trusted VPN. Do not use an untrusted public network.
 ```python
 import getpass
 import json
+from http.cookiejar import CookieJar
 from pathlib import Path
-
-import httpx
+from urllib.request import (
+    HTTPCookieProcessor,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 panel_url = input("Manager panel URL including secret path: ").rstrip("/")
 username = input("Administrator username: ")
 password = getpass.getpass("Administrator password: ")
 payload_path = Path(input("Private client/server JSON file: ").strip()).expanduser()
 
-with httpx.Client(timeout=35.0) as session:
-    login = session.post(
-        f"{panel_url}/api/auth/login",
-        json={"username": username, "password": password},
-    )
-    login.raise_for_status()
-    csrf = login.json()["csrf_token"]
-    del password
+cookies = CookieJar()
+opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies))
 
-    probe = session.post(
-        f"{panel_url}/api/runtime/probe",
-        headers={"x-csrf-token": csrf},
-    )
-    probe.raise_for_status()
-    probe_result = probe.json()
-    print({
-        "probe_status": probe_result.get("status"),
-        "waterwall_version": probe_result.get("probe", {}).get("version"),
-    })
-    if probe_result.get("status") != "ready":
-        raise SystemExit("Stop: no verified WaterWall binary is ready.")
 
-    payload = json.loads(payload_path.read_text(encoding="utf-8"))
-    result = session.post(
-        f"{panel_url}/api/runtime/validate-pair",
-        json=payload,
-        headers={"x-csrf-token": csrf},
+def post(path, body=None, csrf=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if csrf:
+        headers["x-csrf-token"] = csrf
+    request = Request(
+        f"{panel_url}{path}",
+        data=data,
+        headers=headers,
+        method="POST",
     )
-    result.raise_for_status()
-    report = result.json()
+    with opener.open(request, timeout=35) as response:
+        return json.load(response)
 
-    print({
-        "status": report.get("status"),
-        "waterwall_version": report.get("waterwall_version"),
-        "client_status": (report.get("client") or {}).get("status"),
-        "server_status": (report.get("server") or {}).get("status"),
-        "isolation": report.get("isolation"),
-    })
+
+login = post(
+    "/api/auth/login",
+    {"username": username, "password": password},
+)
+csrf = login["csrf_token"]
+del password
+
+probe_result = post("/api/runtime/probe", csrf=csrf)
+print({
+    "probe_status": probe_result.get("status"),
+    "waterwall_version": probe_result.get("probe", {}).get("version"),
+})
+if probe_result.get("status") != "ready":
+    raise SystemExit("Stop: no verified WaterWall binary is ready.")
+
+payload = json.loads(payload_path.read_text(encoding="utf-8"))
+report = post("/api/runtime/validate-pair", payload, csrf=csrf)
+print({
+    "status": report.get("status"),
+    "waterwall_version": report.get("waterwall_version"),
+    "client_status": (report.get("client") or {}).get("status"),
+    "server_status": (report.get("server") or {}).get("status"),
+    "isolation": report.get("isolation"),
+})
 ```
 
 The payload file must contain two complete WaterWall config graph objects:
