@@ -153,8 +153,10 @@
       "common_placement": "Test chains.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Disturber.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/Disturber.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "DomainResolver",
