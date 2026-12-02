@@ -25,49 +25,59 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 NODE_SCHEMA_DIR = REPOSITORY_ROOT / "catalog" / "schemas" / "nodes"
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 SUPPORTED_SCHEMA_TYPES = {
-    "TcpListener",
-    "UdpListener",
-    "TcpConnector",
-    "UdpConnector",
+    "Bgp4Client",
+    "BlackHole",
+    "Bridge",
+    "ConnectionFisherClient",
+    "ConnectionFisherServer",
+    "ConnectionToPackets",
+    "Disturber",
     "EncryptionClient",
     "EncryptionServer",
-    "MuxClient",
-    "MuxServer",
     "HeaderClient",
     "HeaderServer",
+    "HttpClient",
+    "HttpProxyClient",
+    "HttpProxyServer",
+    "HttpServer",
+    "IpOverrider",
+    "KcpClient",
+    "KcpServer",
+    "KeepAliveClient",
+    "KeepAliveServer",
+    "MuxClient",
+    "MuxServer",
+    "PacketCounter",
+    "PacketSplitStream",
+    "PacketsToConnection",
+    "QuicClient",
+    "QuicServer",
+    "RawSocket",
+    "RealityClient",
+    "RealityServer",
+    "Router",
+    "SniffRouter",
     "Socks5Client",
     "Socks5Server",
+    "SoftIpLimiter",
+    "SpeedLimit",
+    "TcpConnector",
+    "TcpListener",
+    "TlsClient",
+    "TlsServer",
+    "TrojanClient",
+    "TrojanServer",
+    "TunDevice",
+    "UdpConnector",
+    "UdpListener",
+    "UdpOverTcpClient",
+    "UdpOverTcpServer",
     "VlessClient",
     "VlessServer",
     "VmessClient",
     "VmessServer",
-    "TrojanClient",
-    "TrojanServer",
-    "HttpClient",
-    "HttpServer",
-    "TlsClient",
-    "TlsServer",
-    "RealityClient",
-    "RealityServer",
-    "QuicClient",
-    "QuicServer",
-    "KcpClient",
-    "KcpServer",
-    "UdpOverTcpClient",
-    "UdpOverTcpServer",
     "WireGuardClient",
     "WireGuardServer",
-    "TunDevice",
-    "RawSocket",
-    "Router",
-    "SniffRouter",
-    "ConnectionToPackets",
-    "PacketsToConnection",
-    "Bridge",
-    "SoftIpLimiter",
-    "HttpProxyClient",
-    "HttpProxyServer",
-    "Bgp4Client",
 }
 
 
@@ -132,171 +142,1256 @@ def list_node_schemas() -> dict[str, Any]:
 
 
 def _issue(path: list[Any], message: str) -> dict[str, str]:
-    location = ".".join(str(part) for part in path if part != "$")
+    location = ".".join(str(part) for part in path) or "$"
     return {"path": location, "message": message}
 
 
-def _validator_for(schema: dict[str, Any]) -> Draft202012Validator:
-    return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
-def validate_node_config(node_type: str, node_obj: dict[str, Any]) -> dict[str, Any]:
+def _validate_tls_record_shaping(
+    shaping: dict[str, Any],
+    path: str,
+    add: Any,
+) -> None:
+    outcomes = shaping.get("outcomes")
+    if not isinstance(outcomes, list):
+        return
+    probability_total = 0
+    for index, outcome in enumerate(outcomes):
+        if not isinstance(outcome, dict):
+            continue
+        probability = outcome.get("probability")
+        if type(probability) is int:
+            probability_total += probability
+        padding = outcome.get("padding-bytes")
+        if (
+            isinstance(padding, list)
+            and len(padding) == 2
+            and all(type(value) is int for value in padding)
+            and padding[0] > padding[1]
+        ):
+            add(f"{path}.outcomes[{index}].padding-bytes", "The minimum padding must not exceed the maximum padding.")
+        delay = outcome.get("delay")
+        if isinstance(delay, dict):
+            milliseconds = delay.get("ms")
+            if (
+                isinstance(milliseconds, list)
+                and len(milliseconds) == 2
+                and all(type(value) is int for value in milliseconds)
+                and milliseconds[0] > milliseconds[1]
+            ):
+                add(f"{path}.outcomes[{index}].delay.ms", "The minimum delay must not exceed the maximum delay.")
+    if probability_total > 100:
+        add(f"{path}.outcomes", "The sum of outcome probabilities must not exceed 100.")
+
+
+
+VMESS_UUID_COMPACT_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
+VMESS_UUID_DASHED_PATTERN = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _normalize_vmess_identity(value: Any) -> str | None:
+    """Mirror WaterWall vmessNormalizeId and return canonical UUID hex."""
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return None
+    if not encoded or len(encoded) > 36:
+        return None
+    if len(encoded) == 32:
+        return value.casefold() if VMESS_UUID_COMPACT_PATTERN.fullmatch(value) else None
+    if len(encoded) == 36:
+        if VMESS_UUID_DASHED_PATTERN.fullmatch(value) is None:
+            return None
+        return value.replace("-", "").casefold()
+    if len(encoded) > 30:
+        return None
+    return uuidlib.uuid5(uuidlib.UUID(int=0), value).hex
+
+
+def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    settings = config.get("settings")
+    if not isinstance(settings, dict):
+        return errors
+
+    def add(path: str, message: str) -> None:
+        errors.append({"path": path, "message": message})
+
+
+    if node_type == "SpeedLimit":
+        rate_fields = (
+            ("bytes-per-sec", 1),
+            ("kilo-bytes-per-sec", 1024),
+            ("mega-bytes-per-sec", 1024 * 1024),
+        )
+        selected = [(key, multiplier) for key, multiplier in rate_fields if key in settings]
+        if len(selected) == 1:
+            key, multiplier = selected[0]
+            raw_rate = settings.get(key)
+            if type(raw_rate) in (int, float):
+                try:
+                    numeric_rate = float(raw_rate)
+                except (OverflowError, ValueError):
+                    numeric_rate = math.inf
+
+                if not math.isfinite(numeric_rate):
+                    add(f"settings.{key}", "SpeedLimit rate must be finite and representable.")
+                elif numeric_rate > 0:
+                    rounded_rate = numeric_rate * multiplier + 0.5
+                    if not math.isfinite(rounded_rate) or rounded_rate >= 2**64:
+                        add(f"settings.{key}", "SpeedLimit scaled rate exceeds the unsigned 64-bit conversion range.")
+                    else:
+                        bytes_per_sec = int(rounded_rate)
+                        if bytes_per_sec == 0:
+                            add(f"settings.{key}", "SpeedLimit rate rounds to zero bytes per second.")
+                        else:
+                            uint64_max = (1 << 64) - 1
+                            if bytes_per_sec > uint64_max // 1000:
+                                add(
+                                    f"settings.{key}",
+                                    "SpeedLimit rate overflows the one-second token bucket capacity calculation.",
+                                )
+                            interval = settings.get("token-recharge-rate", 10)
+                            if type(interval) is int and interval > 0 and bytes_per_sec > uint64_max // interval:
+                                add(
+                                    f"settings.{key}",
+                                    "SpeedLimit rate combined with token-recharge-rate overflows token refill calculation.",
+                                )
+
+
+    if node_type == "IpOverrider":
+        def validate_rule_address(rule: Any, path: str) -> None:
+            if not isinstance(rule, dict):
+                return
+            if "ipv4" in rule:
+                value = rule["ipv4"]
+                if isinstance(value, str):
+                    addresses = [value]
+                elif isinstance(value, list):
+                    addresses = value
+                else:
+                    return
+                for index, address in enumerate(addresses):
+                    address_path = path if isinstance(value, str) else f"{path}[{index}]"
+                    if not isinstance(address, str) or not address:
+                        continue
+                    try:
+                        socket.inet_aton(address)
+                    except OSError:
+                        add(
+                            address_path,
+                            "IpOverrider IPv4 value must be a plain IPv4 address literal, not CIDR or hostname.",
+                        )
+                return
+            if "ipv6" in rule:
+                address = rule["ipv6"]
+                if isinstance(address, str) and address:
+                    try:
+                        socket.inet_pton(socket.AF_INET6, address)
+                    except OSError:
+                        add(
+                            f"{path}.ipv6",
+                            "IpOverrider ipv6 must be a plain IPv6 address literal, not CIDR or hostname.",
+                        )
+
+        if "up" in settings or "down" in settings:
+            for direction in ("up", "down"):
+                direction_settings = settings.get(direction)
+                if not isinstance(direction_settings, dict):
+                    continue
+                for mode in ("source-ip", "dest-ip"):
+                    if mode in direction_settings:
+                        validate_rule_address(
+                            direction_settings[mode],
+                            f"settings.{direction}.{mode}",
+                        )
+        else:
+            validate_rule_address(settings, "settings")
+
+    if node_type == "PacketSplitStream":
+        up_target = settings.get("up")
+        down_target = settings.get("down")
+        node_name = config.get("name")
+        if (
+            isinstance(up_target, str)
+            and isinstance(down_target, str)
+            and up_target == down_target
+        ):
+            add(
+                "settings.down",
+                "PacketSplitStream up and down must reference different nodes.",
+            )
+        if isinstance(node_name, str):
+            if up_target == node_name:
+                add(
+                    "settings.up",
+                    "PacketSplitStream up cannot reference the PacketSplitStream itself.",
+                )
+            if down_target == node_name:
+                add(
+                    "settings.down",
+                    "PacketSplitStream down cannot reference the PacketSplitStream itself.",
+                )
+
+    if node_type == "PacketCounter":
+        source_key = "source-ipv4-range" if "source-ipv4-range" in settings else "source-ip4-range"
+        source_value = settings.get(source_key)
+        source_items = [source_value] if isinstance(source_value, str) else source_value
+        source_count = 0
+        source_ranges_valid = isinstance(source_items, list) and bool(source_items)
+        if source_ranges_valid:
+            for index, value in enumerate(source_items):
+                path = f"settings.{source_key}" if isinstance(source_value, str) else f"settings.{source_key}[{index}]"
+                if not isinstance(value, str) or not value:
+                    add(path, "PacketCounter source ranges must be non-empty IPv4 CIDR strings.")
+                    source_ranges_valid = False
+                    continue
+                if "/" not in value:
+                    add(path, "PacketCounter source range must use strict IPv4 CIDR notation with an explicit prefix.")
+                    source_ranges_valid = False
+                    continue
+                try:
+                    network = ipaddress.ip_network(value, strict=False)
+                except ValueError:
+                    add(path, "PacketCounter source range must be a valid IPv4 CIDR.")
+                    source_ranges_valid = False
+                    continue
+                if network.version != 4:
+                    add(path, "PacketCounter source range must use IPv4, not IPv6.")
+                    source_ranges_valid = False
+                    continue
+                source_count += network.num_addresses
+                if source_count > (1 << 64) - 1:
+                    add(path, "PacketCounter total source IP count exceeds the unsigned 64-bit range.")
+                    source_ranges_valid = False
+                    break
+        elif source_value is not None:
+            add(
+                f"settings.{source_key}",
+                "PacketCounter source-ipv4-range must be one CIDR string or a non-empty array of CIDR strings.",
+            )
+
+        protocol_value = settings.get("protocol-number")
+        protocol_numbers: list[int] = []
+        protocols_valid = True
+        named_protocols = {"tcp": 6, "udp": 17, "icmp": 1}
+
+        def protocol_number(value: Any, path: str, *, allow_all: bool) -> int | None:
+            if type(value) is int and 0 <= value <= 255:
+                return value
+            if (
+                type(value) is float
+                and math.isfinite(value)
+                and value.is_integer()
+                and 0 <= value <= 255
+            ):
+                return int(value)
+            if isinstance(value, str):
+                normalized = value.casefold()
+                if normalized in named_protocols:
+                    return named_protocols[normalized]
+                if allow_all and normalized == "all":
+                    return -1
+            add(
+                path,
+                "PacketCounter protocol must be TCP, UDP, ICMP, standalone ALL, or an integer from 0 through 255.",
+            )
+            return None
+
+        if isinstance(protocol_value, str):
+            selected = protocol_number(protocol_value, "settings.protocol-number", allow_all=True)
+            if selected == -1:
+                protocol_numbers = list(range(255))
+            elif selected is not None:
+                protocol_numbers = [selected]
+            else:
+                protocols_valid = False
+        elif type(protocol_value) in {int, float}:
+            selected = protocol_number(protocol_value, "settings.protocol-number", allow_all=False)
+            if selected is not None:
+                protocol_numbers = [selected]
+            else:
+                protocols_valid = False
+        elif isinstance(protocol_value, list):
+            if not 1 <= len(protocol_value) <= 256:
+                add(
+                    "settings.protocol-number",
+                    "PacketCounter protocol arrays must contain between 1 and 256 entries.",
+                )
+                protocols_valid = False
+            for index, value in enumerate(protocol_value):
+                selected = protocol_number(
+                    value,
+                    f"settings.protocol-number[{index}]",
+                    allow_all=False,
+                )
+                if selected is None:
+                    protocols_valid = False
+                    continue
+                if selected in protocol_numbers:
+                    add(
+                        f"settings.protocol-number[{index}]",
+                        "Duplicate protocol selections are not allowed, including TCP/UDP/ICMP aliases and their numeric values.",
+                    )
+                    protocols_valid = False
+                else:
+                    protocol_numbers.append(selected)
+        elif protocol_value is not None:
+            protocols_valid = False
+
+        def effective_positive_int(value: Any, default: int) -> int | None:
+            selected = default if value is None else value
+            if type(selected) is int:
+                return selected if 1 <= selected <= 2147483647 else None
+            if type(selected) is float and math.isfinite(selected) and selected.is_integer():
+                converted = int(selected)
+                return converted if 1 <= converted <= 2147483647 else None
+            return None
+
+        expected_packets = effective_positive_int(settings.get("expected-packets-per-ip"), 1)
+        if expected_packets is None:
+            add(
+                "settings.expected-packets-per-ip",
+                "PacketCounter expected-packets-per-ip must be a positive integer representable by a signed C int.",
+            )
+
+        report_after = effective_positive_int(settings.get("report-after-ms"), 1000)
+        if report_after is None:
+            add(
+                "settings.report-after-ms",
+                "PacketCounter report-after-ms must be a positive integer representable by a signed C int.",
+            )
+
+        output_file = settings.get("output-file", "packet-counter-report.txt")
+        if not isinstance(output_file, str) or not output_file:
+            add("settings.output-file", "PacketCounter output-file must be a non-empty string.")
+
+        if (
+            source_ranges_valid
+            and protocols_valid
+            and protocol_numbers
+            and expected_packets is not None
+        ):
+            expected_per_source = expected_packets * len(protocol_numbers)
+            uint64_max = (1 << 64) - 1
+            if source_count > uint64_max // expected_per_source:
+                add(
+                    f"settings.{source_key}",
+                    "PacketCounter total expected packet count would overflow unsigned 64-bit runtime arithmetic.",
+                )
+
+    if node_type in {"TcpListener", "UdpListener"}:
+        port_range = settings.get("port-range")
+        if (
+            isinstance(port_range, list)
+            and len(port_range) == 2
+            and all(type(value) is int for value in port_range)
+            and port_range[0] > port_range[1]
+        ):
+            add("settings.port-range", "The first port must be less than or equal to the second port.")
+
+    if node_type in {"TcpConnector", "UdpConnector"}:
+        destination_sets = []
+        for key in ("addresses", "adresses"):
+            value = settings.get(key)
+            if isinstance(value, list):
+                destination_sets.extend((f"settings.{key}[{index}]", item) for index, item in enumerate(value))
+        if node_type == "UdpConnector":
+            candidates = [("settings.port", settings.get("port"))]
+            candidates.extend((f"{path}.port", item.get("port")) for path, item in destination_sets if isinstance(item, dict))
+            for path, value in candidates:
+                if isinstance(value, str) and value.isdigit() and not 1 <= int(value) <= 65535:
+                    add(path, "Numeric UDP port strings must be in the range 1 through 65535.")
+                if isinstance(value, str):
+                    match = re.fullmatch(r"random\((\d+),(\d+)\)", value)
+                    if match:
+                        lower, upper = map(int, match.groups())
+                        if not (1 <= lower <= upper <= 65535):
+                            add(path, "random(min,max) requires 1 <= min <= max <= 65535.")
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict) and dns.get("resolve") is True:
+            mode = dns.get("mode", "native")
+            if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                add("settings.dns-behaviour", "Native mode uses core DNS and rejects servers and dns-next.")
+            if mode == "direct" and "servers" not in dns:
+                add("settings.dns-behaviour.servers", "Direct mode requires one or more DNS server endpoints.")
+            if mode == "chain":
+                if "servers" not in dns:
+                    add("settings.dns-behaviour.servers", "Chain mode requires DNS server endpoints.")
+                if not dns.get("dns-next") and node_type != "VmessClient":
+                    add("settings.dns-behaviour.dns-next", "Chain mode requires the name of a separate DNS branch.")
+            servers = dns.get("servers")
+            if isinstance(servers, list):
+                for index, endpoint in enumerate(servers):
+                    if not isinstance(endpoint, str) or not endpoint.strip():
+                        add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint must be a non-empty string.")
+                    else:
+                        host = endpoint
+                        port_text = None
+                        if endpoint.startswith("["):
+                            closing = endpoint.find("]")
+                            if closing < 0:
+                                host = ""
+                            else:
+                                host = endpoint[1:closing]
+                                suffix = endpoint[closing + 1 :]
+                                if suffix:
+                                    if not suffix.startswith(":"):
+                                        host = ""
+                                    else:
+                                        port_text = suffix[1:]
+                        elif endpoint.count(":") == 1:
+                            host, port_text = endpoint.rsplit(":", 1)
+                        try:
+                            ipaddress.ip_address(host)
+                        except ValueError:
+                            add(f"settings.dns-behaviour.servers[{index}]", "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
+                        if port_text is not None and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
+                            add(f"settings.dns-behaviour.servers[{index}]", "DNS endpoint port must be between 1 and 65535.")
+
+    if node_type == "Socks5Client":
+        address_aliases = [key for key in ("address", "target-address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.address", "Configure exactly one of address, target-address, or target.")
+        user_aliases = [key for key in ("user", "username") if key in settings]
+        pass_aliases = [key for key in ("pass", "password") if key in settings]
+        if len(user_aliases) > 1:
+            add("settings.user", "Use only one of user or username.")
+        if len(pass_aliases) > 1:
+            add("settings.pass", "Use only one of pass or password.")
+        if bool(user_aliases) != bool(pass_aliases):
+            add("settings.credentials", "SOCKS username and password must be configured together.")
+        for key in user_aliases + pass_aliases:
+            value = settings.get(key)
+            if isinstance(value, str) and len(value.encode("utf-8")) > 255:
+                add(f"settings.{key}", "SOCKS credentials must not exceed 255 UTF-8 bytes.")
+
+
+
+    if node_type in {"KcpClient", "KcpServer"}:
+        fec = settings.get("fec", False)
+        if type(fec) is bool and fec:
+            data_shards = settings.get("fec-data-shards", 10)
+            parity_shards = settings.get("fec-parity-shards", 3)
+            if (
+                type(data_shards) is int
+                and type(parity_shards) is int
+                and (
+                    data_shards <= 0
+                    or parity_shards <= 0
+                    or data_shards + parity_shards > 255
+                )
+            ):
+                add(
+                    "settings.fec-data-shards",
+                    "KCP FEC requires positive data/parity shard counts whose sum does not exceed 255.",
+                )
+
+        send_mtu = settings.get("send-mtu")
+        if type(send_mtu) is int:
+            minimum_mtu = 126 if fec is True else 118
+            if not minimum_mtu <= send_mtu <= 65535:
+                add(
+                    "settings.send-mtu",
+                    f"KCP send-mtu must be an integer from {minimum_mtu} through 65535 for the effective FEC mode.",
+                )
+
+        recv_window = settings.get("kcp-recv-window", 8192)
+        ack_batch = settings.get("kcp-ack-batch", 1)
+        if (
+            type(recv_window) is int
+            and recv_window >= 1
+            and type(ack_batch) is int
+            and not 0 <= ack_batch <= recv_window
+        ):
+            add(
+                "settings.kcp-ack-batch",
+                "KCP kcp-ack-batch must be between 0 and the effective kcp-recv-window.",
+            )
+
+        send_window = settings.get("kcp-send-window", 8192)
+        initial_cwnd = settings.get("kcp-initial-cwnd")
+        if initial_cwnd is None and type(send_window) is int and send_window >= 1:
+            initial_cwnd = max(1, send_window // 2)
+        if (
+            type(send_window) is int
+            and send_window >= 1
+            and type(initial_cwnd) is int
+            and not 1 <= initial_cwnd <= send_window
+        ):
+            add(
+                "settings.kcp-initial-cwnd",
+                "KCP kcp-initial-cwnd must be between 1 and the effective kcp-send-window.",
+            )
+
+        ping_interval = settings.get("ping-interval-ms", 10000)
+        no_recv_timeout = settings.get("no-recv-timeout-ms", 30000)
+        if (
+            type(ping_interval) is int
+            and ping_interval >= 1
+            and type(no_recv_timeout) is int
+            and no_recv_timeout <= ping_interval
+        ):
+            add(
+                "settings.no-recv-timeout-ms",
+                "KCP no-recv-timeout-ms must be greater than ping-interval-ms.",
+            )
+
+    if node_type in {"QuicClient", "QuicServer"}:
+        protocol = settings.get("protocol", "h3")
+        if isinstance(protocol, str):
+            try:
+                protocol_bytes = protocol.encode("ascii", errors="strict")
+            except UnicodeEncodeError:
+                protocol_bytes = b""
+            if (
+                not 1 <= len(protocol_bytes) <= 255
+                or any(byte < 32 or byte > 126 for byte in protocol_bytes)
+            ):
+                add("settings.protocol", "QUIC protocol must be an exact printable ASCII ALPN identifier of 1..255 bytes.")
+
+        if "carrier-mode" in settings:
+            add("settings.carrier-mode", "QUIC carrier-mode was removed; use UdpOverTcpClient/UdpOverTcpServer for a TCP carrier.")
+
+        max_bytes = settings.get("max-buffered-bytes", 2097152)
+        max_buffers = settings.get("max-buffered-buffers", 1024)
+        if (
+            type(max_bytes) is int
+            and type(max_buffers) is int
+            and (max_buffers + 1) * 24 > max_bytes
+        ):
+            add(
+                "settings.max-buffered-buffers",
+                "QUIC event descriptor storage ((max-buffered-buffers + 1) * 24 bytes) must fit max-buffered-bytes.",
+            )
+
+        receive_window = settings.get("receive-window-bytes", 1048576)
+        if (
+            type(receive_window) is int
+            and type(max_bytes) is int
+            and receive_window > max_bytes
+        ):
+            add(
+                "settings.receive-window-bytes",
+                "QUIC receive-window-bytes must not exceed max-buffered-bytes.",
+            )
+
+        if node_type == "QuicClient":
+            sni = settings.get("sni")
+            valid_sni = isinstance(sni, str)
+            if valid_sni:
+                try:
+                    sni_bytes = sni.encode("ascii", errors="strict")
+                except UnicodeEncodeError:
+                    sni_bytes = b""
+                if not 1 <= len(sni_bytes) <= 253:
+                    valid_sni = False
+                else:
+                    labels = sni.split(".")
+                    valid_sni = all(
+                        1 <= len(label) <= 63
+                        and label[0] != "-"
+                        and label[-1] != "-"
+                        and all(
+                            ("a" <= char <= "z")
+                            or ("A" <= char <= "Z")
+                            or ("0" <= char <= "9")
+                            or char == "-"
+                            for char in label
+                        )
+                        for label in labels
+                    )
+            if not valid_sni:
+                add(
+                    "settings.sni",
+                    "QuicClient sni must be an ASCII DNS/A-label hostname of 1..253 bytes with valid DNS labels.",
+                )
+
+    if node_type in {"RealityClient", "RealityServer"}:
+        # Reality derives the same root key independently on both peers. Keep
+        # diagnostics value-free because password and salt are credentials.
+        for key in ("password", "salt"):
+            if key not in settings:
+                continue
+            value = settings.get(key)
+            if not isinstance(value, str) or "\x00" in value:
+                add(f"settings.{key}", f"Reality {key} must be a non-empty UTF-8 string without NUL.")
+                continue
+            try:
+                encoded = value.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                add(f"settings.{key}", f"Reality {key} must be valid UTF-8.")
+                continue
+            if not 1 <= len(encoded) <= 32:
+                add(f"settings.{key}", f"Reality {key} must contain 1..32 UTF-8 bytes.")
+
+        algorithm_key = "algorithm" if "algorithm" in settings else "method"
+        algorithm = settings.get(algorithm_key, "chacha20-poly1305")
+        if not isinstance(algorithm, str):
+            add(f"settings.{algorithm_key}", "Reality algorithm must be a supported string.")
+        else:
+            normalized = algorithm.casefold()
+            aliases = {
+                "chacha20poly1305": "chacha20-poly1305",
+                "chacha20-poly1305": "chacha20-poly1305",
+                "aes256gcm": "aes-256-gcm",
+                "aes-256-gcm": "aes-256-gcm",
+                "aes-gcm": "aes-256-gcm",
+            }
+            if normalized not in aliases:
+                add(f"settings.{algorithm_key}", "Reality algorithm must be chacha20-poly1305 or aes-gcm.")
+        iterations = settings.get("kdf-iterations", 12000)
+        if type(iterations) is not int or not 1 <= iterations <= 1000000:
+            add("settings.kdf-iterations", "Reality kdf-iterations must be an integer from 1 through 1000000.")
+
+        if node_type == "RealityClient":
+            sni = settings.get("sni")
+            if not isinstance(sni, str) or "\x00" in sni:
+                add("settings.sni", "RealityClient sni must be a non-empty string without NUL.")
+            else:
+                try:
+                    sni_bytes = sni.encode("utf-8", errors="strict")
+                except UnicodeEncodeError:
+                    sni_bytes = b""
+                if not 1 <= len(sni_bytes) <= 255:
+                    add("settings.sni", "RealityClient sni must contain 1..255 UTF-8 bytes.")
+        else:
+            destination = settings.get("destination")
+            if not isinstance(destination, str) or not destination:
+                add("settings.destination", "RealityServer destination must name a visitor-target node.")
+            sniffing_key = "sniffing-attempts" if "sniffing-attempts" in settings else "sniffing-counter"
+            sniffing = settings.get(sniffing_key, 8)
+            if type(sniffing) is not int or not 1 <= sniffing <= 1024:
+                add(f"settings.{sniffing_key}", "RealityServer sniffing attempts must be an integer from 1 through 1024.")
+            nonce_policy = settings.get("tls12-gcm-server-nonce-policy", "auto")
+            if not isinstance(nonce_policy, str) or nonce_policy.casefold() not in {"auto", "sequence", "counter", "random"}:
+                add(
+                    "settings.tls12-gcm-server-nonce-policy",
+                    "RealityServer TLS 1.2 GCM nonce policy must be auto, sequence, counter or random.",
+                )
+
+    if node_type == "VmessClient":
+        credential_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+        if len(credential_aliases) != 1:
+            add("settings.uuid", "Configure exactly one of uuid, id, or user-id.")
+        elif _normalize_vmess_identity(settings.get(credential_aliases[0])) is None:
+            add(
+                f"settings.{credential_aliases[0]}",
+                "VMess identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.",
+            )
+
+        address_aliases = [key for key in ("target-address", "address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.target-address", "Configure exactly one target-address, address, or target alias.")
+        elif isinstance(settings.get(address_aliases[0]), str):
+            address = settings[address_aliases[0]]
+            try:
+                address_bytes = address.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                address_bytes = b""
+            if not 1 <= len(address_bytes) <= 255 or b"\x00" in address_bytes:
+                add(
+                    f"settings.{address_aliases[0]}",
+                    "VMess target address must contain 1..255 valid UTF-8 bytes and no NUL.",
+                )
+
+        protocol_aliases = [key for key in ("protocol", "proto") if key in settings]
+        if len(protocol_aliases) > 1:
+            add("settings.protocol", "Use only one of protocol or proto.")
+        protocol = settings.get(protocol_aliases[0], "tcp") if protocol_aliases else "tcp"
+        if isinstance(protocol, str):
+            protocol = protocol.casefold()
+            if protocol not in {
+                "tcp", "connect", "udp", "udp-associate",
+                "dest_context->protocol", "line->dest_ctx->protocol",
+            }:
+                add(
+                    f"settings.{protocol_aliases[0] if protocol_aliases else 'protocol'}",
+                    "VMess protocol must be tcp/connect, udp/udp-associate or a destination-context protocol token.",
+                )
+
+        security = settings.get("security", "aes-128-gcm")
+        if isinstance(security, str):
+            security = security.casefold()
+            if security not in {"aes-128-gcm", "chacha20-poly1305", "auto", "none", "zero"}:
+                add("settings.security", "VMess security must be aes-128-gcm, chacha20-poly1305, auto, none or zero.")
+            if security == "zero":
+                if any(settings.get(key) is True for key in ("chunk-masking", "global-padding", "authenticated-length")):
+                    add("settings.security", "VMess zero security requires chunk-masking, global-padding and authenticated-length to be false or omitted.")
+                if protocol in {"udp", "udp-associate"}:
+                    add("settings.security", "VMess zero security is unframed and supports TCP only.")
+        if settings.get("authenticated-length") is True and security in {"none", "zero"}:
+            add("settings.authenticated-length", "VMess authenticated-length is only supported by encrypted body-security modes.")
+
+        if settings.get("packet-encoding") == "packetaddr" and protocol in {"tcp", "connect"}:
+            add("settings.packet-encoding", "VMess packetaddr is not valid with a fixed TCP protocol.")
+
+        dns = settings.get("dns-behaviour")
+        if (
+            isinstance(dns, dict)
+            and dns.get("resolve") is True
+            and dns.get("mode", "native") == "chain"
+            and dns.get("dns-next") == config.get("name")
+        ):
+            add("settings.dns-behaviour.dns-next", "dns-next must name a separate DNS branch, not this VmessClient node.")
+
+    if node_type == "VmessServer":
+        auth_client = settings.get("auth-client-node-name")
+        local_keys = ("uuid", "id", "user-id", "uuids", "users", "clients")
+        local_present = [key for key in local_keys if key in settings]
+        if auth_client:
+            if local_present:
+                add("settings.authentication", "Choose AuthenticationClient or local credentials, not both.")
+        elif not local_present:
+            add("settings.authentication", "Configure auth-client-node-name or at least one local UUID credential source.")
+
+        top_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+        if len(top_aliases) > 1:
+            add("settings.uuid", "Use only one top-level uuid, id, or user-id alias.")
+        if "users" in settings and "clients" in settings:
+            add("settings.users", "Use either users or clients, not both.")
+
+        normalized_ids: set[str] = set()
+        local_entries: list[tuple[str, Any]] = [
+            (f"settings.{alias}", settings.get(alias)) for alias in top_aliases
+        ]
+        for key in ("uuids", "users", "clients"):
+            entries = settings.get(key)
+            if isinstance(entries, list):
+                local_entries.extend(
+                    (f"settings.{key}[{index}]", item)
+                    for index, item in enumerate(entries)
+                )
+
+        if not auth_client:
+            for path, entry in local_entries:
+                identity_value: Any = entry
+                if isinstance(entry, dict):
+                    aliases = [key for key in ("uuid", "id", "user-id") if key in entry]
+                    if len(aliases) != 1:
+                        add(path, "Each VMess user object must contain exactly one of uuid, id, or user-id.")
+                        continue
+                    identity_value = entry[aliases[0]]
+                elif not isinstance(entry, str):
+                    add(path, "Each VMess local identity must be a UUID/short-ID string or a user object.")
+                    continue
+
+                normalized = _normalize_vmess_identity(identity_value)
+                if normalized is None:
+                    add(path, "VMess local identity must be a strict UUID or an exact UTF-8 short ID of 1..30 bytes.")
+                    continue
+                if normalized in normalized_ids:
+                    add(path, "Duplicate normalized VMess identity in local authentication entries.")
+                normalized_ids.add(normalized)
+
+        connect = settings.get("connect", True)
+        udp = settings.get("udp", True)
+        if connect is False and udp is False:
+            add("settings.connect", "At least one of connect or udp must be enabled.")
+
+        allowed = settings.get("allowed-security")
+        if connect is False and isinstance(allowed, list):
+            udp_modes = {"aes-128-gcm", "chacha20-poly1305", "none"}
+            if not any(item in udp_modes for item in allowed):
+                add(
+                    "settings.allowed-security",
+                    "UDP-only VmessServer cannot allow only raw zero because zero cannot preserve UDP datagram boundaries.",
+                )
+
+    if node_type in {"VlessClient", "TrojanClient"}:
+        address_aliases = [key for key in ("target-address", "address", "target") if key in settings]
+        if len(address_aliases) != 1:
+            add("settings.target-address", "Configure exactly one target address alias.")
+        if node_type == "VlessClient":
+            uuid_aliases = [key for key in ("uuid", "id", "user-id") if key in settings]
+            if len(uuid_aliases) != 1:
+                add("settings.uuid", "Configure exactly one of uuid, id, or user-id.")
+        if node_type == "TrojanClient":
+            password_aliases = [key for key in ("password", "pass", "sha224", "password-sha224", "password_sha224") if key in settings]
+            if len(password_aliases) != 1:
+                add("settings.password", "Configure exactly one raw password alias or one SHA224 alias.")
+            if password_aliases:
+                alias = password_aliases[0]
+                value = settings.get(alias)
+                if isinstance(value, str) and alias in {"password", "pass"} and not value.strip():
+                    add(f"settings.{alias}", "Trojan password must not be empty.")
+        if "protocol" in settings and "proto" in settings:
+            add("settings.protocol", "Use only one of protocol or its compatibility alias proto.")
+
+    if node_type in {"Socks5Client", "VlessClient", "TrojanClient", "VmessClient"}:
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict) and dns.get("resolve") is True:
+            mode = dns.get("mode", "native")
+            if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                add("settings.dns-behaviour", "Native mode uses core DNS and rejects servers and dns-next.")
+            if mode == "direct":
+                if "servers" not in dns:
+                    add("settings.dns-behaviour.servers", "Direct mode requires one or more DNS server endpoints.")
+                if "dns-next" in dns:
+                    add("settings.dns-behaviour.dns-next", "dns-next is only valid for chain mode.")
+            if mode == "chain" and "servers" not in dns:
+                add("settings.dns-behaviour.servers", "Chain mode requires DNS server endpoints.")
+            servers = dns.get("servers")
+            if isinstance(servers, list):
+                for index, endpoint in enumerate(servers):
+                    path = f"settings.dns-behaviour.servers[{index}]"
+                    if not isinstance(endpoint, str) or not endpoint.strip():
+                        add(path, "DNS endpoint must be a non-empty string.")
+                        continue
+                    host = endpoint
+                    port_text = None
+                    if endpoint.startswith("["):
+                        closing = endpoint.find("]")
+                        if closing < 0:
+                            host = ""
+                        else:
+                            host = endpoint[1:closing]
+                            suffix = endpoint[closing + 1 :]
+                            if suffix:
+                                if not suffix.startswith(":"):
+                                    host = ""
+                                else:
+                                    port_text = suffix[1:]
+                    elif endpoint.count(":") == 1:
+                        host, port_text = endpoint.rsplit(":", 1)
+                    try:
+                        ipaddress.ip_address(host)
+                    except ValueError:
+                        add(path, "Use a numeric IPv4, IPv4:port, or [IPv6]:port endpoint.")
+                    if port_text is not None and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
+                        add(path, "DNS endpoint port must be between 1 and 65535.")
+
+    if node_type in {"Socks5Server", "VlessServer", "TrojanServer"}:
+        if node_type == "Socks5Server":
+            auth_client = settings.get("auth-client-node-name")
+            no_auth = settings.get("no-auth") is True
+            if bool(auth_client) == no_auth:
+                add("settings.authentication", "Choose authenticated mode with auth-client-node-name or set no-auth=true, but not both.")
+            connect = settings.get("connect", True)
+            udp = settings.get("udp", False)
+            if udp and not (settings.get("ipv4") or settings.get("udp-ipv4")):
+                add("settings.ipv4", "UDP ASSOCIATE requires ipv4 or udp-ipv4 as the reachable BND.ADDR returned to clients.")
+        else:
+            auth_key = "auth-client-node-name"
+            auth_local_keys = (
+                ("uuid", "id", "uuids", "users", "clients")
+                if node_type == "VlessServer"
+                else ("password", "pass", "passwords", "users", "clients")
+            )
+            auth_sources = [key for key in auth_local_keys if key in settings]
+            auth_client = settings.get(auth_key)
+            if bool(auth_client) == bool(auth_sources):
+                add("settings.authentication", "Choose exactly one authentication mode: auth-client-node-name or local credentials.")
+            if len(auth_sources) > 1:
+                add("settings.authentication", "Configure only one local authentication source.")
+            connect = settings.get("connect", True)
+            udp = settings.get("udp", True)
+        if connect is False and udp is False:
+            add("settings.connect", "At least one of connect or udp must be enabled.")
+
+    if node_type == "VlessServer":
+        local_ids: list[str] = []
+        for key in ("uuid", "id"):
+            value = settings.get(key)
+            if isinstance(value, str):
+                local_ids.append(value.replace("-", "").casefold())
+        for key in ("uuids", "users", "clients"):
+            entries = settings.get(key)
+            if not isinstance(entries, list):
+                continue
+            for index, item in enumerate(entries):
+                value = item if isinstance(item, str) else next(
+                    (item.get(candidate) for candidate in ("uuid", "id", "user-id") if isinstance(item, dict) and candidate in item),
+                    None,
+                )
+                if not isinstance(value, str):
+                    add(f"settings.{key}[{index}]", "Each local VLESS user must provide one UUID, id, or user-id.")
+                    continue
+                canonical = value.replace("-", "").casefold()
+                if canonical in local_ids:
+                    add(f"settings.{key}[{index}]", "Duplicate VLESS UUID in local authentication entries.")
+                local_ids.append(canonical)
+
+    if node_type == "TrojanServer":
+        local_passwords: list[str] = []
+        for key in ("password", "pass"):
+            value = settings.get(key)
+            if isinstance(value, str):
+                local_passwords.append(value)
+        entries = settings.get("passwords")
+        if isinstance(entries, list):
+            local_passwords.extend(value for value in entries if isinstance(value, str))
+        local_users = settings.get("users", settings.get("clients"))
+        if isinstance(local_users, list):
+            for index, user in enumerate(local_users):
+                if isinstance(user, str):
+                    if not user:
+                        add(f"settings.users[{index}]", "Trojan user password must not be empty.")
+                    else:
+                        local_passwords.append(user)
+                elif isinstance(user, dict):
+                    values = [user.get(key) for key in ("password", "pass") if key in user]
+                    if len(values) != 1 or not isinstance(values[0], str) or not values[0]:
+                        add(f"settings.users[{index}]", "Each user object must provide one non-empty password or pass value.")
+                    else:
+                        local_passwords.append(values[0])
+        if len(local_passwords) != len(set(local_passwords)):
+            add("settings.passwords", "Duplicate local Trojan passwords are not allowed.")
+        if "sweep-interval-ms" in settings and not settings.get("auth-client-node-name"):
+            add("settings.sweep-interval-ms", "This setting is only forwarded to UserController in database authentication mode.")
+
+    if node_type in {"HttpClient", "HttpServer"}:
+        http_mode = settings.get("http1-mode", "single")
+        legacy_split = settings.get("http1-split") is True
+        split_mode = http_mode == "split" or legacy_split
+        http_version = settings.get("http-version", 2 if node_type == "HttpClient" else "both")
+        version_1 = http_version in (1, 1.1, "1", "1.1", "http1", "http1.1")
+        if split_mode and not version_1:
+            add("settings.http-version", "HTTP/1.1 split mode requires http-version=1.")
+        if split_mode and settings.get("websocket") is True:
+            add("settings.websocket", "HTTP/1.1 split mode cannot be combined with WebSocket.")
+        if node_type == "HttpClient" and isinstance(settings.get("split"), dict):
+            split = settings["split"]
+            if isinstance(split.get("upload"), dict) and any(
+                key in split for key in ("upload-method", "upload-path", "upload-headers")
+            ):
+                add("settings.split.upload", "Use either direct upload fields or the nested upload object, not both.")
+            if isinstance(split.get("download"), dict) and any(
+                key in split for key in ("download-method", "download-path", "download-headers")
+            ):
+                add("settings.split.download", "Use either direct download fields or the nested download object, not both.")
+
+    if node_type == "TlsClient":
+        sni = settings.get("sni")
+        if isinstance(sni, str) and not 1 <= len(sni.encode("utf-8")) <= 255:
+            add("settings.sni", "SNI must contain between 1 and 255 UTF-8 bytes.")
+        alpns = settings.get("alpns")
+        if isinstance(alpns, list):
+            total = 2
+            seen: set[str] = set()
+            for index, value in enumerate(alpns):
+                if not isinstance(value, str):
+                    continue
+                encoded_length = len(value.encode("utf-8"))
+                if not 1 <= encoded_length <= 255:
+                    add(f"settings.alpns[{index}]", "Each ALPN name must contain between 1 and 255 UTF-8 bytes.")
+                if value in seen:
+                    add(f"settings.alpns[{index}]", "Duplicate ALPN names are not allowed.")
+                seen.add(value)
+                total += encoded_length + 1
+            if total > 65533:
+                add("settings.alpns", "The encoded ALPN list must not exceed 65,533 bytes.")
+        ech = settings.get("ech-config-list")
+        if isinstance(ech, str):
+            try:
+                base64.b64decode(ech, validate=True)
+            except (ValueError, base64.binascii.Error):
+                add("settings.ech-config-list", "ECHConfigList must be valid standard Base64.")
+        fragment = settings.get("fragment")
+        if isinstance(fragment, dict):
+            cuts = fragment.get("cuts")
+            if isinstance(cuts, list):
+                offsets = [
+                    cut[0]
+                    for cut in cuts
+                    if isinstance(cut, list) and len(cut) == 3 and type(cut[0]) is int
+                ]
+                if offsets != sorted(offsets) or len(offsets) != len(set(offsets)):
+                    add("settings.fragment.cuts", "Cut offsets must be strictly increasing.")
+        shaping = settings.get("tls13-record-shaping")
+        if isinstance(shaping, dict):
+            _validate_tls_record_shaping(shaping, "settings.tls13-record-shaping", add)
+
+    if node_type == "TlsServer":
+        sni = settings.get("sni")
+        if isinstance(sni, str) and not 1 <= len(sni.encode("utf-8")) <= 255:
+            add("settings.sni", "SNI must contain between 1 and 255 UTF-8 bytes.")
+        select_alpns = settings.get("select-alpns")
+        legacy_alpns = settings.get("alpns")
+        def alpn_values(value: Any) -> list[str]:
+            if not isinstance(value, list):
+                return []
+            return [
+                item if isinstance(item, str) else item.get("value")
+                for item in value
+                if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("value"), str))
+            ]
+        preferred = alpn_values(select_alpns)
+        legacy = alpn_values(legacy_alpns)
+        if preferred and legacy:
+            add("settings.select-alpns", "Do not configure non-empty select-alpns and legacy alpns together.")
+        for path, values in (("settings.select-alpns", preferred), ("settings.alpns", legacy)):
+            if len(values) != len(set(values)):
+                add(path, "Duplicate ALPN values are not allowed.")
+            for index, value in enumerate(values):
+                if not 1 <= len(value.encode("utf-8")) <= 255:
+                    add(f"{path}[{index}]", "Each ALPN value must contain between 1 and 255 UTF-8 bytes.")
+        versions = {
+            "TLSv1": (1, 0), "TLS1.0": (1, 0), "1.0": (1, 0),
+            "TLSv1.1": (1, 1), "TLS1.1": (1, 1), "1.1": (1, 1),
+            "TLSv1.2": (1, 2), "TLS1.2": (1, 2), "1.2": (1, 2),
+            "TLSv1.3": (1, 3), "TLS1.3": (1, 3), "1.3": (1, 3),
+        }
+        minimum = versions.get(settings.get("min-version", "TLSv1.2"))
+        maximum = versions.get(settings.get("max-version", "TLSv1.3"))
+        if minimum and maximum and minimum > maximum:
+            add("settings.min-version", "min-version must not be greater than max-version.")
+        shaping = settings.get("tls13-record-shaping")
+        if isinstance(shaping, dict):
+            _validate_tls_record_shaping(shaping, "settings.tls13-record-shaping", add)
+
+    if node_type in {"EncryptionClient", "EncryptionServer"}:
+        password = settings.get("password")
+        iterations = settings.get("kdf-iterations", 12000)
+        packet_mode = settings.get("packet-mode", False)
+        salt = settings.get("salt", "waterwall-encryption")
+        algorithm = settings.get("algorithm", settings.get("method"))
+        if isinstance(salt, str) and len(salt.encode("utf-8")) > 32:
+            add("settings.salt", "Salt must be at most 32 UTF-8 bytes.")
+        if packet_mode is True:
+            if isinstance(algorithm, str) and algorithm.casefold() != "xchacha20-poly1305":
+                add(
+                    "settings.algorithm",
+                    "Packet mode accepts only xchacha20-poly1305.",
+                )
+            if "max-frame-size" in settings:
+                add(
+                    "settings.max-frame-size",
+                    "max-frame-size is a stream-mode setting and must be omitted in packet mode.",
+                )
+        elif isinstance(algorithm, str) and algorithm.casefold() == "xchacha20-poly1305":
+            add(
+                "settings.algorithm",
+                "xchacha20-poly1305 is reserved for packet mode.",
+            )
+        if (
+            isinstance(password, str)
+            and packet_mode is False
+            and type(iterations) is int
+            and iterations > 1
+            and len(password.encode("utf-8")) > 32
+        ):
+            add("settings.password", "On normal lines with more than one KDF iteration, password must be at most 32 UTF-8 bytes.")
+
+    if node_type in {"MuxClient", "MuxServer"}:
+        pause = settings.get("parent-write-buffer-pause-threshold", 134217728)
+        resume = settings.get("parent-write-buffer-resume-threshold", 4194304)
+        limit = settings.get("parent-write-buffer-limit", 536870912)
+        if all(type(value) is int for value in (pause, resume, limit)) and not (0 <= resume < pause < limit):
+            add(
+                "settings.parent-write-buffer-*",
+                "Effective values must satisfy 0 <= resume threshold < pause threshold < hard limit.",
+            )
+    if node_type == "MuxServer":
+        initial = settings.get("initial-child-idle-timeout-ms", 10000)
+        active = settings.get("active-child-idle-timeout-ms", 300000)
+        if type(initial) is int and type(active) is int and active < initial:
+            add("settings.active-child-idle-timeout-ms", "Active idle timeout must be at least the initial idle timeout.")
+        high = settings.get("memory-high-watermark-percent", 85)
+        low = settings.get("memory-low-watermark-percent", 80)
+        if type(high) is int and type(low) is int and low >= high:
+            add("settings.memory-low-watermark-percent", "Memory low watermark must be lower than the high watermark.")
+        max_children = settings.get("max-children", 10000)
+        max_live = settings.get("max-live-children", 0)
+        if type(max_children) is int and type(max_live) is int and max_live != 0 and max_children > max_live:
+            add("settings.max-children", "max-children cannot exceed a non-zero max-live-children limit.")
+
+
+    # Semantics for schemas added after the initial protocol families.
+    if node_type in {"WireGuardClient", "WireGuardServer"}:
+        privatekey = settings.get("privatekey")
+        if isinstance(privatekey, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", privatekey):
+            errors.append(_issue(["settings", "privatekey"], "WireGuard private key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
+        peers = settings.get("peers")
+        if isinstance(peers, list):
+            for idx, peer in enumerate(peers):
+                if isinstance(peer, dict):
+                    pk = peer.get("publickey")
+                    if isinstance(pk, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", pk):
+                        errors.append(_issue(["settings", "peers", idx, "publickey"], "WireGuard public key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
+                    psk = peer.get("presharedkey")
+                    if isinstance(psk, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", psk):
+                        errors.append(_issue(["settings", "peers", idx, "presharedkey"], "WireGuard preshared key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
+
+    if node_type == "WireGuardClient":
+        if isinstance(peers, list) and len(peers) != 1:
+            errors.append(_issue(["settings", "peers"], "WireGuardClient peers array must contain exactly one peer"))
+
+    if node_type == "WireGuardServer":
+        mode = settings.get("mode")
+        if mode == "packet" and not isinstance(peers, list):
+            errors.append(_issue(["settings", "peers"], "WireGuardServer packet mode requires non-empty peers array"))
+        if mode == "connection" and isinstance(peers, list) and len(peers) > 0:
+            errors.append(_issue(["settings", "peers"], "WireGuardServer connection mode must not contain peers"))
+        if mode == "connection" and not settings.get("auth-client-node-name"):
+            errors.append(_issue(["settings", "auth-client-node-name"], "WireGuardServer connection mode requires auth-client-node-name"))
+
+    if node_type == "TunDevice":
+        device_ip = settings.get("device-ip")
+        if isinstance(device_ip, str) and not re.fullmatch(r"([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}", device_ip):
+            errors.append(_issue(["settings", "device-ip"], "device-ip must be a valid IPv4 CIDR string (e.g., 10.10.0.1/24)"))
+        dns = settings.get("dns")
+        if isinstance(dns, list):
+            for idx, entry in enumerate(dns):
+                if not isinstance(entry, str) or not re.fullmatch(r"([0-9]{1,3}\.){3}[0-9]{1,3}", entry):
+                    errors.append(_issue(["settings", "dns", idx], "DNS entry must be a valid IPv4 address"))
+
+    if node_type == "RawSocket":
+        capture_ips = settings.get("capture-ips") or settings.get("capture-ip") or settings.get("listen-ips")
+        if capture_ips is not None:
+            cfm = settings.get("capture-filter-mode")
+            if cfm != "source-ip":
+                errors.append(_issue(["settings", "capture-filter-mode"], "capture-filter-mode must be 'source-ip' when capture ranges are configured; 'dest-ip' is not implemented"))
+
+    if node_type == "Router":
+        rules = settings.get("rules")
+        if isinstance(rules, list) and len(rules) == 0:
+            add("settings.rules", "Router with an empty rules array is invalid.")
+        for idx, rule in enumerate(rules) if isinstance(rules, list) else []:
+            if not isinstance(rule, dict):
+                continue
+            if "target" not in rule:
+                errors.append(_issue(["settings", "rules", idx], "Every rule must contain a 'target' (name of existing node, not the Router itself)"))
+            condition_keys = set(rule.keys()) - {"target"}
+            if not condition_keys:
+                errors.append(_issue(["settings", "rules", idx], "Every rule must contain at least one condition (conditions AND, rules first-match-wins)"))
+            for cond in condition_keys:
+                vals = rule[cond]
+                if cond in ("source-ips", "destination-ip"):
+                    if isinstance(vals, list):
+                        for v in vals:
+                            if isinstance(v, str) and (v.startswith("geoip:") or v.startswith("!geoip:")):
+                                if not settings.get("geoip-db-path"):
+                                    errors.append(_issue(["settings", "rules", idx, cond], f"geoip token requires geoip-db-path in settings"))
+                if cond in ("destination-domain",) and isinstance(vals, list):
+                    for v in vals:
+                        if isinstance(v, str) and v.startswith("geosite:"):
+                            if not settings.get("geosite-db-path"):
+                                errors.append(_issue(["settings", "rules", idx, cond], f"geosite token requires geosite-db-path in settings"))
+                if cond == "protocol":
+                    vals = rule[cond] if isinstance(rule[cond], list) else [rule[cond]]
+                    for v in vals:
+                        if v not in ("http1", "tls", "bittorrent"):
+                            errors.append(_issue(["settings", "rules", idx, cond], f"protocol value '{v}' invalid; must be http1, tls, or bittorrent"))
+                if cond == "attributes":
+                    vals = rule[cond] if isinstance(rule[cond], list) else [rule[cond]]
+                    for v in vals:
+                        if v != "http_upgrade_present":
+                            errors.append(_issue(["settings", "rules", idx, cond], f"attributes value '{v}' invalid; only http_upgrade_present is supported"))
+                if cond == "line-mark" and isinstance(rule[cond], str):
+                    if not re.fullmatch(r"[0-9a-fA-F]{32}", rule[cond]):
+                        errors.append(_issue(["settings", "rules", idx, cond], "line-mark must be exactly 32 hex digits"))
+
+    if node_type == "SniffRouter":
+        routes = settings.get("routes")
+        if isinstance(routes, list):
+            for idx, route in enumerate(routes):
+                if not isinstance(route, dict):
+                    continue
+                if "next" not in route and "target" not in route:
+                    errors.append(_issue(["settings", "routes", idx], "Every route must contain 'next' (or 'target')"))
+                det = route.get("detection")
+                if det == "reverse" or (isinstance(det, list) and "reverse" in det):
+                    if not settings.get("reverse-secret"):
+                        errors.append(_issue(["settings", "routes", idx], "reverse detection requires reverse-secret in settings"))
+        if isinstance(routes, list):
+            for idx, route in enumerate(routes):
+                if not isinstance(route, dict):
+                    continue
+                has_domain = "domains" in route or "domain" in route
+                det = route.get("detection")
+                is_reverse_only = det == "reverse" or (isinstance(det, list) and det == ["reverse"])
+                if not has_domain and not is_reverse_only:
+                    errors.append(_issue(["settings", "routes", idx], "Route must have domain pattern(s) or detection: reverse"))
+
+    if node_type == "SoftIpLimiter":
+        identifier = settings.get("identifier")
+        if identifier == "vless":
+            pass
+        elif identifier == "trojan":
+            pass
+        elif identifier is not None:
+            errors.append(_issue(["settings", "identifier"], "identifier must be 'vless' or 'trojan'"))
+        limit = settings.get("simultaneous-user-limit")
+        if isinstance(limit, int) and not (1 <= limit <= 6):
+            errors.append(_issue(["settings", "simultaneous-user-limit"], "simultaneous-user-limit must be 1-6"))
+        tolerance = settings.get("tolerance-ms")
+        if isinstance(tolerance, int) and tolerance < 1:
+            errors.append(_issue(["settings", "tolerance-ms"], "tolerance-ms must be >= 1"))
+
+    if node_type == "HttpProxyClient":
+        if settings.get("mode") == "http":
+            bm = settings.get("body-mode")
+            if bm == "fixed" and "content-length" not in settings:
+                errors.append(_issue(["settings", "content-length"], "content-length required for body-mode: fixed"))
+            if bm == "none" and "content-length" in settings:
+                errors.append(_issue(["settings", "content-length"], "content-length invalid with body-mode: none"))
+            if settings.get("method") == "HEAD" and bm != "none":
+                errors.append(_issue(["settings", "body-mode"], "HEAD requires body-mode: none"))
+        if "username" in settings and "password" not in settings:
+            errors.append(_issue(["settings", "password"], "password must be supplied with username"))
+        if "password" in settings and "username" not in settings:
+            errors.append(_issue(["settings", "username"], "username must be supplied with password"))
+
+    if node_type == "HttpProxyServer":
+        auth_modes = sum([
+            settings.get("no-auth") is True,
+            isinstance(settings.get("users"), list) and len(settings.get("users", [])) > 0,
+            bool(settings.get("auth-client-node-name"))
+        ])
+        if auth_modes != 1:
+            errors.append(_issue(["settings"], "Choose EXACTLY ONE authentication mode: no-auth:true, local users, or auth-client-node-name"))
+
+
+    return errors
+
+
+def validate_node_config(node_type: str, config: dict[str, Any]) -> dict[str, Any]:
     schema = get_node_schema(node_type)
     if schema is None:
         raise KeyError(node_type)
 
-    validator = _validator_for(schema)
-    errors: list[dict[str, str]] = []
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    errors = [
+        _issue(list(error.absolute_path), error.message)
+        for error in validator.iter_errors(config)
+    ]
+    errors.extend(_semantic_checks(node_type, config))
+
+    allowed_root = set(schema.get("properties", {}))
     warnings: list[dict[str, str]] = []
+    for key in sorted(set(config) - allowed_root):
+        warnings.append(
+            _issue([key], "Unknown top-level key is preserved; confirm support in the installed WaterWall build.")
+        )
+    settings_schema = schema.get("properties", {}).get("settings", {})
+    allowed_settings = set(settings_schema.get("properties", {}))
+    node_settings = config.get("settings")
+    if isinstance(node_settings, dict):
+        for key in sorted(set(node_settings) - allowed_settings):
+            warnings.append(
+                _issue(["settings", key], "Unknown setting is preserved for Expert JSON; confirm runtime support.")
+            )
 
-    for error in validator.iter_errors(node_obj):
-        errors.append(_issue(list(error.absolute_path), error.message))
-
-    # Additional semantic checks derived from x-waterwall-validation notes.
-    settings = node_obj.get("settings")
-    if isinstance(settings, dict):
-        if node_type in {"WireGuardClient", "WireGuardServer"}:
-            privatekey = settings.get("privatekey")
-            if isinstance(privatekey, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", privatekey):
-                errors.append(_issue(["settings", "privatekey"], "WireGuard private key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
-            peers = settings.get("peers")
-            if isinstance(peers, list):
-                for idx, peer in enumerate(peers):
-                    if isinstance(peer, dict):
-                        pk = peer.get("publickey")
-                        if isinstance(pk, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", pk):
-                            errors.append(_issue(["settings", "peers", idx, "publickey"], "WireGuard public key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
-                        psk = peer.get("presharedkey")
-                        if isinstance(psk, str) and not re.fullmatch(r"[A-Za-z0-9+/]{43}=", psk):
-                            errors.append(_issue(["settings", "peers", idx, "presharedkey"], "WireGuard preshared key must be canonical Base64 of 32 bytes (44 chars ending in =)"))
-
-        if node_type == "WireGuardClient":
-            if isinstance(peers, list) and len(peers) != 1:
-                errors.append(_issue(["settings", "peers"], "WireGuardClient peers array must contain exactly one peer"))
-
-        if node_type == "WireGuardServer":
-            mode = settings.get("mode")
-            if mode == "packet" and not isinstance(peers, list):
-                errors.append(_issue(["settings", "peers"], "WireGuardServer packet mode requires non-empty peers array"))
-            if mode == "connection" and isinstance(peers, list) and len(peers) > 0:
-                errors.append(_issue(["settings", "peers"], "WireGuardServer connection mode must not contain peers"))
-            if mode == "connection" and not settings.get("auth-client-node-name"):
-                errors.append(_issue(["settings", "auth-client-node-name"], "WireGuardServer connection mode requires auth-client-node-name"))
-
-        if node_type == "TunDevice":
-            device_ip = settings.get("device-ip")
-            if isinstance(device_ip, str) and not re.fullmatch(r"([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}", device_ip):
-                errors.append(_issue(["settings", "device-ip"], "device-ip must be a valid IPv4 CIDR string (e.g., 10.10.0.1/24)"))
-            dns = settings.get("dns")
-            if isinstance(dns, list):
-                for idx, entry in enumerate(dns):
-                    if not isinstance(entry, str) or not re.fullmatch(r"([0-9]{1,3}\.){3}[0-9]{1,3}", entry):
-                        errors.append(_issue(["settings", "dns", idx], "DNS entry must be a valid IPv4 address"))
-
-        if node_type == "RawSocket":
-            capture_ips = settings.get("capture-ips") or settings.get("capture-ip") or settings.get("listen-ips")
-            if capture_ips is not None:
-                cfm = settings.get("capture-filter-mode")
-                if cfm != "source-ip":
-                    errors.append(_issue(["settings", "capture-filter-mode"], "capture-filter-mode must be 'source-ip' when capture ranges are configured; 'dest-ip' is not implemented"))
-
-        if node_type == "Router":
-            rules = settings.get("rules")
-            if isinstance(rules, list) and len(rules) == 0:
-                warnings.append(_issue(["settings", "rules"], "Router with empty rules array is a configuration error"))
-            for idx, rule in enumerate(rules) if isinstance(rules, list) else []:
-                if not isinstance(rule, dict):
-                    continue
-                if "target" not in rule:
-                    errors.append(_issue(["settings", "rules", idx], "Every rule must contain a 'target' (name of existing node, not the Router itself)"))
-                condition_keys = set(rule.keys()) - {"target"}
-                if not condition_keys:
-                    errors.append(_issue(["settings", "rules", idx], "Every rule must contain at least one condition (conditions AND, rules first-match-wins)"))
-                for cond in condition_keys:
-                    if cond in ("source-ips", "destination-ip"):
-                        vals = rule[cond]
-                        if isinstance(vals, list):
-                            for v in vals:
-                                if isinstance(v, str) and v.startswith("geoip:") or v.startswith("!geoip:"):
-                                    if not settings.get("geoip-db-path"):
-                                        errors.append(_issue(["settings", "rules", idx, cond], f"geoip token requires geoip-db-path in settings"))
-                    if cond in ("destination-domain",) and isinstance(vals, list):
-                        for v in vals:
-                            if isinstance(v, str) and v.startswith("geosite:"):
-                                if not settings.get("geosite-db-path"):
-                                    errors.append(_issue(["settings", "rules", idx, cond], f"geosite token requires geosite-db-path in settings"))
-                    if cond == "protocol":
-                        vals = rule[cond] if isinstance(rule[cond], list) else [rule[cond]]
-                        for v in vals:
-                            if v not in ("http1", "tls", "bittorrent"):
-                                errors.append(_issue(["settings", "rules", idx, cond], f"protocol value '{v}' invalid; must be http1, tls, or bittorrent"))
-                    if cond == "attributes":
-                        vals = rule[cond] if isinstance(rule[cond], list) else [rule[cond]]
-                        for v in vals:
-                            if v != "http_upgrade_present":
-                                errors.append(_issue(["settings", "rules", idx, cond], f"attributes value '{v}' invalid; only http_upgrade_present is supported"))
-                    if cond == "line-mark" and isinstance(rule[cond], str):
-                        if not re.fullmatch(r"[0-9a-fA-F]{32}", rule[cond]):
-                            errors.append(_issue(["settings", "rules", idx, cond], "line-mark must be exactly 32 hex digits"))
-
-        if node_type == "SniffRouter":
-            routes = settings.get("routes")
-            if isinstance(routes, list):
-                for idx, route in enumerate(routes):
-                    if not isinstance(route, dict):
-                        continue
-                    if "next" not in route and "target" not in route:
-                        errors.append(_issue(["settings", "routes", idx], "Every route must contain 'next' (or 'target')"))
-                    det = route.get("detection")
-                    if det == "reverse" or (isinstance(det, list) and "reverse" in det):
-                        if not settings.get("reverse-secret"):
-                            errors.append(_issue(["settings", "routes", idx], "reverse detection requires reverse-secret in settings"))
-            if isinstance(routes, list):
-                for idx, route in enumerate(routes):
-                    if not isinstance(route, dict):
-                        continue
-                    has_domain = "domains" in route or "domain" in route
-                    det = route.get("detection")
-                    is_reverse_only = det == "reverse" or (isinstance(det, list) and det == ["reverse"])
-                    if not has_domain and not is_reverse_only:
-                        errors.append(_issue(["settings", "routes", idx], "Route must have domain pattern(s) or detection: reverse"))
-
-        if node_type == "SoftIpLimiter":
-            identifier = settings.get("identifier")
-            if identifier == "vless":
-                pass
-            elif identifier == "trojan":
-                pass
-            elif identifier is not None:
-                errors.append(_issue(["settings", "identifier"], "identifier must be 'vless' or 'trojan'"))
-            limit = settings.get("simultaneous-user-limit")
-            if isinstance(limit, int) and not (1 <= limit <= 6):
-                errors.append(_issue(["settings", "simultaneous-user-limit"], "simultaneous-user-limit must be 1-6"))
-            tolerance = settings.get("tolerance-ms")
-            if isinstance(tolerance, int) and tolerance < 1:
-                errors.append(_issue(["settings", "tolerance-ms"], "tolerance-ms must be >= 1"))
-
-        if node_type == "HttpProxyClient":
-            if settings.get("mode") == "http":
-                bm = settings.get("body-mode")
-                if bm == "fixed" and "content-length" not in settings:
-                    errors.append(_issue(["settings", "content-length"], "content-length required for body-mode: fixed"))
-                if bm == "none" and "content-length" in settings:
-                    errors.append(_issue(["settings", "content-length"], "content-length invalid with body-mode: none"))
-                if settings.get("method") == "HEAD" and bm != "none":
-                    errors.append(_issue(["settings", "body-mode"], "HEAD requires body-mode: none"))
-            if "username" in settings and "password" not in settings:
-                errors.append(_issue(["settings", "password"], "password must be supplied with username"))
-            if "password" in settings and "username" not in settings:
-                errors.append(_issue(["settings", "username"], "username must be supplied with password"))
-
-        if node_type == "HttpProxyServer":
-            auth_modes = sum([
-                settings.get("no-auth") is True,
-                isinstance(settings.get("users"), list) and len(settings.get("users", [])) > 0,
-                bool(settings.get("auth-client-node-name"))
-            ])
-            if auth_modes != 1:
-                errors.append(_issue(["settings"], "Choose EXACTLY ONE authentication mode: no-auth:true, local users, or auth-client-node-name"))
-
-    return {"errors": errors, "warnings": warnings}
+    errors.sort(key=lambda item: (item["path"], item["message"]))
+    warnings.sort(key=lambda item: (item["path"], item["message"]))
+    return {
+        "valid": not errors,
+        "node_type": node_type,
+        "errors": errors,
+        "warnings": warnings,
+        "documentation_version": schema.get("x-waterwall", {}).get("documentation_version"),
+        "schema_status": schema.get("x-waterwall", {}).get("schema_status"),
+        "runtime_validation_required": True,
+        "message": (
+            "Reference schema checks passed. The installed WaterWall binary still needs a capability/runtime validation."
+            if not errors
+            else "The node configuration contains reference-schema or semantic validation errors."
+        ),
+    }
