@@ -54,7 +54,7 @@ def test_legacy_nodes_are_separate_from_current_inventory() -> None:
     items = response.json()["items"]
     assert isinstance(items, list)
     names = {item["type"] for item in items}
-    assert "UdpStatelessSocket" in names
+    assert "UdpStatelessSocket" not in names
     assert "WireGuardDevice" in names
 
 
