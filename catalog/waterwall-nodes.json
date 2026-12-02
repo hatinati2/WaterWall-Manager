@@ -70,8 +70,10 @@
       "common_placement": "End of a policy/test chain.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/BlackHole",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/BlackHole.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/BlackHole.schema.json",
+      "schema_documentation_version": 154
     },
     {
       "type": "Bridge",
