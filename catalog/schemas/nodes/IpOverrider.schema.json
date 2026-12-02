@@ -484,7 +484,7 @@
         "only120 is an optional boolean defaulting to false. When true, the complete rewrite action is limited to IPv4 packets whose total IP length is 120 bytes or less.",
         "chance and only120 are node-level options. WaterWall rejects either option inside a source-ip or dest-ip rule object.",
         "ipv4 accepts one plain IPv4 literal or a non-empty array of literals, applied round-robin per rule. CIDR ranges and hostnames are rejected. If ipv4 is present alongside ipv6, ipv4 is parsed first and ipv6 is ignored.",
-        "ipv6 accepts one IPv6 literal and is parsed/stored, but the current runtime packet rewrite path does not perform IPv6 rewriting.",
+        "ipv6 accepts one IPv6 literal and is parsed/stored, but IPv6 rewriting is disabled in the current runtime packet rewrite path.",
         "IpOverrider rewrites packet address fields; it does not create sockets, resolve DNS names, or introduce a transport. It should be placed in a packet chain with a previous packet node."
       ]
     },
