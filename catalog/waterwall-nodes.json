@@ -3,9 +3,9 @@
   "documentation_version": 157,
   "source_repository": "https://github.com/radkesvat/WaterWall-Docs",
   "source_file": "docs/02-noderefs/all-nodes.mdx",
-  "source_commit_snapshot": "latest main at 2026-11-30",
+  "source_commit_snapshot": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
   "core_repository": "https://github.com/radkesvat/WaterWall",
-  "note": "Current public-configurable-node list from documentation version 157. The published documentation site may lag this source. Settings schemas and installed binary support still require verification.",
+  "note": "Exact public-configurable-node snapshot from WaterWall-Docs main at the pinned source commit. The inventory includes explicitly deprecated entries with lifecycle metadata so existing configurations can be preserved; deprecated entries are not recommended for new configurations. Node settings and runtime capability remain subject to each official reference and the exact installed WaterWall build.",
   "nodes": [
     {
       "type": "APIServer",
@@ -339,18 +339,6 @@
       "schema_documentation_version": 165
     },
     {
-      "type": "HttpServer",
-      "family": "transports",
-      "paired_node": null,
-      "description": "Parses HTTP/WebSocket server-side framing and forwards body payload.",
-      "common_placement": "After `TlsServer` for HTTPS, or after a listener for cleartext HTTP.",
-      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HttpServer.mdx",
-      "schema_status": "reference-extracted",
-      "runtime_support": "must-probe-installed-build",
-      "schema_documentation_version": 165
-    },
-    {
       "type": "HttpProxyClient",
       "family": "protocols",
       "paired_node": null,
@@ -373,6 +361,18 @@
       "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build",
       "schema_documentation_version": 4
+    },
+    {
+      "type": "HttpServer",
+      "family": "transports",
+      "paired_node": null,
+      "description": "Parses HTTP/WebSocket server-side framing and forwards body payload.",
+      "common_placement": "After `TlsServer` for HTTPS, or after a listener for cleartext HTTP.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HttpServer",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HttpServer.mdx",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 165
     },
     {
       "type": "IpManipulator",
@@ -572,28 +572,6 @@
       "runtime_support": "must-probe-installed-build"
     },
     {
-      "type": "PingClient",
-      "family": "packet-l3",
-      "paired_node": "PingServer",
-      "description": "Frames native payloads as ICMPv4 using the existing IPv4 header.",
-      "common_placement": "Paired packet chains with independent transmit types and codes.",
-      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
-    },
-    {
-      "type": "PingServer",
-      "family": "packet-l3",
-      "paired_node": "PingClient",
-      "description": "Restores native IPv4 packets and frames return payloads as ICMPv4 under the existing IPv4 header.",
-      "common_placement": "Paired packet chains with independent transmit types and codes.",
-      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
-    },
-    {
       "type": "Ping6Client",
       "family": "packet-l3",
       "paired_node": "Ping6Server",
@@ -612,6 +590,28 @@
       "common_placement": "Packet chains paired with `Ping6Client`; capture protocol 58 for direct mode or 41 for IPv6-in-IPv4.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Ping6Server",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Ping6Server.mdx",
+      "schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PingClient",
+      "family": "packet-l3",
+      "paired_node": "PingServer",
+      "description": "Frames native payloads as ICMPv4 using the existing IPv4 header.",
+      "common_placement": "Paired packet chains with independent transmit types and codes.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingClient.mdx",
+      "schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build"
+    },
+    {
+      "type": "PingServer",
+      "family": "packet-l3",
+      "paired_node": "PingClient",
+      "description": "Restores native IPv4 packets and frames return payloads as ICMPv4 under the existing IPv4 header.",
+      "common_placement": "Paired packet chains with independent transmit types and codes.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingServer.mdx",
       "schema_status": "pending-extraction",
       "runtime_support": "must-probe-installed-build"
     },
@@ -1023,6 +1023,20 @@
       "schema_documentation_version": 153
     },
     {
+      "type": "UdpStatelessSocket",
+      "family": "stream-io",
+      "paired_node": null,
+      "description": "DEPRECATED — existing configurations remain supported. For new configurations use UdpListener for incoming UDP or UdpConnector for outgoing UDP. This shared-socket adapter has behavior that is not always a direct replacement.",
+      "common_placement": "UDP chain head only. Retain for existing configurations that depend on the same bound socket for sending and receiving; do not recommend it for new configurations.",
+      "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpStatelessSocket",
+      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpStatelessSocket.mdx",
+      "schema_status": "pending-extraction",
+      "runtime_support": "must-probe-installed-build",
+      "lifecycle_status": "deprecated",
+      "recommended_for_new_configs": false,
+      "documentation_version": 157
+    },
+    {
       "type": "UserController",
       "family": "control",
       "paired_node": null,
@@ -1108,10 +1122,6 @@
   ],
   "legacy_or_unlisted_types": [
     {
-      "type": "UdpStatelessSocket",
-      "reason": "Present in an older published node reference, but not listed in current source All Nodes inventory."
-    },
-    {
       "type": "WireGuardDevice",
       "reason": "Present in an older published node reference, but current source inventory documents WireGuardClient/WireGuardServer instead."
     }
@@ -1121,5 +1131,8 @@
       "type": "Template",
       "status": "not-an-end-user-node"
     }
-  ]
+  ],
+  "core_repository_commit": "560377f5f07d4617e86f84649c04755edcd9f031",
+  "core_version": "1.6.1",
+  "snapshot_date": "2026-12-03"
 }

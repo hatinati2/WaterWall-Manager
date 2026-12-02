@@ -7,10 +7,12 @@ The catalog is synchronized from the current source documentation repository, no
 - Repository: https://github.com/radkesvat/WaterWall-Docs
 - Inventory file: docs/02-noderefs/all-nodes.mdx
 - Inventory documentation version: 157
+- WaterWall-Docs source commit: `1ce8d08171ffc73bb22db2988fb151a757b80e53`
+- WaterWall core source commit: `560377f5f07d4617e86f84649c04755edcd9f031` (core version 1.6.1)
 - Machine-readable snapshot: catalog/waterwall-nodes.json
 - Core source: https://github.com/radkesvat/WaterWall
 
-The current source inventory contains **95 public configurable nodes**. The generated website may lag behind the source repository. Each individual node reference has its own documentation version; the inventory version must not be used as a substitute for the setting-page version.
+The pinned source inventory contains **96 public configurable nodes**, including the explicitly deprecated `UdpStatelessSocket`. Deprecated entries are retained for existing-config compatibility and are not recommended for new configurations. Each individual node reference has its own documentation version; the inventory version must not be used as a substitute for the setting-page version.
 
 ## Coverage families
 
@@ -29,13 +31,13 @@ The current source inventory contains **95 public configurable nodes**. The gene
 
 ## Legacy or unlisted references
 
-The previous published node inventory contained UdpStatelessSocket and WireGuardDevice. They are retained separately in the machine-readable catalog as legacy/unlisted references because they do not appear in the current source All Nodes inventory. The current source documents WireGuardClient/WireGuardServer instead. The product must not automatically insert unlisted types into new graphs, but imported JSON must be preserved losslessly and validated against the target runtime.
+`UdpStatelessSocket` appears in the current source All Nodes inventory but is explicitly deprecated. It remains in the current catalog with a deprecated lifecycle marker for compatibility and must not be recommended for new configs; consult its official migration note before replacing existing use. `WireGuardDevice` is not in the current public inventory and remains a legacy/unlisted reference; current documented WireGuard nodes are `WireGuardClient` and `WireGuardServer`. The product must not automatically insert legacy/unlisted types into new graphs, and imported JSON must be preserved losslessly and validated against the target runtime.
 
 Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 53 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 53 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 

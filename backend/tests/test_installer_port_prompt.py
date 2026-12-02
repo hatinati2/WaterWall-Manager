@@ -118,3 +118,78 @@ def test_prompt_fails_closed_without_a_controlling_terminal() -> None:
 
     assert result.returncode == 2
     assert "no controlling terminal" in result.stderr
+
+
+
+def run_prompt_pty(input_bytes: bytes, availability_check: str) -> str:
+    pid, master_fd = pty.fork()
+    if pid == 0:
+        os.close(0)
+        os.open(os.devnull, os.O_RDONLY)
+        os.execv(
+            "/bin/bash",
+            [
+                "/bin/bash",
+                "-c",
+                (
+                    'source "$1"; '
+                    f"wm_panel_http_port_available() {{ {availability_check}; }}; "
+                    "wm_prompt_panel_http_port"
+                ),
+                "panel-port-pty-default-test",
+                str(SCRIPT),
+            ],
+        )
+
+    transcript = bytearray()
+    sent = False
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master_fd], [], [], 0.1)
+            if ready:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                transcript.extend(chunk)
+                if b"HTTP panel TCP port" in transcript and not sent:
+                    os.write(master_fd, input_bytes)
+                    sent = True
+
+            waited, status = os.waitpid(pid, os.WNOHANG)
+            if waited == pid:
+                pid = -1
+                assert os.waitstatus_to_exitcode(status) == 0
+                break
+        else:
+            raise AssertionError("The interactive port prompt timed out")
+    finally:
+        if pid > 0:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+        os.close(master_fd)
+
+    assert sent is True
+    return transcript.decode(errors="replace")
+
+
+def test_empty_port_prompt_uses_documented_default_18765() -> None:
+    output = run_prompt_pty(b"\n", '[[ "$1" == "18765" ]]')
+    assert "HTTP panel TCP port [18765]" in output
+    assert "18765" in output
+
+
+def test_busy_default_port_prompts_for_an_available_override() -> None:
+    output = run_prompt_pty(b"\n23145\n", '[[ "$1" == "23145" ]]')
+    assert "HTTP panel TCP port [18765]" in output
+    assert "That port is not available" in output
+    assert "23145" in output

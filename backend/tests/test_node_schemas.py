@@ -86,7 +86,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
     assert result["schema_count"] == 53
-    assert result["catalog_node_count"] == 95
+    assert result["catalog_node_count"] == 96
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
 
