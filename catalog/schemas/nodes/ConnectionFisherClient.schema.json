@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ConnectionFisherClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "simultaneous-tries-perline": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Number of concurrent candidate child lines created for each incoming main line."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object is optional. simultaneous-tries-perline defaults to 2 and values below 1 are rejected by the current WaterWall implementation.",
+        "Each incoming main line may create up to simultaneous-tries-perline candidate child lines toward next. The first child that receives the fixed FISH! reply wins; other candidate lines are closed.",
+        "Candidates all use the same configured next path. A higher simultaneous-tries-perline increases concurrent connection load; it does not select multiple configured remote endpoints.",
+        "ConnectionFisherClient is a Layer 4 stream node, selects TCP, and requires both previous and next stream neighbors. It is not intended for packet-line chains.",
+        "It exchanges the fixed public five-byte ASCII probes FISH? and FISH!. These markers identify a matching peer but are not authentication, encryption, or integrity protection.",
+        "The matching ConnectionFisherServer validates the probe before forwarding. Config-only validation cannot prove that the entire intervening path is TCP-capable or that remote peers are reachable."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ConnectionFisherClient",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionFisherClient",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/ConnectionFisherClient/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "ConnectionFisherServer"
+  }
+}
