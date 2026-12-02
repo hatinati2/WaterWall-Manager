@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "PacketCounter"
+    },
+    "settings": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "source-ipv4-range": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "One IPv4 CIDR string or a non-empty array of IPv4 CIDR strings."
+        },
+        "source-ip4-range": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Source-code compatibility alias for source-ipv4-range. The canonical source-ipv4-range key takes precedence when both are supplied."
+        },
+        "protocol-number": {
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "TCP, UDP, ICMP, or ALL, case-insensitively. ALL is valid only as a standalone string."
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 256,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "description": "TCP, UDP, or ICMP, case-insensitively; ALL is not valid inside an array."
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "Required protocol selection. Arrays may mix TCP/UDP/ICMP names and protocol numbers; semantic validation rejects duplicates after name-to-number normalization."
+        },
+        "expected-packets-per-ip": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1,
+          "description": "Expected count per selected protocol and source IP."
+        },
+        "report-after-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000,
+          "description": "Delay before the runtime writes its report and requests normal program shutdown."
+        },
+        "output-file": {
+          "type": "string",
+          "minLength": 1,
+          "default": "packet-counter-report.txt",
+          "description": "Path passed directly to the WaterWall runtime for opening the report with truncating write mode."
+        }
+      },
+      "required": [
+        "protocol-number"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "source-ipv4-range"
+          ]
+        },
+        {
+          "required": [
+            "source-ip4-range"
+          ]
+        }
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object must be a non-empty object. source-ipv4-range (or the source-code compatibility alias source-ip4-range) and protocol-number are required.",
+        "source-ipv4-range accepts one IPv4 CIDR string or a non-empty array of IPv4 CIDR strings. Every entry must parse as IPv4; overlapping or repeated ranges are not deduplicated by the current implementation.",
+        "When both source-ipv4-range and source-ip4-range are present, the current parser uses source-ipv4-range and ignores source-ip4-range.",
+        "protocol-number accepts TCP, UDP, ICMP, or ALL as a case-insensitive standalone string; a standalone integer 0..255; or a non-empty array of 1..256 distinct protocol entries mixing TCP/UDP/ICMP names with integers 0..255. ALL is valid only as a standalone string. Duplicates are rejected after names are normalized to their protocol numbers.",
+        "ALL selects protocol numbers 0 through 254. An integer 255 is valid when selected explicitly.",
+        "expected-packets-per-ip defaults to 1 and report-after-ms defaults to 1000; both must be positive values representable by the source's signed C int parser.",
+        "output-file defaults to packet-counter-report.txt and must be non-empty. The WaterWall runtime passes this path directly to fopen(..., wb), so an existing file at that path is truncated. The Manager schema validator does not create, inspect, resolve, or write this path.",
+        "The runtime computes expected_packets_per_ip × selected_protocol_count × source_IP_count using uint64 arithmetic and rejects configurations whose total expected packet count would overflow.",
+        "When the report timer expires, the runtime writes and closes the report, then requests normal WaterWall program shutdown after a successful write. The report is also finalized during tunnel destruction if it has not already been written.",
+        "PacketCounter consumes IPv4 packet payloads from either its upstream or downstream side; it can be placed at either end of a layer-3 packet chain. It is an observational endpoint, not a packet forwarder.",
+        "The runtime also needs addressable memory for one uint64 counter per source IPv4 address and selected protocol; the installed build's address-space and available-memory limits are checked only during WaterWall runtime preparation."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "PacketCounter",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketCounter",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/PacketCounter/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "layer_group": "kNodeLayer3",
+    "chain_head": true,
+    "chain_end": true
+  }
+}
