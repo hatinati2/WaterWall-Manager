@@ -320,6 +320,15 @@ UdpOverTcpClient/UdpOverTcpServer have no tunnel-specific peer settings.
 Their fixed wire format is a 2-byte unsigned big-endian datagram length
 followed by the datagram bytes. Pair validation records this fixed framing
 contract; it does not invent configurable framing or transport settings.
+KeepAliveClient/KeepAliveServer pairing checks the documented client-local
+`ping-interval`, `sensitive-mode` and `tolerance-ms` defaults and bounds.
+These settings are not peer-equality fields: the server has no keepalive timer
+or matching interval/watchdog configuration. The pair validator warns that the
+intermediate path must preserve the five-byte KeepAlive frame headers and
+payload bytes exactly over a TCP-capable stream; a config-only pair check cannot
+prove every intermediate node preserves that byte stream. This check does not
+claim to validate runtime connectivity or watchdog timing.
+
 ## Security and deployment boundary
 
 The returned config artifacts contain the full config documents, including
