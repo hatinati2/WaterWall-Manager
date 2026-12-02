@@ -33,9 +33,12 @@ splice-related system tuning. Therefore, launching a generated config simply to
 already-running host.
 
 No `--validate` or dry-run CLI mode is assumed by this implementation.
-The probe marks config validation-only support as unavailable in the documented
-CLI, and node/settings compatibility as unknown until a proper isolated runtime
-validation exists. It never runs a user config.
+The version probe itself never runs a user config and does not provide a
+validation-only result. Separately, the Manager implements `POST
+/api/runtime/validate-pair`, which runs two supplied endpoint graphs in disposable,
+networkless bubblewrap namespaces. That check is a bounded startup-window test,
+not a WaterWall CLI dry-run and not an end-to-end connectivity test. See
+[Isolated runtime validation](ISOLATED-RUNTIME-VALIDATION.md).
 
 ## API
 
@@ -44,17 +47,18 @@ the environment setting and the fixed candidate list. The response includes
 platform information, canonical binary path and file metadata, raw version-probe
 result, and explicit capability states.
 
-The endpoint is a development-stage local-host feature. The panel still lacks
-its single-admin authentication and should not be exposed publicly until that
-work is complete.
+The endpoint is available only below the installer-generated secret panel path
+and is protected by the single-admin session middleware. Because it uses POST,
+it also requires the session's CSRF token in `x-csrf-token`. The same protection
+applies to `/api/runtime/validate-pair`. Keep the HTTP-only panel on loopback or a
+trusted VPN; the random path and login do not encrypt credentials or responses.
 
 ## Not implemented yet
 
 - Exact node/cipher capability inventory for custom builds.
 - Detection of the current service unit and its actual `ExecStart`/working directory.
 - Config-root ownership and safe staging.
-- Validation-only support from WaterWall itself or a separately isolated disposable
-  process/container/network namespace.
+- A staging acceptance run against the exact installed WaterWall binary and kernel namespace configuration.
 - Remote probing through authenticated Agents.
 
 A successful version probe confirms only that the selected executable responded
