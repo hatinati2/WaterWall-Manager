@@ -316,6 +316,10 @@ match. `close-drain-timeout-ms` is negotiated as the smaller peer value,
 so different values are valid. KCP windows, update interval, resend/ACK
 tuning, send MTU, ping and receive-idle timeouts are local settings and
 are not compared between peers.
+UdpOverTcpClient/UdpOverTcpServer have no tunnel-specific peer settings.
+Their fixed wire format is a 2-byte unsigned big-endian datagram length
+followed by the datagram bytes. Pair validation records this fixed framing
+contract; it does not invent configurable framing or transport settings.
 ## Security and deployment boundary
 
 The returned config artifacts contain the full config documents, including

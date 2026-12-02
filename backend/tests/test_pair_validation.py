@@ -2495,6 +2495,68 @@ def test_http_pair_warns_when_https_metadata_has_no_tls_nodes() -> None:
 
 
 
+
+def udp_over_tcp_pair_request() -> dict:
+    return {
+        "client_config": {
+            "name": "udp-over-tcp-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "udp-entry",
+                    "type": "UdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 5353},
+                    "next": "frame-out",
+                },
+                {
+                    "name": "frame-out",
+                    "type": "UdpOverTcpClient",
+                    "next": "tcp-carrier",
+                },
+                {
+                    "name": "tcp-carrier",
+                    "type": "TcpConnector",
+                    "settings": {"address": "server.example.net", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "udp-over-tcp-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "tcp-entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "frame-in",
+                },
+                {
+                    "name": "frame-in",
+                    "type": "UdpOverTcpServer",
+                    "next": "udp-service",
+                },
+                {
+                    "name": "udp-service",
+                    "type": "UdpConnector",
+                    "settings": {"address": "192.0.2.10", "port": 5353},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "frame-out", "server_node": "frame-in"}],
+    }
+
+
+def test_udp_over_tcp_pair_accepts_fixed_length_prefix_framing() -> None:
+    result = validate_config_pair(udp_over_tcp_pair_request())
+
+    assert result["valid"] is True
+    assert any(
+        "fixed 2-byte big-endian UDP datagram length framing" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+
+
+
 def kcp_pair_request(
     *,
     client_settings: dict | None = None,

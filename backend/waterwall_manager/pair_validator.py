@@ -25,6 +25,7 @@ CLIENT_SERVER_PAIRS = {
     "RealityClient": "RealityServer",
     "QuicClient": "QuicServer",
     "KcpClient": "KcpServer",
+    "UdpOverTcpClient": "UdpOverTcpServer",
     "HttpClient": "HttpServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
@@ -2106,6 +2107,13 @@ def _check_kcp_pair(
     return checks
 
 
+
+def _check_udp_over_tcp_pair() -> list[str]:
+    """The implementation has one fixed datagram framing format and no peer settings."""
+    return ["fixed 2-byte big-endian UDP datagram length framing"]
+
+
+
 def _check_http_pair(
     client_node: dict[str, Any],
     server_node: dict[str, Any],
@@ -3343,6 +3351,8 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 add_error,
                 add_warning,
             )
+        elif client_type == "UdpOverTcpClient":
+            checks = _check_udp_over_tcp_pair()
         elif client_type == "KcpClient":
             checks = _check_kcp_pair(
                 client_node,

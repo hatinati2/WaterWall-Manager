@@ -1005,8 +1005,10 @@
       "common_placement": "Paired with `UdpOverTcpServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpOverTcpClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/UdpOverTcpClient.schema.json",
+      "schema_documentation_version": 153
     },
     {
       "type": "UdpOverTcpServer",
@@ -1016,8 +1018,10 @@
       "common_placement": "Paired with `UdpOverTcpClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpOverTcpServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpOverTcpServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_path": "catalog/schemas/nodes/UdpOverTcpServer.schema.json",
+      "schema_documentation_version": 153
     },
     {
       "type": "UserController",

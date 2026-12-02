@@ -44,6 +44,8 @@ SCHEMA_NODE_TYPES = {
     "QuicServer",
     "KcpClient",
     "KcpServer",
+    "UdpOverTcpClient",
+    "UdpOverTcpServer",
 }
 
 
@@ -60,7 +62,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_twenty_two_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 28
+    assert result["schema_count"] == 30
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -241,7 +243,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 28
+    assert listing.json()["schema_count"] == 30
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200
@@ -1122,5 +1124,31 @@ def test_kcp_client_validates_fec_mtu_windows_and_timeout_relationships() -> Non
     assert "settings.kcp-initial-cwnd" in paths
     assert "settings.kcp-ack-batch" in paths
     assert "settings.no-recv-timeout-ms" in paths
+
+
+
+
+def test_udp_over_tcp_client_and_server_schemas_accept_nodes_without_settings() -> None:
+    client_config = {
+        "name": "udp-framing-out",
+        "type": "UdpOverTcpClient",
+        "next": "tcp-carrier",
+    }
+    server_config = {
+        "name": "udp-framing-in",
+        "type": "UdpOverTcpServer",
+        "settings": {},
+        "next": "udp-service",
+    }
+
+    client_result = validate_node_config("UdpOverTcpClient", client_config)
+    server_result = validate_node_config("UdpOverTcpServer", server_config)
+
+    assert client_result["valid"] is True
+    assert server_result["valid"] is True
+    assert client_result["schema_status"] == "reference-extracted"
+    assert server_result["schema_status"] == "reference-extracted"
+    assert client_result["documentation_version"] == 153
+    assert server_result["documentation_version"] == 153
 
 
