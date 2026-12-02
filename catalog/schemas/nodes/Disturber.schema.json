@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Disturber"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "disturb-upstream": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable disturbances on upstream init and upstream payload callbacks."
+        },
+        "disturb-downstream": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable disturbances on downstream init and downstream payload callbacks."
+        },
+        "chance_instant_close": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_middle_close": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_payload_corruption": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_payload_loss": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_payload_duplication": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_payload_out_of_order": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_payload_delay": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "chance_connection_deadhang": {
+          "type": "integer",
+          "default": 0,
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+        },
+        "delay_min_ms": {
+          "type": "integer",
+          "default": 0,
+          "description": "Minimum triggered payload delay in milliseconds. Negative values are clamped to 0 by the current implementation."
+        },
+        "delay_max_ms": {
+          "type": "integer",
+          "default": 0,
+          "description": "Maximum triggered payload delay in milliseconds. Values below the effective delay_min_ms are clamped up to delay_min_ms."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The settings object is optional. Every disturbance control has a source-defined default; with no disturbances enabled the node behaves as a pass-through.",
+        "disturb-upstream defaults to true and enables disturbances on upstream payload and upstream-init close handling. disturb-downstream defaults to false and enables disturbances on downstream payload and downstream-init close handling.",
+        "All chance fields are optional integers defaulting to 0: chance_instant_close, chance_middle_close, chance_payload_corruption, chance_payload_loss, chance_payload_duplication, chance_payload_out_of_order, chance_payload_delay, and chance_connection_deadhang.",
+        "Chance values <= 0 never trigger and values >= 100 always trigger. Values 1..99 use independent non-cryptographic pseudorandom percentage gates for each event type, line, and direction. Outcomes may naturally occur in runs.",
+        "delay_min_ms and delay_max_ms are optional integers defaulting to 0. Negative delay_min_ms is clamped to 0; delay_max_ms below the effective minimum is clamped up to that minimum.",
+        "Corruption modifies payload bytes; loss drops payload; duplication schedules one extra copy; out-of-order holds at most one payload per line per direction; delay schedules payload for later forwarding; deadhang drops future payload in that direction while the line remains structurally present.",
+        "The current implementation uses scheduled callbacks for delay and out-of-order behavior. Disturber is intended for testing and validation, not production traffic."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Disturber",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Disturber/description.md",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build"
+  }
+}
