@@ -53,6 +53,7 @@ SCHEMA_NODE_TYPES = {
     "UdpOverTcpServer",
     "SpeedLimit",
     "Disturber",
+    "PacketCounter",
 }
 
 
@@ -69,7 +70,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 37
+    assert result["schema_count"] == 38
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -475,6 +476,134 @@ def test_disturber_schema_rejects_non_boolean_direction_flags_and_non_integer_ch
     paths = {item["path"] for item in result["errors"]}
     assert "settings.disturb-upstream" in paths
     assert "settings.chance_payload_loss" in paths
+
+
+def test_packet_counter_schema_accepts_official_settings_and_documents_runtime_shutdown() -> None:
+    config = {
+        "name": "packet-counter",
+        "type": "PacketCounter",
+        "settings": {
+            "source-ipv4-range": ["8.8.8.0/24", "1.1.1.0/24"],
+            "protocol-number": ["TCP", "UDP", 253],
+            "expected-packets-per-ip": 100,
+            "report-after-ms": 7000,
+            "output-file": "packet-counter-report.txt",
+        },
+    }
+
+    result = validate_node_config("PacketCounter", config)
+    schema = get_node_schema("PacketCounter")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 154
+    settings = schema["properties"]["settings"]["properties"]
+    assert settings["expected-packets-per-ip"]["default"] == 1
+    assert settings["report-after-ms"]["default"] == 1000
+    assert settings["output-file"]["default"] == "packet-counter-report.txt"
+    assert any("normal WaterWall program shutdown" in item for item in settings["protocol-number"].get("x-waterwall-validation", [])) is False
+    assert any("requests normal WaterWall program shutdown" in item for item in settings.get("x-waterwall-validation", []))
+
+
+def test_packet_counter_schema_accepts_single_ranges_alias_and_standalone_all() -> None:
+    configs = [
+        {
+            "source-ipv4-range": "192.0.2.10/32",
+            "protocol-number": "tcp",
+        },
+        {
+            "source-ip4-range": ["198.51.100.0/24"],
+            "protocol-number": "ALL",
+        },
+        {
+            "source-ipv4-range": "203.0.113.0/24",
+            "protocol-number": 255,
+        },
+        {
+            "source-ipv4-range": "203.0.113.0/24",
+            "protocol-number": ["TCP", "udp", 253],
+        },
+    ]
+    for settings in configs:
+        result = validate_node_config(
+            "PacketCounter",
+            {"name": "counter", "type": "PacketCounter", "settings": settings},
+        )
+        assert result["valid"] is True, settings
+
+
+def test_packet_counter_rejects_invalid_ipv4_ranges_and_ipv6() -> None:
+    for cidr in ("not-a-cidr", "2001:db8::/32", ""):
+        result = validate_node_config(
+            "PacketCounter",
+            {
+                "name": "counter",
+                "type": "PacketCounter",
+                "settings": {"source-ipv4-range": cidr, "protocol-number": "TCP"},
+            },
+        )
+        assert result["valid"] is False, cidr
+
+
+def test_packet_counter_rejects_duplicate_protocols_after_alias_normalization() -> None:
+    for protocols in (["TCP", 6], ["udp", "UDP"], ["ICMP", 1], ["ALL"]):
+        result = validate_node_config(
+            "PacketCounter",
+            {
+                "name": "counter",
+                "type": "PacketCounter",
+                "settings": {
+                    "source-ipv4-range": "192.0.2.0/24",
+                    "protocol-number": protocols,
+                },
+            },
+        )
+        assert result["valid"] is False, protocols
+
+
+def test_packet_counter_rejects_empty_arrays_and_invalid_positive_limits() -> None:
+    invalid_settings = [
+        {"source-ipv4-range": [], "protocol-number": "TCP"},
+        {"source-ipv4-range": "192.0.2.0/24", "protocol-number": []},
+        {
+            "source-ipv4-range": "192.0.2.0/24",
+            "protocol-number": "TCP",
+            "expected-packets-per-ip": 0,
+        },
+        {
+            "source-ipv4-range": "192.0.2.0/24",
+            "protocol-number": "TCP",
+            "report-after-ms": 0,
+        },
+        {
+            "source-ipv4-range": "192.0.2.0/24",
+            "protocol-number": "TCP",
+            "output-file": "",
+        },
+    ]
+    for settings in invalid_settings:
+        result = validate_node_config(
+            "PacketCounter",
+            {"name": "counter", "type": "PacketCounter", "settings": settings},
+        )
+        assert result["valid"] is False, settings
+
+
+def test_packet_counter_rejects_expected_total_uint64_overflow() -> None:
+    result = validate_node_config(
+        "PacketCounter",
+        {
+            "name": "counter",
+            "type": "PacketCounter",
+            "settings": {
+                "source-ipv4-range": "0.0.0.0/0",
+                "protocol-number": "ALL",
+                "expected-packets-per-ip": 2147483647,
+            },
+        },
+    )
+
+    assert result["valid"] is False
+    assert any("unsigned 64-bit runtime arithmetic" in item["message"] for item in result["errors"])
 
 
 def test_tcp_listener_accepts_port_and_rejects_reversed_port_range() -> None:
