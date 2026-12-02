@@ -46,6 +46,8 @@ SCHEMA_NODE_TYPES = {
     "KcpServer",
     "KeepAliveClient",
     "KeepAliveServer",
+    "ConnectionFisherClient",
+    "ConnectionFisherServer",
     "UdpOverTcpClient",
     "UdpOverTcpServer",
 }
@@ -64,7 +66,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 32
+    assert result["schema_count"] == 34
     assert result["catalog_node_count"] == 95
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -124,6 +126,58 @@ def test_keepalive_server_schema_accepts_omitted_or_empty_settings() -> None:
     assert validate_node_config("KeepAliveServer", with_empty_settings)["valid"] is True
     schema = get_node_schema("KeepAliveServer")
     assert schema["x-waterwall"]["documentation_version"] == 155
+    assert schema["properties"]["settings"]["properties"] == {}
+
+
+def test_connection_fisher_client_schema_accepts_defaults_and_documents_stream_pair() -> None:
+    config = {
+        "name": "fisher-client",
+        "type": "ConnectionFisherClient",
+        "next": "tcp-out",
+    }
+
+    result = validate_node_config("ConnectionFisherClient", config)
+    schema = get_node_schema("ConnectionFisherClient")
+
+    assert result["valid"] is True
+    assert schema["x-waterwall"]["documentation_version"] == 153
+    setting = schema["properties"]["settings"]["properties"][
+        "simultaneous-tries-perline"
+    ]
+    assert setting["type"] == "integer"
+    assert setting["minimum"] == 1
+    assert setting["default"] == 2
+
+
+def test_connection_fisher_client_schema_rejects_tries_below_one() -> None:
+    config = {
+        "name": "fisher-client",
+        "type": "ConnectionFisherClient",
+        "settings": {"simultaneous-tries-perline": 0},
+        "next": "tcp-out",
+    }
+
+    result = validate_node_config("ConnectionFisherClient", config)
+
+    assert result["valid"] is False
+    assert any(
+        item["path"] == "settings.simultaneous-tries-perline"
+        for item in result["errors"]
+    )
+
+
+def test_connection_fisher_server_schema_accepts_omitted_or_empty_settings() -> None:
+    without_settings = {
+        "name": "fisher-server",
+        "type": "ConnectionFisherServer",
+        "next": "service",
+    }
+    with_empty_settings = {**without_settings, "settings": {}}
+
+    assert validate_node_config("ConnectionFisherServer", without_settings)["valid"] is True
+    assert validate_node_config("ConnectionFisherServer", with_empty_settings)["valid"] is True
+    schema = get_node_schema("ConnectionFisherServer")
+    assert schema["x-waterwall"]["documentation_version"] == 153
     assert schema["properties"]["settings"]["properties"] == {}
 
 
@@ -302,7 +356,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 32
+    assert listing.json()["schema_count"] == 34
 
     schema = client.get("/api/catalog/schemas/HeaderClient")
     assert schema.status_code == 200

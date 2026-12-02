@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 32 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 34 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -162,4 +162,20 @@ Both nodes use the same fixed five-byte frame prefix and must be paired across
 a path that preserves the framed byte stream. Pair validation warns that
 config-only checks cannot prove intermediate-node byte preservation; target
 WaterWall runtime support still requires an installed-build probe.
+
+## Tenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| ConnectionFisherClient | 153 |
+| ConnectionFisherServer | 153 |
+
+ConnectionFisherClient creates a configurable number of candidate child lines
+per incoming line (`simultaneous-tries-perline`, default 2, minimum 1).
+ConnectionFisherServer has no parsed settings. The peers exchange fixed public
+five-byte `FISH?` / `FISH!` markers over a TCP-capable stream; these markers do
+not provide authentication, encryption or integrity protection. Pair validation
+checks the client-local count and warns about this security and transport
+boundary, but cannot prove remote reachability or end-to-end TCP capability.
+
 
