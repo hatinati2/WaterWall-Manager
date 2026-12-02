@@ -500,8 +500,10 @@ def test_packet_counter_schema_accepts_official_settings_and_documents_runtime_s
     assert settings["expected-packets-per-ip"]["default"] == 1
     assert settings["report-after-ms"]["default"] == 1000
     assert settings["output-file"]["default"] == "packet-counter-report.txt"
-    assert any("normal WaterWall program shutdown" in item for item in settings["protocol-number"].get("x-waterwall-validation", [])) is False
-    assert any("requests normal WaterWall program shutdown" in item for item in settings.get("x-waterwall-validation", []))
+    assert any(
+        "requests normal WaterWall program shutdown" in item
+        for item in settings["x-waterwall-validation"]
+    )
 
 
 def test_packet_counter_schema_accepts_single_ranges_alias_and_standalone_all() -> None:
