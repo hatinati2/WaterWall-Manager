@@ -35,7 +35,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 37 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 95-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 38 extracted schemas are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -217,6 +217,23 @@ non-cryptographic independent percentage gates. Delay minimum/maximum fields
 default to 0; the implementation clamps a negative minimum to 0 and clamps a
 maximum below the effective minimum up to that minimum. This node is intended
 for testing and validation, not production traffic.
+
+## Fourteenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| PacketCounter | 154 |
+
+PacketCounter requires one or more IPv4 CIDR source ranges and a protocol
+selection. Protocol names are case-insensitive; arrays may mix names and
+numbers but reject duplicates after normalization. `ALL` is standalone only
+and selects protocol numbers 0 through 254. Expected packet count and report
+delay default to 1 and 1000 ms respectively. The report path is passed directly
+to WaterWall and opened with truncating write mode; Manager does not inspect or
+touch that path. When the report timer expires, WaterWall writes the report and
+requests normal program shutdown after a successful write. Runtime support
+still requires an installed-build probe.
+
 
 
 
