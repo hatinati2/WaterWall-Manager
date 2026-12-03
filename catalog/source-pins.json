@@ -1098,5 +1098,14 @@
       }
     ]
   },
-  "documentation_version_semantics": "Each schema file's x-waterwall.documentation_version records the documentation revision used when that schema metadata was last extracted. schemas.entries[].inventory_documentation_version records the current per-node documentation revision in the pinned node inventory. A difference is preserved and reported as schema-source lag; it is not rewritten or treated as a manifest-integrity failure."
+  "documentation_version_semantics": "Each schema file's x-waterwall.documentation_version records the documentation revision used when that schema metadata was last extracted. schemas.entries[].inventory_documentation_version records the current per-node documentation revision in the pinned node inventory. A difference is preserved and reported as schema-source lag; it is not rewritten or treated as a manifest-integrity failure.",
+  "node_layer_contracts": {
+    "path": "catalog/node-layer-contracts.json",
+    "expected_count": 96,
+    "source_repository": "radkesvat/WaterWall",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "documentation_repository": "radkesvat/WaterWall-Docs",
+    "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
+    "description": "Per-side layer_group, layer_group_prev_node, layer_group_next_node and connection-side capability metadata extracted from each public node implementation. Hint nodes use pinned official reference documentation because they are profile placeholders, not runtime node implementations."
+  }
 }

@@ -35,6 +35,32 @@ def test_complete_tcp_forward_graph_passes() -> None:
     assert result["runtime_validation_required"] is True
 
 
+def test_graph_includes_source_pinned_connection_compatibility_report() -> None:
+    result = validate_config_graph(tcp_forward_config())
+
+    assert result["valid"] is True
+    assert result["connections_checked"] == 1
+    assert result["connection_checks"][0]["status"] == "compatible"
+    assert result["connection_checks"][0]["from_type"] == "TcpListener"
+    assert result["connection_checks"][0]["to_type"] == "TcpConnector"
+
+
+def test_graph_rejects_l4_stream_to_l3_packet_edge_with_bridge_guidance() -> None:
+    config = tcp_forward_config()
+    config["nodes"][1]["type"] = "TunDevice"
+    config["nodes"][1]["settings"] = {}
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    check = next(item for item in result["connection_checks"] if item["from_type"] == "TcpListener")
+    assert check["status"] == "incompatible"
+    assert check["recommended_bridges"] == ["StreamToPackets"]
+    assert any("StreamToPackets" in item["message"] for item in result["errors"])
+
+
+
+
 def test_graph_reports_missing_next_target() -> None:
     config = tcp_forward_config()
     config["nodes"][0]["next"] = "missing-node"
@@ -165,6 +191,7 @@ def test_custom_node_types_are_preserved_with_topology_warning() -> None:
     assert result["valid"] is True
     assert any("cannot be schema-checked" in item["message"] for item in result["warnings"])
     assert any("head/terminal checks are skipped" in item["message"] for item in result["warnings"])
+    assert result["connection_checks"][0]["status"] == "unknown"
 
 
 def test_graph_handles_non_string_node_type_without_crashing() -> None:

@@ -422,12 +422,30 @@ type NodeValidation = {
   message: string;
 };
 
+type GraphConnectionCheck = {
+  status: "compatible" | "incompatible" | "unknown" | "ambiguous";
+  kind?: string;
+  from_node: string;
+  to_node: string;
+  from_type: string;
+  to_type: string;
+  through_node?: string;
+  through_type?: string;
+  from_output?: string;
+  to_input?: string;
+  recommended_bridges: string[];
+  paths?: string[];
+  message: string;
+};
+
 type GraphValidation = {
   valid: boolean;
   config_name: string | null;
   node_count: number;
   chain_heads: string[];
   schema_nodes_checked: number;
+  connections_checked: number;
+  connection_checks: GraphConnectionCheck[];
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
   runtime_validation_required: boolean;
@@ -3151,6 +3169,37 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         <span>Chain heads</span>
                         <b>{graphValidation.chain_heads.join(", ") || "Not confirmed"}</b>
                       </div>
+                      {graphValidation.connection_checks.length > 0 && (
+                        <div className="validation-list graph-connection-list">
+                          <h3><Cable size={14} /> Layer compatibility ({graphValidation.connections_checked})</h3>
+                          {graphValidation.connection_checks.map((item, index) => {
+                            const statusLabel = item.status === "compatible"
+                              ? "Compatible"
+                              : item.status === "incompatible"
+                                ? "Incompatible"
+                                : item.status === "ambiguous"
+                                  ? "Needs full-chain resolution"
+                                  : "Not verified";
+                            const connectionLabel = item.kind === "relative-layer-relation" && item.through_node
+                              ? `${item.from_node} → ${item.through_node} → ${item.to_node}`
+                              : `${item.from_node} → ${item.to_node}`;
+                            return (
+                              <div
+                                className={`validation-item graph-connection-check ${item.status === "incompatible" ? "error" : item.status === "compatible" ? "compatible" : "warning"}`}
+                                key={`${connectionLabel}-${index}`}
+                              >
+                                <code>{connectionLabel} · {item.from_type} → {item.to_type}</code>
+                                <span><strong>{statusLabel}.</strong> {item.message}</span>
+                                {item.recommended_bridges.length > 0 && (
+                                  <span className="graph-bridge-suggestion">
+                                    Recommended intermediary: {item.recommended_bridges.join(" or ")}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {graphValidation.errors.length > 0 && (
                         <div className="validation-list">
                           <h3><XCircle size={14} /> Errors ({graphValidation.errors.length})</h3>
