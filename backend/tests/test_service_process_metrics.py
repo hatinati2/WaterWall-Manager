@@ -131,7 +131,7 @@ def test_missing_io_permissions_produce_partial_metrics(tmp_path, monkeypatch) -
     assert result["io"]["read_bytes"] is None
 
 
-def test_process_exit_or_pid_reuse_during_read_is_rejected(monkeypatch) -> None:
+def test_process_exit_or_pid_reuse_during_read_is_rejected(tmp_path, monkeypatch) -> None:
     stat_reads = 0
 
     def fake_read(_pid: int, filename: str, _root: Path) -> str | None:
@@ -139,7 +139,7 @@ def test_process_exit_or_pid_reuse_during_read_is_rejected(monkeypatch) -> None:
         if filename == "stat":
             stat_reads += 1
             start_ticks = 999 if stat_reads == 1 else 1000
-            process_root = Path("/unused")
+            process_root = tmp_path / "fake-proc"
             write_process(process_root, start_ticks=start_ticks)
             return (process_root / "1234" / "stat").read_text(encoding="utf-8")
         if filename == "status":
