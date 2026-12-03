@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "HalfDuplexClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "upload": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Named entry for the upload transport line; requires download."
+        },
+        "download": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Named entry for the download transport line; requires upload."
+        }
+      },
+      "additionalProperties": false
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shared transport entry, used only when upload and download are both omitted."
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "settings": {
+            "anyOf": [
+              {
+                "required": [
+                  "upload"
+                ]
+              },
+              {
+                "required": [
+                  "download"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      },
+      "then": {
+        "properties": {
+          "settings": {
+            "required": [
+              "upload",
+              "download"
+            ]
+          }
+        },
+        "not": {
+          "required": [
+            "next"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "next"
+        ]
+      }
+    }
+  ],
+  "x-waterwall": {
+    "node_type": "HalfDuplexClient",
+    "documentation_version": 163,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HalfDuplexClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "HalfDuplexServer",
+    "notes": [
+      "Requires a previous layer-4 stream node and is neither a chain head nor a chain end.",
+      "Either supply both settings.upload and settings.download and omit next completely, or omit both path settings and provide next.",
+      "The upload and download names may refer to the same entry; WaterWall attaches that branch once.",
+      "Named-path existence, self-reference, cycles, predecessor ownership, layer compatibility and remote pair topology are graph/runtime concerns beyond this node schema.",
+      "The node requires 17 bytes of left padding and supports splice."
+    ],
+    "layer": "L4",
+    "required_padding_left": 17,
+    "supports_splice": true
+  }
+}
