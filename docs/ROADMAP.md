@@ -49,7 +49,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Compare configured TcpListener/UdpListener ports with read-only procfs socket tables; report observed/not-observed/partial without binding sockets or attributing owners.
 - [x] Read cgroup-v2 resource counters for the exact systemd-discovered WaterWall service ControlGroup (CPU quota/usage/throttling, memory current/peak/events, task count/limit); no process enumeration.
 - [x] Show allowlisted systemd sandbox/isolation properties for discovered WaterWall units (NoNewPrivileges, ProtectSystem/Home, PrivateTmp/Devices, kernel protections and related controls) without assigning a security score.
-- Safe service lifecycle, live redacted logs, WaterWall-process metrics, and precise port ownership/conflict detection.
+- [x] Add point-in-time metrics for the exact systemd MainPID of a verified WaterWall service from fixed procfs stat/status/io files; no process enumeration, PID/command exposure or privilege escalation.
+- Safe service lifecycle, live redacted logs, and precise port ownership/conflict detection.
 - Preserve unmanaged services/configs.
 
 ## Phase 3 — catalog and config engine\n- [ ] Keep the catalog and Core Settings snapshots pinned to explicit WaterWall / WaterWall-Docs commits and check for upstream drift before each catalog update.
