@@ -197,6 +197,7 @@ def test_process_stat_parser_rejects_pid_mismatch_and_malformed_counters() -> No
     assert process_metrics._parse_process_stat(content, 1234) is None
     assert process_metrics._parse_process_stat("not a proc stat", 1234) is None
 
+
 def test_missing_peak_rss_is_reported_as_partial_without_guessing(tmp_path, monkeypatch) -> None:
     proc_root = tmp_path / "proc"
     write_process(proc_root, status_content="Name:\twaterwall\nThreads:\t4\n")
