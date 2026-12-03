@@ -104,7 +104,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add source-backed pair contracts for Ping, ENet and GNS without inventing equality rules for endpoint-local settings.
 - [x] Add WireGuard static-peer public-key/PSK matching and connection-mode AuthenticationClient reference checks; document the inaccessible dynamic account-table boundary.
 - Additional checks for newly introduced or changed upstream protocol pairs and installed-build version gates.
-- Lossless expert JSON import/export and round-trip tests.
+- [x] Add lossless full-config JSON import/export in the Tunnel Builder, preserving the original UTF-8 text and rejecting malformed imports without replacing the current draft; cover exact browser round-trips and import failures. See [Lossless JSON import/export](LOSSLESS-JSON-IMPORT-EXPORT.md).
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
 ## Phase 4 — visual tunnel builder
