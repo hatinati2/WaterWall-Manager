@@ -431,6 +431,10 @@ type GraphConnectionCheck = {
   to_type: string;
   through_node?: string;
   through_type?: string;
+  left_side?: "prev" | "next";
+  right_side?: "prev" | "next";
+  relation?: "same" | "opposite";
+  reason?: string;
   from_output?: string;
   to_input?: string;
   recommended_bridges: string[];
@@ -3182,7 +3186,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                   : "Not verified";
                             const connectionLabel = item.kind === "relative-layer-relation" && item.through_node
                               ? `${item.from_node} → ${item.through_node} → ${item.to_node}`
-                              : `${item.from_node} → ${item.to_node}`;
+                              : item.kind === "registered-layer-relation"
+                                ? `${item.from_node}.${item.left_side ?? "side"} ↔ ${item.to_node}.${item.right_side ?? "side"}`
+                                : `${item.from_node} → ${item.to_node}`;
                             return (
                               <div
                                 className={`validation-item graph-connection-check ${item.status === "incompatible" ? "error" : item.status === "compatible" ? "compatible" : "warning"}`}
