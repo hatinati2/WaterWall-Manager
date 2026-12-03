@@ -1,4 +1,4 @@
-"""Create and verify a private backup of WaterWall Manager state only."""
+"""Create, verify and restore private backups of WaterWall Manager state only."""
 
 from __future__ import annotations
 
@@ -642,7 +642,6 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
 
 
 
-
 def _restore_parent_directory(
     path: Path, *, owner_uid: int
 ) -> Path:
@@ -1069,7 +1068,7 @@ def restore_backup(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-backup",
-        description="Create or verify a backup of WaterWall Manager's own state only.",
+        description="Create, verify or restore a backup of WaterWall Manager state only.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     create = subparsers.add_parser("create", help="create a private Manager state archive")
