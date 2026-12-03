@@ -725,7 +725,7 @@
       "common_placement": "Before a TCP or TLS carrier to `RtmpServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RtmpClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/RtmpClient.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -736,7 +736,7 @@
       "common_placement": "After TCP or TLS termination, before the backend.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RtmpServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/RtmpServer.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
