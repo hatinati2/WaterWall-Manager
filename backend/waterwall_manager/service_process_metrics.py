@@ -20,7 +20,7 @@ IO_COUNTER_NAMES = frozenset(
     {"rchar", "wchar", "read_bytes", "write_bytes", "syscr", "syscw"}
 )
 UNSIGNED_INTEGER = re.compile(r"^[0-9]{1,20}$")
-STATUS_MEMORY_FIELD = re.compile(r"^VmHWM:\s+([0-9]+)\s+kB$")
+STATUS_MEMORY_FIELD = re.compile(r"^VmHWM:\s+([0-9]{1,20})\s+kB$")
 
 
 def _read_proc_file(
