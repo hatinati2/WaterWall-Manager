@@ -1,6 +1,9 @@
+import base64
 import hashlib
 from copy import deepcopy
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from fastapi.testclient import TestClient
 
 from waterwall_manager.catalog_service import get_node_catalog
@@ -5028,4 +5031,434 @@ def test_half_duplex_pair_documents_dynamic_intro_pairing_without_settings_compa
     assert any(
         "generated 17-byte intro" in check
         for check in result["pair_checks"][0]["checks"]
+    )
+
+
+def _wireguard_test_keypair(seed: int) -> tuple[str, str]:
+    private_bytes = bytes([seed]) * 32
+    private_key = base64.b64encode(private_bytes).decode("ascii")
+    public_bytes = (
+        X25519PrivateKey.from_private_bytes(private_bytes)
+        .public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    )
+    public_key = base64.b64encode(public_bytes).decode("ascii")
+    return private_key, public_key
+
+
+def make_ping_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "ping-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "raw-out",
+                    "type": "RawSocket",
+                    "settings": {},
+                    "next": "ping-out",
+                },
+                {
+                    "name": "ping-out",
+                    "type": "PingClient",
+                    "settings": client_settings or {},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "ping-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "raw-in",
+                    "type": "RawSocket",
+                    "settings": {},
+                    "next": "ping-in",
+                },
+                {
+                    "name": "ping-in",
+                    "type": "PingServer",
+                    "settings": server_settings or {},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "ping-out", "server_node": "ping-in"}],
+    }
+
+
+def make_enet_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "enet-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "app-in",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 8080},
+                    "next": "enet-out",
+                },
+                {
+                    "name": "enet-out",
+                    "type": "EnetClient",
+                    "settings": client_settings or {},
+                    "next": "udp-out",
+                },
+                {
+                    "name": "udp-out",
+                    "type": "UdpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 9000},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "enet-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "udp-in",
+                    "type": "UdpListener",
+                    "settings": {"address": "0.0.0.0", "port": 9000},
+                    "next": "enet-in",
+                },
+                {
+                    "name": "enet-in",
+                    "type": "EnetServer",
+                    "settings": server_settings or {},
+                    "next": "app-out",
+                },
+                {
+                    "name": "app-out",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 8080},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "enet-out", "server_node": "enet-in"}],
+    }
+
+
+def make_gns_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "gns-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "app-in",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 8081},
+                    "next": "gns-out",
+                },
+                {
+                    "name": "gns-out",
+                    "type": "GnsClient",
+                    "settings": client_settings or {},
+                    "next": "udp-out",
+                },
+                {
+                    "name": "udp-out",
+                    "type": "UdpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 9001},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "gns-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "udp-in",
+                    "type": "UdpListener",
+                    "settings": {"address": "0.0.0.0", "port": 9001},
+                    "next": "gns-in",
+                },
+                {
+                    "name": "gns-in",
+                    "type": "GnsServer",
+                    "settings": server_settings or {},
+                    "next": "app-out",
+                },
+                {
+                    "name": "app-out",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 8081},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "gns-out", "server_node": "gns-in"}],
+    }
+
+
+def make_wireguard_pair_request(
+    *,
+    mode: str = "packet",
+    client_psk: str | None = None,
+    server_psk: str | None = None,
+) -> dict:
+    client_private, client_public = _wireguard_test_keypair(1)
+    server_private, server_public = _wireguard_test_keypair(2)
+    client_peer = {
+        "publickey": server_public,
+        "allowedips": "0.0.0.0/0",
+        "endpoint": "203.0.113.20:51820",
+    }
+    if client_psk is not None:
+        client_peer["presharedkey"] = client_psk
+
+    server_settings = {
+        "mode": mode,
+        "privatekey": server_private,
+        "mtu": 1380,
+    }
+    if mode == "packet":
+        server_peer = {
+            "publickey": client_public,
+            "allowedips": "10.40.0.2/32",
+        }
+        if server_psk is not None:
+            server_peer["presharedkey"] = server_psk
+        server_settings["peers"] = [server_peer]
+        server_next = "tun-out"
+        server_tail = [
+            {
+                "name": "tun-out",
+                "type": "TunDevice",
+                "settings": {
+                    "device-name": "ww-wg-server",
+                    "device-ip": "10.40.0.1/24",
+                },
+                "next": "packet-sink",
+            },
+            {
+                "name": "packet-sink",
+                "type": "BlackHole",
+                "settings": {"mode": "passive"},
+            },
+        ]
+    else:
+        server_settings["auth-client-node-name"] = "accounts"
+        server_next = "tcpudp-out"
+        server_tail = [
+            {
+                "name": "tcpudp-out",
+                "type": "TcpUdpConnector",
+                "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+            },
+            {
+                "name": "accounts",
+                "type": "AuthenticationClient",
+                "settings": {"name": "wg-manager-test", "secret": "auth-control-secret"},
+                "next": "auth-relay",
+            },
+            {
+                "name": "auth-relay",
+                "type": "TcpConnector",
+                "settings": {"address": "auth.example.net", "port": 9443},
+            },
+        ]
+
+    return {
+        "client_config": {
+            "name": "wireguard-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "tun-in",
+                    "type": "TunDevice",
+                    "settings": {
+                        "device-name": "ww-wg-client",
+                        "device-ip": "10.40.0.2/24",
+                    },
+                    "next": "wg-client",
+                },
+                {
+                    "name": "wg-client",
+                    "type": "WireGuardClient",
+                    "settings": {
+                        "privatekey": client_private,
+                        "mtu": 1280,
+                        "peers": [client_peer],
+                    },
+                    "next": "udp-out",
+                },
+                {
+                    "name": "udp-out",
+                    "type": "UdpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 51820},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "wireguard-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "udp-in",
+                    "type": "UdpListener",
+                    "settings": {"address": "0.0.0.0", "port": 51820},
+                    "next": "wg-server",
+                },
+                {
+                    "name": "wg-server",
+                    "type": "WireGuardServer",
+                    "settings": server_settings,
+                    "next": server_next,
+                },
+                *server_tail,
+            ],
+        },
+        "pairs": [{"client_node": "wg-client", "server_node": "wg-server"}],
+    }
+
+
+def test_ping_pair_documents_shared_frame_without_comparing_independent_icmp_controls() -> None:
+    result = validate_config_pair(
+        make_ping_pair_request(
+            client_settings={
+                "icmp-type": 8,
+                "icmp-code": 0,
+                "identifier": 1234,
+                "sequence-start": 9,
+                "send-replies": False,
+            },
+            server_settings={
+                "icmp-type": 0,
+                "icmp-code": 0,
+                "identifier": 4321,
+                "sequence-start": 31,
+                "send-replies": True,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    checks = result["pair_checks"][0]["checks"]
+    assert any("share the documented ICMPv4 frame layout" in check for check in checks)
+    assert not any("icmp-type" in item["path"] for item in result["errors"])
+
+
+def test_enet_pair_keeps_endpoint_settings_independent() -> None:
+    result = validate_config_pair(
+        make_enet_pair_request(
+            client_settings={
+                "send-mtu": 1400,
+                "no-recv-timeout-ms": 6000,
+                "ping-interval-ms": 3000,
+                "outgoing-bandwidth": 1000000,
+            },
+            server_settings={
+                "send-mtu": 1280,
+                "no-recv-timeout-ms": 10000,
+                "ping-interval-ms": 5000,
+                "incoming-bandwidth": 2000000,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    checks = result["pair_checks"][0]["checks"]
+    assert any("smaller peer budget" in check for check in checks)
+    assert any("remain endpoint-local" in check for check in checks)
+
+
+def test_gns_pair_keeps_endpoint_settings_independent() -> None:
+    result = validate_config_pair(
+        make_gns_pair_request(
+            client_settings={
+                "send-mtu": 1200,
+                "send-rate": 1048576,
+                "timeout-initial-ms": 8000,
+            },
+            server_settings={
+                "send-mtu": 1400,
+                "send-rate": 4194304,
+                "timeout-initial-ms": 12000,
+            },
+        )
+    )
+
+    assert result["valid"] is True
+    checks = result["pair_checks"][0]["checks"]
+    assert any("does not negotiate WaterWall node settings" in check for check in checks)
+
+
+def test_wireguard_packet_pair_matches_derived_static_peer_keys_and_optional_psk() -> None:
+    psk = base64.b64encode(bytes([7]) * 32).decode("ascii")
+    request = make_wireguard_pair_request(
+        client_psk=psk,
+        server_psk=psk,
+    )
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    checks = result["pair_checks"][0]["checks"]
+    assert any("exactly one static server peer" in check for check in checks)
+    assert psk not in str(result)
+    assert request["client_config"]["nodes"][1]["settings"]["privatekey"] not in str(result)
+    assert request["server_config"]["nodes"][1]["settings"]["privatekey"] not in str(result)
+
+
+def test_wireguard_packet_pair_rejects_static_peer_identity_mismatch_without_echoing_keys() -> None:
+    request = make_wireguard_pair_request()
+    _, unrelated_public = _wireguard_test_keypair(3)
+    request["server_config"]["nodes"][1]["settings"]["peers"][0]["publickey"] = unrelated_public
+    result = validate_config_pair(request)
+
+    assert any(
+        "must contain exactly one entry for the public key derived" in item["message"]
+        for item in result["errors"]
+    )
+    assert unrelated_public not in str(result)
+
+
+def test_wireguard_packet_pair_rejects_psk_mismatch_without_echoing_secret() -> None:
+    client_psk = base64.b64encode(bytes([4]) * 32).decode("ascii")
+    server_psk = base64.b64encode(bytes([5]) * 32).decode("ascii")
+    result = validate_config_pair(
+        make_wireguard_pair_request(
+            client_psk=client_psk,
+            server_psk=server_psk,
+        )
+    )
+
+    assert any("must use the same presharedkey" in item["message"] for item in result["errors"])
+    assert client_psk not in str(result)
+    assert server_psk not in str(result)
+
+
+def test_wireguard_connection_pair_checks_auth_reference_and_warns_about_dynamic_accounts() -> None:
+    result = validate_config_pair(make_wireguard_pair_request(mode="connection"))
+
+    assert result["valid"] is True
+    assert any(
+        "Dynamic WireGuard account public keys" in item["message"]
+        for item in result["warnings"]
+    )
+
+
+def test_wireguard_connection_pair_rejects_static_psk_and_invalid_auth_reference() -> None:
+    request = make_wireguard_pair_request(
+        mode="connection",
+        client_psk=base64.b64encode(bytes([8]) * 32).decode("ascii"),
+    )
+    request["server_config"]["nodes"][1]["settings"]["auth-client-node-name"] = "missing-auth"
+    result = validate_config_pair(request)
+
+    assert any("must omit presharedkey" in item["message"] for item in result["errors"])
+    assert any(
+        "must reference an AuthenticationClient node" in item["message"]
+        for item in result["errors"]
     )
