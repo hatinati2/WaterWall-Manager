@@ -1,8 +1,8 @@
 {
   "schema_name": "WaterWall core.json settings inventory",
   "snapshot_date": "2026-12-03",
-  "source": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/01-getting-started/tutorial-part1.mdx",
-  "note": "Reference snapshot from the pinned WaterWall-Docs main commit (Core Settings documentation version 165) and WaterWall core 1.6.1 source commit. This is a documentation-derived reference, not a substitute for checking the exact installed binary.",
+  "source": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/01-getting-started/tutorial-part1.mdx",
+  "note": "Reference snapshot from WaterWall-Docs documentation version 165 at the immutable commit recorded above, cross-checked against the WaterWall core 1.6.1 source commit recorded above. This is a documentation-derived reference, not a substitute for checking the exact installed binary.",
   "required": [
     "configs"
   ],
@@ -423,5 +423,11 @@
   "source_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
   "core_repository": "https://github.com/radkesvat/WaterWall",
   "core_repository_commit": "560377f5f07d4617e86f84649c04755edcd9f031",
-  "core_version": "1.6.1"
+  "core_version": "1.6.1",
+  "source_repository": "radkesvat/WaterWall-Docs",
+  "source_path": "docs/01-getting-started/tutorial-part1.mdx",
+  "source_documentation_version": 165,
+  "core_source_repository": "radkesvat/WaterWall",
+  "core_source_commit": "560377f5f07d4617e86f84649c04755edcd9f031",
+  "core_source_version": "1.6.1"
 }
