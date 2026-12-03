@@ -414,9 +414,14 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
     return contract
 
 def _bridge_suggestions(source_domain: int, target_domain: int, source_l4: int, target_l4: int) -> list[str]:
-    if source_domain == _ANY_LAYER and target_domain == _LAYER4:
+    if (
+        source_domain & _LAYER3
+        and source_domain & _LAYER4
+        and target_domain == _LAYER4
+    ):
         # Some listeners (notably UdpListener) can resolve to either an L3
-        # packet path or an L4 datagram path. Keep both source-backed choices.
+        # packet path or an L4 datagram path. Preserve both source-backed
+        # conversion paths when the chosen target narrows the L4 payload kind.
         suggestions = _bridge_suggestions(_LAYER4, _LAYER4, source_l4, target_l4)
         suggestions.extend(_bridge_suggestions(_LAYER3, _LAYER4, 0, target_l4))
         return list(dict.fromkeys(suggestions))
@@ -521,7 +526,11 @@ def analyze_node_connection(
             f"{result['to_input']}. These WaterWall layer contracts do not overlap."
         )
         if result["recommended_bridges"]:
-            result["message"] += " Insert a compatible bridge between these nodes."
+            result["message"] += (
+                " Recommended intermediary: "
+                + " or ".join(result["recommended_bridges"])
+                + "."
+            )
         return result
 
     if edge_domain == _LAYER4 and (from_l4 & to_l4) == 0:
@@ -532,7 +541,11 @@ def analyze_node_connection(
             f"outputs {_display_l4(from_l4)} while {target_type} accepts {_display_l4(to_l4)}."
         )
         if result["recommended_bridges"]:
-            result["message"] += " Insert one of the suggested transport adapters between them."
+            result["message"] += (
+                " Recommended intermediary: "
+                + " or ".join(result["recommended_bridges"])
+                + "."
+            )
         return result
 
     if edge_domain & _LAYER4 and not (from_l4 & to_l4) and edge_domain & _LAYER3:
