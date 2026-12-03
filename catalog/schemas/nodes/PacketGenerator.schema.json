@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "PacketGenerator"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "source-ipv4-range": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          ],
+          "description": "One IPv4 CIDR range or a non-empty list of IPv4 CIDR ranges."
+        },
+        "packets-per-ip": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "dest-ipv4": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "protocol-number": {
+          "type": "string",
+          "enum": [
+            "TCP",
+            "UDP",
+            "ICMP",
+            "ALL"
+          ]
+        },
+        "duration-ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest-port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "src-port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "source-ipv4-range",
+        "dest-ipv4",
+        "protocol-number",
+        "duration-ms"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "protocol-number": {
+                "enum": [
+                  "TCP",
+                  "UDP",
+                  "ALL"
+                ]
+              }
+            },
+            "required": [
+              "protocol-number"
+            ]
+          },
+          "then": {
+            "required": [
+              "src-port",
+              "dest-port"
+            ]
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Every source-ipv4-range entry must be valid IPv4 CIDR notation; IPv6 CIDRs are rejected by the Manager semantic validator.",
+        "dest-ipv4 must be a single IPv4 address literal.",
+        "src-port and dest-port are required when protocol-number is TCP, UDP or ALL."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "PacketGenerator",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketGenerator",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PacketGenerator.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Chain-head and singleton packet generator that pre-builds IPv4 packets before sending.",
+      "ALL emits 255 protocol variants per source IP and repeat; the upstream reference documents an 8 GiB packet-store safety cap.",
+      "The source range and destination IP settings are IPv4-only."
+    ],
+    "chain_head": true,
+    "singleton": true,
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "L3",
+    "layer_group_prev_node": "None",
+    "layer_group_next_node": "L3",
+    "required_padding_left": 0,
+    "documentation_version": 155
+  }
+}
