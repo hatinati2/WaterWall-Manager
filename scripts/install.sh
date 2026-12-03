@@ -37,7 +37,7 @@ source /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
 dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git getent useradd install; do
+for command_name in apt-get systemctl git getent useradd install id stat; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -60,6 +60,8 @@ if wm_account_record="$(getent passwd waterwall-manager 2>/dev/null)"; then
     && "$wm_group_gid" == "$wm_account_gid" \
     && -z "$wm_group_members" ]] \
     || die "The existing waterwall-manager primary group is unexpected or shared."
+  [[ "$(id -G waterwall-manager)" == "$wm_account_gid" ]] \
+    || die "The existing waterwall-manager account has unexpected supplementary groups."
   if [[ -e /var/lib/waterwall-manager || -L /var/lib/waterwall-manager ]]; then
     [[ -d /var/lib/waterwall-manager && ! -L /var/lib/waterwall-manager ]] \
       || die "The existing Manager state path is not a real directory."
