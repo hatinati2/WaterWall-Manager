@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 53 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 59 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -291,3 +291,27 @@ The following 13 schemas are also reference-extracted and available in the schem
 | TunDevice | [TunDevice](../catalog/schemas/nodes/TunDevice.schema.json) |
 | WireGuardClient | [WireGuardClient](../catalog/schemas/nodes/WireGuardClient.schema.json) |
 | WireGuardServer | [WireGuardServer](../catalog/schemas/nodes/WireGuardServer.schema.json) |
+
+
+## Seventeenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| PingClient | 161 |
+| PingServer | 161 |
+| Ping6Client | 4 |
+| Ping6Server | 4 |
+| TesterClient | 153 |
+| TesterServer | 153 |
+
+This batch adds the ICMPv4 Ping pair, the ICMPv6 packet-transform pair, and
+the synthetic Tester source/sink nodes. Ping schemas preserve the documented
+ICMP type/code names, optional identifier/sequence/reply controls and strict
+settings allowlist. Ping6 schemas model the direct and IPv6-in-IPv4 modes and
+the required/forbidden inner IPv6 endpoint fields. Tester schemas describe
+the stream and packet modes, chunk bounds, packet IPv4 envelope and mode-only
+options.
+
+These are documentation-derived schemas and Manager-side validation tests
+only. No WaterWall runtime tests are added or run as part of this extraction.
+The existing installed-build capability boundary remains unchanged.
