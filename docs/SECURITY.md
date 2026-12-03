@@ -100,7 +100,7 @@ For an already identified WaterWall systemd service, the panel can request point
 
 The process collector opens only /proc/<MainPID>/stat, status, and io through directory-relative file descriptors with no-follow flags and a fixed size bound. It compares the process start-time counter before and after the sample to reject process exit or PID reuse. It returns cumulative user/system CPU time, resident/peak/virtual memory, thread count and allowlisted I/O counters. These values describe only the systemd MainPID, not its children; the separate cgroup endpoint remains the source for aggregate service/descendant counters and resource limits.
 
-The PID, process name, UID, command line, environment, executable link and file-descriptor list are never returned or read. No process enumeration, socket operation, or service lifecycle action occurs. If procfs is unavailable or access is denied, the endpoint returns partial/unavailable values without adding groups, permissions, sudo rules or privilege escalation. CPU and I/O values are cumulative counters, not utilization rates.
+The PID is resolved from systemd and used internally for the fixed procfs reads, but it is never returned to the browser. The process name, UID, command line, environment, executable link and file-descriptor list are never read or returned. No process enumeration, socket operation, or service lifecycle action occurs. If procfs is unavailable or access is denied, the endpoint returns partial/unavailable values without adding groups, permissions, sudo rules or privilege escalation. CPU and I/O values are cumulative counters, not utilization rates.
 
 ## Read-only systemd service isolation properties
 
