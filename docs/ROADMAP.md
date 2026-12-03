@@ -79,6 +79,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Extract the BlackHole chain-end schema with case-insensitive mode aliases and explicit no-next semantics.
 - [x] Extract the SpeedLimit schema and validate exact rate cardinality, mode values, and uint64 bucket/refill arithmetic.
 - [x] Extract Disturber settings with their exact defaults, percentage semantics, and runtime delay-clamping behavior.
+- [x] Source-audit TesterClient/TesterServer, SpeedTestClient/SpeedTestServer, Disturber, LoggerTunnel, PingClient/PingServer and KeepAliveClient/KeepAliveServer against pinned WaterWall main C sources and matching official references; add Manager-only schema validation tests.
 - [x] Extract PacketCounter IPv4-range/protocol schemas and validate normalized protocol uniqueness and report-total overflow.
 - [x] Extract PacketSplitStream's required `up`/`down` named-branch schema and prohibit ordinary `next`.
 - [x] Validate PacketSplitStream branch existence, cycles, distinctness, self-reference and exclusive predecessor binding.
