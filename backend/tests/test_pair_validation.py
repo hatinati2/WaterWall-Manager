@@ -2617,7 +2617,7 @@ def kcp_pair_request(
                 {
                     "name": "application",
                     "type": "TcpConnector",
-                    "settings": {"address": "dest_context->address", "port": "dest_context->port"},
+                    "settings": {"address": "127.0.0.1", "port": 53},
                 },
             ],
         },
