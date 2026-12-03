@@ -234,6 +234,23 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type == "ReverseServer":
+        activation_min = settings.get("activation-min-size", 64)
+        activation_max = settings.get("activation-max-size", 1024)
+        if (
+            type(activation_min) is int
+            and type(activation_max) is int
+            and activation_min > activation_max
+        ):
+            add(
+                "settings.activation-min-size",
+                "ReverseServer activation-min-size must not exceed activation-max-size.",
+            )
+            add(
+                "settings.activation-max-size",
+                "ReverseServer activation-max-size must be at least activation-min-size.",
+            )
+
     if node_type == "SpeedLimit":
         rate_fields = (
             ("bytes-per-sec", 1),
