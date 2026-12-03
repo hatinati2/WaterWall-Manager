@@ -147,13 +147,17 @@ manifest (`backend/pyproject.toml`), frontend npm manifest
 (`frontend/package.json`), and GitHub Actions used by workflows. Proposed
 dependency updates still have to pass the repository's CI before merging.
 
-The public repository has GitHub's permanently enabled Dependency
-Graph. The repository also configures weekly Dependabot version updates and a
+The repository configures weekly Dependabot version updates and a
 CodeQL workflow for Python, JavaScript/TypeScript and GitHub Actions.
-Dependency Review runs for pull requests to `main` and fails when the
-dependency diff introduces a moderate-or-higher known vulnerability. Its
-status check becomes a merge gate only after the `main` branch protection
-rule requires it.
+A Dependency Review workflow is configured for pull requests to `main`,
+failing on moderate-or-higher vulnerabilities in changed dependencies.
+However, its first live run failed because GitHub reported that Dependency
+Review is not supported on this repository and asked for the Dependency Graph
+to be enabled. Although GitHub's current documentation says the graph is
+permanently enabled for public repositories, the action's actual result means
+it is not treated as verified here. Resolve the discrepancy in repository
+Settings / Security & analysis and rerun the workflow successfully before
+making Dependency Review a required status check.
 
 Dependabot alerts and Dependabot security updates remain repository-level
 settings that must be enabled in GitHub Settings / Security & analysis.
