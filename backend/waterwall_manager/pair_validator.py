@@ -18,6 +18,9 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "EnetClient": "EnetServer",
+    "GnsClient": "GnsServer",
+    "ObfuscatorClient": "ObfuscatorServer",
     "EncryptionClient": "EncryptionServer",
     "MuxClient": "MuxServer",
     "HeaderClient": "HeaderServer",
@@ -392,6 +395,80 @@ def _check_encryption_pair(
         ]
 
     return checks
+
+def _check_obfuscator_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare the shared Obfuscator transformation settings."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Obfuscator settings are not objects; per-node schema validation is required.",
+        )
+        return ["ObfuscatorClient/ObfuscatorServer node-type pairing only"]
+
+    def effective(settings: dict[str, Any], key: str, alias: str | None, default: Any) -> Any:
+        if key in settings:
+            return settings[key]
+        if alias is not None and alias in settings:
+            return settings[alias]
+        return default
+
+    client_method = client_settings.get("method")
+    server_method = server_settings.get("method")
+    if client_method != server_method:
+        add_error(
+            f"{path}.method",
+            "ObfuscatorClient and ObfuscatorServer must use the same method.",
+        )
+
+    client_key = client_settings.get("xor_key")
+    server_key = server_settings.get("xor_key")
+    if type(client_key) is int and type(server_key) is int:
+        if (client_key & 0xFF) != (server_key & 0xFF):
+            add_error(
+                f"{path}.xor_key",
+                "ObfuscatorClient and ObfuscatorServer must use the same effective 8-bit XOR key.",
+            )
+    else:
+        add_warning(
+            f"{path}.xor_key",
+            "Obfuscator XOR key compatibility requires valid integer settings on both nodes.",
+        )
+
+    client_skip = effective(client_settings, "skip", None, "none")
+    server_skip = effective(server_settings, "skip", None, "none")
+    if client_skip != server_skip:
+        add_error(
+            f"{path}.skip",
+            "ObfuscatorClient and ObfuscatorServer must use the same skip mode.",
+        )
+
+    client_record_header = effective(
+        client_settings, "tls_record_header", "tls_header", False
+    )
+    server_record_header = effective(
+        server_settings, "tls_record_header", "tls_header", False
+    )
+    if client_record_header != server_record_header:
+        add_error(
+            f"{path}.tls_record_header",
+            "ObfuscatorClient and ObfuscatorServer must agree on TLS-like record-header framing.",
+        )
+
+    return [
+        "shared XOR method",
+        "byte-normalized XOR key",
+        "shared clear-header skip mode",
+        "TLS-like record-header framing",
+    ]
+
 
 def _check_header_pair(
     client_node: dict[str, Any],
@@ -3387,6 +3464,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         checks: list[str]
         if client_type == "EncryptionClient":
             checks = _check_encryption_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "ObfuscatorClient":
+            checks = _check_obfuscator_pair(
                 client_node,
                 server_node,
                 pair_path,
