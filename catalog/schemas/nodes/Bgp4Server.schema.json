@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Bgp4Server"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "description": "Accepted for compatibility but ignored; provides neither encryption nor authentication."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "password is accepted but ignored; it provides no encryption or authentication.",
+        "No other settings are currently parsed."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Bgp4Server",
+    "documentation_version": 154,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Server",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Bgp4Server.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "Bgp4Client",
+    "notes": [
+      "Layer-4 stream middle node that accepts Bgp4Client's synthetic OPEN frame, unwraps upstream payloads and wraps downstream payloads.",
+      "This is BGP-like framing only; it is not BGP routing, peering, route exchange, encryption or authentication.",
+      "The accepted compatibility password is ignored and provides no security.",
+      "Requires 19 bytes of left padding and supports splice."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "required_padding_left": 19,
+    "supports_splice": true
+  }
+}
