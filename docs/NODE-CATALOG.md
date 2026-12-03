@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 71 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 78 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -382,3 +382,28 @@ The RTMP node reference pages do not declare an individual documentation
 version, so the version field is intentionally omitted rather than inferred.
 Only Manager schema and pair-validation tests are added; no WaterWall runtime
 tests are added or run.
+
+
+## Twenty-first extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| SynReply | Not declared in the node reference |
+| HintConnectionIN | Not declared in the node reference |
+| HintPacketIN | Not declared in the node reference |
+| LoggerTunnel | 153 |
+| PacketGenerator | 155 |
+| PacketsToStream | 153 |
+| StreamToPackets | 153 |
+
+This batch adds the internal SYN-ACK helper, two unresolved portable-profile
+input hints, the transparent LoggerTunnel, the IPv4 PacketGenerator, and the
+headerless PacketsToStream/StreamToPackets bridge pair. The Manager validator
+checks SynReply's optional IPv4 source address, PacketGenerator's IPv4 CIDR
+source ranges, and the shared sensitive-mode heartbeat setting across the
+packet/stream pair.
+
+The three node references without an individual documentation version do not
+receive an invented version field. Hint nodes are portable profile markers and
+must be replaced with concrete input nodes before WaterWall startup. No
+WaterWall runtime tests are added or run.
