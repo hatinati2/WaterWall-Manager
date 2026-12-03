@@ -47,6 +47,7 @@ CLIENT_SERVER_PAIRS = {
     "ConnectionFisherClient": "ConnectionFisherServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
+    "WireGuardClient": "WireGuardServer",
     "VmessClient": "VmessServer",
     "TrojanClient": "TrojanServer",
 }
