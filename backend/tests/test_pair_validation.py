@@ -3,8 +3,8 @@ from copy import deepcopy
 
 from fastapi.testclient import TestClient
 
-from waterwall_manager.main import app
 from waterwall_manager.catalog_service import get_node_catalog
+from waterwall_manager.main import app
 from waterwall_manager.pair_validator import (
     CLIENT_SERVER_PAIRS,
     OPTIONAL_TRANSPORT_CLIENT_TYPES,
