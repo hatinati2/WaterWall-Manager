@@ -44,6 +44,12 @@ type RuntimeServiceSummary = {
   sub_state?: string;
   unit_file_state?: string;
   fragment_path?: string | null;
+  template?: {
+    kind: "template" | "instance";
+    template_unit: string;
+    instance_name: string | null;
+    fragment_is_template: boolean;
+  } | null;
   drop_in_paths?: string[];
   user?: string | null;
   group?: string | null;
@@ -149,8 +155,17 @@ type RuntimeServiceDiscovery = {
   read_only?: boolean;
   scan?: {
     candidate_units: number;
+    direct_units_available: number;
+    direct_units_scanned: number;
+    direct_units_truncated: boolean;
     custom_units_available: number;
+    custom_units_offset: number;
     custom_units_scanned: number;
+    custom_units_scanned_total: number;
+    custom_units_next_offset: number | null;
+    custom_units_has_more: boolean;
+    custom_units_retry_required: boolean;
+    failed_units: number;
     max_custom_units: number;
     complete: boolean;
   };
@@ -1532,13 +1547,44 @@ function DashboardApp() {
     }
   }
 
-  async function discoverRuntimeServices() {
+  async function discoverRuntimeServices(customOffset = 0, append = false) {
     setRuntimeServicesError("");
+    if (!append) setRuntimeServices(null);
     setRuntimeServicesLoading(true);
     try {
-      const response = await panelFetch("/api/runtime/services");
+      const query = new URLSearchParams({ custom_offset: String(customOffset) });
+      const response = await panelFetch(`/api/runtime/services?${query.toString()}`);
       if (!response.ok) throw new Error(`Service discovery returned ${response.status}`);
-      setRuntimeServices((await response.json()) as RuntimeServiceDiscovery);
+      const payload = (await response.json()) as RuntimeServiceDiscovery;
+      setRuntimeServices((previous) => {
+        if (!append || !previous) return payload;
+
+        const merged = [...previous.services];
+        const positions = new Map(
+          merged.flatMap((service, index) => service.unit ? [[service.unit, index] as const] : []),
+        );
+        for (const service of payload.services) {
+          if (service.unit && positions.has(service.unit)) {
+            merged[positions.get(service.unit)!] = service;
+          } else {
+            if (service.unit) positions.set(service.unit, merged.length);
+            merged.push(service);
+          }
+        }
+
+        const complete = payload.scan?.complete === true;
+        const status = complete ? (merged.length > 0 ? "found" : "not_found") : "partial";
+        let message = payload.message ?? payload.status;
+        if (payload.scan?.custom_units_retry_required) {
+          message = `Discovery has inspected ${payload.scan.custom_units_scanned_total} of ${payload.scan.custom_units_available} custom-named service units; retry the current page to repeat incomplete metadata reads.`;
+        } else if (payload.scan?.custom_units_has_more) {
+          message = `Discovered ${merged.length} unique WaterWall service(s) so far. More custom-named services remain to scan.`;
+        } else if (complete) {
+          message = `Discovery completed: ${merged.length} unique WaterWall service(s) found.`;
+        }
+
+        return { ...payload, status, message, services: merged };
+      });
     } catch (error) {
       setRuntimeServicesError(
         error instanceof Error ? error.message : "Systemd service discovery unavailable",
@@ -1864,9 +1910,28 @@ function DashboardApp() {
                       </p>
                       {runtimeServices.scan && (
                         <p>
-                          Scanned {runtimeServices.scan.custom_units_scanned} of {runtimeServices.scan.custom_units_available} other service units
-                          {runtimeServices.scan.complete ? "." : " (bounded scan limit reached)."}
+                          Direct name/description matches: {runtimeServices.scan.direct_units_scanned} of {runtimeServices.scan.direct_units_available}.
+                          Custom-named services: {runtimeServices.scan.custom_units_scanned_total} of {runtimeServices.scan.custom_units_available}
+                          (this page: {runtimeServices.scan.custom_units_scanned}).
                         </p>
+                      )}
+                      {runtimeServices.scan?.direct_units_truncated && (
+                        <p>More than 32 direct name/description matches were found; this request displays the first 32.</p>
+                      )}
+                      {runtimeServices.scan && (runtimeServices.scan.custom_units_has_more || runtimeServices.scan.custom_units_retry_required) && (
+                        <button
+                          className="secondary-button runtime-scan-more"
+                          onClick={() => void discoverRuntimeServices(
+                            runtimeServices.scan?.custom_units_next_offset ?? runtimeServices.scan?.custom_units_offset ?? 0,
+                            true,
+                          )}
+                          disabled={runtimeServicesLoading}
+                        >
+                          <RefreshCw size={13} className={runtimeServicesLoading ? "spin" : ""} />
+                          {runtimeServices.scan.custom_units_retry_required
+                            ? "Retry current scan page"
+                            : `Scan next ${runtimeServices.scan.max_custom_units} services`}
+                        </button>
                       )}
                     </div>
                     {runtimeServices.services.map((service, index) => (
@@ -1875,6 +1940,13 @@ function DashboardApp() {
                           <div>
                             <strong>{service.unit ?? "Discovery limit"}</strong>
                             <p>{service.description ?? service.inspection_status.replaceAll("_", " ")}</p>
+                            {service.template && (
+                              <p className="runtime-service-template-meta">
+                                {service.template.kind === "instance" ? "Instance of" : "Template"} {service.template.template_unit}
+                                {service.template.instance_name ? ` · ${service.template.instance_name}` : ""}
+                                {service.template.fragment_is_template ? " · template unit file" : ""}
+                              </p>
+                            )}
                           </div>
                           <span className={`runtime-state-pill ${service.active_state === "active" ? "ready" : "unknown"}`}>
                             {service.active_state ?? service.inspection_status}
