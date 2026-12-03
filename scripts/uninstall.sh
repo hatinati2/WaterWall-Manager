@@ -46,9 +46,9 @@ EOF
 
 APPLY=0
 MODE=""
+MODE_SELECTED=0
 CONFIRM_MANAGER=0
 CONFIRM_REMOVE_STATE=0
-DRY_RUN_REQUESTED=0
 DRY_RUN_REQUESTED=0
 
 while [[ "$#" -gt 0 ]]; do
@@ -59,10 +59,12 @@ while [[ "$#" -gt 0 ]]; do
     --keep-state)
       [[ -z "$MODE" ]] || die "Choose only one state-retention mode."
       MODE="keep"
+      MODE_SELECTED=1
       ;;
     --remove-state)
       [[ -z "$MODE" ]] || die "Choose only one state-retention mode."
       MODE="remove"
+      MODE_SELECTED=1
       ;;
     --confirm-manager-only) CONFIRM_MANAGER=1 ;;
     --confirm-remove-state) CONFIRM_REMOVE_STATE=1 ;;
@@ -71,9 +73,8 @@ while [[ "$#" -gt 0 ]]; do
   shift
 done
 
-[[ -n "$MODE" ]] || MODE="keep"
 if (( APPLY == 1 )); then
-  [[ -n "$MODE" ]] || die "Applying uninstall requires an explicit --keep-state or --remove-state mode."
+  (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state or --remove-state mode."
   (( CONFIRM_MANAGER == 1 )) || die "Applying uninstall requires --confirm-manager-only."
   if [[ "$MODE" == "remove" ]]; then
     (( CONFIRM_REMOVE_STATE == 1 )) || die "Removing state requires --confirm-remove-state."
