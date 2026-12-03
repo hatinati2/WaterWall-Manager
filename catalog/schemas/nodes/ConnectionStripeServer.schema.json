@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ConnectionStripeServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "max-connections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "default": 32,
+          "description": "Maximum accepted member count per application group; client selects its own count."
+        },
+        "receive-window-bytes": {
+          "type": "integer",
+          "minimum": 16384,
+          "maximum": 16777216,
+          "default": 1048576,
+          "description": "Aggregate unconsumed application bytes advertised to the peer."
+        },
+        "max-buffered-bytes": {
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 67108864,
+          "default": 4194304,
+          "description": "Independent FIFO and member-parser byte/allocation-charge limit."
+        },
+        "setup-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "default": 10000,
+          "description": "Deadline for completing an incoming transport group."
+        },
+        "drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "default": 10000,
+          "description": "Deadline for orderly close; starts at first local Finish or peer CLOSE."
+        },
+        "max-sessions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 1024,
+          "description": "Maximum retained sessions per worker."
+        },
+        "max-pending-connections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 1024,
+          "description": "Maximum transport lines awaiting a complete JOIN per worker."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ConnectionStripeServer",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionStripeServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionStripeServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "ConnectionStripeClient",
+    "notes": [
+      "Carries one ordered full-duplex application stream across a group of reliable transport connections.",
+      "The client chooses a group count; the server rejects groups exceeding max-connections. Per-peer receive windows and all buffer/timeouts are local settings and need not match.",
+      "The protocol session ID groups transports but is not authentication or encryption; protect the transport path separately.",
+      "The node supports splice and requires 24 bytes of left padding for the shared Stripe frame prefix."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "required_padding_left": 24,
+    "supports_splice": true
+  }
+}
