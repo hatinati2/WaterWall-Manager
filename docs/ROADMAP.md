@@ -97,7 +97,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Compare Ping6 peer mode and mirrored inner IPv6 endpoint identifiers.
 - [x] Compare Tester stream/packet mode, deterministic chunk count and optional packet IPv4 request envelope; keep sender-local controls independent.
 - [x] Document HalfDuplex dynamic intro matching and SpeedTest HELLO-negotiated settings without inventing static equality rules.
-- Additional semantic checks for remaining type-only protocol pairs and installed-build version gates.
+- [x] Add source-backed pair contracts for Ping, ENet and GNS without inventing equality rules for endpoint-local settings.
+- [x] Add WireGuard static-peer public-key/PSK matching and connection-mode AuthenticationClient reference checks; document the inaccessible dynamic account-table boundary.
+- Additional checks for newly introduced or changed upstream protocol pairs and installed-build version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
