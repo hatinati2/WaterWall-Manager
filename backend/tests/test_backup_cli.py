@@ -546,4 +546,3 @@ def test_restore_cli_never_starts_restore_when_pre_restore_snapshot_fails(
         "snapshot-failed",
     ]
     assert "pre-restore safety snapshot could not be verified" in capsys.readouterr().err
-\n
