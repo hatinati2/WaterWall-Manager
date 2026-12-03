@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SpeedTestServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "report-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000
+        },
+        "json-summary": {
+          "type": "boolean",
+          "default": false
+        },
+        "quiet": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "next": false
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SpeedTestServer",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Chain-end synthetic throughput/quality test receiver and sender for the SpeedTestClient HELLO protocol.",
+      "Settings are local fallback/reporting defaults; the client HELLO configures per-line mode, direction, timing, payload, stream count and verification.",
+      "Supports splice on eligible TCP chains; no runtime behavior is tested by this schema extraction."
+    ],
+    "can_have_prev": true,
+    "can_have_next": false,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4",
+    "layer_group_next_node": "kNodeLayerNone",
+    "required_padding_left": 0,
+    "supports_splice": true,
+    "chain_end": true
+  }
+}
