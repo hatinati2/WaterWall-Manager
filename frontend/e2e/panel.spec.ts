@@ -235,16 +235,65 @@ test("Agent registry error exposes Retry and recovers after the local fixture re
   expect(attempts).toBe(2);
 });
 
-test("Backups view stays explicitly disabled until its management controls are implemented", async ({
-  page,
-}) => {
+test("Backups view creates and verifies private Manager-only archives", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Backups");
 
-  const roadmap = page.locator(".planned-page");
-  await expect(roadmap.getByRole("heading", { name: "Backups module" })).toBeVisible();
-  await expect(roadmap).toContainText(
-    "This module is in the implementation roadmap. Its controls will be enabled only after the backend, validation rules and safety checks are ready.",
-  );
-  await expect(roadmap.locator("button, input, select, textarea, a")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Manager state backups" })).toBeVisible();
+  await expect(page.getByText("These archives are not encrypted", { exact: true })).toBeVisible();
+  await expect(page.getByText("Restore remains a separate maintenance operation", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Create backup" }).click();
+  const backupItem = page.locator(".backup-item");
+  await expect(backupItem).toHaveCount(1);
+  await expect(backupItem).toContainText(/manager-\\d{8}T\\d{6}Z-[a-f0-9]{12}\\.tar\\.gz/);
+  await expect(backupItem).toContainText("Not yet verified");
+  await expect(page.getByRole("status")).toContainText("Private backup created");
+
+  await backupItem.getByRole("button", { name: "Verify archive" }).click();
+  await expect(backupItem).toContainText("Integrity verified");
+  await expect(page.getByRole("status")).toContainText("Integrity verification passed");
+  await expect(page.getByRole("button", { name: "Restore", exact: true })).toHaveCount(0);
+  await expect(backupItem).not.toContainText("/var/lib/");
+});
+
+test("Backups view presents create failures without hiding the page", async ({ page }) => {
+  await page.route("**/api/backups", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Backup storage unavailable in test fixture." }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await signIn(page);
+  await navigate(page, "Backups");
+  await page.getByRole("button", { name: "Create backup" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Backup storage unavailable in test fixture.");
+  await expect(page.getByRole("heading", { name: "Manager state backups" })).toBeVisible();
+});
+
+test("Backups view reports verification failures for an existing archive", async ({ page }) => {
+  await page.route("**/api/backups/*/verify", async (route) => {
+    await route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Archive failed integrity verification in test fixture." }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Backups");
+  await page.getByRole("button", { name: "Create backup" }).click();
+  const backupItem = page.locator(".backup-item");
+  await expect(backupItem).toHaveCount(1);
+  await backupItem.getByRole("button", { name: "Verify archive" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Archive failed integrity verification in test fixture.");
+  await expect(backupItem).toContainText("Not yet verified");
 });
