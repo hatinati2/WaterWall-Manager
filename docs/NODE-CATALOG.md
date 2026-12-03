@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 78 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 79 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -406,4 +406,24 @@ packet/stream pair.
 The three node references without an individual documentation version do not
 receive an invented version field. Hint nodes are portable profile markers and
 must be replaced with concrete input nodes before WaterWall startup. No
+WaterWall runtime tests are added or run.
+
+
+## Twenty-second extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| DomainResolver | 166 |
+
+This batch captures standalone DomainResolver's native, direct and chain DNS
+modes; address-selection strategies; optional verbose logging; numeric DNS
+server endpoints; and optional DNS-only next branch. The schema models the
+mode-specific requirements and disabled-resolution form. Manager semantic
+validation checks the documented endpoint grammar (numeric IPv4/IPv6 only,
+no interface scopes or hostnames, and valid optional ports).
+
+Native mode remains tied to core DNS settings. Direct and chain modes require
+explicit DNS servers and do not silently fall back to native resolution; the
+selected chain is encrypted only when that branch provides encryption. The
+Manager tests validate documented schema and request behavior only; no
 WaterWall runtime tests are added or run.
