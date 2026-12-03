@@ -31,13 +31,22 @@ cleanup_on_error() {
 trap cleanup_on_error EXIT
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this installer as root: sudo bash install.sh"
+[[ -d /run/lock && ! -L /run/lock ]] || die "The system lock directory /run/lock is unavailable."
+readonly MAINTENANCE_LOCK="/run/lock/waterwall-manager-maintenance.lock"
+if [[ ! -e "$MAINTENANCE_LOCK" ]]; then
+  install -o root -g root -m 0600 /dev/null "$MAINTENANCE_LOCK"
+fi
+[[ -f "$MAINTENANCE_LOCK" && ! -L "$MAINTENANCE_LOCK" ]] || die "The Manager maintenance lock is unsafe."
+[[ "$(stat -c '%u:%a' "$MAINTENANCE_LOCK")" == "0:600" ]] || die "The Manager maintenance lock must be root-owned with mode 0600."
+exec 9>>"$MAINTENANCE_LOCK"
+flock -n 9 || die "Another WaterWall Manager install, upgrade or uninstall operation is running."
 [[ -r /etc/os-release ]] || die "Cannot identify this operating system."
 # shellcheck disable=SC1091
 source /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
 dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git getent useradd install id stat; do
+for command_name in apt-get systemctl git getent useradd install id stat flock; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
