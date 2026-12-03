@@ -83,7 +83,7 @@ python3 -m venv "$VENV_DIR"
 log "Building the web panel."
 (
   cd "$SOURCE_DIR/frontend"
-  npm install --no-audit --no-fund
+  npm install --package-lock=false --no-audit --no-fund
   npm run build
 )
 [[ -s "$SOURCE_DIR/frontend/dist/index.html" ]] || die "Frontend build did not produce index.html."

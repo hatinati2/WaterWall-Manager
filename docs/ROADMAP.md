@@ -32,7 +32,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add the panel systemd unit. A restricted local Agent unit remains planned.
 - [x] Create and verify a private, Manager-only state backup archive.
 - [x] Add a root-only Manager state restore command with archive re-verification, SQLite integrity checks, owner/mode mapping, sibling staging and rollback across the Manager state and environment targets.
-- Upgrade and uninstall.
+- [x] Add a root-only, backup-first Manager upgrade command with staged frontend build, fresh virtual environment, local health check and source/environment rollback.
+- Uninstall Manager without touching WaterWall services/configs; define explicit state-retention and purge behavior.
 
 ## Phase 2 — host/runtime management
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.

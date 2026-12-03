@@ -1,0 +1,37 @@
+import subprocess
+from pathlib import Path
+
+
+def test_upgrade_help_describes_manager_only_scope():
+    repository_root = Path(__file__).resolve().parents[2]
+    script = repository_root / "scripts" / "upgrade.sh"
+
+    result = subprocess.run(
+        ["bash", str(script), "--help"],
+        cwd=repository_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "latest main branch" in result.stdout
+    assert "Only waterwall-manager.service" in result.stdout
+    assert "WaterWall services, configs, binaries" in result.stdout
+    assert "not encrypted" in result.stdout
+
+
+def test_upgrade_rejects_unknown_options_before_host_checks():
+    repository_root = Path(__file__).resolve().parents[2]
+    script = repository_root / "scripts" / "upgrade.sh"
+
+    result = subprocess.run(
+        ["bash", str(script), "--unexpected"],
+        cwd=repository_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Unexpected argument" in result.stderr

@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Bash syntax
+        run: |
+          for script in scripts/install.sh scripts/upgrade.sh scripts/lib/*.sh; do
+            bash -n "$script"
+          done
+
   backend:
     runs-on: ubuntu-latest
     steps:
