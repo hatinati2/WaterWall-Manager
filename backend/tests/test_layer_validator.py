@@ -49,7 +49,7 @@ def test_packet_to_stream_edge_recommends_packet_bridges() -> None:
     result = analyze_node_connection(node("tun", "TunDevice"), node("tcp-out", "TcpConnector"))
 
     assert result["status"] == "incompatible"
-    assert "PacketsToConnection" in result["recommended_bridges"]
+    assert "PacketsToConnection" in result["recommended_bridges"], result
     assert any("PacketsToStream" in item for item in result["recommended_bridges"])
 
 
