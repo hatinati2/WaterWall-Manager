@@ -256,7 +256,7 @@ def test_vless_database_auth_requires_existing_authentication_client_and_warns()
             {
                 "name": "auth-db",
                 "type": "AuthenticationClient",
-                "settings": {},
+                "settings": {"name": "edge-test", "secret": "secret-for-tests"},
                 "next": "auth-relay",
             },
             {
@@ -363,7 +363,7 @@ def vmess_pair_request(
                 {
                     "name": "auth-db",
                     "type": "AuthenticationClient",
-                    "settings": {},
+                    "settings": {"name": "edge-test", "secret": "secret-for-tests"},
                     "next": "auth-relay",
                 },
                 {
@@ -1188,7 +1188,7 @@ def test_trojan_database_auth_requires_existing_authentication_client_and_warns(
             {
                 "name": "auth-db",
                 "type": "AuthenticationClient",
-                "settings": {},
+                "settings": {"name": "edge-test", "secret": "secret-for-tests"},
                 "next": "auth-relay",
             },
             {

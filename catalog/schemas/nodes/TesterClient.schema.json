@@ -25,17 +25,20 @@
         "max-payload-size": {
           "type": "integer",
           "minimum": 0,
-          "default": 0
+          "default": 0,
+          "maximum": 2147483647
         },
         "split-payload-delay-ms": {
           "type": "integer",
           "minimum": 0,
-          "default": 1
+          "default": 1,
+          "maximum": 2147483647
         },
         "split-payload-burst": {
           "type": "integer",
           "minimum": 1,
-          "default": 1
+          "default": 1,
+          "maximum": 2147483647
         },
         "packet-stateless": {
           "type": "boolean",
@@ -84,7 +87,7 @@
             "source-ip",
             "dest-ip"
           ],
-          "additionalProperties": false,
+          "additionalProperties": true,
           "allOf": [
             {
               "if": {
@@ -102,11 +105,9 @@
                   "protocol": {
                     "const": 6
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
-              }
+                }
+              },
+              "else": {}
             },
             {
               "if": {
@@ -124,11 +125,9 @@
                   "protocol": {
                     "const": 17
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
-              }
+                }
+              },
+              "else": {}
             },
             {
               "if": {
@@ -146,11 +145,9 @@
                   "protocol": {
                     "const": 1
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
-              }
+                }
+              },
+              "else": {}
             },
             {
               "if": {
@@ -186,7 +183,8 @@
         "packet-start-delay-ms": {
           "type": "integer",
           "minimum": 0,
-          "default": 0
+          "default": 0,
+          "maximum": 2147483647
         },
         "allow-early-response": {
           "type": "boolean",
@@ -212,13 +210,24 @@
               ]
             }
           },
-          "additionalProperties": false
+          "additionalProperties": true,
+          "minProperties": 1
         }
       },
       "additionalProperties": true,
       "allOf": [
         {
           "if": {
+            "properties": {
+              "packet-start-immediately": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-start-immediately"
+            ]
+          },
+          "then": {
             "properties": {
               "packet-mode": {
                 "const": true
@@ -227,53 +236,28 @@
             "required": [
               "packet-mode"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "packet-start-delay-ms": {
+                "minimum": 1
+              }
+            },
+            "required": [
+              "packet-start-delay-ms"
+            ]
           },
           "then": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "allow-early-response"
-                  ]
-                },
-                {
-                  "required": [
-                    "split-payload-delay-ms"
-                  ]
-                },
-                {
-                  "required": [
-                    "split-payload-burst"
-                  ]
-                }
-              ]
-            }
-          },
-          "else": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "packet-start-immediately"
-                  ]
-                },
-                {
-                  "required": [
-                    "packet-start-delay-ms"
-                  ]
-                },
-                {
-                  "required": [
-                    "packet-stateless"
-                  ]
-                },
-                {
-                  "required": [
-                    "packet-ipv4"
-                  ]
-                }
-              ]
-            }
+            "properties": {
+              "packet-mode": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-mode"
+            ]
           }
         },
         {
@@ -297,10 +281,32 @@
               "packet-mode"
             ],
             "not": {
+              "properties": {
+                "max-payload-size": {
+                  "minimum": 1
+                }
+              },
               "required": [
                 "max-payload-size"
               ]
             }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "packet-ipv4"
+            ]
+          },
+          "then": {
+            "properties": {
+              "packet-mode": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-mode"
+            ]
           }
         }
       ],
@@ -328,16 +334,26 @@
     "node_type": "TesterClient",
     "documentation_version": 153,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterClient.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "paired_node": "TesterServer",
     "notes": [
-      "Synthetic stream/packet test source; one TesterClient instance per config.",
-      "The packet-ipv4 sub-object creates or validates complete synthetic IPv4 packets using the documented address, transport and worker-affinity fields.",
-      "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
+      "Synthetic chain-head test tunnel; one owned stream line per worker in stream mode, or the worker packet line in packet mode.",
+      "Settings and cross-field startup guards are extracted from tunnels/TesterClient/instance/create.c at the recorded source commit.",
+      "Explicit false/zero values are accepted where the C parser accepts them; mode requirements apply only when packet-specific options are enabled.",
+      "packet-ipv4 protocol is derived from transport when protocol is omitted; an explicitly supplied protocol must match tcp=6, udp=17 or icmp=1.",
+      "dest-context is non-empty when supplied; address domains are limited to 255 UTF-8 bytes and port is 1..65535.",
+      "No WaterWall runtime tests are included."
     ],
     "chain_head": true,
-    "singleton": true
+    "singleton": true,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/include/TesterClient/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/description.md"
+    ]
   }
 }

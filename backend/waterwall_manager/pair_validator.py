@@ -18,6 +18,7 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "SpeedTestClient": "SpeedTestServer",
     "Bgp4Client": "Bgp4Server",
     "ConnectionStripeClient": "ConnectionStripeServer",
     "PacketsToStream": "StreamToPackets",

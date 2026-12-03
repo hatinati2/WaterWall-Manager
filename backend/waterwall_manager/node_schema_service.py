@@ -26,12 +26,16 @@ NODE_SCHEMA_DIR = REPOSITORY_ROOT / "catalog" / "schemas" / "nodes"
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 SUPPORTED_SCHEMA_TYPES = {
     "Bgp4Client",
+    "Bgp4Server",
     "BlackHole",
     "Bridge",
     "ConnectionFisherClient",
     "ConnectionFisherServer",
+    "ConnectionStripeClient",
+    "ConnectionStripeServer",
     "ConnectionToPackets",
     "Disturber",
+    "DomainResolver",
     "EncryptionClient",
     "EncryptionServer",
     "EnetClient",
@@ -49,6 +53,7 @@ SUPPORTED_SCHEMA_TYPES = {
     "HttpProxyServer",
     "HttpServer",
     "IpOverrider",
+    "JunkDatagramSender",
     "KcpClient",
     "KcpServer",
     "KeepAliveClient",
@@ -82,6 +87,9 @@ SUPPORTED_SCHEMA_TYPES = {
     "Socks5Server",
     "SoftIpLimiter",
     "SpeedLimit",
+    "SpeedTestClient",
+    "SpeedTestServer",
+    "StreamFragmenter",
     "StreamToPackets",
     "SynReply",
     "TcpConnector",
@@ -103,12 +111,16 @@ SUPPORTED_SCHEMA_TYPES = {
     "VmessServer",
     "WireGuardClient",
     "WireGuardServer",
-    "DomainResolver",
-    "JunkDatagramSender",
-    "StreamFragmenter",
-    "Bgp4Server",
-    "ConnectionStripeClient",
-    "ConnectionStripeServer",
+    "TcpUdpConnector",
+    "TcpUdpListener",
+    "APIServer",
+    "AuthenticationClient",
+    "AuthenticationServer",
+    "FakeTcpHeaderClient",
+    "FakeTcpHeaderServer",
+    "IpManipulator",
+    "UdpStatelessSocket",
+    "UserController",
 }
 
 
@@ -254,6 +266,571 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
     def add(path: str, message: str) -> None:
         errors.append({"path": path, "message": message})
 
+
+    if node_type in {"PingClient", "PingServer"}:
+        icmp_type_names = {
+            "echo-reply": 0,
+            "destination-unreachable": 3,
+            "source-quench": 4,
+            "redirect": 5,
+            "alternate-host-address": 6,
+            "echo-request": 8,
+            "echo": 8,
+            "router-advertisement": 9,
+            "router-solicitation": 10,
+            "time-exceeded": 11,
+            "parameter-problem": 12,
+            "timestamp": 13,
+            "timestamp-reply": 14,
+            "information-request": 15,
+            "information-reply": 16,
+            "address-mask-request": 17,
+            "address-mask-reply": 18,
+            "traceroute": 30,
+            "datagram-conversion-error": 31,
+            "mobile-host-redirect": 32,
+            "ipv6-where-are-you": 33,
+            "ipv6-i-am-here": 34,
+            "mobile-registration-request": 35,
+            "mobile-registration-reply": 36,
+            "domain-name-request": 37,
+            "domain-name-reply": 38,
+            "skip": 39,
+            "photuris": 40,
+            "seamoby": 41,
+            "extended-echo-request": 42,
+            "extended-echo-reply": 43,
+            "experiment-1": 253,
+            "experiment-2": 254,
+        }
+        icmp_code_names = {
+            (0, "no-code"), (3, "net-unreachable"), (3, "host-unreachable"),
+            (3, "protocol-unreachable"), (3, "port-unreachable"),
+            (3, "fragmentation-needed-and-dont-fragment-was-set"), (3, "source-route-failed"),
+            (3, "destination-network-unknown"), (3, "destination-host-unknown"),
+            (3, "source-host-isolated"),
+            (3, "communication-with-destination-network-is-administratively-prohibited"),
+            (3, "communication-with-destination-host-is-administratively-prohibited"),
+            (3, "destination-network-unreachable-for-type-of-service"),
+            (3, "destination-host-unreachable-for-type-of-service"),
+            (3, "communication-administratively-prohibited"), (3, "host-precedence-violation"),
+            (3, "precedence-cutoff-in-effect"), (4, "no-code"),
+            (5, "redirect-datagram-for-the-network-or-subnet"),
+            (5, "redirect-datagram-for-the-host"),
+            (5, "redirect-datagram-for-the-type-of-service-and-network"),
+            (5, "redirect-datagram-for-the-type-of-service-and-host"),
+            (6, "alternate-address-for-host"), (8, "no-code"),
+            (9, "normal-router-advertisement"), (9, "does-not-route-common-traffic"),
+            (10, "no-code"), (11, "time-to-live-exceeded-in-transit"),
+            (11, "fragment-reassembly-time-exceeded"), (12, "pointer-indicates-the-error"),
+            (12, "missing-a-required-option"), (12, "bad-length"),
+            (13, "no-code"), (14, "no-code"), (15, "no-code"), (16, "no-code"),
+            (17, "no-code"), (18, "no-code"), (40, "bad-spi"),
+            (40, "authentication-failed"), (40, "decompression-failed"),
+            (40, "decryption-failed"), (40, "need-authentication"),
+            (40, "need-authorization"), (42, "no-error"), (43, "no-error"),
+            (43, "malformed-query"), (43, "no-such-interface"),
+            (43, "no-such-table-entry"), (43, "multiple-interfaces-satisfy-query"),
+        }
+        raw_type = settings.get("icmp-type", "echo-request")
+        if type(raw_type) is int:
+            effective_type = raw_type
+        elif isinstance(raw_type, str):
+            effective_type = icmp_type_names.get(raw_type)
+        else:
+            effective_type = None
+        raw_code = settings.get("icmp-code", 0)
+        if (
+            isinstance(raw_code, str)
+            and effective_type is not None
+            and (effective_type, raw_code) not in icmp_code_names
+        ):
+            add(
+                "settings.icmp-code",
+                "Ping icmp-code symbolic names must be defined for the selected icmp-type, matching PingCommon's source parser.",
+            )
+
+    if node_type in {"TesterClient", "TesterServer"}:
+        packet_ipv4 = settings.get("packet-ipv4")
+        max_payload = settings.get("max-payload-size", 0)
+        if isinstance(packet_ipv4, dict) and type(max_payload) is int and max_payload > 0:
+            transport = packet_ipv4.get("transport", "none")
+            minimum_packet_size = 21
+            if transport == "tcp":
+                minimum_packet_size += 20
+            elif isinstance(transport, str) and transport in {"udp", "icmp"}:
+                minimum_packet_size += 8
+            if max_payload < minimum_packet_size:
+                add(
+                    "settings.max-payload-size",
+                    f"Tester max-payload-size must leave room for the configured packet-ipv4 headers (minimum {minimum_packet_size} bytes).",
+                )
+        if node_type == "TesterClient":
+            dest_context = settings.get("dest-context")
+            if isinstance(dest_context, dict):
+                address = dest_context.get("address")
+                if isinstance(address, str) and address:
+                    try:
+                        ipaddress.ip_address(address)
+                    except ValueError:
+                        try:
+                            address_length = len(address.encode("utf-8", errors="strict"))
+                        except UnicodeEncodeError:
+                            add("settings.dest-context.address", "Tester dest-context address must be valid UTF-8.")
+                        else:
+                            if address_length > 255:
+                                add(
+                                    "settings.dest-context.address",
+                                    "Tester dest-context domain address must be at most 255 UTF-8 bytes.",
+                                )
+
+    if node_type == "SpeedTestClient":
+        duration_ms = settings.get("duration-ms", 10000)
+        warmup_ms = settings.get("warmup-ms", 0)
+        if type(duration_ms) is int and type(warmup_ms) is int:
+            total_duration_ms = duration_ms + warmup_ms
+            effective_timeout_ms = settings.get("timeout-ms", total_duration_ms + 30000)
+            if type(effective_timeout_ms) is int and effective_timeout_ms <= total_duration_ms:
+                add(
+                    "settings.timeout-ms",
+                    "SpeedTestClient timeout-ms must be greater than warmup-ms + duration-ms.",
+                )
+            if "timeout-ms" not in settings and total_duration_ms + 30000 > 2147483647:
+                add(
+                    "settings.timeout-ms",
+                    "SpeedTestClient default timeout exceeds signed INT_MAX; set a valid timeout-ms or shorten the test.",
+                )
+        mode = settings.get("mode", "tcp")
+        udp_mode = isinstance(mode, str) and mode in {"udp", "UDP"}
+        payload_size = settings.get("payload-size", 3800 if udp_mode else 131072)
+        if udp_mode and type(payload_size) is int and payload_size > 64952:
+            add(
+                "settings.payload-size",
+                "SpeedTestClient UDP payload-size must not exceed 64952 bytes.",
+            )
+        bandwidth_fields = (
+            "target-bits-per-sec",
+            "udp-target-bits-per-sec",
+            "target-megabits-per-sec",
+        )
+        selected_bandwidths = [key for key in bandwidth_fields if key in settings]
+        if len(selected_bandwidths) > 1:
+            add(
+                "settings",
+                "SpeedTestClient accepts at most one target bandwidth field.",
+            )
+        for key in selected_bandwidths:
+            value = settings.get(key)
+            if type(value) in (int, float):
+                try:
+                    converted = float(value)
+                    if key == "target-megabits-per-sec":
+                        converted *= 1000000.0
+                except (OverflowError, ValueError):
+                    converted = math.inf
+                if not math.isfinite(converted) or converted >= 2**64:
+                    add(
+                        f"settings.{key}",
+                        "SpeedTestClient converted target bandwidth must be finite and less than 2^64 bits per second.",
+                    )
+
+    if node_type in {"TcpUdpConnector", "UdpStatelessSocket"}:
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict):
+            resolve = dns.get("resolve")
+            mode = dns.get("mode", "native") if resolve is True else None
+            if resolve is True:
+                servers = dns.get("servers")
+                if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                    add(
+                        "settings.dns-behaviour",
+                        "TcpUdpConnector native DNS mode rejects servers and dns-next.",
+                    )
+                elif mode == "direct":
+                    if not isinstance(servers, list) or not servers:
+                        add(
+                            "settings.dns-behaviour.servers",
+                            "Direct DNS mode requires 1..32 numeric server endpoints.",
+                        )
+                    if "dns-next" in dns:
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "Direct DNS mode does not accept dns-next.",
+                        )
+                elif mode == "chain":
+                    if not isinstance(servers, list) or not servers:
+                        add(
+                            "settings.dns-behaviour.servers",
+                            "Chain DNS mode requires 1..32 numeric server endpoints.",
+                        )
+                    dns_next = dns.get("dns-next")
+                    if not isinstance(dns_next, str) or not dns_next.strip():
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "Chain DNS mode requires an explicit non-empty dns-next branch.",
+                        )
+                    elif dns_next == config.get("name"):
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "TcpUdpConnector dns-next cannot reference the connector itself.",
+                        )
+
+                if isinstance(servers, list):
+                    for index, endpoint in enumerate(servers):
+                        endpoint_path = f"settings.dns-behaviour.servers[{index}]"
+                        if (
+                            not isinstance(endpoint, str)
+                            or not endpoint
+                            or endpoint != endpoint.strip()
+                            or "%" in endpoint
+                        ):
+                            add(
+                                endpoint_path,
+                                "DNS server must be a numeric IP endpoint without whitespace or an IPv6 interface scope.",
+                            )
+                            continue
+
+                        host = endpoint
+                        port_text = None
+                        bracketed_ipv6 = endpoint.startswith("[")
+                        valid_endpoint = True
+                        if bracketed_ipv6:
+                            closing = endpoint.find("]")
+                            if closing < 0:
+                                valid_endpoint = False
+                            else:
+                                host = endpoint[1:closing]
+                                suffix = endpoint[closing + 1:]
+                                if not suffix.startswith(":") or len(suffix) == 1:
+                                    valid_endpoint = False
+                                else:
+                                    port_text = suffix[1:]
+                        else:
+                            try:
+                                ipaddress.ip_address(endpoint)
+                            except ValueError:
+                                if endpoint.count(":") == 1:
+                                    host, port_text = endpoint.rsplit(":", 1)
+                                else:
+                                    valid_endpoint = False
+                        try:
+                            parsed_host = ipaddress.ip_address(host)
+                        except ValueError:
+                            parsed_host = None
+                            valid_endpoint = False
+                        if bracketed_ipv6 and (
+                            parsed_host is None or parsed_host.version != 6
+                        ):
+                            valid_endpoint = False
+                        if port_text is not None and (
+                            not 1 <= len(port_text) <= 5
+                            or not port_text.isdigit()
+                            or not 1 <= int(port_text) <= 65535
+                        ):
+                            valid_endpoint = False
+                        if not valid_endpoint:
+                            add(
+                                endpoint_path,
+                                "Use numeric IPv4, IPv4:port, bare IPv6 or [IPv6]:port with port 1..65535.",
+                            )
+
+
+    if node_type == "APIServer":
+        gateway_name = config.get("name")
+        if isinstance(gateway_name, str):
+            try:
+                gateway_name_bytes = gateway_name.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                add("name", "APIServer gateway name must be valid UTF-8.")
+            else:
+                if not 1 <= len(gateway_name_bytes) <= 256:
+                    add("name", "APIServer gateway name must be 1..256 UTF-8 bytes.")
+        clients = settings.get("clients")
+        if isinstance(clients, list):
+            names: set[str] = set()
+            tokens: set[bytes] = set()
+            for index, client in enumerate(clients):
+                if not isinstance(client, dict):
+                    continue
+                name = client.get("name")
+                token = client.get("token")
+                if isinstance(name, str):
+                    try:
+                        name_bytes = name.encode("utf-8", errors="strict")
+                    except UnicodeEncodeError:
+                        add(f"settings.clients[{index}].name", "APIServer client name must be valid UTF-8.")
+                    else:
+                        if not name_bytes or len(name_bytes) > 256 or name == "*":
+                            add(f"settings.clients[{index}].name", "APIServer client name must be 1..256 UTF-8 bytes and cannot be '*'.")
+                        if name in names:
+                            add(f"settings.clients[{index}].name", "APIServer client names must be unique.")
+                        names.add(name)
+                if isinstance(token, str):
+                    try:
+                        decoded = bytes.fromhex(token)
+                    except ValueError:
+                        decoded = b""
+                    if decoded:
+                        if decoded in tokens:
+                            add(f"settings.clients[{index}].token", "APIServer bearer tokens must be unique after hexadecimal decoding.")
+                        tokens.add(decoded)
+                permissions = client.get("allow")
+                if isinstance(permissions, list):
+                    for permission_index, permission in enumerate(permissions):
+                        if not isinstance(permission, dict):
+                            continue
+                        for field in ("config", "node"):
+                            value = permission.get(field)
+                            if isinstance(value, str):
+                                try:
+                                    length = len(value.encode("utf-8", errors="strict"))
+                                except UnicodeEncodeError:
+                                    add(f"settings.clients[{index}].allow[{permission_index}].{field}", "Permission label must be valid UTF-8.")
+                                else:
+                                    if not 1 <= length <= 256 or value == "*":
+                                        add(f"settings.clients[{index}].allow[{permission_index}].{field}", "Permission label must be 1..256 UTF-8 bytes and cannot be '*'.")
+                        operations = permission.get("operations")
+                        if isinstance(operations, list):
+                            for operation_index, operation in enumerate(operations):
+                                if isinstance(operation, str):
+                                    try:
+                                        length = len(operation.encode("utf-8", errors="strict"))
+                                    except UnicodeEncodeError:
+                                        add(f"settings.clients[{index}].allow[{permission_index}].operations[{operation_index}]", "Operation name must be valid UTF-8.")
+                                    else:
+                                        if not 1 <= length <= 64 or operation == "*":
+                                            add(f"settings.clients[{index}].allow[{permission_index}].operations[{operation_index}]", "Operation name must be 1..64 UTF-8 bytes and cannot be '*'.")
+        # APIServer validates a set of coupled resource ceilings, not just individual integer ranges.
+        defaults = {
+            "max_request_envelope": 1024 * 1024,
+            "max_response_envelope": 1024 * 1024,
+            "max_input_bytes": 2 * 1024 * 1024,
+            "max_line_memory": 8 * 1024 * 1024,
+            "max_input_fragments": 256,
+            "max_queued_requests": 8,
+            "max_sessions": 256,
+            "max_jobs": 64,
+            "handler_working_memory": 8 * 1024 * 1024,
+            "max_memory": 64 * 1024 * 1024,
+        }
+        limits = dict(defaults)
+        valid_limits = True
+        for key, default_value in defaults.items():
+            value = settings.get(key, default_value)
+            if type(value) is int and value > 0:
+                limits[key] = value
+            else:
+                valid_limits = False
+        if valid_limits:
+            request = limits["max_request_envelope"]
+            response = limits["max_response_envelope"]
+            line_memory = limits["max_line_memory"]
+            input_bytes = limits["max_input_bytes"]
+            handler_memory = limits["handler_working_memory"]
+            max_memory = limits["max_memory"]
+            line_geometry = input_bytes + max(2 * (request + 1), 3 * request + 2) + response + 128 * 1024
+            job_geometry = handler_memory + 2 * request + 2 * response + 128 * 1024
+            unauth_default = max(line_memory, max_memory // 4)
+            unauth = settings.get("max_unauthenticated_memory", unauth_default)
+            if input_bytes < request + 4:
+                add("settings.max_input_bytes", "APIServer max_input_bytes must be at least max_request_envelope + 4.")
+            if line_memory < line_geometry:
+                add("settings.max_line_memory", "APIServer max_line_memory is below the C parser/line-buffer geometry required by the configured request and response envelopes.")
+            if response < 1024:
+                add("settings.max_response_envelope", "APIServer max_response_envelope must be at least 1024 bytes.")
+            if handler_memory < 4096 + 8192:
+                add("settings.handler_working_memory", "APIServer handler_working_memory must be at least 12288 bytes.")
+            if type(unauth) is int:
+                if unauth < line_memory:
+                    add("settings.max_unauthenticated_memory", "APIServer max_unauthenticated_memory must cover max_line_memory.")
+                if unauth > max_memory - min(max_memory, job_geometry):
+                    add("settings.max_unauthenticated_memory", "APIServer max_unauthenticated_memory leaves insufficient max_memory for one handler job.")
+            if max_memory < line_memory + job_geometry:
+                add("settings.max_memory", "APIServer max_memory must cover max_line_memory plus one complete handler job.")
+        else:
+            add("settings", "APIServer coupled memory geometry cannot be evaluated until all resource limits are valid positive integers.")
+
+    def cjson_escaped_string_bytes(value: str) -> int | None:
+        total = 0
+        try:
+            for char in value:
+                codepoint = ord(char)
+                if char in {'"', "\\", "\b", "\f", "\n", "\r", "\t"}:
+                    total += 2
+                elif codepoint < 0x20:
+                    total += 6
+                else:
+                    total += len(char.encode("utf-8", errors="strict"))
+        except UnicodeEncodeError:
+            return None
+        return total
+
+    def authentication_credentials_fit(name: Any, secret: Any, path: str) -> None:
+        if not isinstance(name, str) or not isinstance(secret, str):
+            return
+        name_size = cjson_escaped_string_bytes(name)
+        secret_size = cjson_escaped_string_bytes(secret)
+        if name_size is None or secret_size is None:
+            add(path, "Authentication credentials must contain valid UTF-8.")
+            return
+        # The C helper reserves the exact JSON object framing and a fixed 64-byte resume epoch.
+        fixed = len('{"name":"","secret":"","epoch":""}') + 64
+        if name_size + secret_size > 16375 - fixed:
+            add(path, "Authentication name and secret exceed the escaped 16,375-byte Authenticate data limit including the 64-byte resume epoch.")
+
+    if node_type == "AuthenticationClient":
+        authentication_credentials_fit(settings.get("name"), settings.get("secret"), "settings")
+        multiplier = settings.get("traffic-multiplier", 1)
+        if type(multiplier) in (int, float):
+            try:
+                multiplier_value = float(multiplier)
+            except (OverflowError, ValueError):
+                multiplier_value = math.inf
+            if math.isfinite(multiplier_value):
+                scaled = int(multiplier_value * 1000 + 0.5)
+                if scaled / 1000 != multiplier_value:
+                    add("settings.traffic-multiplier", "AuthenticationClient traffic-multiplier supports at most three effective decimal places.")
+        for key in ("sync-max-users", "sync-max-bytes"):
+            value = settings.get(key)
+            if value is not None and type(value) is int and not 1 <= value <= (1 << 64) - 1:
+                add(f"settings.{key}", "AuthenticationClient sync limits must fit a positive unsigned 64-bit host-representable integer.")
+
+    if node_type == "AuthenticationServer":
+        snapshot_max_bytes = settings.get("snapshot-max-bytes")
+        if type(snapshot_max_bytes) is int and not 1 <= snapshot_max_bytes <= (1 << 63) - 1:
+            add("settings.snapshot-max-bytes", "AuthenticationServer snapshot-max-bytes must be a positive host-representable signed 64-bit integer.")
+        auth_clients = settings.get("auth-clients")
+        if isinstance(auth_clients, list):
+            names: set[str] = set()
+            for index, client in enumerate(auth_clients):
+                if not isinstance(client, dict):
+                    continue
+                name = client.get("name")
+                secret = client.get("secret")
+                if isinstance(name, str):
+                    if name in names:
+                        add(f"settings.auth-clients[{index}].name", "AuthenticationServer auth-client names must be unique.")
+                    names.add(name)
+                authentication_credentials_fit(name, secret, f"settings.auth-clients[{index}]")
+
+    if node_type in {"FakeTcpHeaderClient", "FakeTcpHeaderServer"}:
+        server_port = settings.get("server-port", 40000)
+        first = 40001
+        last = 40016
+        if "client-port" in settings and type(settings.get("client-port")) is int:
+            first = last = settings["client-port"]
+        elif isinstance(settings.get("client-port-range"), list):
+            client_range = settings["client-port-range"]
+            if len(client_range) == 2 and all(type(value) is int for value in client_range):
+                first, last = client_range
+                if first > last:
+                    add("settings.client-port-range", "FakeTcpHeader client-port-range first port must be <= last port.")
+                if last - first + 1 > 1024:
+                    add("settings.client-port-range", "FakeTcpHeader client-port-range may contain at most 1024 ports.")
+        if type(server_port) is int and first <= server_port <= last:
+            add("settings.server-port", "FakeTcpHeader server-port must be outside the selected client-port or client-port-range.")
+        if settings.get("acknowledgment") == "random_packet" and settings.get("increment-acknowledgment") is True:
+            add("settings.increment-acknowledgment", "FakeTcpHeader increment-acknowledgment cannot be true with acknowledgment=random_packet.")
+
+    if node_type == "IpManipulator":
+        stateful = [key for key in ("first-sni", "smuggle-sni", "overlap-sni", "synfin-sni", "ech-sni-trick") if key in settings]
+        if len(stateful) > 1:
+            add("settings", "IpManipulator permits only one stateful SNI trick in a single node.")
+        sni_blender = settings.get("sni-blender") is True
+        packet_duplicate = "packet-duplicate" in settings
+        source_ghost = settings.get("source-port-ghost") is True
+        dest_ghost = settings.get("dest-port-ghost") is True
+        if stateful and sni_blender:
+            add("settings.sni-blender", "IpManipulator stateful SNI tricks cannot be combined with sni-blender in one node.")
+        if stateful and packet_duplicate:
+            add("settings.packet-duplicate", "IpManipulator stateful SNI tricks cannot be combined with packet-duplicate in one node.")
+        if sni_blender and (source_ghost or dest_ghost):
+            add("settings.sni-blender", "IpManipulator sni-blender cannot be combined with source-port-ghost or dest-port-ghost.")
+        upstream_actions = [f"up-tcp-bit-{bit}" for bit in ("cwr", "ece", "urg", "ack", "psh", "rst", "syn", "fin")]
+        has_upstream_actions = any(key in settings for key in upstream_actions)
+        preserve_flags = False
+        for preserve_key in ("bit-transport", "carry-original-tcp-flags", "preserve-tcp-bitflags"):
+            if preserve_key in settings and type(settings[preserve_key]) is bool:
+                preserve_flags = settings[preserve_key]
+        if stateful and has_upstream_actions:
+            add("settings", "IpManipulator upstream TCP-bit actions cannot be combined with a stateful SNI trick.")
+        if preserve_flags and has_upstream_actions and sni_blender:
+            add("settings.sni-blender", "IpManipulator preserve-tcp-bitflags with upstream TCP-bit actions cannot be combined with sni-blender.")
+        tcp_mapping = settings.get("protoswap-tcp", settings.get("protoswap"))
+        udp_mapping = settings.get("protoswap-udp")
+        if type(tcp_mapping) is int and type(udp_mapping) is int and tcp_mapping == udp_mapping:
+            add("settings.protoswap-udp", "IpManipulator TCP and UDP protocol-swap mappings must be distinct.")
+        if (
+            type(settings.get("synfin-sni-additional-range-min")) is int
+            and type(settings.get("synfin-sni-additional-range-max")) is int
+            and settings["synfin-sni-additional-range-min"] > settings["synfin-sni-additional-range-max"]
+        ):
+            add("settings.synfin-sni-additional-range-min", "IpManipulator synfin-sni additional range minimum must be <= maximum.")
+        if settings.get("synfin-sni-additional-range-min") is not None and settings.get("synfin-sni-additional-range-max") is None:
+            # The C parser copies a lone minimum into maximum.
+            pass
+        for sni_key, byte_limit in (("first-sni", 65535), ("smuggle-sni", 255), ("overlap-sni", 255), ("synfin-sni", 255), ("ech-sni-trick", 255)):
+            sni_value = settings.get(sni_key)
+            if isinstance(sni_value, str):
+                try:
+                    sni_length = len(sni_value.encode("utf-8", errors="strict"))
+                except UnicodeEncodeError:
+                    add(f"settings.{sni_key}", "IpManipulator SNI values must be valid UTF-8.")
+                else:
+                    if not 1 <= sni_length <= byte_limit:
+                        add(f"settings.{sni_key}", f"IpManipulator {sni_key} must be 1..{byte_limit} UTF-8 bytes.")
+        if "first-sni" in settings:
+            count = settings.get("first-sni-count", 1)
+            replay = settings.get("first-sni-replay-delay", 0)
+            final = settings.get("first-sni-final-delay", 0)
+            if type(count) is int and type(replay) is int and type(final) is int:
+                span = max(0, count - 1) * replay
+                if span > 0xFFFFFFFF or span + final > 0xFFFFFFFF:
+                    add("settings", "IpManipulator first-sni replay schedule plus final delay must fit unsigned 32-bit milliseconds.")
+        if "ech-sni-trick" in settings:
+            shard1 = settings.get("data-shard-1-delay", 0)
+            shard2 = settings.get("data-shard-2-delay", 0)
+            if type(shard1) is int and type(shard2) is int and shard1 + shard2 > 0xFFFFFFFF:
+                add("settings", "IpManipulator ech-sni-trick combined shard delay must fit unsigned 32-bit milliseconds.")
+        node_name = config.get("name")
+        next_name = config.get("next")
+        for key in ("real-sni-upstream-node", "real-fin-upstream-node"):
+            target = settings.get(key)
+            if isinstance(target, str) and (target == node_name or target == next_name):
+                add(f"settings.{key}", "IpManipulator helper branch must be a distinct node, not this node or its normal next.")
+        trick_enabled = (
+            any(key in settings for key in ("protoswap", "protoswap-tcp", "protoswap-udp"))
+            or sni_blender
+            or bool(stateful)
+            or "packet-duplicate" in settings
+            or preserve_flags
+            or source_ghost
+            or dest_ghost
+            or settings.get("smuggle-fin") is True
+            or has_upstream_actions
+            or any(f"dw-tcp-bit-{bit}" in settings for bit in ("cwr", "ece", "urg", "ack", "psh", "rst", "syn", "fin"))
+        )
+        if not trick_enabled:
+            add("settings", "IpManipulator requires at least one enabled trick; mtu and stateful-flow-limit alone are not sufficient.")
+
+    if node_type == "UdpStatelessSocket":
+        # The listener and source override are literal IP addresses, never domains.
+        for key in ("listen-address", "source-ip"):
+            value = settings.get(key)
+            if isinstance(value, str):
+                try:
+                    ipaddress.ip_address(value)
+                except ValueError:
+                    add(f"settings.{key}", "UdpStatelessSocket address fields must be literal IPv4 or IPv6 addresses.")
+
+    if node_type == "UserController":
+        mode = settings.get("payload-mode")
+        if not isinstance(mode, str) or mode not in {"stream", "datagram", "dest_context->protocol"}:
+            add("settings.payload-mode", "UserController requires a supported payload-mode for a manually configured instance.")
+        auth_name = settings.get("auth-client-node-name")
+        node_name = config.get("name")
+        if isinstance(auth_name, str) and auth_name == node_name:
+            add("settings.auth-client-node-name", "UserController auth-client-node-name must refer to a distinct AuthenticationClient node.")
 
     if node_type == "StreamFragmenter":
         cuts = settings.get("cuts")
@@ -748,7 +1325,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     "Expected packet count per IP is too large for the selected ranges and protocols.",
                 )
 
-    if node_type in {"TcpListener", "UdpListener"}:
+    if node_type in {"TcpListener", "UdpListener", "TcpUdpListener"}:
         port_range = settings.get("port-range")
         if (
             isinstance(port_range, list)

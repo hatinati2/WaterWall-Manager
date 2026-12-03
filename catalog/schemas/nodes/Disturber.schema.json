@@ -25,52 +25,72 @@
         "chance_instant_close": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_middle_close": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_payload_corruption": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_payload_loss": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_payload_duplication": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_payload_out_of_order": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_payload_delay": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "chance_connection_deadhang": {
           "type": "integer",
           "default": 0,
-          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate."
+          "description": "Integer percentage gate. Values <= 0 never trigger; values >= 100 always trigger; values 1..99 use a non-cryptographic pseudorandom percentage gate.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "delay_min_ms": {
           "type": "integer",
           "default": 0,
-          "description": "Minimum triggered payload delay in milliseconds. Negative values are clamped to 0 by the current implementation."
+          "description": "Minimum triggered payload delay in milliseconds. Negative values are clamped to 0 by the current implementation.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "delay_max_ms": {
           "type": "integer",
           "default": 0,
-          "description": "Maximum triggered payload delay in milliseconds. Values below the effective delay_min_ms are clamped up to delay_min_ms."
+          "description": "Maximum triggered payload delay in milliseconds. Values below the effective delay_min_ms are clamped up to delay_min_ms.",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         }
       },
       "additionalProperties": true,
@@ -99,8 +119,14 @@
     "node_type": "Disturber",
     "documentation_version": 154,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
-    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Disturber/description.md",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/create.c",
     "schema_status": "reference-extracted",
-    "runtime_support": "must-probe-installed-build"
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/description.md"
+    ]
   }
 }

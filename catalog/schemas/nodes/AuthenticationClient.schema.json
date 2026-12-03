@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "AuthenticationClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "traffic-multiplier": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 1000,
+          "multipleOf": 0.001,
+          "default": 1,
+          "description": "At most three effective decimal places."
+        },
+        "sync-max-users": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 100000
+        },
+        "sync-max-bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 268435456
+        },
+        "ping-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 60000
+        },
+        "pull-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 300000
+        },
+        "push-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 300000
+        },
+        "reconnect-interval-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 5000
+        },
+        "request-timeout-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 120000
+        },
+        "max-pending-requests": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 64
+        }
+      },
+      "required": [
+        "name",
+        "secret"
+      ],
+      "additionalProperties": true
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "AuthenticationClient",
+    "documentation_version": 164,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationClient",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/include/AuthenticationClient/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/AuthenticationCommon/credentials.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/AuthenticationCommon/wire.h"
+    ],
+    "notes": [
+      "The C parser permits unknown settings but rejects duplicate occurrences of recognized settings.",
+      "Credential name and secret must jointly fit the escaped Authenticate handshake's 16,375-byte data limit, including a 64-byte resume epoch; Manager-side semantic validation enforces this byte budget.",
+      "Sync limits are positive exact integers representable by the source uint64/host-size path; the Manager checks the unsigned 64-bit ceiling without a rounded JSON Schema numeric bound."
+    ],
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayerNone",
+    "layer_group_next_node": "kNodeLayer4Stream",
+    "required_padding_left": 0,
+    "chain_head": true
+  }
+}
