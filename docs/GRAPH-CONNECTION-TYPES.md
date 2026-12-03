@@ -50,20 +50,47 @@ A bridge changes the contract across its own two sides. Suggestions below follow
 
 | Required change | Candidate node(s) | Notes |
 | --- | --- | --- |
-| L4 stream → L3 packet | `ConnectionToPackets`; or `StreamToPackets` when the stream carries `PacketsToStream` framing | The layer contract alone cannot distinguish ordinary TCP application data from packet-framed stream bytes. Choose by payload semantics. |
+| L4 stream → L3 packet | `StreamToPackets` | Reads the stream-side packet framing and reconstructs packet-line data. |
 | L3 packet → L4 stream | `PacketsToStream` with `settings.protocol: "tcp"`; or `PacketsToConnection` | `PacketsToStream` carries packet boundaries over a stream. `PacketsToConnection` turns packet flows into ordinary TCP/UDP connections. |
 | L3 packet → L4 datagram | `PacketsToStream` with `settings.protocol: "udp"`; or `PacketsToConnection` | Choose the PTS protocol to match the next side. PTC exposes connection semantics, not raw packet framing. |
 | L4 datagram → L3 packet | `ConnectionToPackets` | Converts datagram/connection input to packet-line output. |
 | L4 stream → L4 datagram | `KcpClient`, `QuicClient`, `EnetClient`, `GnsClient`, `UdpOverTcpServer` | These node contracts expose stream on `prev` and datagram on `next`; use the matching peer role/config on the other endpoint. |
 | L4 datagram → L4 stream | `KcpServer`, `QuicServer`, `EnetServer`, `GnsServer`, `UdpOverTcpClient` | These expose datagram on `prev` and stream on `next`; verify the matching peer settings and pair. |
 
-### Do not confuse these bridges
+#When a source has more than one valid output layer (for example `UdpListener`, which can feed an L3 packet chain or an L4 datagram chain), a mismatch report can show both valid strategies. For a stream-only destination, the datagram route may use a datagram-to-stream transport adapter; the packet route may use `PacketsToConnection` or `PacketsToStream` with `settings.protocol: "tcp"`. The validator intentionally does not choose between these paths without an explicit topology decision.
+
+## Do not confuse these bridges
 
 **`PacketsToStream` and `StreamToPackets`** are the packet-framing pair for carrying IPv4 packets over a normal stream/datagram L4 connection. They preserve packet boundaries using WaterWall's documented IPv4 stream codec. `PacketsToStream.settings.protocol` changes the next-side L4 constraint: `tcp` means stream, `udp` means datagram, and `both` is the default.
 
 **`PacketsToConnection` and `ConnectionToPackets`** bridge IP packets and normal transport connections through the in-process transport stack. They are directional counterparts, not the packet-framing pair. The former accepts packets on `prev` and emits L4 connections on `next`; the latter accepts L4 connections and emits packets on `next`.
 
 **`PacketSplitStream`** is not a layer converter. Its named `up` and `down` branches remain Layer 3 and are checked as packet edges.
+
+## Settings-dependent layer contracts
+
+The registry also records the source files that change node metadata during construction. The validator resolves the following settings before checking an edge:
+
+| Node family | Settings that affect the effective contract |
+| --- | --- |
+| `EncryptionClient` / `EncryptionServer` | `packet-mode: true` changes the node and both sides to L3. |
+| `HeaderClient` | `data: "dest_context->protocol"` or `"line->dest_ctx->protocol"` widens the previous side to generic L4. |
+| `HeaderServer` | A numeric `override` uses generic L4 on both sides; a protocol override uses stream on `prev` and generic L4 on `next`; other documented string overrides use stream on both sides. |
+| `JunkDatagramSender` | Active generation (nonzero clamped resend count, effective packet maximum after min/max clamping, and nonempty selected-protocol mask) restricts both sides to L3 or L4 datagram while retaining its SameAs relation. |
+| `ObfuscatorClient` / `ObfuscatorServer` | `tls_record_header` (or legacy `tls_header`) adds L3 / L4 stream restrictions. |
+| `SpeedLimit` | `work-mode: "pause"` restricts the SameAs sides to L3 or L4 stream; `drop` retains the generic base domain. |
+| `SpeedTestClient` | `mode: "tcp"` / `"udp"` chooses stream / datagram on `next`. |
+| `TesterClient` / `TesterServer` | `packet-mode` changes the node layer to L3; TesterClient also narrows `next` from `dest-context.protocol`; TesterServer cannot have `next` outside packet mode. |
+| `Socks5Server` | `connect` / `udp` selects its next-side L4 domain and may narrow `prev` to stream when UDP is disabled. |
+| `VlessServer` / `TrojanServer` | `connect` / `udp` selects stream, datagram or generic L4 on `next`. |
+| `VmessServer` | `connect`, `udp` and `allowed-security` select the next-side L4 kind. |
+| `VmessClient` | The documented security/options matrix selects the previous-side kind. `security: "auto"` is left unknown because its result depends on the crypto provider. |
+| `WireGuardServer` | `mode: "packet"` keeps an L3 next side; `mode: "connection"` inserts the documented internal `PacketsToConnection → binding → UserController` pipeline, so its public next side is generic L4. |
+| `PacketsToStream` / `UserController` | Their `protocol` / `payload-mode` settings narrow the relevant L4 side(s). |
+
+Every dynamic rule has one or more immutable source paths under the pinned WaterWall commit recorded in `catalog/source-pins.json`. The weekly provenance drift checker tracks these create/settings files as well as each node's base metadata file.
+
+When a dynamic setting is malformed or depends on an external choice that the Manager cannot know (for example VMess `security: "auto"`), the validator reports an unknown/warning result. It does not silently assume compatibility.
 
 ## Registered relations between separate branches
 

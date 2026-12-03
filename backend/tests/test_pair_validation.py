@@ -117,6 +117,47 @@ def pair_request() -> dict:
     }
 
 
+def packet_mode_pair_request() -> dict:
+    request = pair_request()
+    client_encryption = request["client_config"]["nodes"][3]
+    server_encryption = request["server_config"]["nodes"][1]
+    client_encryption["next"] = "packet-output"
+    server_encryption["next"] = "packet-output"
+
+    request["client_config"]["nodes"] = [
+        {
+            "name": "packet-input",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-ci0", "device-ip": "10.250.0.1/24"},
+            "next": "encrypt-out",
+        },
+        client_encryption,
+        {
+            "name": "packet-output",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-co0", "device-ip": "10.250.1.1/24"},
+        },
+    ]
+    request["server_config"]["nodes"] = [
+        {
+            "name": "packet-input",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-si0", "device-ip": "10.251.0.1/24"},
+            "next": "encrypt-in",
+        },
+        server_encryption,
+        {
+            "name": "packet-output",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-so0", "device-ip": "10.251.1.1/24"},
+        },
+    ]
+    request["pairs"] = [
+        {"client_node": "encrypt-out", "server_node": "encrypt-in"},
+    ]
+    return request
+
+
 
 VLESS_TEST_UUID = "5783a3e7-e373-51cd-8642-c83782b807c5"
 
@@ -3499,10 +3540,10 @@ def test_encryption_rejects_normal_line_password_over_32_bytes_without_echoing()
 
 
 def test_encryption_packet_mode_accepts_long_password_with_xchacha() -> None:
-    request = pair_request()
+    request = packet_mode_pair_request()
     long_password = "packet-mode-shared-secret-longer-than-thirty-two-bytes"
     for document, index in (
-        ("client_config", 3),
+        ("client_config", 1),
         ("server_config", 1),
     ):
         settings = request[document]["nodes"][index]["settings"]
@@ -3517,7 +3558,7 @@ def test_encryption_packet_mode_accepts_long_password_with_xchacha() -> None:
 
     result = validate_config_pair(request)
 
-    assert result["valid"] is True
+    assert result["valid"] is True, result
     assert any("packet-mode AEAD settings validated" in check for check in result["pair_checks"][0]["checks"])
     assert long_password not in str(result)
 
@@ -3683,9 +3724,9 @@ def test_encryption_different_numeric_algorithm_enums_are_unverifiable_warning()
 
 
 def test_encryption_packet_mode_uses_xchacha_default_when_algorithm_is_omitted() -> None:
-    request = pair_request()
+    request = packet_mode_pair_request()
     for document, index in (
-        ("client_config", 3),
+        ("client_config", 1),
         ("server_config", 1),
     ):
         settings = request[document]["nodes"][index]["settings"]
@@ -3695,7 +3736,7 @@ def test_encryption_packet_mode_uses_xchacha_default_when_algorithm_is_omitted()
 
     result = validate_config_pair(request)
 
-    assert result["valid"] is True
+    assert result["valid"] is True, result
     assert any("XChaCha20-Poly1305 compatibility" in check for check in result["pair_checks"][0]["checks"])
 
 def test_encryption_rejects_unknown_algorithm_string() -> None:

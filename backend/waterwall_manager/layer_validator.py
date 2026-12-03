@@ -119,12 +119,289 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
     settings = node.get("settings")
     settings = settings if isinstance(settings, dict) else {}
 
-    if node_type == "PacketsToStream":
+    def unresolved(reason: str) -> None:
+        contract["dynamic_unresolved"] = reason
+
+    if node_type in {"EncryptionClient", "EncryptionServer"}:
+        packet_mode = settings.get("packet-mode", False)
+        if isinstance(packet_mode, bool) and packet_mode:
+            contract["layer_group"] = "kNodeLayer3"
+            contract["layer_group_prev_node"] = "kNodeLayer3"
+            contract["layer_group_next_node"] = "kNodeLayer3"
+        elif not isinstance(packet_mode, bool):
+            unresolved("packet-mode is not a JSON boolean")
+
+    elif node_type == "HeaderClient":
+        data = settings.get("data")
+        if isinstance(data, str):
+            if data in {"dest_context->protocol", "line->dest_ctx->protocol"}:
+                contract["layer_group_prev_node"] = "kNodeLayer4"
+            elif data not in {
+                "line-mark",
+                "src_context->protocol",
+                "line->src_ctx->protocol",
+                "src_context->port",
+                "line->src_ctx->port",
+                "proxy-protocol",
+                "proxy-protocol-v1",
+                "proxy-protocol-v2",
+            }:
+                unresolved("HeaderClient settings.data is not a documented mode")
+        elif data is not None and (
+            isinstance(data, bool) or not isinstance(data, int)
+        ):
+            unresolved("HeaderClient settings.data must be an integer port or documented string")
+
+    elif node_type == "HeaderServer":
+        override = settings.get("override")
+        if isinstance(override, int) and not isinstance(override, bool):
+            contract["layer_group_prev_node"] = "kNodeLayer4"
+            contract["layer_group_next_node"] = "kNodeLayer4"
+        elif isinstance(override, str):
+            allowed = {
+                "dest_context->port",
+                "line->dest_ctx->port",
+                "dest_context->protocol",
+                "line->dest_ctx->protocol",
+                "line-mark",
+                "proxy-protocol->source-fields",
+            }
+            if override not in allowed:
+                unresolved("HeaderServer settings.override is not a documented mode")
+            else:
+                contract["layer_group_prev_node"] = "kNodeLayer4Stream"
+                contract["layer_group_next_node"] = (
+                    "kNodeLayer4"
+                    if override in {"dest_context->protocol", "line->dest_ctx->protocol"}
+                    else "kNodeLayer4Stream"
+                )
+        elif override is not None:
+            unresolved("HeaderServer settings.override must be a port number or documented string")
+
+    elif node_type == "JunkDatagramSender":
+        selected = settings.get("selected-protocols")
+        min_packets = settings.get("packet-count-perline-min", 1)
+        max_packets = settings.get("packet-count-perline-max", 1)
+        resend_count = settings.get("resend-again-times", 1)
+        if selected is not None and not isinstance(selected, list):
+            unresolved("selected-protocols is not an array")
+        elif isinstance(selected, list) and not all(isinstance(item, str) for item in selected):
+            unresolved("selected-protocols must contain strings")
+        elif (
+            type(min_packets) is not int
+            or type(max_packets) is not int
+            or type(resend_count) is not int
+        ):
+            unresolved("packet generation settings are not integers")
+        else:
+            # Mirror junkdatagramsenderLoadSettings(): clamp negatives to zero,
+            # raise max to min when max < min, cap max at 256, then ensure min
+            # is not above the resulting max.
+            effective_min = max(0, min_packets)
+            effective_max = max(0, max_packets)
+            effective_max = max(effective_max, effective_min)
+            effective_max = min(effective_max, 256)
+            effective_min = min(effective_min, effective_max)
+            effective_resend = min(max(0, resend_count), 256)
+            generation_enabled = (
+                effective_max > 0
+                and effective_resend > 0
+                and (selected is None or len(selected) > 0)
+            )
+            if generation_enabled:
+                contract["layer_group_prev_node"] = (
+                    "kNodeLayer3 | kNodeLayer4Datagram | kNodeLayerSameAsNext"
+                )
+                contract["layer_group_next_node"] = (
+                    "kNodeLayer3 | kNodeLayer4Datagram | kNodeLayerSameAsPrev"
+                )
+
+    elif node_type in {"ObfuscatorClient", "ObfuscatorServer"}:
+        stream_records = settings.get("tls_record_header", False)
+        if "tls_header" in settings:
+            stream_records = settings["tls_header"]
+        if isinstance(stream_records, bool) and stream_records:
+            contract["layer_group_prev_node"] = (
+                "kNodeLayer3 | kNodeLayer4Stream | kNodeLayerSameAsNext"
+            )
+            contract["layer_group_next_node"] = (
+                "kNodeLayer3 | kNodeLayer4Stream | kNodeLayerSameAsPrev"
+            )
+        elif not isinstance(stream_records, bool):
+            unresolved("tls_record_header/tls_header is not a JSON boolean")
+
+    elif node_type == "SpeedLimit":
+        work_mode = settings.get("work-mode", "drop")
+        if work_mode == "pause":
+            contract["layer_group_prev_node"] = (
+                "kNodeLayer3 | kNodeLayer4Stream | kNodeLayerSameAsNext"
+            )
+            contract["layer_group_next_node"] = (
+                "kNodeLayer3 | kNodeLayer4Stream | kNodeLayerSameAsPrev"
+            )
+        elif work_mode != "drop":
+            unresolved("work-mode is not a documented SpeedLimit mode")
+
+    elif node_type == "SpeedTestClient":
+        mode = settings.get("mode", "tcp")
+        if isinstance(mode, str) and mode.casefold() in {"udp"}:
+            contract["layer_group_next_node"] = "kNodeLayer4Datagram"
+        elif isinstance(mode, str) and mode.casefold() in {"tcp"}:
+            contract["layer_group_next_node"] = "kNodeLayer4Stream"
+        else:
+            unresolved("SpeedTestClient mode is not tcp or udp")
+
+    elif node_type == "TesterClient":
+        packet_mode = settings.get("packet-mode", False)
+        if not isinstance(packet_mode, bool):
+            unresolved("packet-mode is not a JSON boolean")
+        elif packet_mode:
+            contract["layer_group"] = "kNodeLayer3"
+        else:
+            dest_context = settings.get("dest-context")
+            if dest_context is not None and not isinstance(dest_context, dict):
+                unresolved("dest-context is not an object")
+                protocol = None
+            else:
+                protocol = dest_context.get("protocol") if isinstance(dest_context, dict) else None
+            if protocol == "tcp":
+                contract["layer_group_next_node"] = "kNodeLayer4Stream"
+            elif protocol == "udp":
+                contract["layer_group_next_node"] = "kNodeLayer4Datagram"
+            elif protocol is not None:
+                unresolved("dest-context.protocol is not tcp or udp")
+
+    elif node_type == "TesterServer":
+        packet_mode = settings.get("packet-mode", False)
+        if not isinstance(packet_mode, bool):
+            unresolved("packet-mode is not a JSON boolean")
+        elif packet_mode:
+            contract["layer_group"] = "kNodeLayer3"
+            contract["can_have_next"] = True
+        else:
+            contract["layer_group"] = "kNodeLayer4"
+            contract["can_have_next"] = False
+
+    elif node_type == "Socks5Server":
+        connect = settings.get("connect", True)
+        udp = settings.get("udp", False)
+        if not isinstance(connect, bool) or not isinstance(udp, bool):
+            unresolved("connect/udp must be JSON booleans")
+        elif connect or udp:
+            contract["layer_group_next_node"] = (
+                "kNodeLayer4"
+                if connect and udp
+                else "kNodeLayer4Stream"
+                if connect
+                else "kNodeLayer4Datagram"
+            )
+            if not udp:
+                contract["layer_group_prev_node"] = "kNodeLayer4Stream"
+        else:
+            unresolved("Socks5Server must enable at least one of connect or udp")
+
+    elif node_type in {"VlessServer", "TrojanServer"}:
+        connect = settings.get("connect", True)
+        udp = settings.get("udp", True)
+        if not isinstance(connect, bool) or not isinstance(udp, bool):
+            unresolved("connect/udp must be JSON booleans")
+        elif connect or udp:
+            contract["layer_group_next_node"] = (
+                "kNodeLayer4"
+                if connect and udp
+                else "kNodeLayer4Stream"
+                if connect
+                else "kNodeLayer4Datagram"
+            )
+        else:
+            unresolved("Vless/Trojan server must enable at least one of connect or udp")
+
+    elif node_type == "VmessServer":
+        connect = settings.get("connect", True)
+        udp = settings.get("udp", True)
+        allowed_security = settings.get(
+            "allowed-security",
+            ["aes-128-gcm", "chacha20-poly1305", "none", "zero"],
+        )
+        if (
+            not isinstance(connect, bool)
+            or not isinstance(udp, bool)
+            or not isinstance(allowed_security, list)
+        ):
+            unresolved("connect, udp and allowed-security settings have invalid types")
+        elif not all(isinstance(item, str) for item in allowed_security):
+            unresolved("allowed-security must contain strings")
+        else:
+            datagram = udp and any(
+                item in {"aes-128-gcm", "chacha20-poly1305", "none"}
+                for item in allowed_security
+            )
+            if connect or udp:
+                contract["layer_group_next_node"] = (
+                    "kNodeLayer4"
+                    if connect and datagram
+                    else "kNodeLayer4Stream"
+                    if connect
+                    else "kNodeLayer4Datagram"
+                )
+            else:
+                unresolved("VmessServer must enable at least one of connect or udp")
+
+    elif node_type == "VmessClient":
+        security = settings.get("security", "aes-128-gcm")
+        if not isinstance(security, str):
+            unresolved("security is not a string")
+        elif security.casefold() == "auto":
+            unresolved("security=auto is selected by the installed crypto provider")
+        elif security.casefold() in {"aes-128-gcm", "chacha20-poly1305", "none", "zero"}:
+            security_name = security.casefold()
+            zero = security_name == "zero"
+            encrypted = security_name not in {"none", "zero"}
+            mask = settings.get("chunk-masking", not zero)
+            padding = settings.get("global-padding", encrypted)
+            auth_length = settings.get("authenticated-length", False)
+            if not all(isinstance(item, bool) for item in (mask, padding, auth_length)):
+                unresolved("VMess framing options must be JSON booleans")
+            elif padding and not mask:
+                unresolved("VMess global-padding requires chunk-masking")
+            else:
+                chunk = not zero
+                if security_name in {"aes-128-gcm", "chacha20-poly1305"}:
+                    tcp_valid = udp_valid = chunk
+                else:
+                    options_empty = not chunk and not mask and not padding and not auth_length
+                    tcp_valid = not auth_length and not padding and (chunk or options_empty)
+                    udp_valid = not auth_length and chunk
+                if tcp_valid and udp_valid:
+                    contract["layer_group_prev_node"] = "kNodeLayer4"
+                elif tcp_valid:
+                    contract["layer_group_prev_node"] = "kNodeLayer4Stream"
+                elif udp_valid:
+                    contract["layer_group_prev_node"] = "kNodeLayer4Datagram"
+                else:
+                    unresolved("configured VMess framing options support no valid transport")
+        else:
+            unresolved("security is not a documented VMess client security mode")
+
+    elif node_type == "WireGuardServer":
+        mode = settings.get("mode")
+        if mode == "connection":
+            # The pinned create/chain implementation inserts an internal
+            # PacketsToConnection -> binding -> UserController pipeline. The
+            # parent node's public next side therefore resolves to L4.
+            contract["layer_group_next_node"] = "kNodeLayer4"
+        elif mode != "packet":
+            unresolved("WireGuardServer mode must be packet or connection")
+
+    elif node_type == "PacketsToStream":
         protocol = settings.get("protocol", "both")
         if protocol == "tcp":
             contract["layer_group_next_node"] = "kNodeLayer4Stream"
         elif protocol == "udp":
             contract["layer_group_next_node"] = "kNodeLayer4Datagram"
+        elif protocol != "both":
+            unresolved("protocol must be both, tcp or udp")
+
     elif node_type == "UserController":
         mode = settings.get("payload-mode")
         if mode == "stream":
@@ -133,26 +410,24 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
         elif mode == "datagram":
             contract["layer_group_prev_node"] = "kNodeLayer4Datagram"
             contract["layer_group_next_node"] = "kNodeLayer4Datagram"
-    elif node_type == "WireGuardServer" and settings.get("mode") == "connection":
-        # WireGuardServer's onChain path inserts PacketsToConnection,
-        # binding and UserController before the configured next node.
-        contract["layer_group_next_node"] = "kNodeLayer4"
     return contract
 
-
 def _bridge_suggestions(source_domain: int, target_domain: int, source_l4: int, target_l4: int) -> list[str]:
+    if (
+        source_domain & _LAYER3
+        and source_domain & _LAYER4
+        and target_domain == _LAYER4
+    ):
+        # Some listeners (notably UdpListener) can resolve to either an L3
+        # packet path or an L4 datagram path. Preserve both source-backed
+        # conversion paths when the chosen target narrows the L4 payload kind.
+        suggestions = _bridge_suggestions(_LAYER4, _LAYER4, source_l4, target_l4)
+        suggestions.extend(_bridge_suggestions(_LAYER3, _LAYER4, 0, target_l4))
+        return list(dict.fromkeys(suggestions))
     if source_domain == _LAYER4 and target_domain == _LAYER3:
-        if source_l4 == _DATAGRAM:
-            return ["ConnectionToPackets (convert ordinary UDP connection flows to packets)"]
         if source_l4 == _STREAM:
-            return [
-                "ConnectionToPackets (convert ordinary TCP/UDP connection flows to packets)",
-                "StreamToPackets (decode packet-framed data previously produced by PacketsToStream)",
-            ]
-        return [
-            "ConnectionToPackets (convert ordinary TCP/UDP connection flows to packets)",
-            "StreamToPackets (only when the stream carries PacketsToStream framing)",
-        ]
+            return ["StreamToPackets"]
+        return ["ConnectionToPackets"]
     if source_domain == _LAYER3 and target_domain == _LAYER4:
         protocol = "tcp" if target_l4 == _STREAM else "udp" if target_l4 == _DATAGRAM else "both"
         return ["PacketsToConnection", f'PacketsToStream (set settings.protocol to "{protocol}")']
@@ -192,6 +467,19 @@ def analyze_node_connection(
             f"Cannot determine this connection's layer contract because {unknown} has no "
             "source-pinned WaterWall metadata. Its configuration is preserved; verify this "
             "custom/legacy node against the installed build."
+        )
+        return result
+
+    dynamic_unknown = [
+        (source_type, from_contract.get("dynamic_unresolved")),
+        (target_type, to_contract.get("dynamic_unresolved")),
+    ]
+    dynamic_unknown = [(node_type, reason) for node_type, reason in dynamic_unknown if reason]
+    if dynamic_unknown:
+        node_type, reason = dynamic_unknown[0]
+        result["message"] = (
+            f"Cannot resolve {node_type}'s effective layer contract from the supplied settings: "
+            f"{reason}. The connection is not marked compatible or incompatible."
         )
         return result
 
@@ -238,7 +526,7 @@ def analyze_node_connection(
         )
         if result["recommended_bridges"]:
             result["message"] += (
-                " Insert a compatible bridge between these nodes. Suggested intermediary: "
+                " Recommended intermediary: "
                 + " or ".join(result["recommended_bridges"])
                 + "."
             )
@@ -246,14 +534,16 @@ def analyze_node_connection(
 
     if edge_domain == _LAYER4 and (from_l4 & to_l4) == 0:
         result["status"] = "incompatible"
-        result["recommended_bridges"] = _bridge_suggestions(_LAYER4, _LAYER4, from_l4, to_l4)
+        # Preserve a second conversion option when the source also exposes
+        # L3 packet data (for example UdpListener's L3 | L4Datagram output).
+        result["recommended_bridges"] = _bridge_suggestions(from_domain, to_domain, from_l4, to_l4)
         result["message"] = (
             f"Layer 4 is present on both sides, but the payload kinds differ: {source_type} "
             f"outputs {_display_l4(from_l4)} while {target_type} accepts {_display_l4(to_l4)}."
         )
         if result["recommended_bridges"]:
             result["message"] += (
-                " Insert one of the suggested transport adapters between them: "
+                " Recommended intermediary: "
                 + " or ".join(result["recommended_bridges"])
                 + "."
             )
@@ -280,6 +570,8 @@ def _edge_layer_domain(source: dict[str, Any], target: dict[str, Any]) -> int | 
     to_contract = _effective_contract(target)
     if from_contract is None or to_contract is None:
         return None
+    if from_contract.get("dynamic_unresolved") or to_contract.get("dynamic_unresolved"):
+        return None
     if from_contract.get("profile_hint") or to_contract.get("profile_hint"):
         return None
     from_domain = _layer_domain(str(from_contract["layer_group"])) & _layer_domain(
@@ -296,7 +588,7 @@ def analyze_node_transition(
 ) -> dict[str, Any] | None:
     """Check WaterWall SameAs/Opposite constraints across a middle node's two links."""
     contract = _effective_contract(current)
-    if contract is None or contract.get("profile_hint"):
+    if contract is None or contract.get("profile_hint") or contract.get("dynamic_unresolved"):
         return None
     prev_mask = _tokens(str(contract["layer_group_prev_node"]))
     next_mask = _tokens(str(contract["layer_group_next_node"]))
@@ -423,7 +715,7 @@ def analyze_registered_side_relation(
         _effective_contract(left_neighbor),
         _effective_contract(right_neighbor),
     )
-    if any(item is None or item.get("profile_hint") for item in contracts):
+    if any(item is None or item.get("profile_hint") or item.get("dynamic_unresolved") for item in contracts):
         result["message"] = (
             f"Cannot verify the {reason} layer relation because one of its branch nodes has "
             "no source-pinned runtime layer contract."
@@ -486,6 +778,7 @@ def analyze_registered_side_relation(
     return result
 
 
+
 def connection_contract_summary(node_type: str, node: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Expose the effective, source-pinned contract for the Tunnel Builder palette."""
     candidate = {"type": node_type, "settings": {}} if node is None else node
@@ -501,4 +794,5 @@ def connection_contract_summary(node_type: str, node: dict[str, Any] | None = No
         "semantic_role": contract.get("semantic_role", "data"),
         "profile_hint": bool(contract.get("profile_hint")),
         "source_path": contract["source_path"],
+        "dynamic_unresolved": contract.get("dynamic_unresolved"),
     }
