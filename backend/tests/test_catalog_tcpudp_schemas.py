@@ -1,6 +1,15 @@
 from waterwall_manager.node_schema_service import get_node_schema, validate_node_config
 
 
+def _node(node_type: str, *, settings: dict | None = None, next_name: str | None = "next") -> dict:
+    item = {"name": node_type.lower(), "type": node_type}
+    if settings is not None:
+        item["settings"] = settings
+    if next_name is not None:
+        item["next"] = next_name
+    return item
+
+
 def test_tcp_udp_connector_requires_exactly_one_shared_destination_style() -> None:
     single = validate_node_config(
         "TcpUdpConnector",
