@@ -35,9 +35,10 @@ Open [WaterWall-Manager repository settings](https://github.com/hatinati2/WaterW
    and rerun the workflow until Dependency Review succeeds.
 2. Enable **Dependabot alerts**. This turns on notifications for known
    vulnerabilities in the dependency graph.
-3. Enable **Dependabot security updates** so GitHub can propose security
-   update pull requests for vulnerable dependencies. This is separate from
-   the existing weekly version-update configuration.
+3. Verify **Dependabot security updates**. Enable it when the control is
+   available. GitHub notes that for public repositories the control may be
+   disabled because the feature is already always enabled. This is separate
+   from the existing weekly version-update configuration.
 4. Save the settings and verify the Dependabot alerts page is accessible.
 
 GitHub documents these as repository security-and-analysis settings that
