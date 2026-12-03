@@ -901,6 +901,22 @@ type AuditLogReport = {
   retention_days: number;
 };
 
+type ManagerBackup = {
+  id: string;
+  status: "created" | "not_verified" | "unsafe" | "verified";
+  size_bytes: number;
+  modified_at?: string;
+  created_at?: string;
+  archive_sha256?: string;
+  entry_count?: number;
+};
+
+type ManagerBackupList = {
+  items: ManagerBackup[];
+  total: number;
+  max_backups: number;
+};
+
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
@@ -1244,6 +1260,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [auditRetentionDays, setAuditRetentionDays] = useState(90);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState("");
+  const [backups, setBackups] = useState<ManagerBackup[]>([]);
+  const [backupTotal, setBackupTotal] = useState(0);
+  const [backupMax, setBackupMax] = useState(50);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [backupCreating, setBackupCreating] = useState(false);
+  const [backupVerifyingId, setBackupVerifyingId] = useState("");
+  const [backupError, setBackupError] = useState("");
+  const [backupNotice, setBackupNotice] = useState("");
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -1275,6 +1299,63 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       )
       .finally(() => setCatalogLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (activePage === "Backups") void refreshBackups();
+  }, [activePage]);
+
+  async function refreshBackups() {
+    setBackupError("");
+    setBackupLoading(true);
+    try {
+      const response = await panelFetch("/api/backups");
+      const payload = (await response.json()) as ManagerBackupList;
+      if (!response.ok) throw new Error(payload && "detail" in payload ? String(payload.detail) : `Backup API returned ${response.status}`);
+      setBackups(payload.items);
+      setBackupTotal(payload.total);
+      setBackupMax(payload.max_backups);
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Manager backups unavailable");
+    } finally {
+      setBackupLoading(false);
+    }
+  }
+
+  async function createManagerBackup() {
+    setBackupCreating(true);
+    setBackupError("");
+    setBackupNotice("");
+    try {
+      const response = await panelFetch("/api/backups", { method: "POST" });
+      const result = await response.json() as ManagerBackup & { detail?: string };
+      if (!response.ok) throw new Error(result.detail ?? `Backup creation returned ${response.status}`);
+      setBackupNotice(`Private backup created: ${result.id}`);
+      await refreshBackups();
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Manager backup could not be created");
+    } finally {
+      setBackupCreating(false);
+    }
+  }
+
+  async function verifyManagerBackup(backupId: string) {
+    setBackupVerifyingId(backupId);
+    setBackupError("");
+    setBackupNotice("");
+    try {
+      const response = await panelFetch(`/api/backups/${encodeURIComponent(backupId)}/verify`, {
+        method: "POST",
+      });
+      const result = await response.json() as ManagerBackup & { detail?: string };
+      if (!response.ok) throw new Error(result.detail ?? `Backup verification returned ${response.status}`);
+      setBackups((current) => current.map((item) => item.id === backupId ? { ...item, ...result } : item));
+      setBackupNotice(`Integrity verification passed for ${backupId}`);
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Manager backup verification failed");
+    } finally {
+      setBackupVerifyingId("");
+    }
+  }
 
   async function refreshAuditEvents() {
     setAuditError("");
@@ -3236,7 +3317,79 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             </section>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "Monitoring & Logs" && (
+          {activePage === "Backups" && (
+            <section className="backup-view">
+              <div className="backup-view-heading">
+                <div>
+                  <span className="section-title">MANAGER STATE PROTECTION</span>
+                  <h2>Manager state backups</h2>
+                  <p>Private snapshots of the Manager account, security database and Agent identity state. WaterWall configuration and services are never changed.</p>
+                </div>
+                <div className="backup-view-actions">
+                  <button className="secondary-button" onClick={() => void refreshBackups()} disabled={backupLoading}>
+                    <RefreshCw size={13} className={backupLoading ? "spin" : ""} /> Refresh
+                  </button>
+                  <button className="primary-button" onClick={() => void createManagerBackup()} disabled={backupCreating || backupLoading || backupTotal >= backupMax}>
+                    <Database size={14} /> {backupCreating ? "Creating backup…" : "Create backup"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="backup-warning">
+                <AlertTriangle size={17} />
+                <div>
+                  <strong>These archives are not encrypted</strong>
+                  <p>Each archive contains the administrator password hash, panel session secret, Agent registry and private key material. Files are stored on this server with mode 0600 in a private directory. Do not copy them to public storage or commit them to source control.</p>
+                </div>
+              </div>
+
+              {backupError && <div className="agent-error" role="alert"><AlertTriangle size={14} /><span>{backupError}</span></div>}
+              {backupNotice && <div className="backup-notice" role="status"><CheckCircle2 size={14} /><span>{backupNotice}</span></div>}
+
+              <div className="backup-summary">
+                <div><strong>{backupTotal}</strong><span>Stored archives</span></div>
+                <div><strong>{Math.max(0, backupMax - backupTotal)}</strong><span>Available slots</span></div>
+                <div><strong>Manager only</strong><span>WaterWall files excluded</span></div>
+              </div>
+
+              {backupLoading && backups.length === 0 ? (
+                <div className="backup-empty">Loading private backups…</div>
+              ) : backups.length === 0 ? (
+                <div className="backup-empty">
+                  <Database size={24} />
+                  <strong>No Manager backups yet</strong>
+                  <p>Create a private archive before making changes to Manager identity or security state.</p>
+                </div>
+              ) : (
+                <div className="backup-list">
+                  {backups.map((item) => (
+                    <article className="backup-item" key={item.id}>
+                      <div className="backup-item-details">
+                        <strong>{item.id}</strong>
+                        <span>{item.modified_at ? `Stored ${new Date(item.modified_at).toLocaleString()}` : "Stored backup archive"}</span>
+                        <span>{formatBackupBytes(item.size_bytes)} · {item.status === "verified" ? "Integrity verified" : item.status === "unsafe" ? "Unsafe file metadata" : "Not yet verified"}</span>
+                      </div>
+                      <button
+                        className="secondary-button"
+                        onClick={() => void verifyManagerBackup(item.id)}
+                        disabled={item.status === "unsafe" || backupVerifyingId !== "" || backupCreating}
+                      >
+                        <ShieldCheck size={13} /> {backupVerifyingId === item.id ? "Verifying…" : item.status === "verified" ? "Verify again" : "Verify archive"}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              {backupTotal >= backupMax && <p className="backup-footnote">The panel has reached its fixed archive limit. It does not automatically delete old backups; use the documented root-only CLI workflow to manage retention.</p>}
+              <div className="backup-restore-note">
+                <strong>Restore remains a separate maintenance operation</strong>
+                <p>Restoration is not available in the panel. To restore, first create and verify a fresh backup, stop <code>waterwall-manager.service</code> separately, then use the root-only backup CLI and its rollback procedure documented in BACKUP-RESTORE.md. The panel never stops services or replaces Manager state.</p>
+              </div>
+            </section>
+          )}
+
+          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "Monitoring & Logs" && activePage !== "Backups" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>
@@ -3252,6 +3405,19 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
 
 
+
+function formatBackupBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  return `${value.toFixed(1)} ${units[unitIndex]}`;
+}
 
 function panelBasePath(): string {
   return window.location.pathname.replace(/\/+$/, "");
