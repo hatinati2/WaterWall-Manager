@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from waterwall_manager import backup_service
-from waterwall_manager.auth import hash_password
+from waterwall_manager import auth, backup_service
 from waterwall_manager.main import app
 
 
@@ -22,7 +21,7 @@ def backup_client(monkeypatch, tmp_path):
     monkeypatch.delenv("WATERWALL_MANAGER_PORT", raising=False)
     monkeypatch.setenv("WATERWALL_MANAGER_BASE_PATH", PANEL_PATH)
     monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_USERNAME", "admin_user")
-    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", hash_password(PASSWORD))
+    monkeypatch.setenv("WATERWALL_MANAGER_ADMIN_PASSWORD_HASH", auth.hash_password(PASSWORD))
     monkeypatch.setenv(
         "WATERWALL_MANAGER_SESSION_SECRET",
         base64.urlsafe_b64encode(b"b" * 48).decode("ascii"),
