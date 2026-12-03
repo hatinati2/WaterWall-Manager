@@ -47,7 +47,7 @@ def main_pin(repo: str, manifest: dict[str, Any]) -> str | None:
     return None
 
 
-def schema_source_paths(schema: dict[str, Any], manifest: dict[str, Any]) -> list[tuple[str, str]]:
+def schema_source_urls(schema: dict[str, Any]) -> list[str]:
     metadata = schema.get("x-waterwall", {})
     if not isinstance(metadata, dict):
         return []
@@ -58,8 +58,12 @@ def schema_source_paths(schema: dict[str, Any], manifest: dict[str, Any]) -> lis
             urls.append(value)
         elif isinstance(value, list):
             urls.extend(item for item in value if isinstance(item, str))
+    return urls
+
+
+def schema_source_paths(schema: dict[str, Any], manifest: dict[str, Any]) -> list[tuple[str, str]]:
     result = []
-    for url in urls:
+    for url in schema_source_urls(schema):
         parsed = parse_blob(url)
         if parsed and main_pin(parsed[0], manifest):
             result.append((parsed[0], parsed[2]))
@@ -140,8 +144,18 @@ def check_local() -> tuple[list[str], dict[str, set[str]]]:
             errors.append(f"{node_type}: inventory source URL is not pinned to its upstream commit")
         elif parsed:
             tracked.setdefault(parsed[0], set()).add(parsed[2])
-        for repo, path in schema_source_paths(schema, manifest):
-            tracked.setdefault(repo, set()).add(path)
+        for source_url in schema_source_urls(schema):
+            parsed_source = parse_blob(source_url)
+            if parsed_source is None:
+                errors.append(f"{node_type}: schema source reference is not a GitHub blob URL")
+                continue
+            source_repo, source_ref, source_path = parsed_source
+            if main_pin(source_repo, manifest) is None:
+                errors.append(f"{node_type}: schema source repository {source_repo} has no pinned commit")
+                continue
+            if source_ref != "main" and not SHA_RE.fullmatch(source_ref):
+                errors.append(f"{node_type}: schema source reference is neither main nor a full commit SHA")
+            tracked.setdefault(source_repo, set()).add(source_path)
         tracked.setdefault(docs_repo, set()).add(doc_path)
 
         schema_version = schema.get("x-waterwall", {}).get("documentation_version")
