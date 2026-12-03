@@ -94,6 +94,14 @@ The metrics endpoint reads a fixed allowlist of cgroup accounting files only: `c
 The returned values describe the systemd service cgroup and its descendants. CPU usage and throttling counters are cumulative; a single snapshot is not a CPU utilization percentage. CPU, memory and task limits are the local values configured on that exact cgroup; parent slice limits are not aggregated and are not represented as an effective service-wide quota. Memory/task counters are reported only when their cgroup files can be read; missing controller data produces a partial/unavailable status rather than zero or an inferred unlimited value. Unlimited limits are distinguished from unavailable limits.
 
 
+## Read-only WaterWall MainPID process metrics
+
+For an already identified WaterWall systemd service, the panel can request point-in-time metrics for the exact MainPID returned by a fresh, allowlisted systemctl show query. The server verifies the service's unit ID and WaterWall-related description/executable metadata before using that PID. The browser supplies only the systemd unit name; it cannot choose a PID or procfs path.
+
+The process collector opens only /proc/<MainPID>/stat, status, and io through directory-relative file descriptors with no-follow flags and a fixed size bound. It compares the process start-time counter before and after the sample to reject process exit or PID reuse. It returns cumulative user/system CPU time, resident/peak/virtual memory, thread count and allowlisted I/O counters. These values describe only the systemd MainPID, not its children; the separate cgroup endpoint remains the source for aggregate service/descendant counters and resource limits.
+
+The PID is resolved from systemd and used internally for the fixed procfs reads, but it is never returned to the browser. The process name, UID, command line, environment, executable link and file-descriptor list are never read or returned. No process enumeration, socket operation, or service lifecycle action occurs. If procfs is unavailable or access is denied, the endpoint returns partial/unavailable values without adding groups, permissions, sudo rules or privilege escalation. CPU and I/O values are cumulative counters, not utilization rates.
+
 ## Read-only systemd service isolation properties
 
 The WaterWall service discovery view includes an allowlist-only projection of selected `systemctl show` properties: `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem`, `ProtectHome`, kernel protection toggles, `RestrictSUIDSGID`, `LockPersonality`, `MemoryDenyWriteExecute`, `PrivateNetwork`, and `RestrictAddressFamilies`.
