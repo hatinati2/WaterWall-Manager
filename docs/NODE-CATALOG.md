@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 59 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 63 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -315,3 +315,22 @@ options.
 These are documentation-derived schemas and Manager-side validation tests
 only. No WaterWall runtime tests are added or run as part of this extraction.
 The existing installed-build capability boundary remains unchanged.
+
+
+## Eighteenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| HalfDuplexClient | 163 |
+| HalfDuplexServer | 156 |
+| ReverseClient | 156 |
+| ReverseServer | 158 |
+
+This batch adds HalfDuplex's shared-next and named upload/download path modes,
+the primary/secondary server relationship, and Reverse's spare-pool,
+handshake-secret and variable activation-prefix settings. Conditional root
+fields are encoded in JSON Schema; ReverseServer's activation minimum/maximum
+ordering is handled by the Manager's semantic validator.
+
+These are reference-derived schemas and Manager-side validation checks only.
+No WaterWall runtime tests are added or run.
