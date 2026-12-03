@@ -249,6 +249,49 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type == "SynReply":
+        reply_source = settings.get("reply-source-ip")
+        if isinstance(reply_source, str):
+            try:
+                reply_address = ipaddress.ip_address(reply_source)
+            except ValueError:
+                add(
+                    "settings.reply-source-ip",
+                    "SynReply reply-source-ip must be a plain unicast IPv4 address.",
+                )
+            else:
+                if (
+                    reply_address.version != 4
+                    or reply_address.is_multicast
+                    or reply_address.is_unspecified
+                    or reply_address.is_broadcast
+                ):
+                    add(
+                        "settings.reply-source-ip",
+                        "SynReply reply-source-ip must be a plain unicast IPv4 address.",
+                    )
+
+    if node_type == "PacketGenerator":
+        source_value = settings.get("source-ipv4-range")
+        source_items = [source_value] if isinstance(source_value, str) else source_value
+        if isinstance(source_items, list):
+            for index, value in enumerate(source_items):
+                path = (
+                    "settings.source-ipv4-range"
+                    if isinstance(source_value, str)
+                    else f"settings.source-ipv4-range[{index}]"
+                )
+                if not isinstance(value, str) or not value:
+                    add(path, "PacketGenerator source ranges must be IPv4 CIDR strings.")
+                    continue
+                try:
+                    network = ipaddress.ip_network(value, strict=False)
+                except ValueError:
+                    add(path, "PacketGenerator source range must be a valid IPv4 CIDR.")
+                    continue
+                if network.version != 4:
+                    add(path, "PacketGenerator source range must use IPv4, not IPv6.")
+
     if node_type in {"RtmpClient", "RtmpServer"}:
         byte_limits = {
             "app": (settings.get("app", "waterwall"), 127),
