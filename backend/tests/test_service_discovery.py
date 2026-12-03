@@ -523,6 +523,7 @@ def test_custom_service_discovery_continues_beyond_first_64_units(monkeypatch) -
     assert first_page["services"] == []
     assert first_page["scan"]["custom_units_offset"] == 0
     assert first_page["scan"]["custom_units_scanned"] == 64
+    assert first_page["scan"]["custom_units_scanned_total"] == 64
     assert first_page["scan"]["custom_units_next_offset"] == 64
     assert first_page["scan"]["custom_units_has_more"] is True
     assert first_page["scan"]["complete"] is False
@@ -533,6 +534,7 @@ def test_custom_service_discovery_continues_beyond_first_64_units(monkeypatch) -
     assert second_page["services"][0]["match_reason"] == "executable_path"
     assert second_page["scan"]["custom_units_offset"] == 64
     assert second_page["scan"]["custom_units_scanned"] == 6
+    assert second_page["scan"]["custom_units_scanned_total"] == 70
     assert second_page["scan"]["custom_units_next_offset"] is None
     assert second_page["scan"]["custom_units_has_more"] is False
     assert second_page["scan"]["complete"] is True
