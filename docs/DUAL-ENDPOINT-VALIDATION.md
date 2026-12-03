@@ -141,6 +141,35 @@ values. A request may contain no explicit pairs when neither graph includes any
 recognized pairable node. Any recognized client/server pair in either graph must
 still be mapped explicitly.
 
+## Pair validation coverage
+
+The accepted client/server type map is kept aligned with the inventory's
+paired_node declarations. The following cross-side checks are applied in
+addition to validating each endpoint graph:
+
+| Pair | Cross-side rule |
+|---|---|
+| AuthenticationClient / AuthenticationServer | The client's control-plane name must select exactly one auth-clients entry, and its secret must match that entry. Multiple AuthenticationClient nodes may map to the same AuthenticationServer. Secret values are never included in diagnostics. |
+| ReverseClient / ReverseServer | The effective reverse-secret-length (default 640) and optional reverse-secret handshake transformation must match. |
+| Ping6Client / Ping6Server | Both peers must use the same immutable mode. In ipv6-in-ipv4 mode, the local/peer IPv6 endpoint identifiers must be mirrored. |
+| TesterClient / TesterServer | Both peers must use the same stream/packet mode and deterministic chunk-count. When packet-ipv4 is configured, both sides must describe the same request envelope. Sender-local pacing and stateless-response controls are not compared. |
+| HalfDuplexClient / HalfDuplexServer | The node types are paired; the server associates transport halves at runtime using the generated 17-byte intro and pair ID. No static settings equality is required. |
+| SpeedTestClient / SpeedTestServer | The node types are paired. Per-test mode, direction, duration, payload and pacing are supplied by the client's HELLO; server reporting settings remain local. |
+
+PingClient / PingServer are mapped by type only because each peer selects
+its own outbound ICMP type and code. TcpConnector / TcpListener and
+TcpUdpConnector / TcpUdpListener mappings are optional: they verify the
+declared transport node types when explicitly supplied, but do not compare
+endpoint-specific addresses, ports or routing-context values. The remaining
+type-only mappings are reported as such instead of claiming an unimplemented
+protocol-level comparison.
+
+The Reverse pair check does not validate Bridge adjacency or a SniffRouter
+reverse detector. The Ping6 check does not inspect packet-chain placement.
+These remain separate graph/topology concerns. All checks are non-mutating
+Manager-side config comparisons; they do not execute or integration-test any
+WaterWall node or binary.
+
 ## Normalization rules
 
 For each explicitly mapped `EncryptionClient`/`EncryptionServer` pair, the
