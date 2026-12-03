@@ -1,11 +1,4 @@
-from waterwall_manager.node_schema_service import (
-    get_node_schema,
-    validate_node_config,
-)
-
-
-
-SOURCE_COMMIT = "9ed31cd11554fdef73b4198413da3baebc951a83"
+from waterwall_manager.node_schema_service import get_node_schema, validate_node_config
 
 
 def _node(node_type: str, *, settings: dict | None = None, next_name: str | None = None) -> dict:
@@ -211,7 +204,7 @@ def test_fake_tcp_header_defaults_port_ranges_and_peer_parser_schema() -> None:
     assert with_password["valid"] is True
     assert empty_password["valid"] is False
     assert get_node_schema("FakeTcpHeaderClient")["x-waterwall"]["required_padding_left"] == 61
-    assert get_node_schema("FakeTcpHeaderServer")["x-waterwall"]["source_commit"] == SOURCE_COMMIT
+    assert get_node_schema("FakeTcpHeaderServer")["x-waterwall"]["source_commit"] == "9ed31cd11554fdef73b4198413da3baebc951a83"
 
 
 def test_ipmanipulator_requires_a_trick_and_checks_source_compositions() -> None:
@@ -354,12 +347,12 @@ def test_final_eight_schemas_have_pinned_core_and_documentation_provenance() -> 
     }
     for node_type, version in expected.items():
         metadata = get_node_schema(node_type)["x-waterwall"]
-        assert metadata["source_commit"] == SOURCE_COMMIT
+        assert metadata["source_commit"] == "9ed31cd11554fdef73b4198413da3baebc951a83"
         assert metadata["documentation_version"] == version
         assert metadata["source_files"]
-        assert "radkesvat/WaterWall/blob/" + SOURCE_COMMIT in metadata["source_files"][0]
+        assert "radkesvat/WaterWall/blob/" + "9ed31cd11554fdef73b4198413da3baebc951a83" in metadata["source_files"][0]
     for node_type in ("FakeTcpHeaderClient", "FakeTcpHeaderServer"):
         metadata = get_node_schema(node_type)["x-waterwall"]
-        assert metadata["source_commit"] == SOURCE_COMMIT
+        assert metadata["source_commit"] == "9ed31cd11554fdef73b4198413da3baebc951a83"
         assert metadata["source_files"]
         assert "faketcpheader_settings.c" in " ".join(metadata["source_files"])
