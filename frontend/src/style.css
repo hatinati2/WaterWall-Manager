@@ -1235,3 +1235,22 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .backup-summary { grid-template-columns:1fr; }
   .backup-item { align-items:flex-start; flex-direction:column; }
 }
+
+.backup-item-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.backup-restore-guide { display:flex; flex-direction:column; gap:14px; padding:16px; border:1px solid #66502f; border-radius:10px; background:rgba(35,29,21,.58); }
+.backup-restore-guide-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.backup-restore-guide-heading h3 { margin:5px 0 6px; color:#e7d3b3; font-size:15px; }
+.backup-restore-guide-heading p { margin:0; color:#a99a82; font-size:10px; overflow-wrap:anywhere; }
+.backup-restore-guide-heading code { color:#e8c994; }
+.backup-restore-steps { display:grid; gap:9px; margin:0; padding-left:20px; color:#c1b49c; font-size:10px; line-height:1.65; }
+.backup-restore-steps strong { color:#e2d0b1; }
+.backup-restore-steps code { color:#e8c994; }
+.backup-restore-commands { margin:0; padding:14px; overflow-x:auto; border:1px solid #4a3e2d; border-radius:8px; background:#0d1219; color:#d5e0e9; font:10px/1.8 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+.backup-restore-guide-warning { margin:0; padding:11px 12px; border-left:3px solid #d5a35b; background:#2b241a; color:#dfbd82; font-size:10px; line-height:1.65; }
+
+@media (max-width: 720px) {
+  .backup-item-actions { width:100%; justify-content:flex-start; }
+  .backup-item-actions button { flex:1; justify-content:center; }
+  .backup-restore-guide-heading { flex-direction:column; }
+  .backup-restore-commands { font-size:9px; }
+}
