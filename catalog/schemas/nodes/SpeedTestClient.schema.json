@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SpeedTestClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "TCP",
+            "udp",
+            "UDP"
+          ],
+          "default": "tcp"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "upload",
+            "UPLOAD",
+            "send",
+            "download",
+            "DOWNLOAD",
+            "receive",
+            "bidirectional",
+            "both",
+            "BOTH"
+          ],
+          "default": "upload"
+        },
+        "duration-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 10000
+        },
+        "warmup-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 0
+        },
+        "report-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000
+        },
+        "start-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 50
+        },
+        "timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Must exceed warmup-ms + duration-ms; defaults to their sum plus 30000."
+        },
+        "connection-count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1
+        },
+        "payload-size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216,
+          "description": "Default is 131072 bytes for TCP and 3800 bytes for UDP; UDP maximum is 64952."
+        },
+        "target-bits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional rate in bits/s; zero means unlimited."
+        },
+        "udp-target-bits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "UDP pacing rate in bits/s; default 10000000."
+        },
+        "target-megabits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Alternative pacing rate in megabits/s."
+        },
+        "verify-payload": {
+          "type": "boolean",
+          "default": false
+        },
+        "json-summary": {
+          "type": "boolean",
+          "default": false
+        },
+        "terminate-on-complete": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "target-bits-per-sec",
+                  "udp-target-bits-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "target-bits-per-sec",
+                  "target-megabits-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "udp-target-bits-per-sec",
+                  "target-megabits-per-sec"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "udp",
+                  "UDP"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload-size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64952
+              }
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Only one of target-bits-per-sec, udp-target-bits-per-sec and target-megabits-per-sec may be configured.",
+        "Pacing rates must be finite and below the unsigned 64-bit bits-per-second limit after unit conversion; zero disables pacing.",
+        "timeout-ms must be greater than warmup-ms + duration-ms, and all values must fit the documented signed-int millisecond limit.",
+        "UDP mode carries each complete frame in one datagram and therefore limits payload-size to 64952 bytes."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SpeedTestClient",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Chain-head synthetic throughput/quality test source; it creates one or more normal lines toward the selected path.",
+      "Supports TCP framing and UDP one-frame-per-datagram mode; mode/direction and other test parameters are announced in HELLO.",
+      "The client controls the payload verification policy for both endpoints. terminate-on-complete defaults to true and can exit the WaterWall process.",
+      "Supports splice on eligible TCP chains; no runtime behavior is tested by this schema extraction."
+    ],
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayerNone",
+    "layer_group_next_node": "kNodeLayer4",
+    "required_padding_left": 0,
+    "supports_splice": true,
+    "chain_head": true
+  }
+}
