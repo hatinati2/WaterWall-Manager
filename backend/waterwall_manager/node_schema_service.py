@@ -257,6 +257,167 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type in {"PingClient", "PingServer"}:
+        icmp_type_names = {
+            "echo-reply": 0,
+            "destination-unreachable": 3,
+            "source-quench": 4,
+            "redirect": 5,
+            "alternate-host-address": 6,
+            "echo-request": 8,
+            "echo": 8,
+            "router-advertisement": 9,
+            "router-solicitation": 10,
+            "time-exceeded": 11,
+            "parameter-problem": 12,
+            "timestamp": 13,
+            "timestamp-reply": 14,
+            "information-request": 15,
+            "information-reply": 16,
+            "address-mask-request": 17,
+            "address-mask-reply": 18,
+            "traceroute": 30,
+            "datagram-conversion-error": 31,
+            "mobile-host-redirect": 32,
+            "ipv6-where-are-you": 33,
+            "ipv6-i-am-here": 34,
+            "mobile-registration-request": 35,
+            "mobile-registration-reply": 36,
+            "domain-name-request": 37,
+            "domain-name-reply": 38,
+            "skip": 39,
+            "photuris": 40,
+            "seamoby": 41,
+            "extended-echo-request": 42,
+            "extended-echo-reply": 43,
+            "experiment-1": 253,
+            "experiment-2": 254,
+        }
+        icmp_code_names = {
+            (0, "no-code"), (3, "net-unreachable"), (3, "host-unreachable"),
+            (3, "protocol-unreachable"), (3, "port-unreachable"),
+            (3, "fragmentation-needed-and-dont-fragment-was-set"), (3, "source-route-failed"),
+            (3, "destination-network-unknown"), (3, "destination-host-unknown"),
+            (3, "source-host-isolated"),
+            (3, "communication-with-destination-network-is-administratively-prohibited"),
+            (3, "communication-with-destination-host-is-administratively-prohibited"),
+            (3, "destination-network-unreachable-for-type-of-service"),
+            (3, "destination-host-unreachable-for-type-of-service"),
+            (3, "communication-administratively-prohibited"), (3, "host-precedence-violation"),
+            (3, "precedence-cutoff-in-effect"), (4, "no-code"),
+            (5, "redirect-datagram-for-the-network-or-subnet"),
+            (5, "redirect-datagram-for-the-host"),
+            (5, "redirect-datagram-for-the-type-of-service-and-network"),
+            (5, "redirect-datagram-for-the-type-of-service-and-host"),
+            (6, "alternate-address-for-host"), (8, "no-code"),
+            (9, "normal-router-advertisement"), (9, "does-not-route-common-traffic"),
+            (10, "no-code"), (11, "time-to-live-exceeded-in-transit"),
+            (11, "fragment-reassembly-time-exceeded"), (12, "pointer-indicates-the-error"),
+            (12, "missing-a-required-option"), (12, "bad-length"),
+            (13, "no-code"), (14, "no-code"), (15, "no-code"), (16, "no-code"),
+            (17, "no-code"), (18, "no-code"), (40, "bad-spi"),
+            (40, "authentication-failed"), (40, "decompression-failed"),
+            (40, "decryption-failed"), (40, "need-authentication"),
+            (40, "need-authorization"), (42, "no-error"), (43, "no-error"),
+            (43, "malformed-query"), (43, "no-such-interface"),
+            (43, "no-such-table-entry"), (43, "multiple-interfaces-satisfy-query"),
+        }
+        raw_type = settings.get("icmp-type", "echo-request")
+        if type(raw_type) is int:
+            effective_type = raw_type
+        elif isinstance(raw_type, str):
+            effective_type = icmp_type_names.get(raw_type)
+        else:
+            effective_type = None
+        raw_code = settings.get("icmp-code", 0)
+        if isinstance(raw_code, str) and effective_type is not None:
+            if (effective_type, raw_code) not in icmp_code_names:
+                add(
+                    "settings.icmp-code",
+                    "Ping icmp-code symbolic names must be defined for the selected icmp-type, matching PingCommon's source parser.",
+                )
+
+    if node_type in {"TesterClient", "TesterServer"}:
+        packet_ipv4 = settings.get("packet-ipv4")
+        max_payload = settings.get("max-payload-size", 0)
+        if isinstance(packet_ipv4, dict) and type(max_payload) is int and max_payload > 0:
+            transport = packet_ipv4.get("transport", "none")
+            minimum_packet_size = 21
+            if transport == "tcp":
+                minimum_packet_size += 20
+            elif transport in {"udp", "icmp"}:
+                minimum_packet_size += 8
+            if max_payload < minimum_packet_size:
+                add(
+                    "settings.max-payload-size",
+                    f"Tester max-payload-size must leave room for the configured packet-ipv4 headers (minimum {minimum_packet_size} bytes).",
+                )
+        if node_type == "TesterClient":
+            dest_context = settings.get("dest-context")
+            if isinstance(dest_context, dict):
+                address = dest_context.get("address")
+                if isinstance(address, str) and address:
+                    try:
+                        ipaddress.ip_address(address)
+                    except ValueError:
+                        try:
+                            address_length = len(address.encode("utf-8", errors="strict"))
+                        except UnicodeEncodeError:
+                            add("settings.dest-context.address", "Tester dest-context address must be valid UTF-8.")
+                        else:
+                            if address_length > 255:
+                                add(
+                                    "settings.dest-context.address",
+                                    "Tester dest-context domain address must be at most 255 UTF-8 bytes.",
+                                )
+
+    if node_type == "SpeedTestClient":
+        duration_ms = settings.get("duration-ms", 10000)
+        warmup_ms = settings.get("warmup-ms", 0)
+        if type(duration_ms) is int and type(warmup_ms) is int:
+            total_duration_ms = duration_ms + warmup_ms
+            effective_timeout_ms = settings.get("timeout-ms", total_duration_ms + 30000)
+            if type(effective_timeout_ms) is int and effective_timeout_ms <= total_duration_ms:
+                add(
+                    "settings.timeout-ms",
+                    "SpeedTestClient timeout-ms must be greater than warmup-ms + duration-ms.",
+                )
+            if "timeout-ms" not in settings and total_duration_ms + 30000 > 2147483647:
+                add(
+                    "settings.timeout-ms",
+                    "SpeedTestClient default timeout exceeds signed INT_MAX; set a valid timeout-ms or shorten the test.",
+                )
+        mode = settings.get("mode", "tcp")
+        udp_mode = mode in {"udp", "UDP"}
+        payload_size = settings.get("payload-size", 3800 if udp_mode else 131072)
+        if udp_mode and type(payload_size) is int and payload_size > 64952:
+            add(
+                "settings.payload-size",
+                "SpeedTestClient UDP payload-size must not exceed 64952 bytes.",
+            )
+        bandwidth_fields = (
+            "target-bits-per-sec",
+            "udp-target-bits-per-sec",
+            "target-megabits-per-sec",
+        )
+        selected_bandwidths = [key for key in bandwidth_fields if key in settings]
+        if len(selected_bandwidths) > 1:
+            add(
+                "settings",
+                "SpeedTestClient accepts at most one target bandwidth field.",
+            )
+        for key in selected_bandwidths:
+            value = settings.get(key)
+            if type(value) in (int, float):
+                converted = float(value)
+                if key == "target-megabits-per-sec":
+                    converted *= 1000000.0
+                if not math.isfinite(converted) or converted >= 2**64:
+                    add(
+                        f"settings.{key}",
+                        "SpeedTestClient converted target bandwidth must be finite and less than 2^64 bits per second.",
+                    )
+
     if node_type == "StreamFragmenter":
         cuts = settings.get("cuts")
         if isinstance(cuts, list):
