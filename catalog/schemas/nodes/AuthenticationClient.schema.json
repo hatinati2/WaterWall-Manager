@@ -35,13 +35,11 @@
         "sync-max-users": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 18446744073709552000,
           "default": 100000
         },
         "sync-max-bytes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 18446744073709552000,
           "default": 268435456
         },
         "ping-interval-ms": {
@@ -116,7 +114,8 @@
     ],
     "notes": [
       "The C parser permits unknown settings but rejects duplicate occurrences of recognized settings.",
-      "Credential name and secret must jointly fit the escaped Authenticate handshake's 16,375-byte data limit, including a 64-byte resume epoch; Manager-side semantic validation enforces this byte budget."
+      "Credential name and secret must jointly fit the escaped Authenticate handshake's 16,375-byte data limit, including a 64-byte resume epoch; Manager-side semantic validation enforces this byte budget.",
+      "Sync limits are positive exact integers representable by the source uint64/host-size path; the Manager checks the unsigned 64-bit ceiling without a rounded JSON Schema numeric bound."
     ],
     "can_have_prev": false,
     "can_have_next": true,
