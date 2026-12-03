@@ -99,8 +99,14 @@
     "node_type": "Disturber",
     "documentation_version": 154,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Disturber",
-    "source_url": "https://github.com/radkesvat/WaterWall/blob/main/tunnels/Disturber/description.md",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/create.c",
     "schema_status": "reference-extracted",
-    "runtime_support": "must-probe-installed-build"
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Disturber/description.md"
+    ]
   }
 }
