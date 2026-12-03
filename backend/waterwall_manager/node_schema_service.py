@@ -264,7 +264,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     reply_address.version != 4
                     or reply_address.is_multicast
                     or reply_address.is_unspecified
-                    or reply_address.is_broadcast
+                    or reply_address == ipaddress.IPv4Address("255.255.255.255")
                 ):
                     add(
                         "settings.reply-source-ip",
@@ -283,6 +283,9 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                 )
                 if not isinstance(value, str) or not value:
                     add(path, "PacketGenerator source ranges must be IPv4 CIDR strings.")
+                    continue
+                if "/" not in value:
+                    add(path, "PacketGenerator source range must use explicit IPv4 CIDR notation.")
                     continue
                 try:
                     network = ipaddress.ip_network(value, strict=False)
