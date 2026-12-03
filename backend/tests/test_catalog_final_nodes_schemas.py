@@ -241,8 +241,7 @@ def test_ipmanipulator_enforces_stateful_delay_and_distinct_protocol_mappings() 
 def test_udpstatelesssocket_deprecated_schema_and_dns_policy_modes() -> None:
     valid = validate_node_config(
         "UdpStatelessSocket",
-        _node("UdpStatelessSocket", settings={"listen-address": "127.0.0.1", "listen-port": 0}),
-        next_name="packet-next",
+        _node("UdpStatelessSocket", settings={"listen-address": "127.0.0.1", "listen-port": 0}, next_name="packet-next"),
     )
     direct = validate_node_config(
         "UdpStatelessSocket",
@@ -270,8 +269,7 @@ def test_udpstatelesssocket_deprecated_schema_and_dns_policy_modes() -> None:
     )
     bad_address = validate_node_config(
         "UdpStatelessSocket",
-        _node("UdpStatelessSocket", settings={"listen-address": "localhost", "listen-port": 0}),
-        next_name="packet-next",
+        _node("UdpStatelessSocket", settings={"listen-address": "localhost", "listen-port": 0}, next_name="packet-next"),
     )
     assert valid["valid"] is True
     assert direct["valid"] is True
@@ -301,7 +299,7 @@ def test_usercontroller_requires_auth_client_reference_and_payload_mode() -> Non
         "UserController",
         _node(
             "UserController",
-            settings={"auth-client-node-name": "controller", "payload-mode": "stream"},
+            settings={"auth-client-node-name": "usercontroller", "payload-mode": "stream"},
             next_name="next-node",
         ),
     )
