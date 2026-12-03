@@ -250,6 +250,23 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type == "StreamFragmenter":
+        cuts = settings.get("cuts")
+        if isinstance(cuts, list):
+            previous_offset = None
+            for index, cut in enumerate(cuts):
+                if not isinstance(cut, list) or len(cut) != 3:
+                    continue
+                offset = cut[0]
+                if type(offset) is not int:
+                    continue
+                if previous_offset is not None and offset <= previous_offset:
+                    add(
+                        f"settings.cuts[{index}][0]",
+                        "StreamFragmenter cut offsets must be strictly increasing.",
+                    )
+                previous_offset = offset
+
     if node_type == "DomainResolver":
         resolve = settings.get("resolve", True)
         mode = settings.get("mode", "native")
