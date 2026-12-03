@@ -242,6 +242,27 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type in {"RtmpClient", "RtmpServer"}:
+        byte_limits = {
+            "app": (settings.get("app", "waterwall"), 127),
+            "stream": (settings.get("stream", "tunnel"), 255),
+        }
+        if node_type == "RtmpClient":
+            byte_limits["tc-url"] = (settings.get("tc-url"), 255)
+        for key, (value, maximum) in byte_limits.items():
+            if not isinstance(value, str):
+                continue
+            try:
+                encoded_length = len(value.encode("utf-8", errors="strict"))
+            except UnicodeEncodeError:
+                add(f"settings.{key}", f"RTMP {key} must be valid UTF-8.")
+                continue
+            if encoded_length < 1 or encoded_length > maximum:
+                add(
+                    f"settings.{key}",
+                    f"RTMP {key} must contain between 1 and {maximum} UTF-8 bytes.",
+                )
+
     if node_type in {"EnetClient", "EnetServer"}:
         no_recv_timeout = settings.get("no-recv-timeout-ms", 30000)
         ping_interval = settings.get("ping-interval-ms", 10000)
