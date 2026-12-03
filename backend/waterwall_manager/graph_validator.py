@@ -58,6 +58,8 @@ EXPLICIT_ENDS = {
     "PacketCounter",
     "IpOverrider",
     "JunkDatagramSender",
+    "TunDevice",
+    "RawSocket",
     "PingClient",
     "PingServer",
     "Ping6Client",
