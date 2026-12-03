@@ -119,3 +119,35 @@ def test_speedtest_server_is_a_terminal_node_with_its_own_settings_only() -> Non
 
 def test_speedtest_pair_is_registered_and_inventory_is_synchronized() -> None:
     assert CLIENT_SERVER_PAIRS["SpeedTestClient"] == "SpeedTestServer"
+
+
+def test_all_requested_family_schemas_pin_c_source_and_official_doc_versions() -> None:
+    from pathlib import Path
+    import json
+
+    root = Path(__file__).resolve().parents[2]
+    expected = {
+        "TesterClient": (153, "tunnels/TesterClient/instance/create.c"),
+        "TesterServer": (153, "tunnels/TesterServer/instance/create.c"),
+        "SpeedTestClient": (153, "tunnels/SpeedTestClient/instance/create.c"),
+        "SpeedTestServer": (153, "tunnels/SpeedTestServer/instance/create.c"),
+        "Disturber": (154, "tunnels/Disturber/instance/create.c"),
+        "LoggerTunnel": (153, "tunnels/logger/instance/create.c"),
+        "PingClient": (161, "tunnels/PingClient/instance/create.c"),
+        "PingServer": (161, "tunnels/PingServer/instance/create.c"),
+        "KeepAliveClient": (156, "tunnels/KeepAliveClient/instance/create.c"),
+        "KeepAliveServer": (155, "tunnels/KeepAliveServer/instance/create.c"),
+    }
+    source_commit = "9ed31cd11554fdef73b4198413da3baebc951a83"
+
+    for node_type, (version, source_path) in expected.items():
+        schema = json.loads(
+            (root / "catalog" / "schemas" / "nodes" / f"{node_type}.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        metadata = schema["x-waterwall"]
+        assert metadata["documentation_version"] == version
+        assert metadata["source_commit"] == source_commit
+        assert f"/{source_path}" in metadata["source_url"]
+        assert any(f"/{source_path}" in item for item in metadata["source_files"])
