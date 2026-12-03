@@ -30,7 +30,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Development roadmap](docs/ROADMAP.md)
 - [Agent protocol v1 (TLS/replay primitives; no listener or Agent daemon)](docs/AGENT-PROTOCOL.md)
 - [Manager/Agent TLS certificate choices and WaterWall tunnel compatibility](docs/AGENT-TLS-CERTIFICATES.md)
-- [Manager-only state backup and verification](docs/BACKUP-RESTORE.md)
+- [Manager-only state backup, verification and restore](docs/BACKUP-RESTORE.md)
 - [Agent pairing and identity (admin API + UI; no remote listener)](docs/AGENT-PAIRING.md)
 
 ## Repository layout
