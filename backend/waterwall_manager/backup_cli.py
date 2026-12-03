@@ -666,10 +666,9 @@ def _restore_parent_directory(
 
 @contextmanager
 def _restore_lock(parent: Path, *, owner_uid: int) -> Iterator[None]:
-    """Serialize restore commands targeting the same Manager state directory."""
+    """Serialize restore commands using a persistent, private lock file."""
     lock_path = parent / ".waterwall-manager-restore.lock"
     descriptor = -1
-    lock_identity: tuple[int, int] | None = None
     try:
         descriptor = os.open(
             lock_path,
@@ -685,7 +684,6 @@ def _restore_lock(parent: Path, *, owner_uid: int) -> Iterator[None]:
             or info.st_mode & 0o600 != 0o600
         ):
             raise BackupError("The Manager restore lock has unsafe metadata.")
-        lock_identity = (info.st_dev, info.st_ino)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -702,15 +700,6 @@ def _restore_lock(parent: Path, *, owner_uid: int) -> Iterator[None]:
             except OSError:
                 pass
             os.close(descriptor)
-        if lock_identity is not None:
-            try:
-                current = lock_path.stat(follow_symlinks=False)
-                if (current.st_dev, current.st_ino) == lock_identity:
-                    lock_path.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError:
-                pass
 
 
 def _write_restore_file(
@@ -778,7 +767,6 @@ def _materialize_restore_stage(
     state_owner_gid: int,
     env_owner_uid: int,
     env_owner_gid: int,
-    env_mode: int,
 ) -> None:
     """Extract verified entries without tarfile's path-based extraction helpers."""
     try:
@@ -831,7 +819,7 @@ def _materialize_restore_stage(
                     target = stage_env
                     owner_uid = env_owner_uid
                     owner_gid = env_owner_gid
-                    mode = env_mode
+                    mode = record["mode"]
                 else:
                     relative = PurePosixPath(name).parts[1:]
                     target = stage_state.joinpath(*relative)
@@ -924,6 +912,7 @@ def restore_backup(
     if env_info.st_mode & 0o037 or env_info.st_mode & 0o600 != 0o600:
         raise BackupError("The existing Manager environment file has unsafe permissions.")
 
+    _restore_parent_directory(archive_path.parent, owner_uid=root_uid)
     try:
         if archive_path.resolve(strict=True) != archive_path:
             raise BackupError("The backup archive path must not traverse symlinks.")
@@ -983,7 +972,6 @@ def restore_backup(
                 state_owner_gid=state_owner_gid,
                 env_owner_uid=root_uid,
                 env_owner_gid=env_owner_gid,
-                env_mode=stat.S_IMODE(env_info.st_mode),
             )
         except BackupError:
             _remove_restore_path(stage_state)
@@ -1028,7 +1016,7 @@ def restore_backup(
                 _fsync_directory(state_parent)
                 if env_parent != state_parent:
                     _fsync_directory(env_parent)
-            except OSError:
+            except (OSError, BackupError):
                 rollback_errors.append("filesystem rollback")
             if rollback_errors:
                 raise BackupError(
