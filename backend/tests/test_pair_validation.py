@@ -117,6 +117,37 @@ def pair_request() -> dict:
     }
 
 
+def packet_mode_pair_request() -> dict:
+    request = pair_request()
+    client_encryption = request["client_config"]["nodes"][3]
+    server_encryption = request["server_config"]["nodes"][1]
+
+    request["client_config"]["nodes"] = [
+        {
+            "name": "packet-input",
+            "type": "TunDevice",
+            "settings": {},
+            "next": "encrypt-out",
+        },
+        client_encryption,
+        {"name": "packet-output", "type": "TunDevice", "settings": {}},
+    ]
+    request["server_config"]["nodes"] = [
+        {
+            "name": "packet-input",
+            "type": "TunDevice",
+            "settings": {},
+            "next": "encrypt-in",
+        },
+        server_encryption,
+        {"name": "packet-output", "type": "TunDevice", "settings": {}},
+    ]
+    request["pairs"] = [
+        {"client_node": "encrypt-out", "server_node": "encrypt-in"},
+    ]
+    return request
+
+
 
 VLESS_TEST_UUID = "5783a3e7-e373-51cd-8642-c83782b807c5"
 
@@ -3499,10 +3530,10 @@ def test_encryption_rejects_normal_line_password_over_32_bytes_without_echoing()
 
 
 def test_encryption_packet_mode_accepts_long_password_with_xchacha() -> None:
-    request = pair_request()
+    request = packet_mode_pair_request()
     long_password = "packet-mode-shared-secret-longer-than-thirty-two-bytes"
     for document, index in (
-        ("client_config", 3),
+        ("client_config", 1),
         ("server_config", 1),
     ):
         settings = request[document]["nodes"][index]["settings"]
@@ -3683,9 +3714,9 @@ def test_encryption_different_numeric_algorithm_enums_are_unverifiable_warning()
 
 
 def test_encryption_packet_mode_uses_xchacha_default_when_algorithm_is_omitted() -> None:
-    request = pair_request()
+    request = packet_mode_pair_request()
     for document, index in (
-        ("client_config", 3),
+        ("client_config", 1),
         ("server_config", 1),
     ):
         settings = request[document]["nodes"][index]["settings"]
