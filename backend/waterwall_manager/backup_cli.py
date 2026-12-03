@@ -1076,6 +1076,91 @@ def restore_backup(
 
 
 
+def _require_manager_service_inactive() -> None:
+    """Fail closed unless systemd reports that the exact Manager unit is inactive."""
+    from waterwall_manager import service_discovery
+
+    systemctl = service_discovery._find_systemctl()
+    if systemctl is None:
+        raise BackupError("A trusted systemctl executable is required for Manager restore.")
+
+    try:
+        result = service_discovery._run_systemctl(
+            systemctl,
+            (
+                "show",
+                "--property=ActiveState",
+                "--value",
+                "waterwall-manager.service",
+            ),
+        )
+    except (OSError, __import__("subprocess").TimeoutExpired):
+        raise BackupError("The Manager service state could not be checked safely.") from None
+
+    if result.returncode != 0:
+        raise BackupError("systemd could not confirm the Manager service state.")
+    if result.stdout.strip() != "inactive":
+        raise BackupError(
+            "waterwall-manager.service must be fully inactive before restore. "
+            "Stop it with systemctl and retry; no Manager files were changed."
+        )
+
+
+def _validate_cli_restore_archive(archive: str | os.PathLike[str]) -> dict[str, Any]:
+    """Validate a root-private restore archive before creating a safety snapshot."""
+    root_uid = os.geteuid()
+    archive_path = Path(archive)
+    if not archive_path.is_absolute():
+        raise BackupError("The restore archive path must be absolute.")
+
+    _restore_parent_directory(archive_path.parent, owner_uid=root_uid)
+    try:
+        if archive_path.resolve(strict=True) != archive_path:
+            raise BackupError("The restore archive path must not traverse symlinks.")
+        info = archive_path.stat(follow_symlinks=False)
+    except BackupError:
+        raise
+    except (OSError, RuntimeError):
+        raise BackupError("The backup archive is unavailable.") from None
+
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != root_uid
+        or info.st_nlink != 1
+        or info.st_mode & 0o077
+        or info.st_size <= 0
+        or info.st_size > MAX_ARCHIVE_BYTES
+    ):
+        raise BackupError("The backup archive has unsafe ownership, permissions or size.")
+
+    return verify_backup(archive_path)
+
+
+def _create_verified_pre_restore_backup(
+    *,
+    state_dir: str | os.PathLike[str],
+    env_file: str | os.PathLike[str],
+    output: str | os.PathLike[str],
+) -> dict[str, Any]:
+    """Snapshot and verify the current installation before any restore write."""
+    created = create_backup(
+        state_dir=state_dir,
+        env_file=env_file,
+        output=output,
+    )
+    try:
+        verified = verify_backup(output)
+    except BackupError:
+        raise BackupError(
+            "The pre-restore safety backup could not be verified; restore was not started."
+        ) from None
+    if created.get("archive_sha256") != verified.get("archive_sha256"):
+        raise BackupError(
+            "The pre-restore safety backup changed after creation; restore was not started."
+        )
+    return verified
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-backup",
@@ -1112,6 +1197,11 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="confirm that waterwall-manager.service was stopped separately before restore",
     )
+    restore.add_argument(
+        "--pre-restore-backup",
+        required=True,
+        help="new absolute path for a verified snapshot of the current Manager state before restore",
+    )
     return parser
 
 
@@ -1131,12 +1221,27 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify":
             result = verify_backup(args.archive)
         else:
+            # Check service state before doing any work, validate the selected archive,
+            # then create and verify a fresh rollback source before changing either target.
+            _require_manager_service_inactive()
+            selected_archive = _validate_cli_restore_archive(args.archive)
+            pre_restore = _create_verified_pre_restore_backup(
+                state_dir=args.state_dir,
+                env_file=args.env_file,
+                output=args.pre_restore_backup,
+            )
+            # Re-check immediately before the two-target swap to narrow the window in
+            # which another operator or automation could start the Manager service.
+            _require_manager_service_inactive()
             result = restore_backup(
                 archive=args.archive,
                 state_dir=args.state_dir,
                 env_file=args.env_file,
                 manager_stopped_confirmed=args.confirm_manager_stopped,
             )
+            result["pre_restore_backup"] = str(Path(args.pre_restore_backup))
+            result["pre_restore_backup_sha256"] = pre_restore["archive_sha256"]
+            result["selected_archive_sha256"] = selected_archive["archive_sha256"]
     except BackupError as exc:
         print(f"WaterWall Manager backup failed: {exc}", file=sys.stderr)
         return 2
