@@ -54,7 +54,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Safe service lifecycle, live redacted logs, and precise port ownership/conflict detection.
 - Preserve unmanaged services/configs.
 
-## Phase 3 — catalog and config engine\n- [ ] Keep the catalog and Core Settings snapshots pinned to explicit WaterWall / WaterWall-Docs commits and check for upstream drift before each catalog update.
+## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
 - [x] JSON Schema meta-validation and cross-field tests for 96 extracted node schemas.
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
