@@ -1465,7 +1465,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
     try {
       const originalText = await file.text();
-      const parsed = JSON.parse(originalText.replace(/^\\uFEFF/, "")) as unknown;
+      const parsed = JSON.parse(originalText.replace(/^\uFEFF/, "")) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("The WaterWall config root must be a JSON object.");
       }
@@ -1493,7 +1493,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     setGraphIoMessage("");
     setGraphIoError("");
     try {
-      const parsed = JSON.parse(graphDraft.replace(/^\\uFEFF/, "")) as unknown;
+      const parsed = JSON.parse(graphDraft.replace(/^\uFEFF/, "")) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("The WaterWall config root must be a JSON object.");
       }
