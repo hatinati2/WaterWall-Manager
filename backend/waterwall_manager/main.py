@@ -15,6 +15,14 @@ from waterwall_manager.agents.registry import (
     list_agents,
     revoke_agent,
 )
+from waterwall_manager.backup_cli import BackupError
+from waterwall_manager.backup_service import (
+    BackupNotFound,
+    BackupStoreFull,
+    create_manager_backup,
+    list_manager_backups,
+    verify_manager_backup,
+)
 from waterwall_manager.catalog_service import (
     CatalogError,
     get_catalog_node,
@@ -319,6 +327,43 @@ async def health() -> dict[str, str]:
         "version": __version__,
         "stage": "catalog-api",
     }
+
+
+@app.get("/api/backups", tags=["backups"])
+def backups_list() -> dict[str, Any]:
+    """List private Manager backup metadata without exposing server paths or archive contents."""
+    try:
+        return list_manager_backups(state_dir=_manager_state_directory())
+    except (BackupError, HTTPException):
+        raise HTTPException(status_code=503, detail="Manager backup storage is unavailable.") from None
+
+
+@app.post("/api/backups", tags=["backups"], status_code=201)
+def backups_create() -> dict[str, Any]:
+    """Create one private Manager-only backup; no WaterWall configuration or runtime is changed."""
+    try:
+        return create_manager_backup(state_dir=_manager_state_directory())
+    except BackupStoreFull:
+        raise HTTPException(
+            status_code=409,
+            detail="The Manager backup store is full. Follow the documented CLI retention workflow.",
+        ) from None
+    except (BackupError, HTTPException):
+        raise HTTPException(status_code=503, detail="A private Manager backup could not be created safely.") from None
+
+
+@app.post("/api/backups/{backup_id}/verify", tags=["backups"])
+def backups_verify(backup_id: str) -> dict[str, Any]:
+    """Verify one archive selected by its generated ID, never by a user-supplied filesystem path."""
+    try:
+        return verify_manager_backup(
+            state_dir=_manager_state_directory(),
+            backup_id=backup_id,
+        )
+    except BackupNotFound:
+        raise HTTPException(status_code=404, detail="Manager backup was not found.") from None
+    except (BackupError, HTTPException):
+        raise HTTPException(status_code=422, detail="The selected Manager backup is unsafe or failed verification.") from None
 
 
 @app.get("/api/catalog/summary", tags=["catalog"])

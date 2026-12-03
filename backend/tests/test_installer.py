@@ -45,3 +45,6 @@ def test_systemd_panel_service_is_unprivileged_and_read_only():
     assert "NoNewPrivileges=true" in unit
     assert "PrivateTmp=true" in unit
     assert "PrivateDevices=true" in unit
+    assert "Environment=WATERWALL_MANAGER_BACKUP_DIR=/var/lib/waterwall-manager-backups" in unit
+    assert "StateDirectory=waterwall-manager waterwall-manager-backups" in unit
+    assert "/var/lib/waterwall-manager-backups" in INSTALLER.read_text(encoding="utf-8")
