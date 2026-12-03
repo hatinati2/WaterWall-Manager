@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "JunkDatagramSender"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "packet-count-perline-min": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero."
+        },
+        "packet-count-perline-max": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero; values above 256 are clamped to 256; values below the minimum are clamped up to it."
+        },
+        "resend-again-times": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero; values above 256 are clamped to 256; zero disables junk sending."
+        },
+        "selected-protocols": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "(?i)^(dns|dhcp|ntp|quic-http3|quic|http3|http/3|quic/http3|rtp-rtcp-srtp|rtp|rtcp|srtp|stun-turn-ice|stun|turn|ice|mdns|snmp|syslog|ipsec-nat-t|ipsec-natt|natt|sip|all)$"
+          },
+          "description": "Omitted uses all implemented generators; an empty array is accepted and disables junk generation."
+        },
+        "keep-sending-max-ms": {
+          "type": "integer",
+          "default": 0,
+          "description": "Zero or negative disables delayed duplicate sends; a positive value sets the maximum random delay in milliseconds."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The implementation clamps negative packet-count-perline-min/max values to zero, clamps packet-count-perline-max to 256, and raises the maximum to the minimum when needed.",
+        "resend-again-times is clamped to 0..256; zero disables junk triggers.",
+        "selected-protocols is matched case-insensitively. Omission selects all implemented generators; an empty list selects none. Disabled protocol placeholders are rejected.",
+        "keep-sending-max-ms <= 0 disables delayed duplicates; a positive value schedules one delayed duplicate per generated junk payload."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": true
+}
