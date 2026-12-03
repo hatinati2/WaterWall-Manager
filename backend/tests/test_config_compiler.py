@@ -105,7 +105,7 @@ def test_compiler_canonicalizes_legacy_algorithm_aliases() -> None:
 
     result = compile_config_pair(request)
 
-    assert result["compiled"] is True
+    assert result["compiled"] is True, result
     for role in ("client", "server"):
         settings = result["artifacts"][role]["config"]["nodes"][1]["settings"]
         assert settings["algorithm"] == "chacha20-poly1305"
