@@ -66,6 +66,8 @@ SCHEMA_NODE_TYPES = {
     "UdpOverTcpClient",
     "UdpOverTcpServer",
     "SpeedLimit",
+    "SpeedTestClient",
+    "SpeedTestServer",
     "Disturber",
     "DomainResolver",
     "HalfDuplexClient",
@@ -116,7 +118,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 84
+    assert result["schema_count"] == 86
     assert result["catalog_node_count"] == 96
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -825,7 +827,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 84
+    assert listing.json()["schema_count"] == 86
 
     single = client.get("/api/catalog/schemas/TcpListener")
     assert single.status_code == 200
