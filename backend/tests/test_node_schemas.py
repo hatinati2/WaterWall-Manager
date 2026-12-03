@@ -30,6 +30,8 @@ SCHEMA_NODE_TYPES = {
     "ObfuscatorServer",
     "HeaderClient",
     "HeaderServer",
+    "HintConnectionIN",
+    "HintPacketIN",
     "Socks5Client",
     "Socks5Server",
     "VlessClient",
@@ -48,12 +50,15 @@ SCHEMA_NODE_TYPES = {
     "QuicServer",
     "RtmpClient",
     "RtmpServer",
+    "StreamToPackets",
+    "SynReply",
     "ReverseClient",
     "ReverseServer",
     "KcpClient",
     "KcpServer",
     "KeepAliveClient",
     "KeepAliveServer",
+    "LoggerTunnel",
     "ConnectionFisherClient",
     "ConnectionFisherServer",
     "BlackHole",
@@ -66,6 +71,7 @@ SCHEMA_NODE_TYPES = {
     "GnsClient",
     "GnsServer",
     "PacketCounter",
+    "PacketGenerator",
     "PacketSplitStream",
     "IpOverrider",
     "WireGuardClient",
@@ -76,6 +82,7 @@ SCHEMA_NODE_TYPES = {
     "SniffRouter",
     "ConnectionToPackets",
     "PacketsToConnection",
+    "PacketsToStream",
     "Ping6Client",
     "Ping6Server",
     "PingClient",
@@ -103,7 +110,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 71
+    assert result["schema_count"] == 78
     assert result["catalog_node_count"] == 96
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -812,7 +819,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 71
+    assert listing.json()["schema_count"] == 78
 
     single = client.get("/api/catalog/schemas/TcpListener")
     assert single.status_code == 200

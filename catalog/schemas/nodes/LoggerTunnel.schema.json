@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Optional filename prefix; omitted or empty uses LoggerTunnel."
+    },
+    "type": {
+      "const": "LoggerTunnel"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "log",
+            "file",
+            "tcp-payload-file"
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warning",
+            "error",
+            "fatal"
+          ],
+          "default": "debug"
+        },
+        "output-mode": {
+          "type": "string",
+          "enum": [
+            "per-payload",
+            "split-direction",
+            "single-file"
+          ],
+          "default": "split-direction"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "mode is required. level applies only to log mode; output-mode applies only to file and tcp-payload-file modes.",
+        "log records payload lengths and hexadecimal content; file records raw callback payload bytes; tcp-payload-file extracts TCP payload from IPv4 packets.",
+        "File output writes to the process working directory and may overwrite per-payload names from previous runs."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "LoggerTunnel",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/LoggerTunnel",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/LoggerTunnel.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Transparent payload observer; it does not modify payload bytes, create lines or change lifecycle direction.",
+      "Name is optional and may be empty; file output uses LoggerTunnel as the fallback prefix.",
+      "File output is written relative to the process working directory."
+    ],
+    "layer_group": "Anything",
+    "layer_group_prev_node": "SameAsNext",
+    "layer_group_next_node": "SameAsPrev",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "required_padding_left": 0,
+    "documentation_version": 153
+  }
+}

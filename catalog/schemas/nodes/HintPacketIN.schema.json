@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "HintPacketIN"
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    },
+    "settings": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "HintPacketIN",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HintPacketIN",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HintPacketIN.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Portable unresolved profile hint for a L3 input chain. The node must be the chain head and have no predecessor.",
+      "Omit settings or provide an empty object; there are no configurable settings.",
+      "WaterWall rejects the unresolved hint at startup. A client must replace it with a concrete input node before execution."
+    ],
+    "chain_head": true,
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "L3",
+    "layer_group_prev_node": "None",
+    "layer_group_next_node": "L3",
+    "required_padding_left": 0,
+    "profile_hint": true
+  }
+}

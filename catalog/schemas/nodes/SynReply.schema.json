@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SynReply"
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "reply-source-ip": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Optional local unicast IPv4 source address for generated SYN-ACK packets."
+        },
+        "ttl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "default": 64
+        },
+        "fake-checksum": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SynReply",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SynReply",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SynReply.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Optional layer-3 middle node that forwards the original upstream SYN and emits one SYN-ACK toward the previous side.",
+      "Settings are optional; unknown fields are rejected by the documented implementation.",
+      "An explicit reply-source-ip must be a local unicast IPv4 address; this schema verifies address form only, not host ownership.",
+      "The node is included only when the installed build enables INCLUDE_SYN_REPLY."
+    ],
+    "layer_group": "L3",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "required_padding_left": 0,
+    "optional_build_flag": "INCLUDE_SYN_REPLY"
+  }
+}
