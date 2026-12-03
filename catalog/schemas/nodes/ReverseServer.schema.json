@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ReverseServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "activation-min-size": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 65536,
+          "default": 64
+        },
+        "activation-max-size": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 65536,
+          "default": 1024
+        },
+        "reverse-secret-length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 640
+        },
+        "reverse-secret": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[\\u0000-\\u007F]+$",
+          "description": "Optional non-empty ASCII reverse-link handshake secret; it must match on ReverseClient and ReverseServer."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "activation-min-size and activation-max-size are inclusive total activation-prefix lengths including the four-byte header.",
+        "activation-min-size must not exceed activation-max-size; both values must be in 4..65536.",
+        "reverse-secret-length must match ReverseClient and any SniffRouter reverse detector used for this topology.",
+        "reverse-secret must be the same non-empty ASCII string on all participating reverse-handshake peers."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Must name the directly adjacent Bridge that joins the local/user side; no intervening node is allowed."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ReverseServer",
+    "documentation_version": 158,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ReverseServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "ReverseClient",
+    "notes": [
+      "ReverseServer matches authenticated reverse-link halves with local/user halves; it is not a normal listener or connector.",
+      "In practical layouts it must be adjacent to the Bridge joining the local/user side.",
+      "The listener/path feeding reverse links should be protected by the appropriate access controls; the schema does not configure the listener.",
+      "The node has layer-4 stream edges, supports splice and requires no left padding."
+    ],
+    "layer": "L4",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
