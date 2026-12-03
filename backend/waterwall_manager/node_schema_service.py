@@ -26,12 +26,16 @@ NODE_SCHEMA_DIR = REPOSITORY_ROOT / "catalog" / "schemas" / "nodes"
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 SUPPORTED_SCHEMA_TYPES = {
     "Bgp4Client",
+    "Bgp4Server",
     "BlackHole",
     "Bridge",
     "ConnectionFisherClient",
     "ConnectionFisherServer",
+    "ConnectionStripeClient",
+    "ConnectionStripeServer",
     "ConnectionToPackets",
     "Disturber",
+    "DomainResolver",
     "EncryptionClient",
     "EncryptionServer",
     "EnetClient",
@@ -49,6 +53,7 @@ SUPPORTED_SCHEMA_TYPES = {
     "HttpProxyServer",
     "HttpServer",
     "IpOverrider",
+    "JunkDatagramSender",
     "KcpClient",
     "KcpServer",
     "KeepAliveClient",
@@ -82,6 +87,9 @@ SUPPORTED_SCHEMA_TYPES = {
     "Socks5Server",
     "SoftIpLimiter",
     "SpeedLimit",
+    "SpeedTestClient",
+    "SpeedTestServer",
+    "StreamFragmenter",
     "StreamToPackets",
     "SynReply",
     "TcpConnector",
@@ -103,12 +111,6 @@ SUPPORTED_SCHEMA_TYPES = {
     "VmessServer",
     "WireGuardClient",
     "WireGuardServer",
-    "DomainResolver",
-    "JunkDatagramSender",
-    "StreamFragmenter",
-    "Bgp4Server",
-    "ConnectionStripeClient",
-    "ConnectionStripeServer",
 }
 
 
