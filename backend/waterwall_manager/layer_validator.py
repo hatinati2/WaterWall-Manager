@@ -535,7 +535,9 @@ def analyze_node_connection(
 
     if edge_domain == _LAYER4 and (from_l4 & to_l4) == 0:
         result["status"] = "incompatible"
-        result["recommended_bridges"] = _bridge_suggestions(_LAYER4, _LAYER4, from_l4, to_l4)
+        # Preserve a second conversion option when the source also exposes
+        # L3 packet data (for example UdpListener's L3 | L4Datagram output).
+        result["recommended_bridges"] = _bridge_suggestions(from_domain, to_domain, from_l4, to_l4)
         result["message"] = (
             f"Layer 4 is present on both sides, but the payload kinds differ: {source_type} "
             f"outputs {_display_l4(from_l4)} while {target_type} accepts {_display_l4(to_l4)}."
