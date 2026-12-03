@@ -5,11 +5,17 @@ and explicitly mapped client/server node pairs; it never writes or deploys files
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import hmac
 import ipaddress
 import re
 import uuid as uuidlib
 from typing import Any
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from waterwall_manager.graph_validator import (
     GraphValidationError,
@@ -434,6 +440,226 @@ def _check_tester_pair(
         "shared synthetic IPv4 request envelope when packet-ipv4 is configured",
         "packet-stateless and payload pacing controls remain directional",
     ]
+
+
+def _check_ping_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+) -> list[str]:
+    """Record the shared ICMPv4 frame contract without comparing directional controls."""
+    return [
+        "PingClient/PingServer share the documented ICMPv4 frame layout",
+        "each peer independently selects its outbound icmp-type and icmp-code",
+        "identifier, sequence-start, and send-replies remain endpoint-local",
+        "packet-chain placement and capture filters are separate graph/topology concerns",
+    ]
+
+
+def _check_enet_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+) -> list[str]:
+    """Record ENet negotiation and endpoint-local settings without false equality checks."""
+    return [
+        "EnetClient/EnetServer use the native ENet 1.3.18 reliable ordered channel-0 protocol",
+        "each application stream uses one ENet connection over a datagram-preserving carrier",
+        "the effective send-mtu is negotiated to the smaller peer budget",
+        "timeouts, ping intervals, buffers, queue limits, and bandwidth settings remain endpoint-local",
+    ]
+
+
+def _check_gns_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+) -> list[str]:
+    """Record GNS pair behavior; its documented settings are not negotiated."""
+    return [
+        "GnsClient/GnsServer use the native GameNetworkingSockets reliable-message protocol",
+        "each application stream uses one GNS connection over a datagram-preserving carrier",
+        "send-mtu, send-rate, timeout, and buffer settings are applied independently at each endpoint",
+        "GameNetworkingSockets does not negotiate WaterWall node settings between peers",
+    ]
+
+
+def _wireguard_public_key(private_key: Any) -> str | None:
+    """Derive a canonical WireGuard public key from a canonical Base64 private key."""
+    if not isinstance(private_key, str):
+        return None
+    try:
+        private_bytes = base64.b64decode(private_key, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if (
+        len(private_bytes) != 32
+        or base64.b64encode(private_bytes).decode("ascii") != private_key
+    ):
+        return None
+    try:
+        public_bytes = (
+            X25519PrivateKey.from_private_bytes(private_bytes)
+            .public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        )
+    except ValueError:
+        return None
+    return base64.b64encode(public_bytes).decode("ascii")
+
+
+def _check_wireguard_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    server_nodes: dict[str, dict[str, Any]],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Validate static WireGuard peer identity/PSK or connection-mode auth binding."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "WireGuard settings are not objects; per-node schema validation is required.",
+        )
+        return ["WireGuardClient/WireGuardServer node-type pairing only"]
+
+    client_peers = client_settings.get("peers")
+    client_peer: dict[str, Any] | None = None
+    if (
+        isinstance(client_peers, list)
+        and len(client_peers) == 1
+        and isinstance(client_peers[0], dict)
+    ):
+        client_peer = client_peers[0]
+    else:
+        add_warning(
+            f"{path}.client.peers",
+            "The WireGuardClient peer entry is unavailable for cross-side checks; per-node schema validation is required.",
+        )
+
+    checks = [
+        "WireGuardClient peer publickey matches the public key derived from WireGuardServer privatekey",
+        "packet mode matches the client's derived public key to exactly one static server peer and checks optional PSK symmetry",
+        "connection mode validates the AuthenticationClient reference and rejects static peer/PSK configuration",
+        "allowedips, endpoint, mtu, and keepalive remain directional or endpoint-local and are not compared",
+    ]
+
+    server_public_key = _wireguard_public_key(server_settings.get("privatekey"))
+    if client_peer is not None:
+        configured_server_public = client_peer.get("publickey")
+        if server_public_key is None or not isinstance(configured_server_public, str):
+            add_warning(
+                f"{path}.client.peers[0].publickey",
+                "The server public-key comparison requires valid canonical 32-byte Base64 key material on both sides.",
+            )
+        elif not hmac.compare_digest(server_public_key, configured_server_public):
+            add_error(
+                f"{path}.client.peers[0].publickey",
+                "WireGuardClient peer publickey must match the public key derived from WireGuardServer privatekey.",
+            )
+
+    mode = server_settings.get("mode")
+    if mode == "packet":
+        if "auth-client-node-name" in server_settings:
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "WireGuardServer packet mode must not configure auth-client-node-name.",
+            )
+        server_peers = server_settings.get("peers")
+        if not isinstance(server_peers, list) or not server_peers:
+            add_error(
+                f"{path}.server.peers",
+                "WireGuardServer packet mode requires a non-empty static peers array.",
+            )
+            return checks
+
+        client_public_key = _wireguard_public_key(client_settings.get("privatekey"))
+        if client_public_key is None:
+            add_warning(
+                f"{path}.client.privatekey",
+                "The static peer identity comparison requires a valid canonical 32-byte Base64 client privatekey.",
+            )
+            return checks
+
+        matching_peers = [
+            peer
+            for peer in server_peers
+            if isinstance(peer, dict)
+            and isinstance(peer.get("publickey"), str)
+            and hmac.compare_digest(peer["publickey"], client_public_key)
+        ]
+        if len(matching_peers) != 1:
+            add_error(
+                f"{path}.server.peers",
+                "The WireGuardServer packet-mode peers array must contain exactly one entry for the public key derived from this WireGuardClient privatekey.",
+            )
+            return checks
+
+        server_peer = matching_peers[0]
+        if client_peer is None:
+            return checks
+        client_has_psk = "presharedkey" in client_peer
+        server_has_psk = "presharedkey" in server_peer
+        if client_has_psk != server_has_psk:
+            add_error(
+                f"{path}.presharedkey",
+                "WireGuardClient and its matching WireGuardServer static peer must either both configure presharedkey or both omit it.",
+            )
+        elif client_has_psk:
+            client_psk = client_peer.get("presharedkey") if client_peer is not None else None
+            server_psk = server_peer.get("presharedkey")
+            if not isinstance(client_psk, str) or not isinstance(server_psk, str):
+                add_warning(
+                    f"{path}.presharedkey",
+                    "WireGuard presharedkey comparison requires string values; per-node schema validation is required.",
+                )
+            elif not hmac.compare_digest(client_psk, server_psk):
+                add_error(
+                    f"{path}.presharedkey",
+                    "WireGuardClient and its matching WireGuardServer static peer must use the same presharedkey.",
+                )
+        return checks
+
+    if mode == "connection":
+        if "peers" in server_settings:
+            add_error(
+                f"{path}.server.peers",
+                "WireGuardServer connection mode must not configure a static peers array.",
+            )
+        if "presharedkey" in server_settings:
+            add_error(
+                f"{path}.server.presharedkey",
+                "WireGuardServer connection mode must not configure a top-level presharedkey.",
+            )
+        if client_peer is not None and "presharedkey" in client_peer:
+            add_error(
+                f"{path}.client.peers[0].presharedkey",
+                "WireGuardClient connection-mode peer must omit presharedkey because the server creates dynamic peers without one.",
+            )
+
+        auth_name = server_settings.get("auth-client-node-name")
+        auth_node = server_nodes.get(auth_name) if isinstance(auth_name, str) else None
+        if not isinstance(auth_name, str) or not auth_name:
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "WireGuardServer connection mode requires a non-empty auth-client-node-name.",
+            )
+        elif auth_node is None or auth_node.get("type") != "AuthenticationClient":
+            add_error(
+                f"{path}.server.auth-client-node-name",
+                "WireGuardServer connection mode must reference an AuthenticationClient node in the same server_config.",
+            )
+        add_warning(
+            f"{path}.server.auth-client-node-name",
+            "Dynamic WireGuard account public keys and wireguard-allowed-ips are supplied by the AuthenticationClient user table and cannot be verified from these config documents.",
+        )
+        return checks
+
+    add_warning(
+        f"{path}.server.mode",
+        "WireGuard cross-side checks require server mode 'packet' or 'connection'; per-node schema validation is required.",
+    )
+    return checks
 
 
 def _check_half_duplex_pair(
@@ -4167,6 +4393,21 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             checks = _check_tls_pair(
                 client_node,
                 server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "PingClient":
+            checks = _check_ping_pair(client_node, server_node)
+        elif client_type == "EnetClient":
+            checks = _check_enet_pair(client_node, server_node)
+        elif client_type == "GnsClient":
+            checks = _check_gns_pair(client_node, server_node)
+        elif client_type == "WireGuardClient":
+            checks = _check_wireguard_pair(
+                client_node,
+                server_node,
+                server_nodes,
                 pair_path,
                 add_error,
                 add_warning,

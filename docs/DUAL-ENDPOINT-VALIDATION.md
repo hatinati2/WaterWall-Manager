@@ -155,14 +155,26 @@ addition to validating each endpoint graph:
 | TesterClient / TesterServer | Both peers must use the same stream/packet mode and deterministic chunk-count. When packet-ipv4 is configured, both sides must describe the same request envelope and share worker-affine-flow. Request and response TTLs are directional, so they are not compared; sender-local pacing and stateless-response controls also remain independent. |
 | HalfDuplexClient / HalfDuplexServer | The node types are paired; the server associates transport halves at runtime using the generated 17-byte intro and pair ID. No static settings equality is required. |
 | SpeedTestClient / SpeedTestServer | The node types are paired. Per-test mode, direction, duration, payload and pacing are supplied by the client's HELLO; server reporting settings remain local. |
+| PingClient / PingServer | Both peers use the same ICMPv4 frame layout, but independently select outbound ICMP type, code, identifier, sequence and reply behavior; these directional controls are not compared. |
+| EnetClient / EnetServer | The native ENet reliable ordered channel-0 pair is checked. The effective send MTU is negotiated to the smaller peer budget; timeout, ping, buffer, queue and bandwidth settings remain endpoint-local. |
+| GnsClient / GnsServer | The native GameNetworkingSockets reliable-message pair is checked. Each endpoint applies its own send MTU, send rate, timeout and buffer settings; no WaterWall node settings are negotiated. |
+| WireGuardClient / WireGuardServer | The server public key is derived from its private key and matched to the client's configured peer. Packet mode also matches the client's derived public key to exactly one static server peer and compares optional PSK presence/value without exposing secrets. Connection mode validates the AuthenticationClient reference and rejects static peer/PSK settings. Dynamic account keys and allowed ranges remain unverifiable from config files. |
 
-PingClient / PingServer are mapped by type only because each peer selects
-its own outbound ICMP type and code. TcpConnector / TcpListener and
-TcpUdpConnector / TcpUdpListener mappings are optional: they verify the
-declared transport node types when explicitly supplied, but do not compare
-endpoint-specific addresses, ports or routing-context values. The remaining
-type-only mappings are reported as such instead of claiming an unimplemented
-protocol-level comparison.
+PingClient / PingServer deliberately do not compare ICMP type, code,
+identifier, sequence or reply settings because each peer selects its own
+outbound behavior while sharing the same frame layout. ENet's effective send
+MTU is negotiated to the smaller peer budget; its other settings are local.
+GNS does not negotiate WaterWall node settings, so its send rate, MTU, timeout
+and buffer values remain independent. WireGuard packet mode verifies the
+derived public-key association and optional pre-shared key; connection mode
+validates the local AuthenticationClient reference but cannot inspect that
+service's user table or its dynamic key/allowed-range assignments.
+
+TcpConnector / TcpListener and TcpUdpConnector / TcpUdpListener mappings are
+optional: they verify the declared transport node types when explicitly
+supplied, but do not compare endpoint-specific addresses, ports or
+routing-context values. Pair validation remains separate from installed-build
+capability checks and layer/packet-chain topology validation.
 
 The Reverse pair check does not validate Bridge adjacency or a SniffRouter
 reverse detector. The Ping6 check does not inspect packet-chain placement.
