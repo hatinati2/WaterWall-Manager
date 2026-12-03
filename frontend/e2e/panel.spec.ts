@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { ADMIN_PASSWORD, ADMIN_USERNAME, PANEL_PATH } from "./constants";
+import { ADMIN_PASSWORD, ADMIN_USERNAME, PANEL_ORIGIN, PANEL_PATH } from "./constants";
 
 const browserErrors = new WeakMap<Page, string[]>();
 
@@ -31,46 +31,30 @@ test("installer-provisioned login, session and CSRF protection, and logout", asy
     page.getByText("Sign in with the administrator account created during installation."),
   ).toBeVisible();
 
-  const protectedBeforeLogin = await page.evaluate(async (panelPath) => {
-    const response = await fetch(`${panelPath}/api/catalog/nodes?page_size=10`, {
-      credentials: "same-origin",
-    });
-    return response.status;
-  }, PANEL_PATH);
-  expect(protectedBeforeLogin).toBe(401);
+  const protectedBeforeLogin = await page.request.get(
+    `${PANEL_ORIGIN}${PANEL_PATH}/api/catalog/nodes?page_size=10`,
+  );
+  expect(protectedBeforeLogin.status()).toBe(401);
 
   await signIn(page);
   await expect(page.getByText("Online", { exact: true })).toBeVisible();
 
-  const mutationWithoutCsrf = await page.evaluate(async (panelPath) => {
-    const response = await fetch(`${panelPath}/api/validate/config`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nodes: [] }),
-    });
-    return response.status;
-  }, PANEL_PATH);
-  expect(mutationWithoutCsrf).toBe(403);
+  const mutationWithoutCsrf = await page.request.post(
+    `${PANEL_ORIGIN}${PANEL_PATH}/api/validate/config`,
+    { data: { nodes: [] } },
+  );
+  expect(mutationWithoutCsrf.status()).toBe(403);
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 
-  const authState = await page.evaluate(async (panelPath) => {
-    const response = await fetch(`${panelPath}/api/auth/status`, {
-      credentials: "same-origin",
-    });
-    return response.json();
-  }, PANEL_PATH);
-  expect(authState).toMatchObject({ configured: true, authenticated: false });
+  const authStateResponse = await page.request.get(`${PANEL_ORIGIN}${PANEL_PATH}/api/auth/status`);
+  expect(await authStateResponse.json()).toMatchObject({ configured: true, authenticated: false });
 
-  const protectedAfterLogout = await page.evaluate(async (panelPath) => {
-    const response = await fetch(`${panelPath}/api/catalog/nodes?page_size=10`, {
-      credentials: "same-origin",
-    });
-    return response.status;
-  }, PANEL_PATH);
-  expect(protectedAfterLogout).toBe(401);
+  const protectedAfterLogout = await page.request.get(
+    `${PANEL_ORIGIN}${PANEL_PATH}/api/catalog/nodes?page_size=10`,
+  );
+  expect(protectedAfterLogout.status()).toBe(401);
 });
 
 test("production SPA loads below a panel path, searches catalog, validates config, and navigates", async ({
