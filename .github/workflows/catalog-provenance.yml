@@ -1,0 +1,24 @@
+name: Catalog provenance drift
+
+on:
+  schedule:
+    - cron: "43 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Validate checked-in source pins
+        run: python scripts/check_catalog_provenance.py
+      - name: Compare pinned sources with upstream main
+        run: python scripts/check_catalog_provenance.py --check-upstream
