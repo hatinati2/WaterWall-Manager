@@ -41,12 +41,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install local Manager backend
+        run: python -m pip install -e ./backend
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - name: Install frontend
         working-directory: frontend
         run: npm install
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
