@@ -131,7 +131,56 @@
         "file-save-rate-ms",
         "auth-clients"
       ],
-      "additionalProperties": true
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "normal-backups": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "normal-backups"
+            ]
+          },
+          "then": {
+            "required": [
+              "normal-backups-path"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "normal-backups-path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "normal-backups-path"
+            ]
+          },
+          "then": {
+            "required": [
+              "normal-backups"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "normal-backups-count-limit"
+            ]
+          },
+          "then": {
+            "required": [
+              "normal-backups",
+              "normal-backups-path"
+            ]
+          }
+        }
+      ]
     },
     "next": false
   },
@@ -141,55 +190,6 @@
     "settings"
   ],
   "additionalProperties": true,
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "normal-backups": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "normal-backups"
-        ]
-      },
-      "then": {
-        "required": [
-          "normal-backups-path"
-        ]
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "normal-backups-path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "normal-backups-path"
-        ]
-      },
-      "then": {
-        "required": [
-          "normal-backups"
-        ]
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "normal-backups-count-limit"
-        ]
-      },
-      "then": {
-        "required": [
-          "normal-backups",
-          "normal-backups-path"
-        ]
-      }
-    }
-  ],
   "x-waterwall": {
     "node_type": "AuthenticationServer",
     "documentation_version": 168,
