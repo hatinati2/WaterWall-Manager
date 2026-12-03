@@ -128,21 +128,29 @@ def packet_mode_pair_request() -> dict:
         {
             "name": "packet-input",
             "type": "TunDevice",
-            "settings": {},
+            "settings": {"device-name": "ww-ci0", "device-ip": "10.250.0.1/24"},
             "next": "encrypt-out",
         },
         client_encryption,
-        {"name": "packet-output", "type": "TunDevice", "settings": {}},
+        {
+            "name": "packet-output",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-co0", "device-ip": "10.250.1.1/24"},
+        },
     ]
     request["server_config"]["nodes"] = [
         {
             "name": "packet-input",
             "type": "TunDevice",
-            "settings": {},
+            "settings": {"device-name": "ww-si0", "device-ip": "10.251.0.1/24"},
             "next": "encrypt-in",
         },
         server_encryption,
-        {"name": "packet-output", "type": "TunDevice", "settings": {}},
+        {
+            "name": "packet-output",
+            "type": "TunDevice",
+            "settings": {"device-name": "ww-so0", "device-ip": "10.251.1.1/24"},
+        },
     ]
     request["pairs"] = [
         {"client_node": "encrypt-out", "server_node": "encrypt-in"},
