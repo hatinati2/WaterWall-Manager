@@ -394,7 +394,8 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                         ):
                             valid_endpoint = False
                         if port_text is not None and (
-                            not port_text.isdigit()
+                            not 1 <= len(port_text) <= 5
+                            or not port_text.isdigit()
                             or not 1 <= int(port_text) <= 65535
                         ):
                             valid_endpoint = False
