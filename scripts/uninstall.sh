@@ -48,12 +48,13 @@ APPLY=0
 MODE=""
 CONFIRM_MANAGER=0
 CONFIRM_REMOVE_STATE=0
+DRY_RUN_REQUESTED=0
 
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --help|-h) usage; exit 0 ;;
-    --dry-run) [[ "$APPLY" -eq 0 ]] || die "--dry-run cannot be combined with --apply." ;;
-    --apply) [[ "$APPLY" -eq 0 ]] || die "--apply was supplied more than once."; APPLY=1 ;;
+    --dry-run) [[ "$APPLY" -eq 0 ]] || die "--dry-run cannot be combined with --apply."; DRY_RUN_REQUESTED=1 ;;
+    --apply) [[ "$APPLY" -eq 0 && "$DRY_RUN_REQUESTED" -eq 0 ]] || die "--apply cannot be combined with --dry-run."; APPLY=1 ;;
     --keep-state)
       [[ -z "$MODE" ]] || die "Choose only one state-retention mode."
       MODE="keep"
