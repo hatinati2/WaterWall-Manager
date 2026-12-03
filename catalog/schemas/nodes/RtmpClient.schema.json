@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "RtmpClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 127,
+          "default": "waterwall",
+          "description": "RTMP application name; must match the peer."
+        },
+        "stream": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "default": "tunnel",
+          "description": "Live stream name; must match the peer."
+        },
+        "payload-block-size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 16384
+        },
+        "handshake-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 10000
+        },
+        "send-stall-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000
+        },
+        "tc-url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^rtmps?://[^/]+/.+$",
+          "description": "Required rtmp:// or rtmps:// URL with host and non-empty application path, at most 255 UTF-8 bytes."
+        }
+      },
+      "required": [
+        "tc-url"
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "app and stream are UTF-8 strings limited to 127 and 255 bytes respectively; this byte limit is checked by the Manager semantic validator.",
+        "payload-block-size is a per-peer maximum application message size; the two sides may choose different values.",
+        "handshake-timeout-ms and send-stall-timeout-ms are local timeout choices; idle sessions with empty output queues can remain open."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "RtmpClient",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RtmpClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/RtmpClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "RtmpServer",
+    "notes": [
+      "Carries one ordered, full-duplex WaterWall application stream in RTMP ww.data messages; ordinary video publishing/playback profiles are not compatible.",
+      "Client and server application and stream names must match; payload-block-size and timeout choices are local to each peer.",
+      "The node reference does not declare an individual documentation version; no version is inferred."
+    ]
+  }
+}
