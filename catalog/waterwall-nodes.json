@@ -579,8 +579,9 @@
       "common_placement": "Packet chains paired with `Ping6Server`; both peers select the same mode and retain the strict carrier MTU.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Ping6Client",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Ping6Client.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 4
     },
     {
       "type": "Ping6Server",
@@ -590,8 +591,9 @@
       "common_placement": "Packet chains paired with `Ping6Client`; capture protocol 58 for direct mode or 41 for IPv6-in-IPv4.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Ping6Server",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Ping6Server.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 4
     },
     {
       "type": "PingClient",
@@ -601,8 +603,9 @@
       "common_placement": "Paired packet chains with independent transmit types and codes.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 161
     },
     {
       "type": "PingServer",
@@ -612,8 +615,9 @@
       "common_placement": "Paired packet chains with independent transmit types and codes.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 161
     },
     {
       "type": "QuicClient",
@@ -900,8 +904,9 @@
       "common_placement": "Test chain head.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "TesterServer",
@@ -911,8 +916,9 @@
       "common_placement": "Test chain end.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "TlsClient",

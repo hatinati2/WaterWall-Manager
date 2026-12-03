@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TesterClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "packet-mode": {
+          "type": "boolean",
+          "default": false
+        },
+        "chunk-count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 11,
+          "default": 11
+        },
+        "max-payload-size": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "split-payload-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "split-payload-burst": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "packet-stateless": {
+          "type": "boolean",
+          "default": false
+        },
+        "packet-ipv4": {
+          "type": "object",
+          "properties": {
+            "source-ip": {
+              "type": "string",
+              "format": "ipv4"
+            },
+            "dest-ip": {
+              "type": "string",
+              "format": "ipv4"
+            },
+            "transport": {
+              "type": "string",
+              "enum": [
+                "tcp",
+                "udp",
+                "icmp",
+                "raw",
+                "none"
+              ],
+              "default": "none"
+            },
+            "protocol": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "default": 253
+            },
+            "ttl": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "default": 64
+            },
+            "worker-affine-flow": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "source-ip",
+            "dest-ip"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "transport": {
+                    "const": "tcp"
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "protocol": {
+                    "const": 6
+                  }
+                },
+                "required": [
+                  "protocol"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "transport": {
+                    "const": "udp"
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "protocol": {
+                    "const": 17
+                  }
+                },
+                "required": [
+                  "protocol"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "transport": {
+                    "const": "icmp"
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "protocol": {
+                    "const": 1
+                  }
+                },
+                "required": [
+                  "protocol"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "worker-affine-flow": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "worker-affine-flow"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "transport": {
+                    "enum": [
+                      "tcp",
+                      "udp"
+                    ]
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              }
+            }
+          ]
+        },
+        "packet-start-immediately": {
+          "type": "boolean",
+          "default": false
+        },
+        "packet-start-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "allow-early-response": {
+          "type": "boolean",
+          "default": false
+        },
+        "dest-context": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "protocol": {
+              "type": "string",
+              "enum": [
+                "tcp",
+                "udp"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "packet-mode": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-mode"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "allow-early-response"
+                  ]
+                },
+                {
+                  "required": [
+                    "split-payload-delay-ms"
+                  ]
+                },
+                {
+                  "required": [
+                    "split-payload-burst"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "packet-start-immediately"
+                  ]
+                },
+                {
+                  "required": [
+                    "packet-start-delay-ms"
+                  ]
+                },
+                {
+                  "required": [
+                    "packet-stateless"
+                  ]
+                },
+                {
+                  "required": [
+                    "packet-ipv4"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "packet-stateless": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-stateless"
+            ]
+          },
+          "then": {
+            "properties": {
+              "packet-mode": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-mode"
+            ],
+            "not": {
+              "required": [
+                "max-payload-size"
+              ]
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "The node is a synthetic validation node; it may intentionally terminate the WaterWall process when the test succeeds or fails and is not a production traffic node.",
+        "packet-stateless requires packet-mode=true and is incompatible with max-payload-size.",
+        "packet-ipv4 is packet-mode only and requires valid source-ip and dest-ip IPv4 literals.",
+        "When packet-ipv4.transport is tcp, udp or icmp, protocol must be explicitly 6, 17 or 1 respectively; worker-affine-flow requires TCP or UDP.",
+        "The official stream chunk table has 11 entries. chunk-count selects a prefix and must be 1..11.",
+        "This schema documents configuration only; it does not execute WaterWall or run an integration/runtime test."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TesterClient",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "TesterServer",
+    "notes": [
+      "Synthetic stream/packet test source; one TesterClient instance per config.",
+      "The packet-ipv4 sub-object creates or validates complete synthetic IPv4 packets using the documented address, transport and worker-affinity fields.",
+      "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
+    ],
+    "chain_head": true,
+    "singleton": true
+  }
+}
