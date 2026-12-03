@@ -180,18 +180,33 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
 
     elif node_type == "JunkDatagramSender":
         selected = settings.get("selected-protocols")
+        min_packets = settings.get("packet-count-perline-min", 1)
         max_packets = settings.get("packet-count-perline-max", 1)
         resend_count = settings.get("resend-again-times", 1)
         if selected is not None and not isinstance(selected, list):
             unresolved("selected-protocols is not an array")
         elif isinstance(selected, list) and not all(isinstance(item, str) for item in selected):
             unresolved("selected-protocols must contain strings")
-        elif type(max_packets) is not int or type(resend_count) is not int:
+        elif (
+            type(min_packets) is not int
+            or type(max_packets) is not int
+            or type(resend_count) is not int
+        ):
             unresolved("packet generation settings are not integers")
         else:
+            # Mirror junkdatagramsenderLoadSettings(): clamp negatives to zero,
+            # raise max to min when max < min, cap max at 256, then ensure min
+            # is not above the resulting max.
+            effective_min = max(0, min_packets)
+            effective_max = max(0, max_packets)
+            if effective_max < effective_min:
+                effective_max = effective_min
+            effective_max = min(effective_max, 256)
+            effective_min = min(effective_min, effective_max)
+            effective_resend = min(max(0, resend_count), 256)
             generation_enabled = (
-                max_packets > 0
-                and resend_count > 0
+                effective_max > 0
+                and effective_resend > 0
                 and (selected is None or len(selected) > 0)
             )
             if generation_enabled:
