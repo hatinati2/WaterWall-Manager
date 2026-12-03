@@ -494,12 +494,9 @@ def discover_waterwall_services(custom_offset: int = 0) -> dict[str, Any]:
     direct_units.sort(key=str.casefold)
 
     other_units = [unit for unit in all_units if unit not in set(direct_units)]
-    other_units.sort(
-        key=lambda unit: (
-            ACTIVE_STATE_PRIORITY.get(all_units[unit].get("active_state", ""), 5),
-            unit.casefold(),
-        )
-    )
+    # Keep page boundaries stable if an unrelated service changes active state
+    # while the administrator is scanning subsequent pages.
+    other_units.sort(key=str.casefold)
     direct_page = direct_units[:MAX_DIRECT_MATCHES]
     direct_truncated = len(direct_units) > MAX_DIRECT_MATCHES
 
@@ -601,6 +598,7 @@ def discover_waterwall_services(custom_offset: int = 0) -> dict[str, Any]:
             "custom_units_available": len(other_units),
             "custom_units_offset": custom_start,
             "custom_units_scanned": len(custom_units),
+            "custom_units_scanned_total": custom_end,
             "custom_units_next_offset": custom_next_offset,
             "custom_units_has_more": scan_truncated,
             "custom_units_retry_required": had_failures,
