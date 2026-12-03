@@ -894,9 +894,10 @@
       "description": "Combines TCP and UDP connector behavior behind one node.",
       "common_placement": "Chain end for mixed TCP/UDP routing.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpConnector.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpConnector/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TcpUdpListener",
@@ -905,9 +906,10 @@
       "description": "Combines TCP and UDP listener behavior behind one node.",
       "common_placement": "Chain head for mixed TCP/UDP entry.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpListener.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpListener/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TesterClient",
