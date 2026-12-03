@@ -812,7 +812,7 @@
       "description": "Generates speed-test traffic.",
       "common_placement": "Test chains, paired with `SpeedTestServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestClient.mdx",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c",
       "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build",
       "schema_documentation_version": 153
@@ -824,7 +824,7 @@
       "description": "Responds to speed-test traffic.",
       "common_placement": "Test chains, paired with `SpeedTestClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestServer.mdx",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c",
       "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build",
       "schema_documentation_version": 153
