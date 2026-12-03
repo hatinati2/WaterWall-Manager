@@ -106,6 +106,9 @@ SUPPORTED_SCHEMA_TYPES = {
     "DomainResolver",
     "JunkDatagramSender",
     "StreamFragmenter",
+    "Bgp4Server",
+    "ConnectionStripeClient",
+    "ConnectionStripeServer",
 }
 
 

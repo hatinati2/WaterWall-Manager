@@ -18,6 +18,8 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "Bgp4Client": "Bgp4Server",
+    "ConnectionStripeClient": "ConnectionStripeServer",
     "PacketsToStream": "StreamToPackets",
     "RtmpClient": "RtmpServer",
     "EnetClient": "EnetServer",
@@ -397,6 +399,76 @@ def _check_encryption_pair(
         ]
 
     return checks
+
+def _check_connection_stripe_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Enforce only the documented client count versus server group cap."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict):
+        add_warning(
+            path,
+            "ConnectionStripeClient settings are not an object; per-node schema validation is required.",
+        )
+        return ["ConnectionStripeClient/ConnectionStripeServer node-type pairing only"]
+    if server_settings is None:
+        server_settings = {}
+    elif not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "ConnectionStripeServer settings are not an object; per-node schema validation is required.",
+        )
+        return ["ConnectionStripeClient/ConnectionStripeServer node-type pairing only"]
+
+    connections = client_settings.get("connections")
+    max_connections = server_settings.get("max-connections", 32)
+    if type(connections) is int and type(max_connections) is int:
+        if connections > max_connections:
+            add_error(
+                f"{path}.connections",
+                "ConnectionStripeClient connections must not exceed ConnectionStripeServer max-connections.",
+            )
+    else:
+        add_warning(
+            f"{path}.connections",
+            "ConnectionStripe connection-count compatibility requires valid integer settings on both peers.",
+        )
+
+    return [
+        "client connection count does not exceed server max-connections",
+        "receive windows and other tuning settings remain endpoint-local",
+    ]
+
+
+def _check_bgp4_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Check BGP-like frame pairing and disclose the inert compatibility password."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Bgp4Client/Bgp4Server settings are not objects; per-node schema validation is required.",
+        )
+        return ["Bgp4Client/Bgp4Server node-type pairing only"]
+
+    if "password" in client_settings or "password" in server_settings:
+        add_warning(
+            f"{path}.password",
+            "The BGP4 compatibility password is ignored and provides neither encryption nor authentication.",
+        )
+    return ["Bgp4Client/Bgp4Server BGP-like stream framing pairing"]
+
 
 def _check_packets_to_stream_pair(
     packet_node: dict[str, Any],
@@ -3533,6 +3605,22 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         checks: list[str]
         if client_type == "EncryptionClient":
             checks = _check_encryption_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "ConnectionStripeClient":
+            checks = _check_connection_stripe_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "Bgp4Client":
+            checks = _check_bgp4_pair(
                 client_node,
                 server_node,
                 pair_path,
