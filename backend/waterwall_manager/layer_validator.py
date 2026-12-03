@@ -630,6 +630,116 @@ def analyze_node_transition(
     }
 
 
+def analyze_registered_side_relation(
+    left: dict[str, Any],
+    left_side: str,
+    right: dict[str, Any],
+    right_side: str,
+    *,
+    left_neighbor: dict[str, Any] | None = None,
+    right_neighbor: dict[str, Any] | None = None,
+    relation: str = "same",
+    reason: str,
+) -> dict[str, Any]:
+    """Compare resolved edges tied together by WaterWall's registered layer relation."""
+    left_name = left.get("name", "unnamed")
+    right_name = right.get("name", "unnamed")
+    left_type = left.get("type", "unknown")
+    right_type = right.get("type", "unknown")
+    result: dict[str, Any] = {
+        "status": "unknown",
+        "kind": "registered-layer-relation",
+        "from_node": left_name,
+        "to_node": right_name,
+        "from_type": left_type,
+        "to_type": right_type,
+        "left_side": left_side,
+        "right_side": right_side,
+        "relation": relation,
+        "reason": reason,
+        "recommended_bridges": [],
+        "message": "",
+    }
+    if left_side not in {"prev", "next"} or right_side not in {"prev", "next"}:
+        result["message"] = "The registered layer relation refers to an unsupported side."
+        return result
+    if left_neighbor is None or right_neighbor is None:
+        result["message"] = (
+            f"Cannot resolve the concrete neighboring edges for WaterWall's {reason} relation. "
+            "Connect both branch sides before relying on this compatibility result."
+        )
+        return result
+
+    contracts = (
+        _effective_contract(left),
+        _effective_contract(right),
+        _effective_contract(left_neighbor),
+        _effective_contract(right_neighbor),
+    )
+    if any(item is None or item.get("profile_hint") or item.get("dynamic_unresolved") for item in contracts):
+        result["message"] = (
+            f"Cannot verify the {reason} layer relation because one of its branch nodes has "
+            "no source-pinned runtime layer contract."
+        )
+        return result
+
+    left_domain = (
+        _edge_layer_domain(left_neighbor, left)
+        if left_side == "prev"
+        else _edge_layer_domain(left, left_neighbor)
+    )
+    right_domain = (
+        _edge_layer_domain(right_neighbor, right)
+        if right_side == "prev"
+        else _edge_layer_domain(right, right_neighbor)
+    )
+    if left_domain is None or right_domain is None:
+        result["message"] = (
+            f"Cannot determine the resolved L3/L4 domains for WaterWall's {reason} relation."
+        )
+        return result
+
+    if left_side == "prev":
+        result["left_edge"] = f"{left_neighbor.get('name', 'unnamed')} → {left_name}"
+    else:
+        result["left_edge"] = f"{left_name} → {left_neighbor.get('name', 'unnamed')}"
+    if right_side == "prev":
+        result["right_edge"] = f"{right_neighbor.get('name', 'unnamed')} → {right_name}"
+    else:
+        result["right_edge"] = f"{right_name} → {right_neighbor.get('name', 'unnamed')}"
+
+    if left_domain == 0 or right_domain == 0:
+        result["status"] = "incompatible"
+        result["message"] = (
+            f"WaterWall's {reason} relation includes an incompatible edge: "
+            f"{result['left_edge']} resolves to {_display_domain(left_domain)} and "
+            f"{result['right_edge']} resolves to {_display_domain(right_domain)}."
+        )
+        return result
+
+    relation_ok = bool(left_domain & right_domain) if relation == "same" else bool(
+        (left_domain & _LAYER3 and right_domain & _LAYER4)
+        or (left_domain & _LAYER4 and right_domain & _LAYER3)
+    )
+    if not relation_ok:
+        expected = "the same L3/L4 layer" if relation == "same" else "opposite L3/L4 layers"
+        result["status"] = "incompatible"
+        result["message"] = (
+            f"WaterWall requires the two edges in its {reason} relation to resolve to {expected}, "
+            f"but {result['left_edge']} resolves to {_display_domain(left_domain)} and "
+            f"{result['right_edge']} resolves to {_display_domain(right_domain)}."
+        )
+        return result
+
+    result["status"] = "compatible"
+    result["message"] = (
+        f"WaterWall's {reason} relation is compatible: {result['left_edge']} and "
+        f"{result['right_edge']} resolve to the {relation} layer."
+    )
+    return result
+
+
+
 def connection_contract_summary(node_type: str, node: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Expose the effective, source-pinned contract for the Tunnel Builder palette."""
     candidate = {"type": node_type, "settings": {}} if node is None else node
