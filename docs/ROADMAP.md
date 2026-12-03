@@ -33,7 +33,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Create and verify a private, Manager-only state backup archive.
 - [x] Add a root-only Manager state restore command with archive re-verification, SQLite integrity checks, owner/mode mapping, sibling staging and rollback across the Manager state and environment targets.
 - [x] Add a root-only, backup-first Manager upgrade command with staged frontend build, fresh virtual environment, local health check and source/environment rollback.
-- Uninstall Manager without touching WaterWall services/configs; define explicit state-retention and purge behavior.
+- [x] Add a root-only Manager-only uninstall command with dry-run, explicit state retention/removal, verified pre-uninstall backup and service-account safeguards.
 
 ## Phase 2 — host/runtime management
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.

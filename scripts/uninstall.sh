@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# Remove only WaterWall Manager. The default operation is a read-only dry run.
+
+set -Eeuo pipefail
+set +x
+umask 077
+
+readonly INSTALL_ROOT="/opt/waterwall-manager"
+readonly SOURCE_DIR="$INSTALL_ROOT/source"
+readonly VENV_DIR="$INSTALL_ROOT/venv"
+readonly ENV_DIR="/etc/waterwall-manager"
+readonly ENV_FILE="$ENV_DIR/manager.env"
+readonly STATE_DIR="/var/lib/waterwall-manager"
+readonly SERVICE_NAME="waterwall-manager.service"
+readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+readonly BACKUP_ROOT="/var/backups/waterwall-manager"
+readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
+
+log() { printf '[WaterWall Manager uninstall] %s\n' "$*"; }
+die() { printf '[WaterWall Manager uninstall] ERROR: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Safely remove the WaterWall Manager application only.
+
+Dry run (default; no changes):
+  sudo bash scripts/uninstall.sh
+  sudo bash scripts/uninstall.sh --dry-run --remove-state
+
+Remove the application and service, preserving Manager state and account:
+  sudo bash scripts/uninstall.sh --apply --keep-state --confirm-manager-only
+
+Also remove the active Manager state, settings and service account:
+  sudo bash scripts/uninstall.sh --apply --remove-state \
+    --confirm-manager-only --confirm-remove-state
+
+Every apply creates and verifies a private Manager-only backup first.
+Existing backup archives are always retained under /var/backups/waterwall-manager.
+Those archives are NOT encrypted and contain secrets/private keys.
+
+It stops, disables and removes only waterwall-manager.service.
+The command does not touch WaterWall binaries, services or configs, unrelated
+systemd units, UFW/cloud firewall rules, ports 80/443, or operating-system
+packages. Review firewall rules manually after uninstall; no rule is deleted.
+EOF
+}
+
+APPLY=0
+MODE=""
+MODE_SELECTED=0
+CONFIRM_MANAGER=0
+CONFIRM_REMOVE_STATE=0
+DRY_RUN_REQUESTED=0
+
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --dry-run) [[ "$APPLY" -eq 0 ]] || die "--dry-run cannot be combined with --apply."; DRY_RUN_REQUESTED=1 ;;
+    --apply) [[ "$APPLY" -eq 0 && "$DRY_RUN_REQUESTED" -eq 0 ]] || die "--apply cannot be combined with --dry-run."; APPLY=1 ;;
+    --keep-state)
+      [[ -z "$MODE" ]] || die "Choose only one state-retention mode."
+      MODE="keep"
+      MODE_SELECTED=1
+      ;;
+    --remove-state)
+      [[ -z "$MODE" ]] || die "Choose only one state-retention mode."
+      MODE="remove"
+      MODE_SELECTED=1
+      ;;
+    --confirm-manager-only) CONFIRM_MANAGER=1 ;;
+    --confirm-remove-state) CONFIRM_REMOVE_STATE=1 ;;
+    *) die "Unexpected argument: $1" ;;
+  esac
+  shift
+done
+
+if (( APPLY == 1 )); then
+  (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state or --remove-state mode."
+  (( CONFIRM_MANAGER == 1 )) || die "Applying uninstall requires --confirm-manager-only."
+  if [[ "$MODE" == "remove" ]]; then
+    (( CONFIRM_REMOVE_STATE == 1 )) || die "Removing state requires --confirm-remove-state."
+  elif (( CONFIRM_REMOVE_STATE == 1 )); then
+    die "--confirm-remove-state is valid only with --remove-state."
+  fi
+else
+  (( CONFIRM_MANAGER == 0 && CONFIRM_REMOVE_STATE == 0 )) \
+    || die "Confirmation flags are valid only with --apply."
+fi
+
+[[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
+for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp; do
+  command -v "$name" >/dev/null 2>&1 || die "$name is required."
+done
+
+for parent in /opt /etc /var /var/lib /var/backups /run /run/lock; do
+  [[ -d "$parent" && ! -L "$parent" ]] || die "Expected system directory $parent is missing or is a symlink."
+  [[ "$(stat -c '%u' "$parent")" == "0" ]] || die "Expected system directory $parent is not root-owned."
+done
+
+[[ -d "$INSTALL_ROOT" && ! -L "$INSTALL_ROOT" ]] || die "The Manager install root is missing or is a symlink."
+[[ -d "$SOURCE_DIR" && ! -L "$SOURCE_DIR" ]] || die "The Manager source directory is missing or is a symlink."
+[[ -d "$VENV_DIR" && ! -L "$VENV_DIR" ]] || die "The Manager Python environment is missing or is a symlink."
+[[ -x "$VENV_DIR/bin/python" && -x "$VENV_DIR/bin/waterwall-manager-backup" ]] \
+  || die "The installed Manager Python environment or backup command is unavailable."
+[[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is missing or is a symlink."
+[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is missing or is a symlink."
+[[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]] || die "The Manager state directory is missing or is a symlink."
+[[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] || die "The installed Manager systemd unit is missing or is a symlink."
+[[ ! -e "$SERVICE_FILE.d" && ! -L "$SERVICE_FILE.d" ]] \
+  || die "Manager systemd drop-ins exist; review them manually before uninstall."
+fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)" \
+  || die "Cannot determine the loaded Manager systemd unit path."
+[[ "$fragment_path" == "$SERVICE_FILE" ]] || die "systemd resolves the Manager service from an unexpected unit path."
+dropin_paths="$(systemctl show -p DropInPaths --value "$SERVICE_NAME" 2>/dev/null)" \
+  || die "Cannot determine Manager systemd drop-in paths."
+[[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
+
+for path in "$INSTALL_ROOT" "$SOURCE_DIR" "$VENV_DIR"; do
+  [[ "$(stat -c '%u' "$path")" == "0" ]] || die "$path is not owned by root."
+done
+[[ "$(stat -c '%u:%a' "$SERVICE_FILE")" == "0:644" ]] || die "Unexpected systemd unit ownership or mode."
+
+# Refuse to remove a service unit unless it matches the standard Manager contract.
+grep -Fqx "User=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd User setting."
+grep -Fqx "Group=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd Group setting."
+grep -Fqx "WorkingDirectory=$SOURCE_DIR/backend" "$SERVICE_FILE" || die "Unexpected systemd WorkingDirectory."
+grep -Fqx "EnvironmentFile=$ENV_FILE" "$SERVICE_FILE" || die "Unexpected systemd EnvironmentFile."
+grep -Fqx "Environment=WATERWALL_MANAGER_FRONTEND_DIR=$SOURCE_DIR/frontend/dist" "$SERVICE_FILE" \
+  || die "Unexpected systemd frontend path."
+grep -Fqx "Environment=WATERWALL_MANAGER_STATE_DIR=$STATE_DIR" "$SERVICE_FILE" \
+  || die "Unexpected systemd state path."
+grep -Fqx "ExecStart=$VENV_DIR/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
+  || die "Unexpected systemd ExecStart."
+grep -Fqx "StateDirectory=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd StateDirectory."
+
+wm_user_record="$(getent passwd waterwall-manager)" || die "The Manager service account is missing."
+IFS=: read -r wm_user _ wm_uid wm_gid _ wm_home wm_shell <<<"$wm_user_record"
+[[ "$wm_user" == "waterwall-manager" && "$wm_home" == "$STATE_DIR" && "$wm_shell" == "/usr/sbin/nologin" ]] \
+  || die "The waterwall-manager account has unexpected identity settings."
+[[ "$wm_uid" =~ ^[0-9]+$ && "$wm_gid" =~ ^[0-9]+$ && "$wm_uid" -gt 0 && "$wm_uid" -lt 1000 ]] \
+  || die "The waterwall-manager account is not a standard system account."
+
+wm_group_record="$(getent group waterwall-manager)" || die "The Manager service group is missing."
+IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
+[[ "$wm_group" == "waterwall-manager" && "$wm_group_gid" == "$wm_gid" ]] \
+  || die "The Manager account does not use its dedicated primary group."
+[[ -z "$wm_group_members" ]] || die "The Manager group has supplementary members; refusing to alter it."
+[[ "$(id -G waterwall-manager)" == "$wm_gid" ]] || die "The Manager account belongs to unexpected supplementary groups."
+[[ "$(stat -c '%u:%g:%a' "$STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
+  || die "The Manager state directory ownership or permissions are unexpected."
+[[ "$(stat -c '%u:%g:%a' "$ENV_DIR")" == "0:$wm_gid:750" ]] \
+  || die "The Manager settings directory ownership or permissions are unexpected."
+[[ "$(stat -c '%u:%g' "$ENV_FILE")" == "0:$wm_gid" ]] \
+  || die "The Manager environment file ownership is unexpected."
+env_mode="$(stat -c '%a' "$ENV_FILE")"
+[[ "$env_mode" == "600" || "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
+
+if [[ "$MODE" == "remove" ]]; then
+  other_group_users="$(getent passwd | awk -F: -v gid="$wm_gid" '$4 == gid && $1 != "waterwall-manager" { print $1 }')"
+  [[ -z "$other_group_users" ]] || die "Other accounts use the Manager group; refusing to remove state/account."
+  shopt -s nullglob dotglob
+  for entry in "$ENV_DIR"/*; do
+    [[ "$entry" == "$ENV_FILE" ]] || die "The Manager settings directory contains unexpected files."
+  done
+  shopt -u nullglob dotglob
+fi
+
+git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  || die "The installed source is not a Git checkout."
+[[ "$(git -C "$SOURCE_DIR" remote get-url origin)" == "$REPOSITORY_URL" ]] \
+  || die "The installed source has an unexpected Git remote."
+local_changes="$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=normal)"
+if [[ -n "$local_changes" ]]; then
+  while IFS= read -r change; do
+    [[ "$change" == "?? frontend/package-lock.json" ]] \
+      || die "The installed source contains local changes; preserve or review them before uninstall."
+  done <<<"$local_changes"
+fi
+[[ -f "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" ]] \
+  || die "The installed source does not contain its Manager systemd unit."
+cmp -s "$SERVICE_FILE" "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" \
+  || die "The installed systemd unit differs from the checked-out Manager unit; review it manually."
+
+shopt -s nullglob dotglob
+for entry in "$INSTALL_ROOT"/*; do
+  case "$(basename "$entry")" in
+    source|venv) ;;
+    *) die "Unexpected entry in $INSTALL_ROOT: $(basename "$entry")" ;;
+  esac
+done
+shopt -u nullglob dotglob
+
+if (( APPLY == 1 )); then
+  exec 9>/run/lock/waterwall-manager-maintenance.lock
+  flock -n 9 || die "Another Manager uninstall/upgrade operation is running."
+fi
+
+WAS_ACTIVE=0
+WAS_ENABLED=0
+if systemctl is-active --quiet "$SERVICE_NAME"; then WAS_ACTIVE=1; fi
+if systemctl is-enabled --quiet "$SERVICE_NAME"; then WAS_ENABLED=1; fi
+
+log "Validated standard installation:"
+log "  Application: $INSTALL_ROOT"
+log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
+if [[ "$MODE" == "keep" ]]; then
+  log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
+else
+  log "  State action: remove $ENV_DIR, $STATE_DIR, and the service account."
+fi
+log "  Backups: preserve all verified and existing archives in $BACKUP_ROOT."
+log "  Firewall: no UFW/cloud firewall rule will be changed."
+log "  WaterWall: no binary, service, config, port, or runtime action will be performed."
+
+if (( APPLY == 0 )); then
+  log "Dry run only. No service, file, account, firewall or systemd setting was changed."
+  log "Read docs/UNINSTALL.md before using the explicit --apply command."
+  exit 0
+fi
+
+INSTALLED_COMMIT="$(git -C "$SOURCE_DIR" rev-parse --short=12 HEAD)"
+BACKUP_NAME="pre-uninstall-$INSTALLED_COMMIT-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+BACKUP_FILE="$BACKUP_ROOT/$BACKUP_NAME"
+INSTALL_ROLLBACK="/opt/.waterwall-manager-uninstall-$$"
+STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$$"
+ENV_ROLLBACK="/etc/.waterwall-manager-uninstall-$$"
+ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-uninstall.XXXXXX)"
+
+USER_REMOVED=0
+CHANGES_STARTED=0
+KEEP_ROLLBACK=0
+
+restore_uninstall() {
+  local failed=0
+  log "Restoring the pre-uninstall Manager application state."
+  if [[ -d "$INSTALL_ROLLBACK" && ! -e "$INSTALL_ROOT" ]]; then
+    mv "$INSTALL_ROLLBACK" "$INSTALL_ROOT" || failed=1
+  fi
+  if [[ "$MODE" == "remove" ]]; then
+    if [[ -d "$STATE_ROLLBACK" && ! -e "$STATE_DIR" ]]; then
+      mv "$STATE_ROLLBACK" "$STATE_DIR" || failed=1
+    fi
+    if [[ -d "$ENV_ROLLBACK" && ! -e "$ENV_DIR" ]]; then
+      mv "$ENV_ROLLBACK" "$ENV_DIR" || failed=1
+    fi
+  fi
+  if [[ ! -e "$SERVICE_FILE" && -f "$ROLLBACK_DIR/waterwall-manager.service" ]]; then
+    install -o root -g root -m 0644 "$ROLLBACK_DIR/waterwall-manager.service" "$SERVICE_FILE" || failed=1
+  fi
+  systemctl daemon-reload || failed=1
+  if (( failed == 0 )) && (( WAS_ENABLED == 1 )); then
+    systemctl enable "$SERVICE_NAME" >/dev/null || failed=1
+  fi
+  if (( failed == 0 )) && (( WAS_ACTIVE == 1 )); then
+    systemctl start "$SERVICE_NAME" || failed=1
+  fi
+  if (( failed != 0 )); then
+    KEEP_ROLLBACK=1
+    printf '[WaterWall Manager uninstall] CRITICAL: rollback was incomplete.\n' >&2
+    printf '[WaterWall Manager uninstall] Preserve %s and inspect the Manager unit and state.\n' "$ROLLBACK_DIR" >&2
+    return 1
+  fi
+  log "The previous Manager installation and service state were restored."
+  return 0
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 )) && (( CHANGES_STARTED == 1 )) && (( USER_REMOVED == 0 )); then
+    restore_uninstall || status=1
+  fi
+  if [[ -n "$ROLLBACK_DIR" && -d "$ROLLBACK_DIR" ]] && (( KEEP_ROLLBACK == 0 )); then
+    rm -rf -- "$ROLLBACK_DIR"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+[[ ! -e "$INSTALL_ROLLBACK" && ! -L "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" && ! -L "$ENV_ROLLBACK" ]] \
+  || die "A previous uninstall rollback path exists; inspect it before continuing."
+[[ ! -L "$BACKUP_ROOT" ]] || die "The Manager backup directory must not be a symlink."
+if [[ ! -e "$BACKUP_ROOT" ]]; then
+  install -d -o root -g root -m 0700 "$BACKUP_ROOT"
+fi
+[[ -d "$BACKUP_ROOT" && "$(stat -c '%u:%a' "$BACKUP_ROOT")" == "0:700" ]] \
+  || die "The Manager backup directory must be root-owned with mode 0700."
+[[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
+
+cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
+
+if (( WAS_ACTIVE == 1 )); then
+  log "Stopping only $SERVICE_NAME."
+  if ! systemctl stop "$SERVICE_NAME"; then
+    if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+      systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    die "Could not stop $SERVICE_NAME; no installation files were changed."
+  fi
+fi
+
+log "Creating and verifying the mandatory Manager-only backup."
+if ! "$VENV_DIR/bin/waterwall-manager-backup" create \
+  --output "$BACKUP_FILE" --state-dir "$STATE_DIR" --env-file "$ENV_FILE"; then
+  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  die "Pre-uninstall backup creation failed; the installation was not removed."
+fi
+if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
+  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  die "Pre-uninstall backup verification failed; the installation was not removed."
+fi
+
+CHANGES_STARTED=1
+log "Disabling only $SERVICE_NAME."
+if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
+  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  die "Could not disable $SERVICE_NAME; no installation files were removed."
+fi
+
+mv "$INSTALL_ROOT" "$INSTALL_ROLLBACK"
+if [[ "$MODE" == "remove" ]]; then
+  mv "$STATE_DIR" "$STATE_ROLLBACK"
+  mv "$ENV_DIR" "$ENV_ROLLBACK"
+fi
+rm "$SERVICE_FILE"
+systemctl daemon-reload
+
+if [[ "$MODE" == "remove" ]]; then
+  log "Removing only the dedicated Manager service account."
+  userdel waterwall-manager
+  USER_REMOVED=1
+  if getent group waterwall-manager >/dev/null 2>&1; then
+    if ! groupdel waterwall-manager; then
+      log "WARNING: the now-unused waterwall-manager group could not be removed; review it manually."
+    fi
+  fi
+fi
+
+# The verified pre-uninstall archive is intentionally retained.
+rm -rf -- "$INSTALL_ROLLBACK"
+if [[ "$MODE" == "remove" ]]; then
+  rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
+fi
+CHANGES_STARTED=0
+
+log "WaterWall Manager application removal completed."
+log "Verified pre-uninstall backup retained at: $BACKUP_FILE"
+if [[ "$MODE" == "keep" ]]; then
+  log "Manager environment, state, account and group were preserved for later recovery/reinstallation."
+else
+  log "Active Manager state, settings, account and group were removed."
+  log "Existing and new backup archives remain under $BACKUP_ROOT; they contain unencrypted secrets."
+fi
+log "No WaterWall service/configuration, UFW rule or unrelated host component was modified."

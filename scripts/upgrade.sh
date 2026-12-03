@@ -76,7 +76,7 @@ grep -Fqx "EnvironmentFile=${ENV_FILE}" "$SERVICE_FILE" \
 grep -Fqx "ExecStart=${VENV_DIR}/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
   || die "The Manager unit has a custom ExecStart; refusing an unsafe upgrade."
 
-exec 9>/run/lock/waterwall-manager-upgrade.lock
+exec 9>/run/lock/waterwall-manager-maintenance.lock
 flock -n 9 || die "Another Manager upgrade is already running."
 
 git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
