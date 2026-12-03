@@ -146,7 +146,9 @@ rollback_upgrade() {
   local failed=0
   log "Upgrade failed; restoring the previous Manager source and Python environment."
 
-  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  if (( WAS_ACTIVE == 1 )); then
+    systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
 
   if [[ -d "$SOURCE_ROLLBACK" && ! -L "$SOURCE_ROLLBACK" ]]; then
     if [[ -e "$SOURCE_DIR" || -L "$SOURCE_DIR" ]]; then
@@ -253,7 +255,12 @@ fi
 
 if (( WAS_ACTIVE == 1 )); then
   log "Stopping only ${SERVICE_NAME}."
-  systemctl stop "$SERVICE_NAME"
+  if ! systemctl stop "$SERVICE_NAME"; then
+    if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+      systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    die "Could not stop ${SERVICE_NAME}; no installation files were replaced."
+  fi
 fi
 
 SWAP_STARTED=1
