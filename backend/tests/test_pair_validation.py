@@ -4516,7 +4516,7 @@ def authentication_pair_request(
     }
 
 
-def tester_pair_request(
+def make_tester_pair_request(
     *,
     client_settings: dict | None = None,
     server_settings: dict | None = None,
@@ -4847,7 +4847,7 @@ def test_ping6_pair_rejects_mode_mismatch() -> None:
 
 def test_tester_pair_accepts_matching_defaults_and_packet_ipv4_envelope() -> None:
     result = validate_config_pair(
-        tester_pair_request(
+        make_tester_pair_request(
             client_settings={
                 "packet-mode": True,
                 "chunk-count": 8,
@@ -4886,7 +4886,7 @@ def test_tester_pair_accepts_matching_defaults_and_packet_ipv4_envelope() -> Non
 
 def test_tester_pair_rejects_packet_mode_and_chunk_count_mismatches() -> None:
     result = validate_config_pair(
-        tester_pair_request(
+        make_tester_pair_request(
             client_settings={"packet-mode": True, "chunk-count": 8},
             server_settings={"packet-mode": False, "chunk-count": 7},
         )
@@ -4898,7 +4898,7 @@ def test_tester_pair_rejects_packet_mode_and_chunk_count_mismatches() -> None:
 
 def test_tester_pair_requires_matching_worker_affinity_but_keeps_ttl_directional() -> None:
     matching_with_directional_ttl = validate_config_pair(
-        tester_pair_request(
+        make_tester_pair_request(
             client_settings={
                 "packet-mode": True,
                 "packet-ipv4": {
@@ -4922,7 +4922,7 @@ def test_tester_pair_requires_matching_worker_affinity_but_keeps_ttl_directional
         )
     )
     mismatched_worker_affinity = validate_config_pair(
-        tester_pair_request(
+        make_tester_pair_request(
             client_settings={
                 "packet-mode": True,
                 "packet-ipv4": {
@@ -4956,7 +4956,7 @@ def test_tester_pair_requires_matching_worker_affinity_but_keeps_ttl_directional
 
 def test_tester_pair_rejects_packet_ipv4_request_envelope_mismatch() -> None:
     result = validate_config_pair(
-        tester_pair_request(
+        make_tester_pair_request(
             client_settings={
                 "packet-mode": True,
                 "packet-ipv4": {
