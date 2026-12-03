@@ -536,6 +536,15 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
 
     if node_type == "APIServer":
+        gateway_name = config.get("name")
+        if isinstance(gateway_name, str):
+            try:
+                gateway_name_bytes = gateway_name.encode("utf-8", errors="strict")
+            except UnicodeEncodeError:
+                add("name", "APIServer gateway name must be valid UTF-8.")
+            else:
+                if not 1 <= len(gateway_name_bytes) <= 256:
+                    add("name", "APIServer gateway name must be 1..256 UTF-8 bytes.")
         clients = settings.get("clients")
         if isinstance(clients, list):
             names: set[str] = set()
@@ -760,7 +769,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         if settings.get("synfin-sni-additional-range-min") is not None and settings.get("synfin-sni-additional-range-max") is None:
             # The C parser copies a lone minimum into maximum.
             pass
-        for sni_key, byte_limit in (("first-sni", 65535), ("smuggle-sni", 255), ("overlap-sni", 65535), ("synfin-sni", 65535), ("ech-sni-trick", 255)):
+        for sni_key, byte_limit in (("first-sni", 65535), ("smuggle-sni", 255), ("overlap-sni", 255), ("synfin-sni", 255), ("ech-sni-trick", 255)):
             sni_value = settings.get(sni_key)
             if isinstance(sni_value, str):
                 try:
