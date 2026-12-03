@@ -199,8 +199,7 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
             # is not above the resulting max.
             effective_min = max(0, min_packets)
             effective_max = max(0, max_packets)
-            if effective_max < effective_min:
-                effective_max = effective_min
+            effective_max = max(effective_max, effective_min)
             effective_max = min(effective_max, 256)
             effective_min = min(effective_min, effective_max)
             effective_resend = min(max(0, resend_count), 256)
