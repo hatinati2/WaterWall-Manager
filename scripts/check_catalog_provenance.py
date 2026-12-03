@@ -228,6 +228,23 @@ def check_local() -> tuple[list[str], dict[str, set[str]], list[str]]:
             else:
                 errors.append(f"{node_type}: unknown layer contract source kind")
 
+        relation_sources = layer_meta.get("registered_relation_source_paths", [])
+        if not isinstance(relation_sources, list) or not relation_sources:
+            errors.append("Layer contract registered relation source paths must be a non-empty list")
+        else:
+            if len(set(item for item in relation_sources if isinstance(item, str))) != len(relation_sources):
+                errors.append("Layer contract registered relation source paths must not contain duplicates")
+            for source_path in relation_sources:
+                if (
+                    not isinstance(source_path, str)
+                    or not source_path
+                    or not (source_path.startswith("ww/") or source_path.startswith("tunnels/"))
+                    or not source_path.endswith((".c", ".h"))
+                ):
+                    errors.append("Layer contract registered relation source path is invalid")
+                    continue
+                tracked.setdefault(code_repo, set()).add(source_path)
+
     tracked.setdefault(docs_repo, set()).add(inv_meta.get("source_path", ""))
     core_meta = manifest.get("core_settings", {})
     tracked.setdefault(docs_repo, set()).add(core_meta.get("documentation_path", ""))

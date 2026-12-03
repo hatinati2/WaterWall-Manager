@@ -162,7 +162,9 @@ test("Tunnel Builder explains incompatible packet and stream connections", async
   await expect(connection).toBeVisible();
   await expect(connection).toContainText("Incompatible");
   await expect(connection).toContainText("TcpListener outputs L4 connection (stream)");
-  await expect(connection).toContainText("Recommended intermediary: StreamToPackets");
+  await expect(connection).toContainText("Recommended intermediary:");
+  await expect(connection).toContainText("StreamToPackets");
+  await expect(connection).toContainText("ConnectionToPackets");
 });
 
 test("Tunnel Builder imports and exports WaterWall JSON without rewriting its text", async ({ page }) => {
