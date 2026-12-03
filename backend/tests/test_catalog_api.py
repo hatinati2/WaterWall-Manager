@@ -11,7 +11,7 @@ def test_catalog_summary_reports_source_and_family_counts() -> None:
     payload = response.json()
     assert payload["node_count"] == 96
     assert payload["family_count"] >= 8
-    assert payload["schema_extracted_count"] == 84
+    assert payload["schema_extracted_count"] == 86
     assert payload["schema_runtime_verified_count"] == 0
     assert payload["runtime_probe_required"] is True
 
@@ -225,3 +225,16 @@ def test_deprecated_udp_stateless_socket_remains_catalogued_but_not_recommended(
     assert payload["lifecycle_status"] == "deprecated"
     assert payload["recommended_for_new_configs"] is False
     assert "DEPRECATED" in payload["description"]
+
+
+def test_speedtest_catalog_nodes_expose_source_schema_metadata() -> None:
+    for node_type, paired_node in (
+        ("SpeedTestClient", "SpeedTestServer"),
+        ("SpeedTestServer", "SpeedTestClient"),
+    ):
+        response = client.get(f"/api/catalog/nodes/{node_type}")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["schema_status"] == "reference-extracted"
+        assert payload["schema_documentation_version"] == 153
+        assert payload["paired_node"] == paired_node
