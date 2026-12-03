@@ -1173,3 +1173,22 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .audit-summary { grid-template-columns:1fr; }
   .audit-table { min-width:600px; }
 }
+
+/* Read-only service discovery continuation and systemd template metadata */
+.runtime-scan-more {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  margin-top:5px;
+  cursor:pointer;
+}
+.runtime-scan-more:disabled {
+  opacity:.55;
+  cursor:wait;
+}
+.runtime-service-template-meta {
+  color:#8ca9bd !important;
+  font-size:8px !important;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}

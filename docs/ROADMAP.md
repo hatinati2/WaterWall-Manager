@@ -38,7 +38,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
 - [x] Discover matching systemd services and inspect unit state, executable path, config argument and working directory without executing `ExecStart`.
 - [x] Scan a bounded set of additional system service units and detect custom-named services from WaterWall executable/config metadata without exposing command arguments.
-- Detect custom-named services beyond the scan limit and expand support for templated instance metadata.
+- [x] Add 64-unit continuation pages for custom-named service discovery and expose systemd template/instance metadata, retaining escaped instance names.
 - Capability probing for installed/custom builds (version probe alone does not establish node support).
 - [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
 - [x] Protect runtime probe and isolated runtime validation endpoints with the single-admin secret path, session authentication and CSRF checks.
