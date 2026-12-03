@@ -104,6 +104,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "WireGuardClient",
     "WireGuardServer",
     "DomainResolver",
+    "JunkDatagramSender",
+    "StreamFragmenter",
 }
 
 
