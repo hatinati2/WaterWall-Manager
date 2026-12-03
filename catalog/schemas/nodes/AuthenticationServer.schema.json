@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "AuthenticationServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "db-path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file-save-rate-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "session-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 600000
+        },
+        "snapshot-max-bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000,
+          "default": 268435456
+        },
+        "snapshot-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 60000
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "normal-backups": {
+          "type": "string",
+          "enum": [
+            "hourly",
+            "daily",
+            "weekly"
+          ]
+        },
+        "normal-backups-path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "normal-backups-count-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 10
+        },
+        "auth-clients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secret": {
+                "type": "string",
+                "minLength": 1
+              },
+              "allow-stats-push": {
+                "type": "boolean",
+                "default": false
+              },
+              "allow-user-pull": {
+                "type": "boolean",
+                "default": false
+              },
+              "allow-user-write": {
+                "type": "boolean",
+                "default": false
+              },
+              "session-idle-timeout-ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647,
+                "description": "Defaults to the server-wide session-idle-timeout-ms."
+              }
+            },
+            "required": [
+              "name",
+              "secret"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "audit-log": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "max-file-size": {
+              "type": "integer",
+              "minimum": 16384,
+              "maximum": 1073741824,
+              "default": 16777216
+            },
+            "max-files": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 32,
+              "default": 7
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db-path",
+        "file-save-rate-ms",
+        "auth-clients"
+      ],
+      "additionalProperties": true
+    },
+    "next": false
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "normal-backups": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "normal-backups"
+        ]
+      },
+      "then": {
+        "required": [
+          "normal-backups-path"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "normal-backups-path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "normal-backups-path"
+        ]
+      },
+      "then": {
+        "required": [
+          "normal-backups"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "normal-backups-count-limit"
+        ]
+      },
+      "then": {
+        "required": [
+          "normal-backups",
+          "normal-backups-path"
+        ]
+      }
+    }
+  ],
+  "x-waterwall": {
+    "node_type": "AuthenticationServer",
+    "documentation_version": 168,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/common/audit_config.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/include/AuthenticationServer/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/AuthenticationCommon/credentials.h"
+    ],
+    "notes": [
+      "The C server accepts unrecognized top-level settings but validates the listed typed fields and rejects duplicate verbose, snapshot limits, audit-log and producer permission fields.",
+      "normal-backups and normal-backups-path must be supplied together; normal-backups-count-limit is legal only when both are enabled.",
+      "Each auth-client name must be unique, and each name/secret pair must fit the escaped 16,375-byte Authenticate handshake envelope including a 64-byte epoch.",
+      "Database file existence, path safety, backup filesystem checks and audit path canonicalization are runtime filesystem checks, not JSON Schema validation."
+    ],
+    "can_have_prev": true,
+    "can_have_next": false,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayerNone",
+    "required_padding_left": 0,
+    "chain_end": true,
+    "no_chain": true
+  }
+}
