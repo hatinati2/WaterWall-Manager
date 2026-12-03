@@ -16,11 +16,20 @@ upstream revisions:
 | Core Settings implementation baseline | `radkesvat/WaterWall` | `560377f5f07d4617e86f84649c04755edcd9f031` | WaterWall core 1.6.1 |
 
 Each schema entry records its local schema path, official node-reference path,
-documentation version when available, documentation commit, implementation
-repository and implementation commit. The inventory also stores a commit-pinned
-documentation URL per node. The Core Settings schema records its documentation
-path/version/commit separately from the WaterWall core implementation version
-and commit.
+the current inventory documentation version when available, documentation
+commit, implementation repository and implementation commit. The inventory
+also stores a commit-pinned documentation URL per node. The Core Settings
+schema records its documentation path/version/commit separately from the
+WaterWall core implementation version and commit.
+
+Documentation version fields deliberately retain two meanings. The
+`inventory_documentation_version` in the manifest is the current per-node
+version in the pinned All Nodes inventory. The existing
+`x-waterwall.documentation_version` in a schema records the version used when
+that schema metadata was last extracted. They are not forcibly synchronized:
+a difference is reported by the offline checker as schema extraction lag, not
+treated as a broken pin or silently rewritten. There are currently 15 such
+version differences in the 96-node snapshot.
 
 Some historical `x-waterwall.source_url` and `x-waterwall.source_files`
 annotations in individual schema files use a `/blob/main/` path. These are
