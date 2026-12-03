@@ -70,9 +70,10 @@ def schema_source_paths(schema: dict[str, Any], manifest: dict[str, Any]) -> lis
     return result
 
 
-def check_local() -> tuple[list[str], dict[str, set[str]]]:
+def check_local() -> tuple[list[str], dict[str, set[str]], list[str]]:
     errors: list[str] = []
     tracked: dict[str, set[str]] = {}
+    version_skews: list[str] = []
     manifest = read_json(ROOT / "catalog/source-pins.json")
     inventory = read_json(ROOT / "catalog/waterwall-nodes.json")
     core = read_json(ROOT / "catalog/core-settings.schema.json")
@@ -159,9 +160,15 @@ def check_local() -> tuple[list[str], dict[str, set[str]]]:
         tracked.setdefault(docs_repo, set()).add(doc_path)
 
         schema_version = schema.get("x-waterwall", {}).get("documentation_version")
-        manifest_version = entry.get("documentation_version")
-        if manifest_version is not None and schema_version is not None and schema_version != manifest_version:
-            errors.append(f"{node_type}: documentation version mismatch")
+        inventory_version = entry.get("inventory_documentation_version")
+        if node.get("schema_documentation_version") != inventory_version:
+            errors.append(f"{node_type}: inventory documentation version differs from source-pins.json")
+        if schema_version is not None and (not isinstance(schema_version, int) or isinstance(schema_version, bool)):
+            errors.append(f"{node_type}: schema documentation version must be an integer")
+        if inventory_version is not None and (not isinstance(inventory_version, int) or isinstance(inventory_version, bool)):
+            errors.append(f"{node_type}: inventory documentation version must be an integer")
+        if schema_version is not None and inventory_version is not None and schema_version != inventory_version:
+            version_skews.append(f"{node_type}: schema extraction v{schema_version}, inventory reference v{inventory_version}")
 
     tracked.setdefault(docs_repo, set()).add(inv_meta.get("source_path", ""))
     core_meta = manifest.get("core_settings", {})
@@ -188,7 +195,7 @@ def check_local() -> tuple[list[str], dict[str, set[str]]]:
     if not SHA_RE.fullmatch(str(core_meta.get("implementation_commit", ""))):
         errors.append("Core Settings implementation commit is not a full SHA")
 
-    return errors, tracked
+    return errors, tracked, version_skews
 
 
 def api_json(url: str) -> dict[str, Any]:
@@ -279,7 +286,7 @@ def main() -> int:
     parser.add_argument("--check-upstream", action="store_true", help="Compare pinned commits with upstream main")
     args = parser.parse_args()
     try:
-        errors, tracked = check_local()
+        errors, tracked, version_skews = check_local()
         if errors:
             print("Catalog provenance check failed:", file=sys.stderr)
             for error in errors:
@@ -287,6 +294,10 @@ def main() -> int:
             return 1
         count = len(read_json(ROOT / "catalog/source-pins.json")["schemas"]["entries"])
         print(f"Catalog provenance OK: {count} schema pins and Core Settings source metadata.")
+        if version_skews:
+            print(f"Notice: {len(version_skews)} schema documentation-version differences are preserved for review:")
+            for item in version_skews:
+                print(f"  - {item}")
         if args.check_upstream:
             check_upstream(tracked)
         return 0
