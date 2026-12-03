@@ -410,10 +410,18 @@ def _check_connection_stripe_pair(
     """Enforce only the documented client count versus server group cap."""
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
-    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+    if not isinstance(client_settings, dict):
         add_warning(
             path,
-            "ConnectionStripe settings are not objects; per-node schema validation is required.",
+            "ConnectionStripeClient settings are not an object; per-node schema validation is required.",
+        )
+        return ["ConnectionStripeClient/ConnectionStripeServer node-type pairing only"]
+    if server_settings is None:
+        server_settings = {}
+    elif not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "ConnectionStripeServer settings are not an object; per-node schema validation is required.",
         )
         return ["ConnectionStripeClient/ConnectionStripeServer node-type pairing only"]
 
