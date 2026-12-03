@@ -1,4 +1,5 @@
-import { expect, Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { ADMIN_PASSWORD, ADMIN_USERNAME, PANEL_PATH } from "./constants";
 
 const browserErrors = new WeakMap<Page, string[]>();
@@ -91,7 +92,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   await expect(page.locator(".node-schema-workbench h2")).toHaveText(nodeName);
 
   await page.getByRole("button", { name: "Tunnel Builder" }).click();
-  await page.getByLabel("WaterWall config graph editor").isVisible();
+  await expect(page.getByLabel("WaterWall config graph editor")).toBeVisible();
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-state").first()).toBeVisible();
 
@@ -134,8 +135,8 @@ test("Agent registry renders local fixture data without enabling remote transpor
 
   await page.getByRole("button", { name: "Servers" }).click();
   await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
-  await expect(page.getByText("Pending approval", { exact: true })).toBeVisible();
-  await expect(page.getByText("Transport not enabled.", { exact: false })).toBeVisible();
+  await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
+  await expect(page.locator(".agent-transport-note").getByText("Transport not enabled.", { exact: true })).toBeVisible();
 
   const invitationRequest = page.waitForRequest(
     (request) =>
