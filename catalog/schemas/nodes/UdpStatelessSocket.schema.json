@@ -13,9 +13,18 @@
       "type": "object",
       "properties": {
         "listen-address": {
-          "type": "string",
-          "minLength": 1,
-          "format": "ip-address"
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "ipv4",
+              "minLength": 1
+            },
+            {
+              "type": "string",
+              "format": "ipv6",
+              "minLength": 1
+            }
+          ]
         },
         "listen-port": {
           "type": "integer",
@@ -23,9 +32,18 @@
           "maximum": 65535
         },
         "source-ip": {
-          "type": "string",
-          "minLength": 1,
-          "format": "ip-address"
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "ipv4",
+              "minLength": 1
+            },
+            {
+              "type": "string",
+              "format": "ipv6",
+              "minLength": 1
+            }
+          ]
         },
         "interface": {
           "type": "string",
@@ -110,7 +128,128 @@
           "required": [
             "resolve"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "resolve": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "resolve"
+                ]
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "strategy"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "servers"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "resolve": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "resolve"
+                ],
+                "not": {
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "direct",
+                        "chain"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "servers"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "direct"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "servers"
+                ],
+                "not": {
+                  "required": [
+                    "dns-next"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "chain"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "servers",
+                  "dns-next"
+                ]
+              }
+            }
+          ]
         }
       },
       "required": [
