@@ -147,12 +147,27 @@ manifest (`backend/pyproject.toml`), frontend npm manifest
 (`frontend/package.json`), and GitHub Actions used by workflows. Proposed
 dependency updates still have to pass the repository's CI before merging.
 
-These committed files do not change repository-level security settings.
-An administrator must separately enable/verify the Dependency Graph,
-Dependabot alerts and security updates, and Dependency Review if available
-for the repository plan. The `main` branch is currently unprotected; enable
-protection with required CI and CodeQL checks and disallow force-pushes and
-deletions before treating those checks as merge gates.
+The repository configures weekly Dependabot version updates and a
+CodeQL workflow for Python, JavaScript/TypeScript and GitHub Actions.
+A Dependency Review workflow is configured for pull requests to `main`,
+failing on moderate-or-higher vulnerabilities in changed dependencies.
+However, its first live run failed because GitHub reported that Dependency
+Review is not supported on this repository and asked for the Dependency Graph
+to be enabled. Although GitHub's current documentation says the graph is
+permanently enabled for public repositories, the action's actual result means
+it is not treated as verified here. Resolve the discrepancy in repository
+Settings / Security & analysis and rerun the workflow successfully before
+making Dependency Review a required status check.
+
+Dependabot alerts must be enabled in GitHub Settings / Security & analysis.
+Dependabot security updates must be verified there; GitHub may make the toggle
+unavailable on public repositories where the feature is always enabled.
+Branch protection also remains an administrator-managed repository setting.
+The connected integration used during this maintenance could not read the
+branch-protection endpoint (HTTP 403) and does not provide repository security
+settings write operations; no claim is made that these settings have been
+enabled. See [Repository security settings](REPOSITORY-SECURITY-SETUP.md) for
+the exact remaining actions and recommended required checks.
 
 
 ## Persistent login throttling and administrator audit
