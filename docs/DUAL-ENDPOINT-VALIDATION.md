@@ -152,7 +152,7 @@ addition to validating each endpoint graph:
 | AuthenticationClient / AuthenticationServer | The client's control-plane name must select exactly one auth-clients entry, and its secret must match that entry. Multiple AuthenticationClient nodes may map to the same AuthenticationServer. Secret values are never included in diagnostics. |
 | ReverseClient / ReverseServer | The effective reverse-secret-length (default 640) and optional reverse-secret handshake transformation must match. |
 | Ping6Client / Ping6Server | Both peers must use the same immutable mode. In ipv6-in-ipv4 mode, the local/peer IPv6 endpoint identifiers must be mirrored. |
-| TesterClient / TesterServer | Both peers must use the same stream/packet mode and deterministic chunk-count. When packet-ipv4 is configured, both sides must describe the same request envelope. Sender-local pacing and stateless-response controls are not compared. |
+| TesterClient / TesterServer | Both peers must use the same stream/packet mode and deterministic chunk-count. When packet-ipv4 is configured, both sides must describe the same request envelope and share worker-affine-flow. Request and response TTLs are directional, so they are not compared; sender-local pacing and stateless-response controls also remain independent. |
 | HalfDuplexClient / HalfDuplexServer | The node types are paired; the server associates transport halves at runtime using the generated 17-byte intro and pair ID. No static settings equality is required. |
 | SpeedTestClient / SpeedTestServer | The node types are paired. Per-test mode, direction, duration, payload and pacing are supplied by the client's HELLO; server reporting settings remain local. |
 
