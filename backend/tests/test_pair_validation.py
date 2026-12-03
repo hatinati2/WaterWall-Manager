@@ -4855,6 +4855,8 @@ def test_tester_pair_accepts_matching_defaults_and_packet_ipv4_envelope() -> Non
                     "source-ip": "198.51.100.10",
                     "dest-ip": "203.0.113.20",
                     "transport": "udp",
+                    "ttl": 32,
+                    "worker-affine-flow": True,
                 },
             },
             server_settings={
@@ -4866,6 +4868,7 @@ def test_tester_pair_accepts_matching_defaults_and_packet_ipv4_envelope() -> Non
                     "transport": "udp",
                     "protocol": 17,
                     "ttl": 64,
+                    "worker-affine-flow": True,
                 },
             },
         )
@@ -4891,6 +4894,64 @@ def test_tester_pair_rejects_packet_mode_and_chunk_count_mismatches() -> None:
 
     assert any("same packet-mode" in item["message"] for item in result["errors"])
     assert any("same deterministic chunk-count" in item["message"] for item in result["errors"])
+
+
+def test_tester_pair_requires_matching_worker_affinity_but_keeps_ttl_directional() -> None:
+    matching_with_directional_ttl = validate_config_pair(
+        tester_pair_request(
+            client_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                    "ttl": 48,
+                    "worker-affine-flow": True,
+                },
+            },
+            server_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                    "ttl": 64,
+                    "worker-affine-flow": True,
+                },
+            },
+        )
+    )
+    mismatched_worker_affinity = validate_config_pair(
+        tester_pair_request(
+            client_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                    "worker-affine-flow": True,
+                },
+            },
+            server_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                    "worker-affine-flow": False,
+                },
+            },
+        )
+    )
+
+    assert not any(
+        item["path"].endswith(".ttl")
+        for item in matching_with_directional_ttl["errors"]
+    )
+    assert any(
+        "worker-affine-flow values must match" in item["message"]
+        for item in mismatched_worker_affinity["errors"]
+    )
 
 
 def test_tester_pair_rejects_packet_ipv4_request_envelope_mismatch() -> None:
