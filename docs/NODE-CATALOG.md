@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 81 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 84 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -451,3 +451,28 @@ them, and the maximum/trigger values retain their documented clamp rules.
 
 No WaterWall node runtime tests are added or run; the tests cover only the
 Manager's JSON Schema and validation behavior.
+
+
+## Twenty-fourth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| Bgp4Server | 154 |
+| ConnectionStripeClient | Not declared in the node reference |
+| ConnectionStripeServer | Not declared in the node reference |
+
+This batch adds the Bgp4Server schema and the ConnectionStripe client/server
+pair. Stripe's client connection count is bounded from 1 to 32; the server's
+max-connections defaults to 32. The Manager pair validator checks only that
+the client's requested member count does not exceed that server cap.
+Receive-window, buffer, timeout and session settings remain endpoint-local
+and are not forced to match.
+
+The BGP4 pair validator checks the documented client/server framing pair.
+The legacy password field is accepted but ignored on both peers, so even
+different values do not create or imply authentication or encryption; the
+Manager emits a warning when the field is present.
+
+The two ConnectionStripe node references do not declare individual
+documentation versions; those metadata fields are intentionally omitted.
+No WaterWall runtime tests are added or run.
