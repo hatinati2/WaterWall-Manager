@@ -83,6 +83,17 @@ def test_create_and_verify_manager_only_backup(tmp_path):
         assert not any(name.startswith("waterwall/") for name in names)
 
 
+def test_create_rejects_an_unexpected_manager_environment_owner(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    with pytest.raises(BackupError, match="unsafe ownership"):
+        create_backup(
+            state_dir=state,
+            env_file=env_file,
+            output=output_dir / "wrong-owner.tar.gz",
+            env_owner_uid=os.geteuid() + 1,
+        )
+
+
 def test_sqlite_backup_contains_database_rows(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
     output = output_dir / "sqlite.tar.gz"

@@ -80,6 +80,15 @@ if wm_account_record="$(getent passwd waterwall-manager 2>/dev/null)"; then
   WM_REUSE_MANAGER_ACCOUNT=1
 fi
 
+if [[ -e /var/lib/waterwall-manager-backups || -L /var/lib/waterwall-manager-backups ]]; then
+  (( WM_REUSE_MANAGER_ACCOUNT == 1 )) \
+    || die "An unexpected /var/lib/waterwall-manager-backups path already exists."
+  [[ -d /var/lib/waterwall-manager-backups && ! -L /var/lib/waterwall-manager-backups ]] \
+    || die "The existing Manager backup path is not a real directory."
+  [[ "$(stat -c '%u:%g:%a' /var/lib/waterwall-manager-backups)" == "$wm_account_uid:$wm_account_gid:700" ]] \
+    || die "The existing Manager backup directory ownership or permissions are unexpected."
+fi
+
 log "Installing required Ubuntu packages (this does not modify existing WaterWall services)."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
