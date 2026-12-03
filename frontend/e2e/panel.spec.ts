@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
     if (message.type() === "error") errors.push(`console: ${message.text()}`);
   });
   page.on("pageerror", (error) => errors.push(`uncaught: ${error.message}`));
-  await page.goto("/");
+  await page.goto("./");
 });
 
 test.afterEach(async ({ page }) => {
