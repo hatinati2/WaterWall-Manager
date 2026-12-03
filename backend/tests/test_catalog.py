@@ -13,7 +13,7 @@ def test_catalog_contains_unique_documented_nodes() -> None:
     assert len(names) == 96
     assert len(names) == len(set(names))
     assert all(node["documentation_url"].startswith("https://") for node in nodes)
-    assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 88
+    assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 96
     deprecated = next(node for node in nodes if node["type"] == "UdpStatelessSocket")
     assert deprecated["lifecycle_status"] == "deprecated"
     assert deprecated["recommended_for_new_configs"] is False
