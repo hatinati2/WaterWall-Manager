@@ -29,6 +29,7 @@ def test_synreply_schema_defaults_and_ipv4_source_rules() -> None:
     assert configured["valid"] is True
     assert multicast["valid"] is False
     assert unknown["valid"] is False
+    assert any("unicast IPv4" in item["message"] for item in multicast["errors"])
     assert "documentation_version" not in get_node_schema("SynReply")["x-waterwall"]
 
 
@@ -123,8 +124,21 @@ def test_packet_generator_ipv4_cidr_semantics_and_bounds() -> None:
         ),
     )
 
+    bare_ipv4_not_cidr = validate_node_config(
+        "PacketGenerator",
+        _node(
+            "PacketGenerator",
+            settings={
+                "source-ipv4-range": "192.0.2.10",
+                "dest-ipv4": "203.0.113.20",
+                "protocol-number": "ICMP",
+                "duration-ms": 1000,
+            },
+        ),
+    )
     assert invalid_cidr["valid"] is False
     assert invalid_destination["valid"] is False
+    assert bare_ipv4_not_cidr["valid"] is False
     assert get_node_schema("PacketGenerator")["x-waterwall"]["documentation_version"] == 155
 
 
