@@ -314,7 +314,7 @@
       "common_placement": "Head of a portable profile chain. The client supplies the input before startup.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HintConnectionIN",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HintConnectionIN.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -325,7 +325,7 @@
       "common_placement": "Head of a portable profile chain. The client supplies the input before startup.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HintPacketIN",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HintPacketIN.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -466,8 +466,9 @@
       "common_placement": "Anywhere suitable for debugging.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/LoggerTunnel",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/LoggerTunnel.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "MuxClient",
@@ -535,8 +536,9 @@
       "common_placement": "Packet/IP discovery chains.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketGenerator",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PacketGenerator.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 155
     },
     {
       "type": "PacketSplitStream",
@@ -565,13 +567,14 @@
     {
       "type": "PacketsToStream",
       "family": "packet-l3",
-      "paired_node": null,
+      "paired_node": "StreamToPackets",
       "description": "Carries raw IPv4 packet boundaries over a stream-facing line.",
       "common_placement": "Paired with `StreamToPackets`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PacketsToStream",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PacketsToStream.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "Ping6Client",
@@ -835,13 +838,14 @@
     {
       "type": "StreamToPackets",
       "family": "packet-l3",
-      "paired_node": null,
+      "paired_node": "PacketsToStream",
       "description": "Reconstructs IPv4 packets from a stream-facing line.",
       "common_placement": "Paired with `PacketsToStream`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamToPackets",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/StreamToPackets.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "SynReply",
@@ -851,7 +855,7 @@
       "common_placement": "Middle of a Layer 3 chain.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SynReply",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SynReply.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
