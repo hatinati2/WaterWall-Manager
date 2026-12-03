@@ -98,6 +98,20 @@ def test_packets_to_stream_protocol_setting_changes_its_next_type() -> None:
     assert "stream" in wrong["message"] and "datagram" in wrong["message"]
 
 
+def test_wireguard_connection_mode_exposes_l4_after_internal_packets_to_connection() -> None:
+    packet_mode = analyze_node_connection(
+        node("wireguard", "WireGuardServer", {"mode": "packet"}),
+        node("connector", "TcpUdpConnector"),
+    )
+    connection_mode = analyze_node_connection(
+        node("wireguard", "WireGuardServer", {"mode": "connection"}),
+        node("connector", "TcpUdpConnector"),
+    )
+
+    assert packet_mode["status"] == "incompatible"
+    assert connection_mode["status"] == "compatible"
+
+
 def test_user_controller_fixed_payload_mode_changes_both_sides() -> None:
     udp_before = analyze_node_connection(
         node("udp-in", "UdpListener"),

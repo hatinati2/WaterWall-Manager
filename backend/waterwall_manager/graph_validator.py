@@ -159,6 +159,8 @@ def _registered_layer_references(
     """Return config-visible references corresponding to WaterWall's registered side relations."""
     node_type = node.get("type")
     references: list[tuple[str, str, str, str, str]] = []
+    if not isinstance(node_type, str):
+        return references
 
     if node_type == "Bridge":
         pair = _named_setting_target(node, ("pair",))
