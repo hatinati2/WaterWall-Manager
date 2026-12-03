@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Check catalog provenance pins
+        run: python scripts/check_catalog_provenance.py
       - name: Install backend
         working-directory: backend
         run: python -m pip install -e ".[dev]"
