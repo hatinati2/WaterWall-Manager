@@ -15,7 +15,8 @@
         "report-interval-ms": {
           "type": "integer",
           "minimum": 1,
-          "default": 1000
+          "default": 1000,
+          "maximum": 2147483647
         },
         "json-summary": {
           "type": "boolean",
@@ -67,5 +68,14 @@
       "Its local configuration consists only of report-interval-ms, json-summary and quiet, as directly read in instance/create.c.",
       "The server does not have a next node and does not have local configuration for the client's mode or payload choices."
     ]
-  }
+  },
+  "allOf": [
+    {
+      "not": {
+        "required": [
+          "next"
+        ]
+      }
+    }
+  ]
 }
