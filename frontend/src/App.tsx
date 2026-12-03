@@ -217,6 +217,39 @@ function formatDurationUsec(value: number | null | undefined): string {
   return `${minutes}m ${(seconds % 60).toFixed(0)}s`;
 }
 
+
+
+type ServiceProcessMetrics = {
+  status: string;
+  available: boolean;
+  read_only: boolean;
+  reason?: string;
+  scope: string;
+  cpu: {
+    available: boolean;
+    user_seconds: number | null;
+    system_seconds: number | null;
+    total_seconds: number | null;
+  };
+  memory: {
+    available: boolean;
+    rss_bytes: number | null;
+    peak_rss_bytes: number | null;
+    virtual_bytes: number | null;
+  };
+  threads: { available: boolean; current: number | null };
+  io: {
+    available: boolean;
+    read_bytes: number | null;
+    write_bytes: number | null;
+    read_chars: number | null;
+    write_chars: number | null;
+    read_calls: number | null;
+    write_calls: number | null;
+  };
+  limitations: string[];
+};
+
 type RuntimePortObservation = {
   unit: string | null;
   status: string;
@@ -1169,6 +1202,9 @@ function DashboardApp() {
   const [serviceMetricsReports, setServiceMetricsReports] = useState<Record<string, ServiceCgroupMetrics>>({});
   const [serviceMetricsErrors, setServiceMetricsErrors] = useState<Record<string, string>>({});
   const [serviceMetricsLoading, setServiceMetricsLoading] = useState<string | null>(null);
+  const [serviceProcessReports, setServiceProcessReports] = useState<Record<string, ServiceProcessMetrics>>({});
+  const [serviceProcessErrors, setServiceProcessErrors] = useState<Record<string, string>>({});
+  const [serviceProcessLoading, setServiceProcessLoading] = useState<string | null>(null);
   const [runtimeProbing, setRuntimeProbing] = useState(false);
   const [catalogNodes, setCatalogNodes] = useState<CatalogNode[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
@@ -1651,6 +1687,25 @@ function DashboardApp() {
     }
   }
 
+  async function inspectRuntimeServiceProcess(unit: string) {
+    setServiceProcessLoading(unit);
+    setServiceProcessErrors((previous) => ({ ...previous, [unit]: "" }));
+    try {
+      const query = new URLSearchParams({ unit });
+      const response = await panelFetch("/api/runtime/services/process-metrics?" + query.toString());
+      const payload = (await response.json()) as ServiceProcessMetrics & { detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? payload.reason ?? ("Process metrics returned " + response.status));
+      setServiceProcessReports((previous) => ({ ...previous, [unit]: payload }));
+    } catch (error) {
+      setServiceProcessErrors((previous) => ({
+        ...previous,
+        [unit]: error instanceof Error ? error.message : "Main-process metrics unavailable",
+      }));
+    } finally {
+      setServiceProcessLoading(null);
+    }
+  }
+
   async function validateCoreDraft() {
     setCoreValidation(null);
     setCoreValidationError("");
@@ -2041,6 +2096,57 @@ function DashboardApp() {
                         )}
                         {service.unit && serviceMetricsErrors[service.unit] && (
                           <div className="runtime-probe-error">{serviceMetricsErrors[service.unit]}</div>
+                        )}
+                        {service.unit && service.inspection_status === "read" && (
+                          <button
+                            className="runtime-probe-button runtime-config-inspect-button"
+                            onClick={() => void inspectRuntimeServiceProcess(service.unit!)}
+                            disabled={serviceProcessLoading === service.unit}
+                          >
+                            <Activity size={13} />
+                            {serviceProcessLoading === service.unit ? "Reading main process..." : "Inspect main-process metrics"}
+                          </button>
+                        )}
+                        {service.unit && serviceProcessErrors[service.unit] && (
+                          <div className="runtime-probe-error">{serviceProcessErrors[service.unit]}</div>
+                        )}
+                        {service.unit && serviceProcessReports[service.unit] && (
+                          <div className="runtime-port-report service-process-report">
+                            {(() => {
+                              const report = serviceProcessReports[service.unit!];
+                              return (
+                                <>
+                                  <div className="runtime-config-report-heading">
+                                    <div>
+                                      <strong>WaterWall main-process resources</strong>
+                                      <p>{report.scope} · cumulative counters</p>
+                                    </div>
+                                    <span className={"runtime-state-pill " + (report.status === "complete" ? "ready" : "unknown")}>
+                                      {report.status.replaceAll("_", " ")}
+                                    </span>
+                                  </div>
+                                  <div className="runtime-config-summary">
+                                    <div><strong>{report.cpu.total_seconds != null ? report.cpu.total_seconds.toFixed(2) + " s" : "—"}</strong><span>Main-process CPU time</span></div>
+                                    <div><strong>{formatBytes(report.memory.rss_bytes)}</strong><span>Resident memory</span></div>
+                                    <div><strong>{report.threads.current ?? "—"}</strong><span>Main-process threads</span></div>
+                                    <div><strong>{report.io.read_bytes != null ? formatBytes(report.io.read_bytes) : "—"}</strong><span>Storage bytes read</span></div>
+                                  </div>
+                                  <div className="runtime-probe-metadata host-metrics-details">
+                                    <div><span>CPU user / system</span><code>{report.cpu.user_seconds == null ? "—" : report.cpu.user_seconds.toFixed(2) + " s"} / {report.cpu.system_seconds == null ? "—" : report.cpu.system_seconds.toFixed(2) + " s"}</code></div>
+                                    <div><span>RSS peak</span><code>{formatBytes(report.memory.peak_rss_bytes)}</code></div>
+                                    <div><span>Virtual memory</span><code>{formatBytes(report.memory.virtual_bytes)}</code></div>
+                                    <div><span>Storage read / written</span><code>{report.io.read_bytes == null ? "—" : formatBytes(report.io.read_bytes)} / {report.io.write_bytes == null ? "—" : formatBytes(report.io.write_bytes)}</code></div>
+                                    <div><span>Logical I/O read / written</span><code>{report.io.read_chars == null ? "—" : formatBytes(report.io.read_chars)} / {report.io.write_chars == null ? "—" : formatBytes(report.io.write_chars)}</code></div>
+                                    <div><span>I/O calls read / write</span><code>{report.io.read_calls ?? "—"} / {report.io.write_calls ?? "—"}</code></div>
+                                  </div>
+                                  {report.reason && <p className="runtime-config-warning">{report.reason}</p>}
+                                  {report.limitations.map((limitation, index) => (
+                                    <p className="runtime-config-warning" key={index}>{limitation}</p>
+                                  ))}
+                                </>
+                              );
+                            })()}
+                          </div>
                         )}
                         {service.unit && serviceMetricsReports[service.unit] && (
                           <div className="runtime-port-report service-cgroup-report">
