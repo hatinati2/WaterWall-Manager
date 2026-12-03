@@ -60,7 +60,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
 - [x] Extract SOCKS5, VLESS and Trojan client/server schemas with local/database authentication rules.
 - [x] Extract HTTP and TLS client/server schemas, including HTTP/1.1 split mode, WebSocket, TLS versions, ALPN, ECH, fragmentation and record shaping.
-- Schema tests against official examples.
+- [x] Add pinned offline WireGuard and QUIC configuration examples from the official WaterWall source; validate node schemas, complete graphs, WireGuard static-peer pairing, and QUIC ALPN pairing.
+- [x] Allow documented terminal `TunDevice` and `RawSocket` packet edges to omit node-level `next` in both schemas and graph validation.
 - [x] Add full config-graph validation for duplicate names, missing `next`/Router targets, chain heads/ends, disconnected nodes and cycles.
 - Stream/datagram/packet/control graph type system.
 - [x] Add documented VLESS client/server checks for UUID membership, AuthenticationClient references, and TCP/UDP command compatibility.
