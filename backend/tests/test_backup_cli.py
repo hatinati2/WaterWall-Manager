@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -335,3 +336,141 @@ def test_restore_rejects_non_private_or_non_root_owned_archive(tmp_path):
             manager_stopped_confirmed=True,
         )
 
+def test_restore_cli_requires_exact_inactive_systemd_state(monkeypatch):
+    from waterwall_manager import service_discovery
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(
+        service_discovery,
+        "_run_systemctl",
+        lambda systemctl, args: subprocess.CompletedProcess(
+            [str(systemctl), *args], 0, stdout="inactive\\n", stderr=""
+        ),
+    )
+    backup_cli._require_manager_service_inactive()
+
+
+@pytest.mark.parametrize("active_state", ["active", "activating", "deactivating", "failed", ""])
+def test_restore_cli_refuses_any_manager_state_other_than_inactive(monkeypatch, active_state):
+    from waterwall_manager import service_discovery
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(
+        service_discovery,
+        "_run_systemctl",
+        lambda systemctl, args: subprocess.CompletedProcess(
+            [str(systemctl), *args], 0, stdout=f"{active_state}\\n", stderr=""
+        ),
+    )
+    with pytest.raises(BackupError, match="must be fully inactive"):
+        backup_cli._require_manager_service_inactive()
+
+
+def test_restore_cli_fails_closed_when_systemctl_cannot_confirm_state(monkeypatch):
+    from waterwall_manager import service_discovery
+
+    monkeypatch.setattr(service_discovery, "_find_systemctl", lambda: None)
+    with pytest.raises(BackupError, match="trusted systemctl"):
+        backup_cli._require_manager_service_inactive()
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(
+        service_discovery,
+        "_run_systemctl",
+        lambda systemctl, args: subprocess.CompletedProcess(
+            [str(systemctl), *args], 1, stdout="", stderr=""
+        ),
+    )
+    with pytest.raises(BackupError, match="could not confirm"):
+        backup_cli._require_manager_service_inactive()
+
+
+def test_pre_restore_snapshot_is_created_and_fully_verified(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    output = output_dir / "pre-restore.tar.gz"
+
+    verified = backup_cli._create_verified_pre_restore_backup(
+        state_dir=state,
+        env_file=env_file,
+        output=output,
+    )
+
+    assert verified["status"] == "verified"
+    assert verified["archive_sha256"] == verify_backup(output)["archive_sha256"]
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+    assert output.stat().st_nlink == 1
+
+
+def test_restore_cli_requires_pre_restore_backup_argument():
+    with pytest.raises(SystemExit):
+        backup_cli.build_parser().parse_args(
+            [
+                "restore",
+                "/root/restore/selected.tar.gz",
+                "--confirm-manager-stopped",
+            ]
+        )
+
+
+def test_restore_cli_orders_state_check_snapshot_and_restore(monkeypatch, capsys):
+    events = []
+    monkeypatch.setattr(backup_cli.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        backup_cli,
+        "_require_manager_service_inactive",
+        lambda: events.append("service-inactive"),
+    )
+    monkeypatch.setattr(
+        backup_cli,
+        "_validate_cli_restore_archive",
+        lambda archive: events.append("selected-archive-verified")
+        or {"archive_sha256": "a" * 64},
+    )
+    monkeypatch.setattr(
+        backup_cli,
+        "_create_verified_pre_restore_backup",
+        lambda **kwargs: events.append("pre-restore-snapshot-verified")
+        or {"archive_sha256": "b" * 64},
+    )
+    monkeypatch.setattr(
+        backup_cli,
+        "restore_backup",
+        lambda **kwargs: events.append("restore") or {"status": "restored"},
+    )
+
+    result = backup_cli.main(
+        [
+            "restore",
+            "/root/restore/selected.tar.gz",
+            "--confirm-manager-stopped",
+            "--pre-restore-backup",
+            "/root/restore/pre-restore.tar.gz",
+        ]
+    )
+
+    assert result == 0
+    assert events == [
+        "service-inactive",
+        "selected-archive-verified",
+        "pre-restore-snapshot-verified",
+        "service-inactive",
+        "restore",
+    ]
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "restored"
+    assert payload["pre_restore_backup"] == "/root/restore/pre-restore.tar.gz"
+    assert payload["pre_restore_backup_sha256"] == "b" * 64
+    assert payload["selected_archive_sha256"] == "a" * 64
+\n
