@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { ADMIN_PASSWORD, ADMIN_USERNAME, PANEL_ORIGIN, PANEL_PATH } from "./constants";
 
@@ -130,6 +131,65 @@ test("production SPA loads below a panel path, searches catalog, validates confi
     await navigate(page, navigationLabel);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
   }
+});
+
+test("Tunnel Builder imports and exports WaterWall JSON without rewriting its text", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const original = [
+    "{",
+    '  "name" : "lossless-round-trip-🧪",',
+    '  "config-version": 1,',
+    '  "nodes": [',
+    '    {"name":"entry","type":"TcpListener","settings":{"port":8080,"address":"127.0.0.1"},"next":"tail"},',
+    '    {"name":"tail","type":"TcpConnector","settings":{"address":"example.com","port":80}}',
+    "  ]",
+    "}",
+    "",
+  ].join("\n");
+  const editor = page.getByLabel("WaterWall config graph editor");
+  await editor.fill(original);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export config JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("waterwall-config.json");
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+  expect(await readFile(downloadPath!, "utf8")).toBe(original);
+
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.locator(".graph-import-control").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: "round-trip.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(original, "utf8"),
+  });
+  await expect(editor).toHaveValue(original);
+  await expect(page.getByRole("status")).toContainText(
+    "JSON formatting and key order were preserved.",
+  );
+});
+
+test("Tunnel Builder rejects invalid imports without replacing the current draft", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const editor = page.getByLabel("WaterWall config graph editor");
+  const originalDraft = await editor.inputValue();
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.locator(".graph-import-control").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: "invalid.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"name":"broken","nodes":', "utf8"),
+  });
+
+  await expect(page.getByRole("alert")).toContainText("JSON");
+  await expect(editor).toHaveValue(originalDraft);
 });
 
 test("Agent registry renders local fixture data without enabling remote transport", async ({ page }) => {
