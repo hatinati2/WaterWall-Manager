@@ -6,12 +6,12 @@ interface.
 
 ## Controls already configured in the repository
 
-- **Dependency graph:** GitHub's current documentation says it is permanently
-  enabled for public repositories. However, the first live Dependency Review
-  workflow run on this repository failed with
-  `Dependency review is not supported on this repository. Please ensure that
-  Dependency graph is enabled`. Treat the feature as not verified until the
-  workflow succeeds after checking the repository's settings.
+- **Dependency graph:** GitHub documents that this feature is not enabled by
+  default, including for public repositories. The first live Dependency
+  Review run failed with `Dependency review is not supported on this
+  repository. Please ensure that Dependency graph is enabled`, which is
+  consistent with the graph being disabled or unavailable. Enable it in the
+  repository settings, then rerun the workflow to verify the integration.
 - **Dependabot version updates:** `.github/dependabot.yml` schedules weekly
   updates for backend pip dependencies, frontend npm dependencies and GitHub
   Actions.
@@ -28,18 +28,17 @@ interface.
 
 Open [WaterWall-Manager repository settings](https://github.com/hatinati2/WaterWall-Manager/settings/security_analysis).
 
-1. Under **Security / Advanced Security**, inspect **Dependency graph**.
-   Although GitHub's documentation says this is permanently enabled for
-   public repositories, the live Dependency Review action reported that the
-   feature is unsupported for this repository. Resolve that discrepancy here
-   and rerun the workflow until Dependency Review succeeds.
-2. Enable **Dependabot alerts**. This turns on notifications for known
-   vulnerabilities in the dependency graph.
-3. Verify **Dependabot security updates**. Enable it when the control is
-   available. GitHub notes that for public repositories the control may be
-   disabled because the feature is already always enabled. This is separate
-   from the existing weekly version-update configuration.
-4. Save the settings and verify the Dependabot alerts page is accessible.
+1. Under **Security / Advanced Security**, enable **Dependency graph**.
+   GitHub documents that it is not enabled by default, even for public
+   repositories. Dependency Review requires this graph to be enabled.
+2. Enable **Dependabot alerts**. Alerts require the dependency graph and
+   notify maintainers when known vulnerable dependencies are detected.
+3. Enable **Dependabot security updates**. This is separate from the
+   existing weekly version-update configuration in `.github/dependabot.yml`;
+   security updates open pull requests to fix dependencies with available
+   patches.
+4. Save the settings, then rerun the failed Dependency Review workflow and
+   verify that the action completes successfully.
 
 GitHub documents these as repository security-and-analysis settings that
 require repository admin permission. The connected GitHub integration used
@@ -80,6 +79,7 @@ is the authoritative place to apply and verify it.
 
 After applying the settings:
 
+- [ ] Dependency graph is enabled.
 - [ ] Dependabot alerts are enabled.
 - [ ] Dependabot security updates are enabled.
 - [ ] `main` requires a pull request and the CI, CodeQL and Dependency Review
