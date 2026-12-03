@@ -190,7 +190,7 @@ done
 shopt -u nullglob dotglob
 
 if (( APPLY == 1 )); then
-  exec 9>/run/lock/waterwall-manager-uninstall.lock
+  exec 9>/run/lock/waterwall-manager-maintenance.lock
   flock -n 9 || die "Another Manager uninstall/upgrade operation is running."
 fi
 
