@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "UdpStatelessSocket"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "listen-address": {
+          "type": "string",
+          "minLength": 1,
+          "format": "ip-address"
+        },
+        "listen-port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "source-ip": {
+          "type": "string",
+          "minLength": 1,
+          "format": "ip-address"
+        },
+        "interface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fwmark": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "large-send-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          ],
+          "default": true
+        },
+        "large-recv-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          ],
+          "default": true
+        },
+        "dns-behaviour": {
+          "type": "object",
+          "properties": {
+            "resolve": {
+              "type": "boolean",
+              "default": true
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "native",
+                "direct",
+                "chain"
+              ],
+              "default": "native"
+            },
+            "strategy": {
+              "type": "string",
+              "enum": [
+                "core-settings",
+                "accept-dns-returned-order",
+                "prefer-ipv4",
+                "prefer-ipv6",
+                "only-ipv4",
+                "only-ipv6"
+              ]
+            },
+            "servers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "dns-next": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "resolve"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "listen-address",
+        "listen-port"
+      ],
+      "additionalProperties": true
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "UdpStatelessSocket",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpStatelessSocket",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/include/UdpStatelessSocket/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/description.md"
+    ],
+    "notes": [
+      "Deprecated compatibility node; existing configurations remain supported, but new configurations should use UdpListener for ingress or UdpConnector for egress.",
+      "This is a chain-head-only shared UDP socket and requires a next node.",
+      "listen-address and source-ip must be literal IP addresses; source-ip overrides listen-address for binding unless an automatic TunDevice pin applies.",
+      "DNS policy server endpoints must be numeric IP endpoints; DNS branch/path availability is a runtime graph check."
+    ],
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "kNodeLayerAnything",
+    "layer_group_prev_node": "kNodeLayerNone",
+    "layer_group_next_node": "kNodeLayer3 | kNodeLayer4Datagram",
+    "required_padding_left": 0,
+    "chain_head": true,
+    "supports_splice": true
+  }
+}
