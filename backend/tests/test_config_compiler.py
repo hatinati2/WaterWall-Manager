@@ -120,6 +120,7 @@ def test_packet_mode_compiles_to_xchacha_without_stream_frame_setting() -> None:
         (request["server_config"], "encrypt-in"),
     ):
         encryption = document["nodes"][1]
+        encryption["next"] = "packet-output"
         document["nodes"] = [
             {
                 "name": "packet-input",
