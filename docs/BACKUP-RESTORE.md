@@ -110,8 +110,9 @@ The CLI performs the following sequence before changing either restore target:
    `--pre-restore-backup` destination.
 4. Fully verifies that new safety archive and confirms its SHA-256 digest matches the
    digest reported by the creation operation.
-5. Checks the service state again immediately before invoking the existing staged
-   two-target restore and rollback procedure.
+5. Checks the service state again after staging and immediately before the target
+   swaps; if the service became active, it removes the staging paths and leaves the
+   current state and settings untouched.
 
 The pre-restore archive path must not already exist. Backups are never overwritten.
 If creation or verification of the safety archive fails, the restore is not started.
