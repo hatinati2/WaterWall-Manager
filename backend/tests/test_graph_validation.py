@@ -339,3 +339,179 @@ def test_packet_split_stream_named_branch_cycle_is_detected() -> None:
     assert result["valid"] is False
     assert any("Circular chain" in item["message"] for item in result["errors"])
 
+
+def test_half_duplex_client_named_upload_download_paths_are_checked() -> None:
+    config = {
+        "name": "half-duplex-named-paths",
+        "nodes": [
+            {
+                "name": "entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 18081},
+                "next": "half-duplex",
+            },
+            {
+                "name": "half-duplex",
+                "type": "HalfDuplexClient",
+                "settings": {"upload": "upload", "download": "download"},
+            },
+            {
+                "name": "upload",
+                "type": "TcpConnector",
+                "settings": {"address": "upload.example", "port": 443},
+            },
+            {
+                "name": "download",
+                "type": "TcpConnector",
+                "settings": {"address": "download.example", "port": 443},
+            },
+        ],
+    }
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is True
+    assert result["connections_checked"] >= 3
+    assert {item["to_node"] for item in result["connection_checks"] if item["status"] == "compatible"} >= {
+        "upload",
+        "download",
+    }
+
+
+def test_bridge_pair_compares_the_resolved_layer_of_both_input_edges() -> None:
+    config = {
+        "name": "bridge-pair-layer-mismatch",
+        "nodes": [
+            {
+                "name": "packet-input",
+                "type": "TunDevice",
+                "settings": {},
+                "next": "bridge-packet",
+            },
+            {
+                "name": "bridge-packet",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-stream"},
+                "next": "packet-sink",
+            },
+            {
+                "name": "packet-sink",
+                "type": "BlackHole",
+                "settings": {"mode": "passive"},
+            },
+            {
+                "name": "stream-input",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 18083},
+                "next": "bridge-stream",
+            },
+            {
+                "name": "bridge-stream",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-packet"},
+                "next": "stream-sink",
+            },
+            {
+                "name": "stream-sink",
+                "type": "BlackHole",
+                "settings": {"mode": "passive"},
+            },
+        ],
+    }
+
+    result = validate_config_graph(config)
+
+    relation = next(
+        item for item in result["connection_checks"]
+        if item.get("kind") == "registered-layer-relation"
+        and item.get("reason") == "paired Bridge input"
+    )
+    assert relation["status"] == "incompatible"
+    assert "packet-input → bridge-packet" in relation["message"]
+    assert "stream-input → bridge-stream" in relation["message"]
+
+
+def test_tls_server_fallback_is_checked_as_a_separate_registered_branch() -> None:
+    config = {
+        "name": "tls-fallback-layer-mismatch",
+        "nodes": [
+            {
+                "name": "listener",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 18084},
+                "next": "tls",
+            },
+            {
+                "name": "tls",
+                "type": "TlsServer",
+                "settings": {
+                    "cert-file": "/tmp/server.crt",
+                    "key-file": "/tmp/server.key",
+                    "fallback-node-name": "packet-fallback",
+                },
+                "next": "protected",
+            },
+            {
+                "name": "protected",
+                "type": "BlackHole",
+                "settings": {"mode": "passive"},
+            },
+            {
+                "name": "packet-fallback",
+                "type": "TunDevice",
+                "settings": {},
+            },
+        ],
+    }
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any(
+        item.get("kind") == "registered-layer-relation"
+        and item["status"] == "incompatible"
+        and item["reason"] == "TlsServer fallback branch"
+        and item["from_type"] == "TlsServer"
+        for item in result["connection_checks"]
+    )
+
+
+def test_half_duplex_server_secondary_skips_next_and_reports_internal_relation_unknown() -> None:
+    config = {
+        "name": "half-duplex-server-secondary",
+        "nodes": [
+            {
+                "name": "entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 18082},
+                "next": "secondary",
+            },
+            {
+                "name": "secondary",
+                "type": "HalfDuplexServer",
+                "settings": {"pair": "primary"},
+            },
+            {
+                "name": "primary",
+                "type": "HalfDuplexServer",
+                "settings": {},
+                "next": "service",
+            },
+            {
+                "name": "service",
+                "type": "TcpConnector",
+                "settings": {"address": "service.example", "port": 443},
+            },
+        ],
+    }
+
+    result = validate_config_graph(config)
+
+    assert not any(
+        item["path"] == "nodes[1].next" and "must continue" in item["message"]
+        for item in result["errors"]
+    )
+    assert any(
+        "internal owner tunnel" in item["message"]
+        for item in result["warnings"]
+    )

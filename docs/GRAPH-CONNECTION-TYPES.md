@@ -92,6 +92,68 @@ Every dynamic rule has one or more immutable source paths under the pinned Water
 
 When a dynamic setting is malformed or depends on an external choice that the Manager cannot know (for example VMess `security: "auto"`), the validator reports an unknown/warning result. It does not silently assume compatibility.
 
+## Registered relations between separate branches
+
+The node side metadata is not the entire layer-solver contract. WaterWall also calls
+`tunnelchainRegisterLayerRelation` while assembling named branches. The Manager
+models the relationships whose two endpoint sides are explicitly named by config:
+
+- **Bridge pairs:** reciprocal `Bridge.settings.pair` nodes must agree on both
+  `prev == prev` and `next == next`. The Manager also verifies that the peer
+  exists, is another Bridge, and points back to the original node.
+- **HalfDuplexClient:** when `settings.upload` and `settings.download` are both
+  present, both named branch entries are checked against the node's stream output.
+  The two settings replace top-level `next`; the download branch is the primary
+  next chain, while the upload branch is linked as a second output.
+- **RealityServer:** `settings.destination` is checked against the server's
+  previous-side layer relation.
+- **TLS / VLESS / VMess / Trojan server fallback:** the first configured fallback
+  alias (`fallback-node-name`, `fallback-node`, or `fallback`) is checked against
+  the server's previous-side layer relation.
+- **HttpProxyServer fallback:** `settings.fallback-node-name` is checked against
+  the proxy's previous-side layer relation.
+
+These relations compare the **resolved adjacent edges**, not just the broad
+layer masks advertised by the two nodes. For a `prev` relation, the validator
+resolves the incoming edge on each node; for a `next` relation, it resolves the
+outgoing edge. This catches two individually valid branches that resolve to
+different layers. The registered relation itself constrains L3 versus L4; normal
+per-edge checks continue to enforce stream/datagram qualifiers. An unqualified
+L4 still means stream or datagram. Named fallback/destination branches are also
+included in reachability and cycle checks without being treated as an ordinary
+`next` field.
+
+**HalfDuplexServer secondary pairing is deliberately reported as unknown.** The
+core registers the secondary's previous side against an internal owner tunnel
+created by the primary server. That owner is not independently named in JSON.
+The Manager validates that `settings.pair` names a primary HalfDuplexServer
+(with no `pair` of its own), accepts the secondary's omitted top-level `next`,
+and emits a warning rather than guessing that the primary's visible `next`
+has the same side contract.
+
+All source paths backing these registered relations are pinned in
+`catalog/source-pins.json` and included in upstream drift reporting.
+
+## Runtime-inserted layer adapters
+
+Some nodes insert internal adapters while WaterWall assembles the chain. The
+registry preserves the static `node.c` metadata, while the Manager applies
+source-backed effective-side overrides when the setting selects a different
+pipeline.
+
+In particular, `WireGuardServer` with `settings.mode: "connection"` inserts
+`PacketsToConnection`, a user-binding tunnel and `UserController` before the
+configured next node. Its effective visible output is therefore Layer 4
+connection data, not the Layer 3 packet output used by `mode: "packet"`.
+The Manager applies this override only for connection mode. This behavior is
+derived from `tunnels/WireGuardServer/instance/chain.c` and
+`instance/create.c`, both tracked as dynamic layer-contract sources.
+
+The `PacketsToStream` and `UserController` settings similarly change their
+per-side L4 qualifiers during node construction. Their implementation files
+are pinned separately from the static node metadata and included in drift
+reporting.
+
 ## Control nodes
 
 `Control` is a semantic role, not a separate layer group in WaterWall's connection-layer enum. For example, `AuthenticationClient` and `AuthenticationServer` are control-purpose nodes whose implementation contract is still L4 stream. The registry records that semantic role separately and does not invent a fifth transport layer.
