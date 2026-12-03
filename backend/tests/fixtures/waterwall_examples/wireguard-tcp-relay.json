@@ -13,7 +13,8 @@
     },
     {
       "name": "uot-server",
-      "type": "UdpOverTcpServer"
+      "type": "UdpOverTcpServer",
+      "next": "udp"
     },
     {
       "name": "udp",
