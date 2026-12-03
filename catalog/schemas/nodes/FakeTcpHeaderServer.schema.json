@@ -217,7 +217,8 @@
       "The default client port range is 40001..40016 when neither client-port nor client-port-range is supplied; client-port and client-port-range are mutually exclusive.",
       "server-port must lie outside the selected client port or port range. The inclusive range may contain at most 1024 ports.",
       "increment-acknowledgment cannot be true with acknowledgment=random_packet.",
-      "A nonempty password enables an internal packet Encryption helper; runtime availability of that helper is a separate capability gate."
+      "A nonempty password enables an internal packet Encryption helper; runtime availability of that helper is a separate capability gate.",
+      "Optional nonempty password enables an internal packet Encryption helper; actual runtime availability is not verified by this schema."
     ],
     "can_have_prev": true,
     "can_have_next": true,
