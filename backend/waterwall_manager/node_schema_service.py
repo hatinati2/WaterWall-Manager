@@ -70,6 +70,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "ReverseClient",
     "ReverseServer",
     "Router",
+    "RtmpClient",
+    "RtmpServer",
     "SniffRouter",
     "Socks5Client",
     "Socks5Server",
