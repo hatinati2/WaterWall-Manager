@@ -34,19 +34,46 @@ port = int(os.environ.get("E2E_PANEL_PORT", "4173"))
 username = os.environ.get("E2E_ADMIN_USERNAME", "admin_user")
 password = os.environ.get("E2E_ADMIN_PASSWORD", "browser-smoke-admin-password-2026")
 
-with tempfile.TemporaryDirectory(prefix="waterwall-manager-e2e-") as raw_state_dir:
-    state_dir = Path(raw_state_dir).resolve()
+with tempfile.TemporaryDirectory(prefix="waterwall-manager-e2e-") as raw_root:
+    root = Path(raw_root).resolve()
+    state_dir = root / "state"
+    state_dir.mkdir(mode=0o700)
     state_dir.chmod(0o700)
+
+    settings_dir = root / "etc"
+    settings_dir.mkdir(mode=0o700)
+    settings_dir.chmod(0o700)
+    env_file = settings_dir / "manager.env"
+    password_hash = hash_password(password)
+    session_secret = base64.urlsafe_b64encode(secrets.token_bytes(48)).decode("ascii")
+    env_file.write_text(
+        "\\n".join(
+            (
+                f"WATERWALL_MANAGER_ADMIN_USERNAME={username}",
+                f"WATERWALL_MANAGER_ADMIN_PASSWORD_HASH={password_hash}",
+                f"WATERWALL_MANAGER_SESSION_SECRET={session_secret}",
+                f"WATERWALL_MANAGER_BASE_PATH={base_path}",
+                f"WATERWALL_MANAGER_PORT={port}",
+            )
+        ) + "\\n",
+        encoding="utf-8",
+    )
+    env_file.chmod(0o600)
+
+    backup_dir = root / "backups"
+    backup_dir.mkdir(mode=0o700)
+    backup_dir.chmod(0o700)
 
     os.environ.update(
         {
             "WATERWALL_MANAGER_BASE_PATH": base_path,
             "WATERWALL_MANAGER_ADMIN_USERNAME": username,
-            "WATERWALL_MANAGER_ADMIN_PASSWORD_HASH": hash_password(password),
-            "WATERWALL_MANAGER_SESSION_SECRET": base64.urlsafe_b64encode(
-                secrets.token_bytes(48)
-            ).decode("ascii"),
+            "WATERWALL_MANAGER_ADMIN_PASSWORD_HASH": password_hash,
+            "WATERWALL_MANAGER_SESSION_SECRET": session_secret,
             "WATERWALL_MANAGER_STATE_DIR": str(state_dir),
+            "WATERWALL_MANAGER_ENV_FILE": str(env_file),
+            "WATERWALL_MANAGER_BACKUP_DIR": str(backup_dir),
+            "WATERWALL_MANAGER_BACKUP_ENV_OWNER_UID": str(os.geteuid()),
             "WATERWALL_MANAGER_FRONTEND_DIR": str(FRONTEND_DIST.resolve()),
             "WATERWALL_MANAGER_ALLOWED_HOSTS": "127.0.0.1,localhost",
             "WATERWALL_MANAGER_PORT": str(port),
