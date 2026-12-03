@@ -328,7 +328,7 @@
     "node_type": "TesterClient",
     "documentation_version": 153,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterClient",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterClient.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "paired_node": "TesterServer",
@@ -338,6 +338,13 @@
       "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
     ],
     "chain_head": true,
-    "singleton": true
+    "singleton": true,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/include/TesterClient/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterClient/description.md"
+    ]
   }
 }
