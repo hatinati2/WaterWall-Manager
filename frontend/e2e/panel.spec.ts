@@ -3,16 +3,40 @@ import type { Page } from "@playwright/test";
 import { ADMIN_PASSWORD, ADMIN_USERNAME, PANEL_ORIGIN, PANEL_PATH } from "./constants";
 
 const browserErrors = new WeakMap<Page, string[]>();
+const expectedHttpFailures = new WeakMap<Page, Set<string>>();
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
+  expectedHttpFailures.set(page, new Set());
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+    // Chromium also emits this generic console line for non-2xx HTTP responses.
+    // HTTP failures are asserted through the response event below instead.
+    if (
+      message.type() === "error" &&
+      !message.text().startsWith("Failed to load resource:")
+    ) {
+      errors.push(`console: ${message.text()}`);
+    }
   });
   page.on("pageerror", (error) => errors.push(`uncaught: ${error.message}`));
+  page.on("requestfailed", (request) => {
+    errors.push(`request failed: ${request.method()} ${request.url()} (${request.failure()?.errorText ?? "unknown"})`);
+  });
+  page.on("response", (response) => {
+    if (response.status() < 400) return;
+    const url = new URL(response.url());
+    const key = `${url.pathname}:${response.status()}`;
+    if (!expectedHttpFailures.get(page)?.has(key)) {
+      errors.push(`unexpected HTTP ${response.status()}: ${url.pathname}`);
+    }
+  });
   await page.goto("./");
 });
+
+function allowExpectedHttpFailure(page: Page, apiPath: string, status: number): void {
+  expectedHttpFailures.get(page)?.add(`${PANEL_PATH}${apiPath}:${status}`);
+}
 
 test.afterEach(async ({ page }) => {
   const errors = browserErrors.get(page) ?? [];
@@ -137,6 +161,7 @@ test("Agent registry renders local fixture data without enabling remote transpor
 });
 
 test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {
+  allowExpectedHttpFailure(page, "/api/auth/login", 401);
   await page.getByLabel("Username").fill(ADMIN_USERNAME);
   await page.getByLabel("Password").fill("incorrect-browser-smoke-password");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -149,6 +174,8 @@ test("invalid installer credentials show a recoverable sign-in error", async ({ 
 test("catalog and graph validation API failures are rendered as recoverable UI errors", async ({
   page,
 }) => {
+  allowExpectedHttpFailure(page, "/api/catalog/nodes", 503);
+  allowExpectedHttpFailure(page, "/api/validate/config", 503);
   await page.route("**/api/catalog/nodes**", async (route) => {
     await route.fulfill({
       status: 503,
@@ -179,6 +206,7 @@ test("catalog and graph validation API failures are rendered as recoverable UI e
 test("Agent registry error exposes Retry and recovers after the local fixture returns", async ({
   page,
 }) => {
+  allowExpectedHttpFailure(page, "/api/agents", 503);
   let attempts = 0;
   await page.route("**/api/agents", async (route) => {
     attempts += 1;
