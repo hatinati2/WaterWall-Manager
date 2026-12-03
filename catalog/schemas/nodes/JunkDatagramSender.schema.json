@@ -59,5 +59,25 @@
     "type"
   ],
   "additionalProperties": true,
-  "x-waterwall": true
+  "x-waterwall": {
+    "node_type": "JunkDatagramSender",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/JunkDatagramSender",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/JunkDatagramSender.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Dual-layer helper that sends generated datagram payloads before forwarding the real upstream payload unchanged.",
+      "Only upstream payload callbacks trigger junk batches; no junk is generated from Init alone.",
+      "Generated datagrams depend on the protocol generators included in the exact build.",
+      "Supports splice only when every other finalized chain node and build setting allows it."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "Anything",
+    "layer_group_prev_node": "SameAsNext",
+    "layer_group_next_node": "SameAsPrev",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
 }
