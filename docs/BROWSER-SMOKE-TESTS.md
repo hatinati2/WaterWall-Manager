@@ -52,10 +52,11 @@ screen with a visible error; catalog and graph-validation API failures are surfa
 their respective views; and the Agent registry's Retry action can recover from a temporary
 local API failure.
 
-The Backups navigation item is currently a roadmap placeholder, not a backup-management
-UI. Its browser test asserts that the page remains explicit about this state and exposes
-no create, verify, restore, or other controls. This avoids presenting CLI-only capabilities
-as if they were already available in the panel. The separate Manager backup CLI is covered
-by the backend tests in `backend/tests/test_backup_cli.py`; operational usage and safety
-constraints are documented in [BACKUP-RESTORE.md](./BACKUP-RESTORE.md).
+The Backups view uses the real local Manager API to create private mode-0600 archives
+and verify their manifests and file digests. Browser tests also cover create and verification
+failures. Restore, download, delete and retention cleanup remain unavailable in the panel;
+the root-only CLI and its rollback procedure are still the only restore path. The backup CLI
+and API are covered by `backend/tests/test_backup_cli.py` and
+`backend/tests/test_backup_api.py`; operational safety constraints are documented in
+[BACKUP-RESTORE.md](./BACKUP-RESTORE.md).
 
