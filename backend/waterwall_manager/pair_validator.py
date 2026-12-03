@@ -18,6 +18,14 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "AuthenticationClient": "AuthenticationServer",
+    "HalfDuplexClient": "HalfDuplexServer",
+    "PingClient": "PingServer",
+    "Ping6Client": "Ping6Server",
+    "ReverseClient": "ReverseServer",
+    "TcpConnector": "TcpListener",
+    "TcpUdpConnector": "TcpUdpListener",
+    "TesterClient": "TesterServer",
     "SpeedTestClient": "SpeedTestServer",
     "Bgp4Client": "Bgp4Server",
     "ConnectionStripeClient": "ConnectionStripeServer",
@@ -39,9 +47,15 @@ CLIENT_SERVER_PAIRS = {
     "ConnectionFisherClient": "ConnectionFisherServer",
     "Socks5Client": "Socks5Server",
     "VlessClient": "VlessServer",
+    "WireGuardClient": "WireGuardServer",
     "VmessClient": "VmessServer",
     "TrojanClient": "TrojanServer",
 }
+
+# Transport connector/listener pairs are accepted for explicit type checks, but
+# are optional mappings: one endpoint can contain connectors/listeners for
+# local application paths as well as the inter-endpoint transport.
+OPTIONAL_TRANSPORT_CLIENT_TYPES = {"TcpConnector", "TcpUdpConnector"}
 
 ALGORITHM_ALIASES = {
     "chacha20-poly1305": "chacha20-poly1305",
@@ -106,6 +120,346 @@ def _named_nodes(document: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], d
             by_name[name] = node
             positions[name] = index
     return by_name, positions
+
+
+def _check_authentication_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Match one AuthenticationClient credential entry on AuthenticationServer."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Authentication settings are not objects; per-node schema validation is required.",
+        )
+        return ["AuthenticationClient/AuthenticationServer node-type pairing only"]
+
+    client_name = client_settings.get("name")
+    client_secret = client_settings.get("secret")
+    auth_clients = server_settings.get("auth-clients")
+    if not isinstance(client_name, str) or not client_name:
+        add_warning(
+            f"{path}.client.name",
+            "AuthenticationClient name is not a non-empty string; per-node schema validation is required.",
+        )
+        return ["AuthenticationClient/AuthenticationServer credential comparison unavailable"]
+    if not isinstance(client_secret, str) or not client_secret:
+        add_warning(
+            f"{path}.client.secret",
+            "AuthenticationClient secret is not a non-empty string; per-node schema validation is required.",
+        )
+        return ["AuthenticationClient/AuthenticationServer credential comparison unavailable"]
+    if not isinstance(auth_clients, list):
+        add_warning(
+            f"{path}.server.auth-clients",
+            "AuthenticationServer auth-clients is not an array; per-node schema validation is required.",
+        )
+        return ["AuthenticationClient/AuthenticationServer credential comparison unavailable"]
+
+    matches = [
+        item for item in auth_clients
+        if isinstance(item, dict) and item.get("name") == client_name
+    ]
+    if not matches:
+        add_error(
+            f"{path}.credentials.name",
+            "AuthenticationClient name must match an entry in AuthenticationServer auth-clients.",
+        )
+        return ["AuthenticationClient name matched against server auth-clients"]
+    if len(matches) != 1:
+        add_error(
+            f"{path}.credentials.name",
+            "AuthenticationClient name must identify exactly one AuthenticationServer auth-clients entry.",
+        )
+        return ["AuthenticationClient name matched against server auth-clients"]
+
+    server_secret = matches[0].get("secret")
+    if not isinstance(server_secret, str) or not server_secret:
+        add_warning(
+            f"{path}.server.auth-clients.secret",
+            "Matched AuthenticationServer secret is not a non-empty string; per-node schema validation is required.",
+        )
+        return ["AuthenticationClient name matched; secret comparison unavailable"]
+    if client_secret != server_secret:
+        add_error(
+            f"{path}.credentials.secret",
+            "AuthenticationClient secret must match the selected AuthenticationServer auth-clients entry.",
+        )
+
+    return [
+        "AuthenticationClient name matches exactly one AuthenticationServer auth-clients entry",
+        "shared Authentication control-plane secret matches",
+        "server-side session permissions remain controlled by AuthenticationServer",
+    ]
+
+
+def _check_reverse_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare the shared reverse-link handshake settings documented by WaterWall."""
+    client_settings = client_node.get("settings", {})
+    server_settings = server_node.get("settings", {})
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Reverse node settings are not objects; per-node schema validation is required.",
+        )
+        return ["ReverseClient/ReverseServer node-type pairing only"]
+
+    client_length = client_settings.get("reverse-secret-length", 640)
+    server_length = server_settings.get("reverse-secret-length", 640)
+    if type(client_length) is int and type(server_length) is int:
+        if client_length != server_length:
+            add_error(
+                f"{path}.reverse-secret-length",
+                "ReverseClient and ReverseServer must use the same reverse-secret-length.",
+            )
+    else:
+        add_warning(
+            f"{path}.reverse-secret-length",
+            "Reverse handshake length compatibility requires integer values on both peers.",
+        )
+
+    client_has_secret = "reverse-secret" in client_settings
+    server_has_secret = "reverse-secret" in server_settings
+    if client_has_secret != server_has_secret:
+        add_error(
+            f"{path}.reverse-secret",
+            "ReverseClient and ReverseServer must either both configure reverse-secret or both leave it unset.",
+        )
+    elif client_has_secret:
+        client_secret = client_settings.get("reverse-secret")
+        server_secret = server_settings.get("reverse-secret")
+        if isinstance(client_secret, str) and isinstance(server_secret, str):
+            if client_secret != server_secret:
+                add_error(
+                    f"{path}.reverse-secret",
+                    "ReverseClient and ReverseServer must use the same reverse-secret.",
+                )
+        else:
+            add_warning(
+                f"{path}.reverse-secret",
+                "Reverse secret compatibility requires string values on both peers.",
+            )
+
+    return [
+        "shared reverse-secret-length (default 640)",
+        "shared optional reverse-secret handshake transformation",
+        "Bridge adjacency and SniffRouter reverse-detector settings are not checked by this pair mapping",
+    ]
+
+
+def _check_ping6_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Check Ping6 mode and mirrored inner IPv6 endpoint identifiers."""
+    client_settings = client_node.get("settings", {})
+    server_settings = server_node.get("settings", {})
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Ping6 settings are not objects; per-node schema validation is required.",
+        )
+        return ["Ping6Client/Ping6Server node-type pairing only"]
+
+    client_mode = client_settings.get("mode", "direct")
+    server_mode = server_settings.get("mode", "direct")
+    if not isinstance(client_mode, str) or not isinstance(server_mode, str):
+        add_warning(
+            f"{path}.mode",
+            "Ping6 mode compatibility requires string values on both peers.",
+        )
+        return ["Ping6 mode comparison unavailable"]
+    if client_mode != server_mode:
+        add_error(
+            f"{path}.mode",
+            "Ping6Client and Ping6Server must use the same immutable mode.",
+        )
+        return ["shared Ping6 mode", "mirrored IPv6 endpoints when ipv6-in-ipv4 mode is selected"]
+
+    if client_mode == "ipv6-in-ipv4":
+        mirrored_fields = (
+            ("local-ipv6", "peer-ipv6"),
+            ("peer-ipv6", "local-ipv6"),
+        )
+        for client_field, server_field in mirrored_fields:
+            client_value = client_settings.get(client_field)
+            server_value = server_settings.get(server_field)
+            if not isinstance(client_value, str) or not isinstance(server_value, str):
+                # The per-node schemas report required/malformed endpoint values.
+                continue
+            try:
+                client_address = ipaddress.IPv6Address(client_value)
+                server_address = ipaddress.IPv6Address(server_value)
+            except ipaddress.AddressValueError:
+                continue
+            if client_address != server_address:
+                add_error(
+                    f"{path}.{client_field}",
+                    "Ping6Client and Ping6Server inner IPv6 endpoints must be mirrored across the peers.",
+                )
+
+    return [
+        "shared immutable Ping6 mode",
+        "mirrored local/peer IPv6 endpoint identifiers in ipv6-in-ipv4 mode",
+        "local ICMP identifier, sequence and reply settings remain endpoint-local",
+    ]
+
+
+def _check_tester_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare the deterministic test mode and request chunk prefix."""
+    client_settings = client_node.get("settings", {})
+    server_settings = server_node.get("settings", {})
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "Tester settings are not objects; per-node schema validation is required.",
+        )
+        return ["TesterClient/TesterServer node-type pairing only"]
+
+    client_packet_mode = client_settings.get("packet-mode", False)
+    server_packet_mode = server_settings.get("packet-mode", False)
+    if type(client_packet_mode) is bool and type(server_packet_mode) is bool:
+        if client_packet_mode != server_packet_mode:
+            add_error(
+                f"{path}.packet-mode",
+                "TesterClient and TesterServer must use the same packet-mode value.",
+            )
+    else:
+        add_warning(
+            f"{path}.packet-mode",
+            "Tester packet-mode compatibility requires JSON boolean values on both peers.",
+        )
+
+    client_chunk_count = client_settings.get("chunk-count", 11)
+    server_chunk_count = server_settings.get("chunk-count", 11)
+    if type(client_chunk_count) is int and type(server_chunk_count) is int:
+        if client_chunk_count != server_chunk_count:
+            add_error(
+                f"{path}.chunk-count",
+                "TesterClient and TesterServer must select the same deterministic chunk-count prefix.",
+            )
+    else:
+        add_warning(
+            f"{path}.chunk-count",
+            "Tester chunk-count compatibility requires JSON integer values on both peers.",
+        )
+
+    client_ipv4 = client_settings.get("packet-ipv4")
+    server_ipv4 = server_settings.get("packet-ipv4")
+    client_has_ipv4 = isinstance(client_ipv4, dict)
+    server_has_ipv4 = isinstance(server_ipv4, dict)
+    if client_has_ipv4 != server_has_ipv4:
+        add_error(
+            f"{path}.packet-ipv4",
+            "TesterClient and TesterServer must both configure packet-ipv4 or both omit it.",
+        )
+    elif client_has_ipv4 and server_has_ipv4:
+        assert isinstance(client_ipv4, dict) and isinstance(server_ipv4, dict)
+        for field in ("source-ip", "dest-ip"):
+            left = client_ipv4.get(field)
+            right = server_ipv4.get(field)
+            if isinstance(left, str) and isinstance(right, str):
+                try:
+                    equal = ipaddress.IPv4Address(left) == ipaddress.IPv4Address(right)
+                except ipaddress.AddressValueError:
+                    continue
+                if not equal:
+                    add_error(
+                        f"{path}.packet-ipv4.{field}",
+                        f"TesterClient and TesterServer packet-ipv4 {field} must describe the same request envelope.",
+                    )
+        client_transport = client_ipv4.get("transport", "none")
+        server_transport = server_ipv4.get("transport", "none")
+        if client_transport != server_transport:
+            add_error(
+                f"{path}.packet-ipv4.transport",
+                "TesterClient and TesterServer packet-ipv4 transport values must match.",
+            )
+        derived_protocols = {"tcp": 6, "udp": 17, "icmp": 1}
+        client_protocol = client_ipv4.get(
+            "protocol", derived_protocols.get(client_transport, 253)
+        )
+        server_protocol = server_ipv4.get(
+            "protocol", derived_protocols.get(server_transport, 253)
+        )
+        if (
+            type(client_protocol) is int
+            and type(server_protocol) is int
+            and client_protocol != server_protocol
+        ):
+            add_error(
+                f"{path}.packet-ipv4.protocol",
+                "TesterClient and TesterServer packet-ipv4 protocol values must match.",
+            )
+        client_worker_affine = client_ipv4.get("worker-affine-flow", False)
+        server_worker_affine = server_ipv4.get("worker-affine-flow", False)
+        if (
+            type(client_worker_affine) is bool
+            and type(server_worker_affine) is bool
+            and client_worker_affine != server_worker_affine
+        ):
+            add_error(
+                f"{path}.packet-ipv4.worker-affine-flow",
+                "TesterClient and TesterServer packet-ipv4 worker-affine-flow values must match.",
+            )
+        elif type(client_worker_affine) is not bool or type(server_worker_affine) is not bool:
+            add_warning(
+                f"{path}.packet-ipv4.worker-affine-flow",
+                "Tester worker-affine-flow compatibility requires boolean values on both peers.",
+            )
+
+    return [
+        "shared Tester stream/packet mode",
+        "shared deterministic chunk-count prefix",
+        "shared synthetic IPv4 request envelope when packet-ipv4 is configured",
+        "packet-stateless and payload pacing controls remain directional",
+    ]
+
+
+def _check_half_duplex_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_warning: Any,
+) -> list[str]:
+    """Document the HalfDuplex pair's dynamically generated wire association."""
+    return [
+        "HalfDuplexClient/HalfDuplexServer node-type pairing",
+        "the server matches the two transport halves using the generated 17-byte intro and pair ID",
+        "no static setting equality is required by the documented pair",
+    ]
+
+
+def _check_speedtest_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+) -> list[str]:
+    """Record that SpeedTest parameters are negotiated in the client HELLO."""
+    return [
+        "SpeedTestClient/SpeedTestServer node-type pairing",
+        "per-test mode, direction, duration, payload and pacing are supplied by the client HELLO",
+        "server reporting interval and output settings remain endpoint-local",
+    ]
 
 
 def _check_encryption_pair(
@@ -3555,9 +3909,6 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         if client_name in used_clients:
             add_error(f"{path}.client_node", "A client node can be mapped only once.")
             continue
-        if server_name in used_servers:
-            add_error(f"{path}.server_node", "A server node can be mapped only once.")
-            continue
 
         client_node = client_nodes.get(client_name)
         server_node = server_nodes.get(server_name)
@@ -3576,6 +3927,13 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
 
         client_type = client_node.get("type")
         server_type = server_node.get("type")
+        if server_name in used_servers and not (
+            client_type == "AuthenticationClient"
+            and server_type == "AuthenticationServer"
+        ):
+            add_error(f"{path}.server_node", "A server node can be mapped only once.")
+            continue
+
         expected_server_type = (
             CLIENT_SERVER_PAIRS.get(client_type)
             if isinstance(client_type, str)
@@ -3604,7 +3962,51 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         )
 
         checks: list[str]
-        if client_type == "EncryptionClient":
+        if client_type == "AuthenticationClient":
+            checks = _check_authentication_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "ReverseClient":
+            checks = _check_reverse_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "Ping6Client":
+            checks = _check_ping6_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "TesterClient":
+            checks = _check_tester_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "HalfDuplexClient":
+            checks = _check_half_duplex_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_warning,
+            )
+        elif client_type == "SpeedTestClient":
+            checks = _check_speedtest_pair(
+                client_node,
+                server_node,
+            )
+        elif client_type == "EncryptionClient":
             checks = _check_encryption_pair(
                 client_node,
                 server_node,
@@ -3793,6 +4195,7 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
             if (
                 isinstance(node_type, str)
                 and node_type in CLIENT_SERVER_PAIRS
+                and node_type not in OPTIONAL_TRANSPORT_CLIENT_TYPES
                 and name not in used_clients
             ):
                 index = client_positions[name]
@@ -3802,7 +4205,11 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 )
 
     if isinstance(server_document, dict):
-        expected_server_types = set(CLIENT_SERVER_PAIRS.values())
+        expected_server_types = {
+            server_type
+            for client_type, server_type in CLIENT_SERVER_PAIRS.items()
+            if client_type not in OPTIONAL_TRANSPORT_CLIENT_TYPES
+        }
         for name, node in server_nodes.items():
             node_type = node.get("type")
             if (
