@@ -672,16 +672,24 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
     if node_type == "AuthenticationClient":
         authentication_credentials_fit(settings.get("name"), settings.get("secret"), "settings")
         multiplier = settings.get("traffic-multiplier", 1)
-        if type(multiplier) in (int, float) and math.isfinite(float(multiplier)):
-            scaled = int(float(multiplier) * 1000 + 0.5)
-            if scaled / 1000 != float(multiplier):
-                add("settings.traffic-multiplier", "AuthenticationClient traffic-multiplier supports at most three effective decimal places.")
+        if type(multiplier) in (int, float):
+            try:
+                multiplier_value = float(multiplier)
+            except (OverflowError, ValueError):
+                multiplier_value = math.inf
+            if math.isfinite(multiplier_value):
+                scaled = int(multiplier_value * 1000 + 0.5)
+                if scaled / 1000 != multiplier_value:
+                    add("settings.traffic-multiplier", "AuthenticationClient traffic-multiplier supports at most three effective decimal places.")
         for key in ("sync-max-users", "sync-max-bytes"):
             value = settings.get(key)
             if value is not None and type(value) is int and not 1 <= value <= (1 << 64) - 1:
                 add(f"settings.{key}", "AuthenticationClient sync limits must fit a positive unsigned 64-bit host-representable integer.")
 
     if node_type == "AuthenticationServer":
+        snapshot_max_bytes = settings.get("snapshot-max-bytes")
+        if type(snapshot_max_bytes) is int and not 1 <= snapshot_max_bytes <= (1 << 63) - 1:
+            add("settings.snapshot-max-bytes", "AuthenticationServer snapshot-max-bytes must be a positive host-representable signed 64-bit integer.")
         auth_clients = settings.get("auth-clients")
         if isinstance(auth_clients, list):
             names: set[str] = set()
@@ -731,7 +739,10 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             add("settings.sni-blender", "IpManipulator sni-blender cannot be combined with source-port-ghost or dest-port-ghost.")
         upstream_actions = [f"up-tcp-bit-{bit}" for bit in ("cwr", "ece", "urg", "ack", "psh", "rst", "syn", "fin")]
         has_upstream_actions = any(key in settings for key in upstream_actions)
-        preserve_flags = any(settings.get(key) is True for key in ("bit-transport", "carry-original-tcp-flags", "preserve-tcp-bitflags"))
+        preserve_flags = False
+        for preserve_key in ("bit-transport", "carry-original-tcp-flags", "preserve-tcp-bitflags"):
+            if preserve_key in settings and type(settings[preserve_key]) is bool:
+                preserve_flags = settings[preserve_key]
         if stateful and has_upstream_actions:
             add("settings", "IpManipulator upstream TCP-bit actions cannot be combined with a stateful SNI trick.")
         if preserve_flags and has_upstream_actions and sni_blender:
@@ -746,6 +757,16 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         if settings.get("synfin-sni-additional-range-min") is not None and settings.get("synfin-sni-additional-range-max") is None:
             # The C parser copies a lone minimum into maximum.
             pass
+        for sni_key, byte_limit in (("first-sni", 65535), ("smuggle-sni", 255), ("overlap-sni", 65535), ("synfin-sni", 65535), ("ech-sni-trick", 255)):
+            sni_value = settings.get(sni_key)
+            if isinstance(sni_value, str):
+                try:
+                    sni_length = len(sni_value.encode("utf-8", errors="strict"))
+                except UnicodeEncodeError:
+                    add(f"settings.{sni_key}", "IpManipulator SNI values must be valid UTF-8.")
+                else:
+                    if not 1 <= sni_length <= byte_limit:
+                        add(f"settings.{sni_key}", f"IpManipulator {sni_key} must be 1..{byte_limit} UTF-8 bytes.")
         if "first-sni" in settings:
             count = settings.get("first-sni-count", 1)
             replay = settings.get("first-sni-replay-delay", 0)
@@ -792,7 +813,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
 
     if node_type == "UserController":
         mode = settings.get("payload-mode")
-        if mode not in {"stream", "datagram", "dest_context->protocol"}:
+        if not isinstance(mode, str) or mode not in {"stream", "datagram", "dest_context->protocol"}:
             add("settings.payload-mode", "UserController requires a supported payload-mode for a manually configured instance.")
         auth_name = settings.get("auth-client-node-name")
         node_name = config.get("name")
