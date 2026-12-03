@@ -606,8 +606,8 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         }
         limits = dict(defaults)
         valid_limits = True
-        for key in defaults:
-            value = settings.get(key, defaults[key])
+        for key, default_value in defaults.items():
+            value = settings.get(key, default_value)
             if type(value) is int and value > 0:
                 limits[key] = value
             else:
@@ -751,9 +751,12 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         udp_mapping = settings.get("protoswap-udp")
         if type(tcp_mapping) is int and type(udp_mapping) is int and tcp_mapping == udp_mapping:
             add("settings.protoswap-udp", "IpManipulator TCP and UDP protocol-swap mappings must be distinct.")
-        if type(settings.get("synfin-sni-additional-range-min")) is int and type(settings.get("synfin-sni-additional-range-max")) is int:
-            if settings["synfin-sni-additional-range-min"] > settings["synfin-sni-additional-range-max"]:
-                add("settings.synfin-sni-additional-range-min", "IpManipulator synfin-sni additional range minimum must be <= maximum.")
+        if (
+            type(settings.get("synfin-sni-additional-range-min")) is int
+            and type(settings.get("synfin-sni-additional-range-max")) is int
+            and settings["synfin-sni-additional-range-min"] > settings["synfin-sni-additional-range-max"]
+        ):
+            add("settings.synfin-sni-additional-range-min", "IpManipulator synfin-sni additional range minimum must be <= maximum.")
         if settings.get("synfin-sni-additional-range-min") is not None and settings.get("synfin-sni-additional-range-max") is None:
             # The C parser copies a lone minimum into maximum.
             pass
