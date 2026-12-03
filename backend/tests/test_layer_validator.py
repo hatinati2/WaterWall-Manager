@@ -380,3 +380,21 @@ def test_wireguard_server_mode_switches_public_next_layer() -> None:
     assert packet["status"] == "incompatible"
     assert connection["status"] == "compatible"
     assert connection["from_output"] == "L4 connection (stream or datagram)"
+
+
+def test_junk_datagram_sender_uses_core_min_max_clamp_order() -> None:
+    result = analyze_node_connection(
+        node(
+            "tcp-in",
+            "TcpListener",
+        ),
+        node(
+            "junk",
+            "JunkDatagramSender",
+            {
+                "packet-count-perline-min": 2,
+                "packet-count-perline-max": 0,
+            },
+        ),
+    )
+    assert result["status"] == "incompatible"

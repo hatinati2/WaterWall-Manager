@@ -76,7 +76,7 @@ The registry also records the source files that change node metadata during cons
 | `EncryptionClient` / `EncryptionServer` | `packet-mode: true` changes the node and both sides to L3. |
 | `HeaderClient` | `data: "dest_context->protocol"` or `"line->dest_ctx->protocol"` widens the previous side to generic L4. |
 | `HeaderServer` | A numeric `override` uses generic L4 on both sides; a protocol override uses stream on `prev` and generic L4 on `next`; other documented string overrides use stream on both sides. |
-| `JunkDatagramSender` | Active generation (nonzero resend count, packet maximum and selected-protocol mask) restricts both sides to L3 or L4 datagram while retaining its SameAs relation. |
+| `JunkDatagramSender` | Active generation (nonzero clamped resend count, effective packet maximum after min/max clamping, and nonempty selected-protocol mask) restricts both sides to L3 or L4 datagram while retaining its SameAs relation. |
 | `ObfuscatorClient` / `ObfuscatorServer` | `tls_record_header` (or legacy `tls_header`) adds L3 / L4 stream restrictions. |
 | `SpeedLimit` | `work-mode: "pause"` restricts the SameAs sides to L3 or L4 stream; `drop` retains the generic base domain. |
 | `SpeedTestClient` | `mode: "tcp"` / `"udp"` chooses stream / datagram on `next`. |
@@ -93,8 +93,6 @@ Every dynamic rule has one or more immutable source paths under the pinned Water
 When a dynamic setting is malformed or depends on an external choice that the Manager cannot know (for example VMess `security: "auto"`), the validator reports an unknown/warning result. It does not silently assume compatibility.
 
 ## Control nodes
-
-The WireGuardServer connection-mode parent node's L4 output is not inferred from its name. It follows the pinned `tunnels/WireGuardServer/instance/chain.c` child pipeline: `PacketsToConnection` → `WireGuardUserBinding` → `UserController`, with the UserController owning the configured next node. Packet mode retains the L3 output from the node metadata.
 
 `Control` is a semantic role, not a separate layer group in WaterWall's connection-layer enum. For example, `AuthenticationClient` and `AuthenticationServer` are control-purpose nodes whose implementation contract is still L4 stream. The registry records that semantic role separately and does not invent a fifth transport layer.
 
