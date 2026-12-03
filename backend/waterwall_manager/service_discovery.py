@@ -36,7 +36,7 @@ PROPERTY_NAMES = (
     "RestartUSec", "Result", "ExecMainStatus",
 )
 SYSTEMD_DEPENDENCY_UNIT_PATTERN = re.compile(
-    r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,254}\."
+    r"^[A-Za-z0-9_](?:[A-Za-z0-9_.@:-]|\\x[0-9A-Fa-f]{2}){0,254}\."
     r"(?:service|target|socket|mount|automount|swap|slice|scope|path|timer|device)$"
 )
 MAX_SYSTEMD_DEPENDENCIES = 64
