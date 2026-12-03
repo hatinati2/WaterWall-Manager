@@ -1,0 +1,572 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TcpUdpConnector"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "enum": [
+                "src_context->port",
+                "dest_context->port"
+              ]
+            }
+          ]
+        },
+        "addresses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->port",
+                      "dest_context->port"
+                    ]
+                  }
+                ]
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "nodelay": {
+                "type": "boolean"
+              },
+              "fastopen": {
+                "type": "boolean"
+              },
+              "large-send-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "large-recv-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "linger-on-normal-close": {
+                "type": "boolean"
+              },
+              "fwmark": {
+                "type": "integer"
+              },
+              "interface": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source-ip": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "address",
+              "port",
+              "weight"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "adresses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "port": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "src_context->port",
+                      "dest_context->port"
+                    ]
+                  }
+                ]
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "nodelay": {
+                "type": "boolean"
+              },
+              "fastopen": {
+                "type": "boolean"
+              },
+              "large-send-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "large-recv-buffer": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                ]
+              },
+              "linger-on-normal-close": {
+                "type": "boolean"
+              },
+              "fwmark": {
+                "type": "integer"
+              },
+              "interface": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source-ip": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "address",
+              "port",
+              "weight"
+            ],
+            "additionalProperties": true
+          },
+          "deprecated": true,
+          "description": "Legacy misspelling retained for compatibility; prefer addresses."
+        },
+        "dns-behaviour": {
+          "type": "object",
+          "properties": {
+            "resolve": {
+              "type": "boolean"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "native",
+                "direct",
+                "chain"
+              ],
+              "default": "native"
+            },
+            "strategy": {
+              "type": "string",
+              "enum": [
+                "core-settings",
+                "accept-dns-returned-order",
+                "prefer-ipv4",
+                "prefer-ipv6",
+                "only-ipv4",
+                "only-ipv6"
+              ]
+            },
+            "servers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "dns-next": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "resolve"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "resolve": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "resolve"
+                ]
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "strategy"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "servers"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "resolve": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "resolve"
+                ]
+              },
+              "then": {
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "direct"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "servers"
+                      ],
+                      "not": {
+                        "required": [
+                          "dns-next"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "chain"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "servers",
+                        "dns-next"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "mode": {
+                          "const": "native"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "servers"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "dns-next"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "not": {
+                        "required": [
+                          "mode"
+                        ]
+                      }
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "servers"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "dns-next"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "x-waterwall-validation": [
+            "resolve is required. With false, no mode, strategy, servers or dns-next is accepted.",
+            "native uses core DNS and rejects explicit servers/dns-next; it is the default when mode is omitted.",
+            "direct requires 1..32 numeric server endpoints and rejects dns-next.",
+            "chain requires 1..32 numeric server endpoints and an explicit separate dns-next; the DNS path must carry UDP and TCP fallback.",
+            "The wrapper creates both internal children, so DNS policy is shared by TCP and UDP."
+          ]
+        },
+        "large-send-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "default": true
+        },
+        "large-recv-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ],
+          "default": true
+        },
+        "fwmark": {
+          "type": "integer"
+        },
+        "interface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source-ip": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nodelay": {
+          "type": "boolean",
+          "default": true
+        },
+        "fastopen": {
+          "type": "boolean",
+          "default": false
+        },
+        "linger-on-normal-close": {
+          "type": "boolean",
+          "default": true
+        },
+        "balance-mode": {
+          "type": "string",
+          "enum": [
+            "connection",
+            "packet"
+          ],
+          "default": "connection"
+        }
+      },
+      "required": [],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "address",
+                "port"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "addresses"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "adresses"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "addresses"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "address"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "port"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "adresses"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "adresses"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "address"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "port"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "addresses"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "x-waterwall-validation": [
+        "The settings object must be non-empty and provide exactly one destination style: address+port, addresses, or legacy adresses.",
+        "Do not use UDP-only port forms such as random(x,y): the wrapper creates TcpConnector and UdpConnector at startup, and TcpConnector must accept the shared setting.",
+        "The two child connectors share destination, DNS and socket settings; nodelay/fastopen/linger apply to TCP, while balance-mode applies to UDP.",
+        "Direct/chain DNS requires numeric IP endpoints; DNS mode selection is not itself encryption."
+      ]
+    },
+    "next": false
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TcpUdpConnector",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpConnector.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Chain-end wrapper that creates both an internal TcpConnector and UdpConnector; either protocol may be selected at runtime.",
+      "The same settings object is passed to both children, so destination syntax and shared DNS/socket options must be accepted by both.",
+      "UDP-only random port syntax is not safe here because TcpConnector rejects it.",
+      "Supports splice only when both expanded child paths and the final chain remain eligible."
+    ],
+    "can_have_prev": true,
+    "can_have_next": false,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4",
+    "layer_group_next_node": "kNodeLayerNone",
+    "required_padding_left": 0,
+    "supports_splice": true,
+    "chain_end": true
+  }
+}
