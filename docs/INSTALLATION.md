@@ -44,7 +44,7 @@ The installer:
 
 The installer does not stop, restart, replace or reconfigure WaterWall services; it does not edit WaterWall config files or existing tunnels; and it does not take over TCP ports 80 or 443. It does not enable UFW. If UFW is inactive, or the hosting provider has a separate cloud firewall, the selected TCP port may need to be allowed there manually.
 
-The installer refuses to overwrite an existing \`/opt/waterwall-manager\` directory, service unit or system account.
+The installer refuses to overwrite an existing `/opt/waterwall-manager` directory or service unit. After a keep-state uninstall, it reuses an existing `waterwall-manager` account only when its system UID, dedicated primary group, home directory and non-login shell match the expected Manager identity; other pre-existing accounts are rejected.
 
 ## Service commands
 
