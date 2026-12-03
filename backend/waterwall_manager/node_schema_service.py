@@ -109,6 +109,10 @@ SUPPORTED_SCHEMA_TYPES = {
     "Bgp4Server",
     "ConnectionStripeClient",
     "ConnectionStripeServer",
+    "SpeedTestClient",
+    "SpeedTestServer",
+    "TcpUdpConnector",
+    "TcpUdpListener",
 }
 
 
