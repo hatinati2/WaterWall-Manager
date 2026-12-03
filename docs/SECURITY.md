@@ -147,12 +147,22 @@ manifest (`backend/pyproject.toml`), frontend npm manifest
 (`frontend/package.json`), and GitHub Actions used by workflows. Proposed
 dependency updates still have to pass the repository's CI before merging.
 
-These committed files do not change repository-level security settings.
-An administrator must separately enable/verify the Dependency Graph,
-Dependabot alerts and security updates, and Dependency Review if available
-for the repository plan. The `main` branch is currently unprotected; enable
-protection with required CI and CodeQL checks and disallow force-pushes and
-deletions before treating those checks as merge gates.
+The public repository has GitHub's permanently enabled Dependency
+Graph. The repository also configures weekly Dependabot version updates and a
+CodeQL workflow for Python, JavaScript/TypeScript and GitHub Actions.
+Dependency Review runs for pull requests to `main` and fails when the
+dependency diff introduces a moderate-or-higher known vulnerability. Its
+status check becomes a merge gate only after the `main` branch protection
+rule requires it.
+
+Dependabot alerts and Dependabot security updates remain repository-level
+settings that must be enabled in GitHub Settings / Security & analysis.
+Branch protection also remains an administrator-managed repository setting.
+The connected integration used during this maintenance could not read the
+branch-protection endpoint (HTTP 403) and does not provide repository security
+settings write operations; no claim is made that these settings have been
+enabled. See [Repository security settings](REPOSITORY-SECURITY-SETUP.md) for
+the exact remaining actions and recommended required checks.
 
 
 ## Persistent login throttling and administrator audit
