@@ -252,7 +252,7 @@ test("Backups view creates and verifies private Manager-only archives", async ({
 
   await expect(page.getByRole("heading", { name: "Manager state backups" })).toBeVisible();
   await expect(page.getByText("These archives are not encrypted", { exact: true })).toBeVisible();
-  await expect(page.getByText("Restore remains a separate maintenance operation", { exact: true })).toBeVisible();
+  await expect(page.getByText("Restore stays outside the web service", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create backup" }).click();
   const backupItem = page.locator(".backup-item").first();
