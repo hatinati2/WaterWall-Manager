@@ -94,6 +94,8 @@ When a dynamic setting is malformed or depends on an external choice that the Ma
 
 ## Control nodes
 
+The WireGuardServer connection-mode parent node's L4 output is not inferred from its name. It follows the pinned `tunnels/WireGuardServer/instance/chain.c` child pipeline: `PacketsToConnection` → `WireGuardUserBinding` → `UserController`, with the UserController owning the configured next node. Packet mode retains the L3 output from the node metadata.
+
 `Control` is a semantic role, not a separate layer group in WaterWall's connection-layer enum. For example, `AuthenticationClient` and `AuthenticationServer` are control-purpose nodes whose implementation contract is still L4 stream. The registry records that semantic role separately and does not invent a fifth transport layer.
 
 `UserController` is a data-path middle node. Its layer remains L4; when `settings.payload-mode` is `stream` or `datagram`, the implementation narrows both sides to that qualifier. `dest_context->protocol` leaves the L4 type generic.
