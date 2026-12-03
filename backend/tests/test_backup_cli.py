@@ -9,7 +9,6 @@ import tarfile
 import pytest
 
 import waterwall_manager.backup_cli as backup_cli
-
 from waterwall_manager.backup_cli import (
     BackupError,
     create_backup,
@@ -228,6 +227,7 @@ def test_create_refuses_manager_environment_file_with_unsafe_mode(tmp_path):
             env_file=env_file,
             output=output_dir / "unsafe-env.tar.gz",
         )
+
 
 def test_restore_replaces_manager_state_and_environment_only(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
