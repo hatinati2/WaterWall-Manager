@@ -223,8 +223,6 @@ def _waterwall_match_reason(
     return None
 
 
-
-
 def resolve_waterwall_service_main_pid(
     unit: str,
 ) -> tuple[int | None, str | None, bool]:
