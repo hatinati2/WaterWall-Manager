@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "GnsClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "send-mtu": {
+          "type": "integer",
+          "minimum": 228,
+          "maximum": 65535,
+          "description": "Outgoing IPv4 data-datagram budget; inherits core misc.mtu when omitted."
+        },
+        "send-rate": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 104857600,
+          "default": 262144,
+          "description": "Bytes per second sent by one connection on this side."
+        },
+        "no-recv-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000,
+          "description": "Liveness timeout and maximum wait for acknowledgement progress."
+        },
+        "timeout-initial-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 10000,
+          "description": "Maximum time allowed for connection establishment or carrier acceptance."
+        },
+        "send-buffer-limit": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 134217728,
+          "default": 524288,
+          "description": "Accepted but unacknowledged bytes before pausing the adjacent node."
+        },
+        "receive-buffer-limit": {
+          "type": "integer",
+          "minimum": 131072,
+          "maximum": 268435456,
+          "default": 1048576,
+          "description": "Limit for data queued behind a missing packet; largest accepted message is half."
+        },
+        "carrier-queue-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 256,
+          "description": "Maximum datagrams waiting for the adjacent carrier node."
+        },
+        "close-drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000,
+          "description": "Maximum wait for acknowledgement of remaining bytes during close."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Each setting value must be an integer in its documented range.",
+        "Each endpoint applies its own values; no configuration settings are negotiated between peers.",
+        "send-rate is per connection and per direction; it is not a shared process-wide limit."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "GnsClient",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/GnsClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/GnsClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "GnsServer",
+    "notes": [
+      "Carries each application stream over a datagram path using native GameNetworkingSockets.",
+      "Blocks splice; previous edge is layer-4 stream and next edge is layer-4 datagram.",
+      "Each endpoint applies its own send-rate, MTU and buffer values; settings are not negotiated."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "L4",
+    "layer_group_prev_node": "L4Stream",
+    "layer_group_next_node": "L4Datagram",
+    "required_padding_left": 0,
+    "blocks_splice": true
+  }
+}
