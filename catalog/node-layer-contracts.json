@@ -947,7 +947,12 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/WireGuardServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.mode=connection inserts an internal PacketsToConnection -> binding -> UserController pipeline, so its public next side becomes generic L4; packet mode retains L3 output",
+      "dynamic_source_paths": [
+        "tunnels/WireGuardServer/instance/create.c",
+        "tunnels/WireGuardServer/instance/chain.c"
+      ]
     },
     "HintConnectionIN": {
       "layer_group": "kNodeLayer4",

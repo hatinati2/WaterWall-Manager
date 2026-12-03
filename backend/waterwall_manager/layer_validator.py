@@ -369,6 +369,16 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
         else:
             unresolved("security is not a documented VMess client security mode")
 
+    elif node_type == "WireGuardServer":
+        mode = settings.get("mode")
+        if mode == "connection":
+            # The pinned create/chain implementation inserts an internal
+            # PacketsToConnection -> binding -> UserController pipeline. The
+            # parent node's public next side therefore resolves to L4.
+            contract["layer_group_next_node"] = "kNodeLayer4"
+        elif mode != "packet":
+            unresolved("WireGuardServer mode must be packet or connection")
+
     elif node_type == "PacketsToStream":
         protocol = settings.get("protocol", "both")
         if protocol == "tcp":

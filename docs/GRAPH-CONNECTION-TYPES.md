@@ -85,6 +85,7 @@ The registry also records the source files that change node metadata during cons
 | `VlessServer` / `TrojanServer` | `connect` / `udp` selects stream, datagram or generic L4 on `next`. |
 | `VmessServer` | `connect`, `udp` and `allowed-security` select the next-side L4 kind. |
 | `VmessClient` | The documented security/options matrix selects the previous-side kind. `security: "auto"` is left unknown because its result depends on the crypto provider. |
+| `WireGuardServer` | `mode: "packet"` keeps an L3 next side; `mode: "connection"` inserts the documented internal `PacketsToConnection → binding → UserController` pipeline, so its public next side is generic L4. |
 | `PacketsToStream` / `UserController` | Their `protocol` / `payload-mode` settings narrow the relevant L4 side(s). |
 
 Every dynamic rule has one or more immutable source paths under the pinned WaterWall commit recorded in `catalog/source-pins.json`. The weekly provenance drift checker tracks these create/settings files as well as each node's base metadata file.
