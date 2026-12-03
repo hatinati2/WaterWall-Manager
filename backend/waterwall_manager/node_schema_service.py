@@ -345,7 +345,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
             minimum_packet_size = 21
             if transport == "tcp":
                 minimum_packet_size += 20
-            elif transport in {"udp", "icmp"}:
+            elif isinstance(transport, str) and transport in {"udp", "icmp"}:
                 minimum_packet_size += 8
             if max_payload < minimum_packet_size:
                 add(
@@ -388,7 +388,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     "SpeedTestClient default timeout exceeds signed INT_MAX; set a valid timeout-ms or shorten the test.",
                 )
         mode = settings.get("mode", "tcp")
-        udp_mode = mode in {"udp", "UDP"}
+        udp_mode = isinstance(mode, str) and mode in {"udp", "UDP"}
         payload_size = settings.get("payload-size", 3800 if udp_mode else 131072)
         if udp_mode and type(payload_size) is int and payload_size > 64952:
             add(
@@ -409,9 +409,12 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         for key in selected_bandwidths:
             value = settings.get(key)
             if type(value) in (int, float):
-                converted = float(value)
-                if key == "target-megabits-per-sec":
-                    converted *= 1000000.0
+                try:
+                    converted = float(value)
+                    if key == "target-megabits-per-sec":
+                        converted *= 1000000.0
+                except (OverflowError, ValueError):
+                    converted = math.inf
                 if not math.isfinite(converted) or converted >= 2**64:
                     add(
                         f"settings.{key}",
