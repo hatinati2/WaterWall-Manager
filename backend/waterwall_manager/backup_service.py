@@ -18,7 +18,7 @@ ENV_OWNER_UID_ENV = "WATERWALL_MANAGER_BACKUP_ENV_OWNER_UID"
 DEFAULT_BACKUP_DIRECTORY = "/var/lib/waterwall-manager-backups"
 DEFAULT_ENV_FILE = "/etc/waterwall-manager/manager.env"
 MAX_BACKUPS = 50
-BACKUP_ID_PATTERN = re.compile(r"^manager-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}\\.tar\\.gz$")
+BACKUP_ID_PATTERN = re.compile(r"^manager-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}\.tar\.gz$")
 
 
 class BackupNotFound(BackupError):
@@ -83,7 +83,9 @@ def _backup_context(state_dir: str | os.PathLike[str]) -> tuple[Path, Path, int]
         or backup_info.st_mode & 0o077
         or backup_info.st_mode & 0o700 != 0o700
     ):
-        raise BackupError("Manager backup storage must be owned by the service account and mode 0700.")
+        raise BackupError(
+            "Manager backup storage must be owned by the service account and mode 0700."
+        )
 
     state_resolved = state_path.resolve(strict=True)
     env_parent_resolved = env_parent.resolve(strict=True)
@@ -94,7 +96,9 @@ def _backup_context(state_dir: str | os.PathLike[str]) -> tuple[Path, Path, int]
         or _is_within(backup_resolved, env_parent_resolved)
         or _is_within(env_parent_resolved, backup_resolved)
     ):
-        raise BackupError("Manager backup storage must be separate from state and settings directories.")
+        raise BackupError(
+            "Manager backup storage must be separate from state and settings directories."
+        )
 
     return backup_path, env_path, env_owner_uid
 
@@ -151,7 +155,9 @@ def list_manager_backups(*, state_dir: str | os.PathLike[str]) -> dict[str, Any]
                 "id": item.name,
                 "status": "not_verified" if safe else "unsafe",
                 "size_bytes": info.st_size,
-                "modified_at": datetime.fromtimestamp(info.st_mtime, UTC).isoformat(timespec="seconds"),
+                "modified_at": datetime.fromtimestamp(info.st_mtime, UTC).isoformat(
+                    timespec="seconds"
+                ),
             }
         )
     return {"items": items, "total": len(candidates), "max_backups": MAX_BACKUPS}
@@ -166,7 +172,8 @@ def create_manager_backup(*, state_dir: str | os.PathLike[str]) -> dict[str, Any
     )
     if existing >= MAX_BACKUPS:
         raise BackupStoreFull(
-            "The backup store is full. Use the documented root-only CLI workflow to archive or remove old backups."
+            "The backup store is full. Use the documented root-only CLI workflow "
+            "to archive or remove old backups."
         )
 
     created_at = datetime.now(UTC)
@@ -182,7 +189,9 @@ def create_manager_backup(*, state_dir: str | os.PathLike[str]) -> dict[str, Any
     )
     safe, info = _archive_is_private(archive, owner_uid=os.geteuid())
     if not safe or info is None:
-        raise BackupError("The created archive does not have the required private ownership and permissions.")
+        raise BackupError(
+            "The created archive does not have the required private ownership and permissions."
+        )
 
     return {
         "id": backup_id,
