@@ -20,6 +20,8 @@ jobs:
           for script in scripts/install.sh scripts/upgrade.sh scripts/uninstall.sh scripts/lib/*.sh; do
             bash -n "$script"
           done
+      - name: Test interactive installer prompts
+        run: python3 scripts/tests/test_install_prompts.py
 
   backend:
     runs-on: ubuntu-latest
