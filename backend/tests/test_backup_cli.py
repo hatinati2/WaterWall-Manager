@@ -2,14 +2,14 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import sqlite3
 import stat
 import tarfile
+from pathlib import Path
 
 import pytest
 
-import waterwall_manager.backup_cli as backup_cli
+from waterwall_manager import backup_cli
 from waterwall_manager.backup_cli import (
     BackupError,
     create_backup,
