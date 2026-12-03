@@ -130,21 +130,18 @@ def test_tester_client_stream_and_packet_mode_schemas() -> None:
     assert packet["valid"] is True
 
 
-def test_tester_client_mode_constraints_are_enforced_by_manager_schema() -> None:
+def test_tester_client_mode_constraints_follow_create_parser_guards() -> None:
     stateless_without_packet_mode = validate_node_config(
         "TesterClient",
         _node("TesterClient", settings={"packet-stateless": True}),
     )
-    incompatible_size = validate_node_config(
+    stateless_with_zero_cap = validate_node_config(
         "TesterClient",
-        _node(
-            "TesterClient",
-            settings={
-                "packet-mode": True,
-                "packet-stateless": True,
-                "max-payload-size": 0,
-            },
-        ),
+        _node("TesterClient", settings={"packet-mode": True, "packet-stateless": True, "max-payload-size": 0}),
+    )
+    stateless_with_positive_cap = validate_node_config(
+        "TesterClient",
+        _node("TesterClient", settings={"packet-mode": True, "packet-stateless": True, "max-payload-size": 1}),
     )
     bad_worker_affinity = validate_node_config(
         "TesterClient",
@@ -163,7 +160,8 @@ def test_tester_client_mode_constraints_are_enforced_by_manager_schema() -> None
     )
 
     assert stateless_without_packet_mode["valid"] is False
-    assert incompatible_size["valid"] is False
+    assert stateless_with_zero_cap["valid"] is True
+    assert stateless_with_positive_cap["valid"] is False
     assert bad_worker_affinity["valid"] is False
 
 
