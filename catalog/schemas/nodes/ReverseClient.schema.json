@@ -49,7 +49,6 @@
     "next"
   ],
   "additionalProperties": true,
-  "allOf": [],
   "x-waterwall": {
     "node_type": "ReverseClient",
     "documentation_version": 156,
