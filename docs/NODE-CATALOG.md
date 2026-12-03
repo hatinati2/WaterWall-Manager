@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 63 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 69 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -334,3 +334,30 @@ ordering is handled by the Manager's semantic validator.
 
 These are reference-derived schemas and Manager-side validation checks only.
 No WaterWall runtime tests are added or run.
+
+
+## Nineteenth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| EnetClient | Not declared in the node reference |
+| EnetServer | Not declared in the node reference |
+| GnsClient | Not declared in the node reference |
+| GnsServer | Not declared in the node reference |
+| ObfuscatorClient | 155 |
+| ObfuscatorServer | 155 |
+
+This batch adds the native ENet and GameNetworkingSockets stream-over-datagram
+pairs plus the XOR Obfuscator pair. ENet's strict settings allowlist and
+ping/receive-timeout ordering are represented in the Manager schema and
+semantic validator. GNS records its per-endpoint send rate, MTU, queue and
+buffer limits without treating them as negotiated peer settings. Obfuscator
+captures the required XOR mode/key, documented skip modes and deprecated
+TLS-header alias; pair validation compares the effective low-byte XOR key,
+skip mode and record-header behavior.
+
+The ENet and GNS reference pages do not declare an individual documentation
+version, so their schemas intentionally omit that field rather than invent a
+version. All six schemas remain reference-extracted, not runtime-verified.
+This batch adds only Manager schema/pair-validator tests; no WaterWall node
+runtime tests are added or run.
