@@ -49,12 +49,14 @@
         "local-ipv6": {
           "type": "string",
           "format": "ipv6",
-          "description": "Bare local inner IPv6 endpoint; required only in ipv6-in-ipv4 mode."
+          "description": "Bare local inner IPv6 endpoint; required only in ipv6-in-ipv4 mode.",
+          "pattern": "^[0-9A-Fa-f:.]+$"
         },
         "peer-ipv6": {
           "type": "string",
           "format": "ipv6",
-          "description": "Bare peer inner IPv6 endpoint; required only in ipv6-in-ipv4 mode."
+          "description": "Bare peer inner IPv6 endpoint; required only in ipv6-in-ipv4 mode.",
+          "pattern": "^[0-9A-Fa-f:.]+$"
         }
       },
       "additionalProperties": false,
