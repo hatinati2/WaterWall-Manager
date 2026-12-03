@@ -500,3 +500,50 @@ def test_restore_cli_rechecks_service_state_after_staging_before_swapping(
     assert env_file.read_bytes() == current_env
     assert not list(state.parent.glob(".state.restore-*"))
     assert not list(state.parent.glob(".manager.env.restore-*"))
+
+def test_restore_cli_never_starts_restore_when_pre_restore_snapshot_fails(
+    monkeypatch, capsys
+):
+    events = []
+    monkeypatch.setattr(backup_cli.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        backup_cli,
+        "_require_manager_service_inactive",
+        lambda: events.append("service-inactive"),
+    )
+    monkeypatch.setattr(
+        backup_cli,
+        "_validate_cli_restore_archive",
+        lambda archive: events.append("selected-archive-verified")
+        or {"archive_sha256": "a" * 64},
+    )
+
+    def fail_snapshot(**kwargs):
+        events.append("snapshot-failed")
+        raise BackupError("pre-restore safety snapshot could not be verified")
+
+    def unexpected_restore(**kwargs):
+        events.append("restore")
+        raise AssertionError("restore must not run when the safety snapshot fails")
+
+    monkeypatch.setattr(backup_cli, "_create_verified_pre_restore_backup", fail_snapshot)
+    monkeypatch.setattr(backup_cli, "restore_backup", unexpected_restore)
+
+    result = backup_cli.main(
+        [
+            "restore",
+            "/root/restore/selected.tar.gz",
+            "--confirm-manager-stopped",
+            "--pre-restore-backup",
+            "/root/restore/pre-restore.tar.gz",
+        ]
+    )
+
+    assert result == 2
+    assert events == [
+        "service-inactive",
+        "selected-archive-verified",
+        "snapshot-failed",
+    ]
+    assert "pre-restore safety snapshot could not be verified" in capsys.readouterr().err
+\n
