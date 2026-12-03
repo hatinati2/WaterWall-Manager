@@ -502,8 +502,6 @@ def runtime_service_metrics(unit: str = Query(..., min_length=1, max_length=255)
     return collect_service_cgroup_metrics(service.get("control_group"))
 
 
-
-
 @app.get("/api/runtime/services/process-metrics", tags=["runtime"])
 def runtime_service_process_metrics(
     unit: str = Query(..., min_length=1, max_length=255),
