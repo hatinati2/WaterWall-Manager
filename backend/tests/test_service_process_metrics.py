@@ -76,6 +76,14 @@ def test_collect_service_process_metrics_reads_only_allowlisted_proc_files(
         "sysconf",
         lambda name: 100 if name == "SC_CLK_TCK" else 4096,
     )
+    read_filenames: list[str] = []
+    real_read = process_metrics._read_proc_file
+
+    def track_read(pid: int, filename: str, root: Path) -> str | None:
+        read_filenames.append(filename)
+        return real_read(pid, filename, root)
+
+    monkeypatch.setattr(process_metrics, "_read_proc_file", track_read)
 
     result = collect_service_process_metrics(1234, proc_root=proc_root)
 
@@ -109,8 +117,9 @@ def test_collect_service_process_metrics_reads_only_allowlisted_proc_files(
     assert "1234" not in serialized
     assert "waterwall worker" not in serialized
     assert "cancelled_write_bytes" not in serialized
-    assert "cmdline" in serialized
-    assert "environ" in serialized
+    assert read_filenames == ["stat", "status", "io", "stat"]
+    assert "command lines" in serialized
+    assert "environments" in serialized
 
 
 def test_missing_io_permissions_produce_partial_metrics(tmp_path, monkeypatch) -> None:
