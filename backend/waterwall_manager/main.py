@@ -54,6 +54,7 @@ from waterwall_manager.security_store import (
 )
 from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
 from waterwall_manager.service_discovery import (
+    MAX_CUSTOM_SCAN_OFFSET,
     UNIT_NAME_PATTERN,
     discover_waterwall_services,
 )
@@ -471,9 +472,11 @@ def runtime_host_metrics() -> dict[str, Any]:
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
-def runtime_services() -> dict[str, Any]:
-    """Discover WaterWall systemd units using read-only metadata queries only."""
-    return discover_waterwall_services()
+def runtime_services(
+    custom_offset: int = Query(0, ge=0, le=MAX_CUSTOM_SCAN_OFFSET),
+) -> dict[str, Any]:
+    """Discover WaterWall systemd units using bounded, read-only metadata pages."""
+    return discover_waterwall_services(custom_offset=custom_offset)
 
 
 @app.get("/api/runtime/services/metrics", tags=["runtime"])
