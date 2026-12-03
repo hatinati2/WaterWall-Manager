@@ -26,6 +26,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [WaterWall core.json settings](docs/CORE-SETTINGS.md)
 - [WaterWall node catalog](docs/NODE-CATALOG.md)
 - [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
+- [Source-pinned graph connection types and bridge guidance](docs/GRAPH-CONNECTION-TYPES.md)
 - [Generic pair config compiler](docs/PAIR-CONFIG-COMPILER.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [Agent protocol v1 (TLS/replay primitives; no listener or Agent daemon)](docs/AGENT-PROTOCOL.md)
@@ -88,7 +89,8 @@ Open the Vite URL printed in the terminal. The development server proxies `/api`
 - `POST /api/validate/core` — non-mutating validation of documented `core.json` constraints; unknown keys are preserved as warnings.
 - `GET /api/catalog/schemas` and `GET /api/catalog/schemas/{node_type}` — list or retrieve extracted, versioned per-node JSON Schemas.
 - `POST /api/validate/node/{node_type}` — validate one node object against its reference schema plus cross-field semantics.
-- `POST /api/validate/config` — validate a full WaterWall config file: duplicate names, `next` references, Router branch targets, documented chain heads/ends, disconnected nodes and cycles. Available node schemas are applied per node.
+- `POST /api/validate/config` — validate a full WaterWall config file: duplicate names, `next` references, Router/PacketSplitStream branches, source-registered Bridge pairs and fallback/destination branches, documented chain heads/ends, disconnected nodes, cycles, and source-pinned L3/L4/stream/datagram compatibility. Incompatible links include candidate WaterWall bridge nodes; unmodeled internal Agent/WaterWall branches remain explicit warnings.
+  The validator also accounts for settings that cause WaterWall to insert internal layer adapters, including `WireGuardServer` connection mode.
 - `POST /api/validate/pair` — validate two generic endpoint config graphs and compare explicitly mapped Encryption, Mux, Header and other currently catalogued client/server node pairs.
 - `POST /api/compile/pair` — validate, normalize and return two in-memory JSON config artifacts for arbitrary user-named endpoints. It never writes files or deploys.
 - `POST /api/runtime/probe` — authenticated, CSRF-protected local `--version` probe; no caller-supplied executable path or command.

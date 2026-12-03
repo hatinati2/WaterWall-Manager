@@ -66,7 +66,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add pinned offline WireGuard and QUIC configuration examples from the official WaterWall source; validate node schemas, complete graphs, WireGuard static-peer pairing, and QUIC ALPN pairing.
 - [x] Allow documented terminal `TunDevice` and `RawSocket` packet edges to omit node-level `next` in both schemas and graph validation.
 - [x] Add full config-graph validation for duplicate names, missing `next`/Router targets, chain heads/ends, disconnected nodes and cycles.
-- Stream/datagram/packet/control graph type system.
+- [x] Add source-pinned Stream/Datagram/Packet side contracts, relative-layer checks, bridge diagnostics and Tunnel Builder compatibility guidance. See [Graph connection types](GRAPH-CONNECTION-TYPES.md).
 - [x] Add documented VLESS client/server checks for UUID membership, AuthenticationClient references, and TCP/UDP command compatibility.
 - [x] Add documented Trojan client/server checks for SHA224 credential compatibility, AuthenticationClient references, and TCP/UDP command compatibility.
 - [x] Add documented SOCKS5 client/server authentication, TCP/UDP command, listener-provider, and dual-transport compatibility checks.
