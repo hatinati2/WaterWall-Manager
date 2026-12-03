@@ -105,9 +105,16 @@ wm_prompt_panel_install_settings() {
     printf '%s\n' "Source scripts/lib/panel-port.sh before requesting panel settings." >&2
     return 2
   fi
-  local selected_port
-  selected_port="$(wm_prompt_panel_http_port)" || return $?
-  WM_PANEL_HTTP_PORT="$selected_port"
+
+  # Keep the interactive prompt in the current shell. Command substitution
+  # would run it in a background subshell and may stop terminal reads with
+  # SIGTTIN.
+  wm_prompt_panel_http_port || return $?
+  if [[ -z "${WM_PANEL_HTTP_PORT:-}" ]]; then
+    printf '%s\n' "The panel port prompt did not set a port." >&2
+    return 2
+  fi
+
   wm_prompt_admin_settings || return $?
   export WM_PANEL_HTTP_PORT
 }
