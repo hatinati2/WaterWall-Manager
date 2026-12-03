@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
-  FileSearch, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
+  FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
   TerminalSquare, XCircle, SlidersHorizontal, LogOut
 } from "lucide-react";
 
@@ -1228,6 +1228,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [catalogError, setCatalogError] = useState("");
   const [coreDraft, setCoreDraft] = useState(coreSample);
   const [graphDraft, setGraphDraft] = useState(configSample);
+  const [graphIoMessage, setGraphIoMessage] = useState("");
+  const [graphIoError, setGraphIoError] = useState("");
   const [graphValidation, setGraphValidation] = useState<GraphValidation | null>(null);
   const [graphValidationError, setGraphValidationError] = useState("");
   const [graphValidating, setGraphValidating] = useState(false);
@@ -1446,6 +1448,73 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     } finally {
       setNodeValidating(false);
     }
+  }
+
+  async function importGraphFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setGraphIoMessage("");
+    setGraphIoError("");
+    if (file.size > 5 * 1024 * 1024) {
+      setGraphIoError("The selected JSON file is larger than the 5 MiB import limit.");
+      input.value = "";
+      return;
+    }
+
+    try {
+      const originalText = await file.text();
+      const parsed = JSON.parse(originalText.replace(/^\\uFEFF/, "")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("The WaterWall config root must be a JSON object.");
+      }
+      if (!Array.isArray((parsed as { nodes?: unknown }).nodes)) {
+        throw new Error('The WaterWall config must contain a "nodes" array.');
+      }
+
+      // Keep the original text instead of serializing the parsed value. This
+      // preserves whitespace, key order, numeric notation and user comments
+      // outside the JSON document (which will correctly be rejected by JSON.parse).
+      setGraphDraft(originalText);
+      setGraphValidation(null);
+      setGraphValidationError("");
+      setGraphIoMessage(
+        `Imported ${file.name} (${file.size} bytes). JSON formatting and key order were preserved.`,
+      );
+    } catch (error) {
+      setGraphIoError(error instanceof Error ? error.message : "The selected file is not valid WaterWall JSON.");
+    } finally {
+      input.value = "";
+    }
+  }
+
+  function exportGraphDraft() {
+    setGraphIoMessage("");
+    setGraphIoError("");
+    try {
+      const parsed = JSON.parse(graphDraft.replace(/^\\uFEFF/, "")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("The WaterWall config root must be a JSON object.");
+      }
+      if (!Array.isArray((parsed as { nodes?: unknown }).nodes)) {
+        throw new Error('The WaterWall config must contain a "nodes" array.');
+      }
+    } catch (error) {
+      setGraphIoError(error instanceof Error ? error.message : "Fix the JSON before exporting.");
+      return;
+    }
+
+    const blob = new Blob([graphDraft], { type: "application/json;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = "waterwall-config.json";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    setGraphIoMessage("Exported the editor text unchanged; formatting and key order were preserved.");
   }
 
   async function validateConfigDraft() {
@@ -3032,10 +3101,30 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       setGraphDraft(configSample);
                       setGraphValidation(null);
                       setGraphValidationError("");
+                      setGraphIoMessage("");
+                      setGraphIoError("");
                     }}>
                       Reset TCP sample
                     </button>
+                    <label className="secondary-button graph-import-control">
+                      <FileUp size={14} /> Import config JSON
+                      <input
+                        className="graph-import-input"
+                        type="file"
+                        accept=".json,application/json"
+                        aria-label="Import config JSON"
+                        onChange={(event) => void importGraphFile(event)}
+                      />
+                    </label>
+                    <button className="secondary-button" onClick={exportGraphDraft}>
+                      <FileDown size={14} /> Export config JSON
+                    </button>
                   </div>
+                  {(graphIoMessage || graphIoError) && (
+                    <p className={`graph-io-status ${graphIoError ? "error" : "success"}`} role={graphIoError ? "alert" : "status"}>
+                      {graphIoError || graphIoMessage}
+                    </p>
+                  )}
                 </div>
                 <aside className="validation-panel">
                   <div className="validation-title">Structure validation report</div>
