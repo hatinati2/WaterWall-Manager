@@ -20,26 +20,8 @@
             "tcp-payload-file"
           ]
         },
-        "level": {
-          "type": "string",
-          "enum": [
-            "debug",
-            "info",
-            "warning",
-            "error",
-            "fatal"
-          ],
-          "default": "debug"
-        },
-        "output-mode": {
-          "type": "string",
-          "enum": [
-            "per-payload",
-            "split-direction",
-            "single-file"
-          ],
-          "default": "split-direction"
-        }
+        "level": {},
+        "output-mode": {}
       },
       "required": [
         "mode"
@@ -49,6 +31,61 @@
         "mode is required. level applies only to log mode; output-mode applies only to file and tcp-payload-file modes.",
         "log records payload lengths and hexadecimal content; file records raw callback payload bytes; tcp-payload-file extracts TCP payload from IPv4 packets.",
         "File output writes to the process working directory and may overwrite per-payload names from previous runs."
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "log"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "level": {
+                "type": "string",
+                "enum": [
+                  "debug",
+                  "info",
+                  "warning",
+                  "error",
+                  "fatal"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "file",
+                  "tcp-payload-file"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output-mode": {
+                "type": "string",
+                "enum": [
+                  "per-payload",
+                  "split-direction",
+                  "single-file"
+                ]
+              }
+            }
+          }
+        }
       ]
     },
     "next": {
@@ -68,8 +105,9 @@
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "notes": [
-      "Transparent payload observer; it does not modify payload bytes, create lines or change lifecycle direction.",
-      "Name is optional and may be empty; file output uses LoggerTunnel as the fallback prefix.",
+      "Transparent middle tunnel; settings must be a non-empty object with mode.",
+      "The C parser validates level only for mode=log and validates output-mode only for mode=file or tcp-payload-file; irrelevant fields are ignored.",
+      "Unknown settings are ignored by this parser. Optional or empty name falls back to LoggerTunnel for file prefixes.",
       "File output is written relative to the process working directory."
     ],
     "layer_group": "Anything",
