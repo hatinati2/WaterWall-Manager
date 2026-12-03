@@ -43,8 +43,30 @@ done
 
 [[ ! -e "$INSTALL_ROOT" ]] || die "$INSTALL_ROOT already exists. The installer will not overwrite an existing installation."
 [[ ! -e "$SERVICE_FILE" ]] || die "$SERVICE_FILE already exists. The installer will not replace an existing service."
-if getent passwd waterwall-manager >/dev/null 2>&1; then
-  die "The waterwall-manager system account already exists. Inspect it before installing."
+WM_REUSE_MANAGER_ACCOUNT=0
+if wm_account_record="$(getent passwd waterwall-manager 2>/dev/null)"; then
+  IFS=: read -r wm_account_name _ wm_account_uid wm_account_gid _ wm_account_home wm_account_shell <<<"$wm_account_record"
+  [[ "$wm_account_name" == "waterwall-manager" \
+    && "$wm_account_home" == "/var/lib/waterwall-manager" \
+    && "$wm_account_shell" == "/usr/sbin/nologin" \
+    && "$wm_account_uid" =~ ^[0-9]+$ \
+    && "$wm_account_uid" -gt 0 \
+    && "$wm_account_uid" -lt 1000 ]] \
+    || die "An existing waterwall-manager account has unexpected identity settings."
+  wm_group_record="$(getent group waterwall-manager)" \
+    || die "The existing waterwall-manager account has no dedicated group."
+  IFS=: read -r wm_group_name _ wm_group_gid wm_group_members <<<"$wm_group_record"
+  [[ "$wm_group_name" == "waterwall-manager" \
+    && "$wm_group_gid" == "$wm_account_gid" \
+    && -z "$wm_group_members" ]] \
+    || die "The existing waterwall-manager primary group is unexpected or shared."
+  if [[ -e /var/lib/waterwall-manager || -L /var/lib/waterwall-manager ]]; then
+    [[ -d /var/lib/waterwall-manager && ! -L /var/lib/waterwall-manager ]] \
+      || die "The existing Manager state path is not a real directory."
+    [[ "$(stat -c '%u:%g:%a' /var/lib/waterwall-manager)" == "$wm_account_uid:$wm_account_gid:700" ]] \
+      || die "The existing Manager state directory ownership or permissions are unexpected."
+  fi
+  WM_REUSE_MANAGER_ACCOUNT=1
 fi
 
 log "Installing required Ubuntu packages (this does not modify existing WaterWall services)."
@@ -91,9 +113,13 @@ chown -R root:root "$SOURCE_DIR/frontend/dist"
 find "$SOURCE_DIR/frontend/dist" -type d -exec chmod 0755 {} +
 find "$SOURCE_DIR/frontend/dist" -type f -exec chmod 0644 {} +
 
-log "Creating the dedicated unprivileged panel account."
-useradd --system --home-dir /var/lib/waterwall-manager \
-  --create-home --shell /usr/sbin/nologin waterwall-manager
+if (( WM_REUSE_MANAGER_ACCOUNT == 1 )); then
+  log "Reusing the validated waterwall-manager system account and preserved state."
+else
+  log "Creating the dedicated unprivileged panel account."
+  useradd --system --user-group --home-dir /var/lib/waterwall-manager \
+    --create-home --shell /usr/sbin/nologin waterwall-manager
+fi
 
 log "Choose panel port and set the one administrator account."
 # shellcheck source=lib/panel-port.sh
