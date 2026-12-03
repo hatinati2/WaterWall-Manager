@@ -402,20 +402,26 @@ def _check_tester_pair(
         server_protocol = server_ipv4.get(
             "protocol", derived_protocols.get(server_transport, 253)
         )
-        if type(client_protocol) is int and type(server_protocol) is int:
-            if client_protocol != server_protocol:
-                add_error(
-                    f"{path}.packet-ipv4.protocol",
-                    "TesterClient and TesterServer packet-ipv4 protocol values must match.",
-                )
+        if (
+            type(client_protocol) is int
+            and type(server_protocol) is int
+            and client_protocol != server_protocol
+        ):
+            add_error(
+                f"{path}.packet-ipv4.protocol",
+                "TesterClient and TesterServer packet-ipv4 protocol values must match.",
+            )
         client_ttl = client_ipv4.get("ttl", 64)
         server_ttl = server_ipv4.get("ttl", 64)
-        if type(client_ttl) is int and type(server_ttl) is int:
-            if client_ttl != server_ttl:
-                add_error(
-                    f"{path}.packet-ipv4.ttl",
-                    "TesterClient and TesterServer packet-ipv4 TTL values must match.",
-                )
+        if (
+            type(client_ttl) is int
+            and type(server_ttl) is int
+            and client_ttl != server_ttl
+        ):
+            add_error(
+                f"{path}.packet-ipv4.ttl",
+                "TesterClient and TesterServer packet-ipv4 TTL values must match.",
+            )
 
     return [
         "shared Tester stream/packet mode",
