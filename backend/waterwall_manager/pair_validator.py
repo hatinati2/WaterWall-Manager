@@ -411,16 +411,21 @@ def _check_tester_pair(
                 f"{path}.packet-ipv4.protocol",
                 "TesterClient and TesterServer packet-ipv4 protocol values must match.",
             )
-        client_ttl = client_ipv4.get("ttl", 64)
-        server_ttl = server_ipv4.get("ttl", 64)
+        client_worker_affine = client_ipv4.get("worker-affine-flow", False)
+        server_worker_affine = server_ipv4.get("worker-affine-flow", False)
         if (
-            type(client_ttl) is int
-            and type(server_ttl) is int
-            and client_ttl != server_ttl
+            type(client_worker_affine) is bool
+            and type(server_worker_affine) is bool
+            and client_worker_affine != server_worker_affine
         ):
             add_error(
-                f"{path}.packet-ipv4.ttl",
-                "TesterClient and TesterServer packet-ipv4 TTL values must match.",
+                f"{path}.packet-ipv4.worker-affine-flow",
+                "TesterClient and TesterServer packet-ipv4 worker-affine-flow values must match.",
+            )
+        elif type(client_worker_affine) is not bool or type(server_worker_affine) is not bool:
+            add_warning(
+                f"{path}.packet-ipv4.worker-affine-flow",
+                "Tester worker-affine-flow compatibility requires boolean values on both peers.",
             )
 
     return [
