@@ -363,7 +363,7 @@ def test_restore_cli_refuses_any_manager_state_other_than_inactive(monkeypatch, 
         service_discovery,
         "_run_systemctl",
         lambda systemctl, args: subprocess.CompletedProcess(
-            [str(systemctl), *args], 0, stdout=f"{active_state}\\n", stderr=""
+            [str(systemctl), *args], 0, stdout=f"{active_state}\n", stderr=""
         ),
     )
     with pytest.raises(BackupError, match="must be fully inactive"):
@@ -467,7 +467,6 @@ def test_restore_cli_orders_state_check_snapshot_and_restore(monkeypatch, capsys
     assert payload["pre_restore_backup"] == "/root/restore/pre-restore.tar.gz"
     assert payload["pre_restore_backup_sha256"] == "b" * 64
     assert payload["selected_archive_sha256"] == "a" * 64
-\n
 
 def test_restore_cli_rechecks_service_state_after_staging_before_swapping(
     tmp_path, monkeypatch
@@ -501,4 +500,3 @@ def test_restore_cli_rechecks_service_state_after_staging_before_swapping(
     assert env_file.read_bytes() == current_env
     assert not list(state.parent.glob(".state.restore-*"))
     assert not list(state.parent.glob(".manager.env.restore-*"))
-\n
