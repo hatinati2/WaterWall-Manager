@@ -1,0 +1,706 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "IpManipulator"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mtu": {
+          "type": "integer",
+          "minimum": 68,
+          "maximum": 65535,
+          "description": "Defaults to the installed core misc.mtu when omitted."
+        },
+        "stateful-flow-limit": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 1048576,
+          "default": 65536
+        },
+        "protoswap": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "protoswap-tcp": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "protoswap-udp": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "protoswap-tcp-2": false,
+        "sni-blender": {
+          "type": "boolean",
+          "default": false
+        },
+        "sni-blender-packets": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16
+        },
+        "packet-duplicate": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "bit-transport": {
+          "type": "boolean",
+          "default": false
+        },
+        "carry-original-tcp-flags": {
+          "type": "boolean",
+          "default": false
+        },
+        "preserve-tcp-bitflags": {
+          "type": "boolean",
+          "default": false
+        },
+        "source-port-ghost": {
+          "type": "boolean",
+          "default": false
+        },
+        "dest-port-ghost": {
+          "type": "boolean",
+          "default": false
+        },
+        "first-sni": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65535
+        },
+        "first-sni-count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 1
+        },
+        "first-sni-replay-delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "first-sni-final-delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "first-sni-ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "first-sni-random-tcp-sequence": {
+          "type": "boolean",
+          "default": false
+        },
+        "smuggle-sni": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "real-sni-upstream-node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "smuggle-sni-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "overlap-sni": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65535
+        },
+        "overlap-sni-hold-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 50
+        },
+        "overlap-sni-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "overlap-sni-syn-ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "synfin-sni": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65535
+        },
+        "synfin-sni-additional-range-min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "synfin-sni-additional-range-max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "synfin-sni-hold-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 50
+        },
+        "synfin-sni-syn-ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "synfin-sni-fin-ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "synfin-sni-fake-ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "synfin-sni-random-syn-checksum": {
+          "type": "boolean",
+          "default": false
+        },
+        "synfin-sni-random-fin-checksum": {
+          "type": "boolean",
+          "default": false
+        },
+        "synfin-sni-random-syn-sequence": {
+          "type": "boolean",
+          "default": false
+        },
+        "synfin-sni-random-fin-sequence": {
+          "type": "boolean",
+          "default": false
+        },
+        "synfin-sni-use-rst": {
+          "type": "boolean",
+          "default": false
+        },
+        "ech-sni-trick": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "data-shard-1-delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "data-shard-2-delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "smuggle-fin": {
+          "type": "boolean",
+          "default": false
+        },
+        "real-fin-upstream-node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fin-sni-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "fin-pause-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000
+        },
+        "up-tcp-bit-cwr": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-ece": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-urg": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-ack": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-psh": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-rst": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-syn": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "up-tcp-bit-fin": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-cwr": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-ece": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-urg": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-ack": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-psh": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-rst": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-syn": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        },
+        "dw-tcp-bit-fin": {
+          "type": "string",
+          "enum": [
+            "off",
+            "on",
+            "toggle",
+            "flip",
+            "switch",
+            "packet->cwr",
+            "packet->ece",
+            "packet->urg",
+            "packet->ack",
+            "packet->psh",
+            "packet->rst",
+            "packet->syn",
+            "packet->fin"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "smuggle-sni"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "smuggle-sni"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "settings": {
+            "required": [
+              "real-sni-upstream-node"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "overlap-sni"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "synfin-sni"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "ech-sni-trick"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "smuggle-fin"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "required": [
+              "smuggle-fin"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "settings": {
+            "required": [
+              "real-fin-upstream-node"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "x-waterwall": {
+    "node_type": "IpManipulator",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpManipulator",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/include/IpManipulator/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/common/flow_table.h"
+    ],
+    "notes": [
+      "At least one actual trick must be enabled; mtu and stateful-flow-limit alone do not enable a trick.",
+      "Only one stateful SNI trick may be enabled in one node: first-sni, smuggle-sni, overlap-sni, synfin-sni or ech-sni-trick. These cannot be combined with sni-blender or packet-duplicate.",
+      "Upstream TCP-bit actions are incompatible with any stateful SNI trick. preserve-tcp-bitflags plus upstream TCP-bit actions is incompatible with sni-blender.",
+      "sni-blender cannot be combined with source-port-ghost or dest-port-ghost.",
+      "protoswap-tcp-2 is explicitly removed and rejected by the source parser; protocol replacement values are read as signed C ints. The upstream C helper currently does not enforce the documented 0..255 or reserved TCP/UDP protocol bounds.",
+      "SNI names are byte-length checked by source and internal TlsClient creation; configured branch names must resolve to distinct nodes during graph preparation.",
+      "mtu defaults to the installed core misc.mtu; omitted setting is valid."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer3",
+    "layer_group_prev_node": "kNodeLayerAnything",
+    "layer_group_next_node": "kNodeLayerAnything",
+    "required_padding_left": 0
+  }
+}
