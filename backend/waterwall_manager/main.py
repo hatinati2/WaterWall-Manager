@@ -57,7 +57,9 @@ from waterwall_manager.service_discovery import (
     MAX_CUSTOM_SCAN_OFFSET,
     UNIT_NAME_PATTERN,
     discover_waterwall_services,
+    resolve_waterwall_service_main_pid,
 )
+from waterwall_manager.service_process_metrics import collect_service_process_metrics
 from waterwall_manager.topology_builder import build_topology
 
 app = FastAPI(
@@ -498,6 +500,25 @@ def runtime_service_metrics(unit: str = Query(..., min_length=1, max_length=255)
         raise HTTPException(status_code=404, detail="The requested WaterWall service was not discovered.")
 
     return collect_service_cgroup_metrics(service.get("control_group"))
+
+
+
+
+@app.get("/api/runtime/services/process-metrics", tags=["runtime"])
+def runtime_service_process_metrics(
+    unit: str = Query(..., min_length=1, max_length=255),
+) -> dict[str, Any]:
+    """Return read-only counters for the verified systemd MainPID of one WaterWall service."""
+    if not UNIT_NAME_PATTERN.fullmatch(unit):
+        raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
+
+    pid, reason, verified = resolve_waterwall_service_main_pid(unit)
+    if not verified:
+        raise HTTPException(
+            status_code=404,
+            detail="The requested service could not be verified as WaterWall.",
+        )
+    return collect_service_process_metrics(pid, unavailable_reason=reason)
 
 
 @app.get("/api/runtime/services/config", tags=["runtime"])
