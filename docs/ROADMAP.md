@@ -91,7 +91,13 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add documented WaterWall TlsClient/TlsServer SNI, ALPN, TLS-version and certificate-trust boundary checks.
 - [x] Add documented WaterWall MuxClient/MuxServer keepalive, per-parent child-cap and aggregate-admission compatibility checks.
 - [x] Add documented WaterWall Encryption normal/packet mode byte limits, KDF/frame ranges and AEAD algorithm constraints.
-- Broader client/server pair validation and binary-version gates.
+- [x] Align the explicit client/server pair map with every client-side paired_node relation in the 96-node catalog; keep endpoint transport connector mappings optional where multiple local/remote paths can exist.
+- [x] Compare AuthenticationClient name/secret credentials with the selected AuthenticationServer auth-clients entry, including multiple control clients sharing one server.
+- [x] Compare ReverseClient/ReverseServer shared handshake length and optional secret without exposing credential values.
+- [x] Compare Ping6 peer mode and mirrored inner IPv6 endpoint identifiers.
+- [x] Compare Tester stream/packet mode, deterministic chunk count and optional packet IPv4 request envelope; keep sender-local controls independent.
+- [x] Document HalfDuplex dynamic intro matching and SpeedTest HELLO-negotiated settings without inventing static equality rules.
+- Additional semantic checks for remaining type-only protocol pairs and installed-build version gates.
 - Lossless expert JSON import/export and round-trip tests.
 - Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
