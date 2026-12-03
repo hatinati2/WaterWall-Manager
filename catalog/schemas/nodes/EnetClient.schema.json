@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "EnetClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "send-mtu": {
+          "type": "integer",
+          "minimum": 604,
+          "maximum": 65535,
+          "description": "Outgoing IPv4 datagram budget; inherits core misc.mtu when omitted."
+        },
+        "no-recv-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 43200000,
+          "default": 30000,
+          "description": "Maximum unanswered-command duration, up to 12 hours."
+        },
+        "ping-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000,
+          "description": "Silence interval before an ENet ping; must be below no-recv-timeout-ms."
+        },
+        "send-buffer-limit": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 134217728,
+          "default": 524288,
+          "description": "Accepted but unacknowledged bytes before pausing the adjacent node."
+        },
+        "receive-buffer-limit": {
+          "type": "integer",
+          "minimum": 131072,
+          "maximum": 268435456,
+          "default": 1048576,
+          "description": "Receive allocation admission threshold; largest accepted packet payload is half."
+        },
+        "carrier-queue-limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 256,
+          "description": "Maximum datagrams one ENet call hands to the adjacent node."
+        },
+        "close-drain-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 30000,
+          "description": "Maximum wait for acknowledgement of remaining bytes during close."
+        },
+        "incoming-bandwidth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0,
+          "description": "ENet incoming bandwidth in bytes per second; zero means unlimited."
+        },
+        "outgoing-bandwidth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0,
+          "description": "ENet outgoing bandwidth in bytes per second; zero means unlimited."
+        }
+      },
+      "additionalProperties": false,
+      "x-waterwall-validation": [
+        "Every supplied setting is an integer; strings, booleans, fractions, null and unknown setting names are rejected.",
+        "ping-interval-ms must be strictly smaller than no-recv-timeout-ms, using documented defaults when either setting is omitted.",
+        "Each peer applies its own values; only datagram size and the reliable window are negotiated.",
+        "Incoming/outgoing bandwidth values are passed to ENet and are not an exact traffic rate limit."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "EnetClient",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EnetClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EnetClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "EnetServer",
+    "notes": [
+      "One reliable ENet connection carries each application stream over the datagram path.",
+      "Blocks splice; previous edge is layer-4 stream and next edge is layer-4 datagram.",
+      "Settings are local to this endpoint; the pair does not require matching tunables."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "L4",
+    "layer_group_prev_node": "L4Stream",
+    "layer_group_next_node": "L4Datagram",
+    "required_padding_left": 0,
+    "blocks_splice": true
+  }
+}

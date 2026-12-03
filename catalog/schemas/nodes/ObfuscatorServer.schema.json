@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ObfuscatorServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "xor",
+          "type": "string",
+          "description": "The current documented implementation accepts only xor."
+        },
+        "xor_key": {
+          "type": "integer",
+          "description": "XOR key; stored as uint8_t, so the low byte is used."
+        },
+        "skip": {
+          "type": "string",
+          "enum": [
+            "none",
+            "ipv4",
+            "transport"
+          ],
+          "default": "none"
+        },
+        "tls_record_header": {
+          "type": "boolean",
+          "default": false,
+          "description": "Add/remove a five-byte TLS-like application-data record header."
+        },
+        "tls_header": {
+          "type": "boolean",
+          "description": "Deprecated compatibility alias for tls_record_header."
+        }
+      },
+      "required": [
+        "method",
+        "xor_key"
+      ],
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "method is required and must be xor.",
+        "xor_key is an integer stored as uint8_t; values outside 0..255 are converted to their low byte by the implementation.",
+        "skip defaults to none and accepts none, ipv4 or transport.",
+        "tls_header is a deprecated compatibility alias for tls_record_header.",
+        "The matching client and server must use compatible method, effective XOR byte, skip mode and TLS-like record-header behavior."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ObfuscatorServer",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ObfuscatorServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "ObfuscatorClient",
+    "notes": [
+      "The documented transform is XOR with an optional clear-header skip mode and optional five-byte TLS-like record header.",
+      "Blocks splice for the entire chain and requires five bytes of left padding.",
+      "The client and server use mirrored transformation settings."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "Anything",
+    "layer_group_prev_node": "SameAsNext",
+    "layer_group_next_node": "SameAsPrev",
+    "required_padding_left": 5,
+    "blocks_splice": true,
+    "documentation_version": 155
+  }
+}

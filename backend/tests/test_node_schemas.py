@@ -22,8 +22,12 @@ SCHEMA_NODE_TYPES = {
     "UdpConnector",
     "EncryptionClient",
     "EncryptionServer",
+    "EnetClient",
+    "EnetServer",
     "MuxClient",
     "MuxServer",
+    "ObfuscatorClient",
+    "ObfuscatorServer",
     "HeaderClient",
     "HeaderServer",
     "Socks5Client",
@@ -57,6 +61,8 @@ SCHEMA_NODE_TYPES = {
     "Disturber",
     "HalfDuplexClient",
     "HalfDuplexServer",
+    "GnsClient",
+    "GnsServer",
     "PacketCounter",
     "PacketSplitStream",
     "IpOverrider",
@@ -95,7 +101,7 @@ def test_all_extracted_node_schemas_are_valid_json_schema() -> None:
 
 def test_schema_catalog_lists_all_reference_extractions() -> None:
     result = list_node_schemas()
-    assert result["schema_count"] == 63
+    assert result["schema_count"] == 69
     assert result["catalog_node_count"] == 96
     assert result["runtime_probe_required"] is True
     assert {item["type"] for item in result["items"]} == SCHEMA_NODE_TYPES
@@ -804,7 +810,7 @@ def test_unknown_node_settings_are_preserved_with_warning() -> None:
 def test_node_schema_and_validation_http_endpoints() -> None:
     listing = client.get("/api/catalog/schemas")
     assert listing.status_code == 200
-    assert listing.json()["schema_count"] == 63
+    assert listing.json()["schema_count"] == 69
 
     single = client.get("/api/catalog/schemas/TcpListener")
     assert single.status_code == 200
