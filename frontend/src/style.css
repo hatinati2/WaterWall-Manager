@@ -1254,3 +1254,11 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .backup-restore-guide-heading { flex-direction:column; }
   .backup-restore-commands { font-size:9px; }
 }
+
+
+/* Lossless JSON import/export controls */
+.graph-import-control { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.graph-import-input { display:none; }
+.graph-io-status { margin:9px 0 0; font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+.graph-io-status.success { color:#80d2b9; }
+.graph-io-status.error { color:#e4a0a5; }
