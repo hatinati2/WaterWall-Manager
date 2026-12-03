@@ -103,6 +103,7 @@ SUPPORTED_SCHEMA_TYPES = {
     "VmessServer",
     "WireGuardClient",
     "WireGuardServer",
+    "DomainResolver",
 }
 
 
