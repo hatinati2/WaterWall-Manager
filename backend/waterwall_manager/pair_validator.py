@@ -596,7 +596,9 @@ def _check_wireguard_pair(
             return checks
 
         server_peer = matching_peers[0]
-        client_has_psk = "presharedkey" in client_peer if client_peer is not None else False
+        if client_peer is None:
+            return checks
+        client_has_psk = "presharedkey" in client_peer
         server_has_psk = "presharedkey" in server_peer
         if client_has_psk != server_has_psk:
             add_error(
