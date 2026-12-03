@@ -52,7 +52,7 @@ def test_official_wireguard_packet_example_passes_static_peer_pair_validation() 
     assert result["valid"] is True, (result["errors"], result["warnings"])
     checks = result["pair_checks"][0]["checks"]
     assert any("public key derived from WireGuardServer privatekey" in check for check in checks)
-    assert any("matching WireGuardServer static peer" in check for check in checks)
+    assert any("exactly one static server peer" in check for check in checks)
 
 
 @pytest.mark.parametrize("transport", ("datagram", "stream"))
