@@ -25,7 +25,8 @@ def main_pid_properties(
     return (
         f"Id={unit}\n"
         f"Description={description}\n"
-        f"ExecStart={{ path={executable} ; argv[]={executable} --config=/etc/core/nodes.json ; ignore_errors=no }}\n"
+        f"ExecStart={{ path={executable} ; argv[]={executable} "
+        "--config=/etc/core/nodes.json ; ignore_errors=no }\n"
         f"MainPID={main_pid}\n"
     )
 
