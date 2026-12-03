@@ -38,6 +38,7 @@ Every apply creates and verifies a private Manager-only backup first.
 Existing backup archives are always retained under /var/backups/waterwall-manager.
 Those archives are NOT encrypted and contain secrets/private keys.
 
+It stops, disables and removes only waterwall-manager.service.
 The command does not touch WaterWall binaries, services or configs, unrelated
 systemd units, UFW/cloud firewall rules, ports 80/443, or operating-system
 packages. Review firewall rules manually after uninstall; no rule is deleted.
