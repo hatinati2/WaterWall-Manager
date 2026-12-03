@@ -233,8 +233,25 @@ def test_tcp_udp_connector_dns_policy_modes_and_numeric_servers() -> None:
     assert direct["valid"] is True
     assert chain["valid"] is True
     assert no_chain_entry["valid"] is False
+    long_port_dns = validate_node_config(
+        "TcpUdpConnector",
+        _node(
+            "TcpUdpConnector",
+            settings={
+                "address": "example.net",
+                "port": 443,
+                "dns-behaviour": {
+                    "resolve": True,
+                    "mode": "direct",
+                    "servers": ["192.0.2.53:" + "9" * 100],
+                },
+            },
+            next_name=None,
+        ),
+    )
     assert hostname_dns["valid"] is False
     assert self_dns["valid"] is False
+    assert long_port_dns["valid"] is False
 
 
 def test_tcp_udp_listener_requires_address_and_exact_port_definition() -> None:
@@ -274,3 +291,7 @@ def test_tcp_udp_listener_requires_address_and_exact_port_definition() -> None:
 def test_tcp_udp_wrapper_schemas_preserve_source_metadata_and_runtime_gate() -> None:
     assert get_node_schema("TcpUdpConnector")["x-waterwall"]["documentation_version"] == 157
     assert get_node_schema("TcpUdpListener")["x-waterwall"]["documentation_version"] == 157
+    client_meta = get_node_schema("SpeedTestClient")["x-waterwall"]
+    assert client_meta["layer_group_next_node"] == "kNodeLayer4Stream (TCP) or kNodeLayer4Datagram (UDP)"
+    assert get_node_schema("SpeedTestClient")["properties"]["settings"]["properties"]["target-bits-per-sec"]["default"] == 0
+    assert get_node_schema("SpeedTestClient")["properties"]["settings"]["properties"]["udp-target-bits-per-sec"]["default"] == 10000000
