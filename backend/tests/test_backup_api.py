@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from waterwall_manager import auth, backup_service
 from waterwall_manager.main import app
 
-
 PANEL_PATH = "/abcdefghijklmnopqrstuvwxyz123456"
 PASSWORD = "a-very-long-manager-backup-test-password"
 
