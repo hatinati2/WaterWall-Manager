@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="waterwall-manager-e2e-") as raw_root:
     password_hash = hash_password(password)
     session_secret = base64.urlsafe_b64encode(secrets.token_bytes(48)).decode("ascii")
     env_file.write_text(
-        "\\n".join(
+        "\n".join(
             (
                 f"WATERWALL_MANAGER_ADMIN_USERNAME={username}",
                 f"WATERWALL_MANAGER_ADMIN_PASSWORD_HASH={password_hash}",
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="waterwall-manager-e2e-") as raw_root:
                 f"WATERWALL_MANAGER_BASE_PATH={base_path}",
                 f"WATERWALL_MANAGER_PORT={port}",
             )
-        ) + "\\n",
+        ) + "\n",
         encoding="utf-8",
     )
     env_file.chmod(0o600)
