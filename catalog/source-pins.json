@@ -1107,26 +1107,7 @@
     "documentation_repository": "radkesvat/WaterWall-Docs",
     "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
     "description": "Per-side layer_group, layer_group_prev_node, layer_group_next_node and connection-side capability metadata extracted from each public node implementation. Hint nodes use pinned official reference documentation because they are profile placeholders, not runtime node implementations.",
-    "registered_relation_source_paths": [
-      "ww/objects/node.h",
-      "ww/net/node_layer_solver.c",
-      "ww/net/chain.c",
-      "ww/net/tunnel.c",
-      "tunnels/Bridge/instance/chain.c",
-      "tunnels/HalfDuplexClient/instance/chain.c",
-      "tunnels/HalfDuplexServer/instance/chain.c",
-      "tunnels/RealityServer/instance/chain.c",
-      "tunnels/HttpProxyServer/instance/chain.c",
-      "tunnels/TlsServer/instance/chain.c",
-      "tunnels/VlessServer/instance/chain.c",
-      "tunnels/VmessServer/instance/chain.c",
-      "tunnels/TrojanServer/instance/chain.c"
-    ],
-    "dynamic_layer_contract_source_paths": [
-      "tunnels/PacketsToStream/instance/create.c",
-      "tunnels/Internals/UserController/instance/create.c",
-      "tunnels/WireGuardServer/instance/chain.c",
-      "tunnels/WireGuardServer/instance/create.c"
-    ]
+    "dynamic_contract_count": 18,
+    "dynamic_source_paths": "Per-node dynamic_source_paths array in catalog/node-layer-contracts.json; tracked against the same immutable WaterWall implementation commit."
   }
 }

@@ -9,15 +9,14 @@ from collections import defaultdict
 from typing import Any
 
 from waterwall_manager.catalog_service import CatalogError, get_node_catalog
+from waterwall_manager.node_schema_service import (
+    NodeSchemaError,
+    validate_node_config,
+)
 from waterwall_manager.layer_validator import (
     LayerContractError,
     analyze_node_connection,
     analyze_node_transition,
-    analyze_registered_side_relation,
-)
-from waterwall_manager.node_schema_service import (
-    NodeSchemaError,
-    validate_node_config,
 )
 
 CONFIG_FIELDS = {
@@ -140,70 +139,6 @@ def _packet_split_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
     return targets
 
 
-def _named_setting_target(
-    node: dict[str, Any], fields: tuple[str, ...]
-) -> tuple[str, str] | None:
-    settings = node.get("settings")
-    if not isinstance(settings, dict):
-        return None
-    for field in fields:
-        target = settings.get(field)
-        if isinstance(target, str) and target:
-            return field, target
-    return None
-
-
-def _registered_layer_references(
-    node: dict[str, Any],
-) -> list[tuple[str, str, str, str, str]]:
-    """Return config-visible references corresponding to WaterWall's registered side relations."""
-    node_type = node.get("type")
-    references: list[tuple[str, str, str, str, str]] = []
-    if not isinstance(node_type, str):
-        return references
-
-    if node_type == "Bridge":
-        pair = _named_setting_target(node, ("pair",))
-        if pair:
-            field, target = pair
-            references.extend([
-                (f"settings.{field}", target, "prev", "prev", "paired Bridge input"),
-                (f"settings.{field}", target, "next", "next", "paired Bridge output"),
-            ])
-    elif node_type == "HalfDuplexClient":
-        settings = node.get("settings")
-        if isinstance(settings, dict):
-            upload = settings.get("upload")
-            if isinstance(upload, str) and upload:
-                references.append(
-                    ("settings.upload", upload, "next", "prev", "HalfDuplexClient upload/download paths")
-                )
-    elif node_type == "RealityServer":
-        destination = _named_setting_target(node, ("destination",))
-        if destination:
-            field, target = destination
-            references.append(
-                (f"settings.{field}", target, "prev", "prev", "RealityServer destination branch")
-            )
-    elif node_type == "HttpProxyServer":
-        fallback = _named_setting_target(node, ("fallback-node-name",))
-        if fallback:
-            field, target = fallback
-            references.append(
-                (f"settings.{field}", target, "prev", "prev", "HttpProxyServer fallback branch")
-            )
-    elif node_type in {"TlsServer", "VlessServer", "VmessServer", "TrojanServer"}:
-        fallback = _named_setting_target(
-            node, ("fallback-node-name", "fallback-node", "fallback")
-        )
-        if fallback:
-            field, target = fallback
-            references.append(
-                (f"settings.{field}", target, "prev", "prev", f"{node_type} fallback branch")
-            )
-    return references
-
-
 def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     """Validate node names, references, chain heads/ends, cycles and known node schemas."""
     try:
@@ -242,8 +177,6 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             "errors": [_issue("nodes", "A WaterWall config must contain a non-empty nodes array.")],
             "warnings": warnings,
             "schema_nodes_checked": 0,
-            "connections_checked": 0,
-            "connection_checks": [],
             "runtime_validation_required": True,
             "message": "The config file does not contain a valid node graph.",
         }
@@ -328,16 +261,6 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         for field_path, target in _packet_split_targets(node):
             edge_paths[(name, target)].append(field_path)
 
-        # HalfDuplexClient replaces its single next field with two named
-        # transport paths. The download branch is the primary next chain.
-        if node_type == "HalfDuplexClient":
-            settings = node.get("settings")
-            download = settings.get("download") if isinstance(settings, dict) else None
-            upload = settings.get("upload") if isinstance(settings, dict) else None
-            if isinstance(download, str) and download and isinstance(upload, str) and upload:
-                edge_paths[(name, download)].append("settings.download")
-                edge_paths[(name, upload)].append("settings.upload")
-
         if inventory_entry is not None and _is_end(node_type, placement) and "next" in node:
             warning(
                 f"nodes[{index}].next",
@@ -379,187 +302,14 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         elif check["status"] != "compatible":
             warning(issue_path, check["message"])
 
-    branch_graph_edges: list[tuple[str, str, str]] = []
-    # WaterWall also registers relationships between non-adjacent branch
-    # sides during chaining. Resolve the name-based pairs that are explicit
-    # in the configuration, rather than treating them as ordinary next edges.
-    for name, node in by_name.items():
-        node_type = node.get("type")
-        settings = node.get("settings")
-        references = _registered_layer_references(node)
-        if node_type == "Bridge":
-            pair = _named_setting_target(node, ("pair",))
-            if pair:
-                field, target = pair
-                peer = by_name.get(target)
-                if peer is None:
-                    error(
-                        f"nodes[{positions[name]}].settings.{field}",
-                        f"Paired Bridge node '{target}' does not exist in this config.",
-                    )
-                elif peer.get("type") != "Bridge":
-                    error(
-                        f"nodes[{positions[name]}].settings.{field}",
-                        f"Bridge.pair must name another Bridge node, not {peer.get('type')}.",
-                    )
-                else:
-                    peer_pair = _named_setting_target(peer, ("pair",))
-                    if peer_pair is None or peer_pair[1] != name:
-                        error(
-                            f"nodes[{positions[name]}].settings.{field}",
-                            f"Bridge pair '{target}' must point back to '{name}' to form a reciprocal pair.",
-                        )
-        elif node_type == "HalfDuplexClient":
-            if isinstance(settings, dict):
-                upload = settings.get("upload")
-                download = settings.get("download")
-                has_upload = isinstance(upload, str) and bool(upload)
-                has_download = isinstance(download, str) and bool(download)
-                if has_upload != has_download:
-                    error(
-                        f"nodes[{positions[name]}].settings",
-                        "HalfDuplexClient requires both settings.upload and settings.download, or neither.",
-                    )
-                if has_upload and has_download and "next" in node:
-                    error(
-                        f"nodes[{positions[name]}].next",
-                        "Omit top-level next when HalfDuplexClient uses named upload/download paths.",
-                    )
-                if has_upload and has_download:
-                    for field, target in (("upload", upload), ("download", download)):
-                        other_predecessors = sorted(
-                            predecessor
-                            for predecessor in incoming.get(target, [])
-                            if predecessor != name
-                        )
-                        if other_predecessors:
-                            error(
-                                f"nodes[{positions[name]}].settings.{field}",
-                                f"HalfDuplexClient branch target '{target}' is already connected "
-                                "to another previous tunnel.",
-                            )
-        elif node_type == "HalfDuplexServer":
-            pair = _named_setting_target(node, ("pair",))
-            if pair:
-                field, target = pair
-                primary = by_name.get(target)
-                if primary is None:
-                    error(
-                        f"nodes[{positions[name]}].settings.{field}",
-                        f"Primary HalfDuplexServer '{target}' does not exist in this config.",
-                    )
-                elif primary.get("type") != "HalfDuplexServer" or _named_setting_target(primary, ("pair",)):
-                    error(
-                        f"nodes[{positions[name]}].settings.{field}",
-                        "HalfDuplexServer.pair must name a primary HalfDuplexServer whose settings.pair is absent.",
-                    )
-                else:
-                    warning(
-                        f"nodes[{positions[name]}].settings.{field}",
-                        "WaterWall registers this secondary server's previous side against an internal owner tunnel "
-                        "created by the primary server. That owner is not a standalone config node, so its exact "
-                        "layer relation is reported as unknown rather than inferred from the primary's visible next.",
-                    )
-                    connection_checks.append({
-                        "status": "unknown",
-                        "kind": "registered-layer-relation",
-                        "from_node": name,
-                        "to_node": target,
-                        "from_type": "HalfDuplexServer",
-                        "to_type": "HalfDuplexServer",
-                        "left_side": "prev",
-                        "right_side": "prev",
-                        "relation": "same",
-                        "reason": "HalfDuplexServer secondary pairing",
-                        "recommended_bridges": [],
-                        "message": (
-                            "The secondary server is coupled to an internal owner tunnel created by the primary. "
-                            "The owner side is not independently named in JSON, so the exact registered layer "
-                            "relation cannot be resolved from this config alone."
-                        ),
-                    })
-
-        for field_path, target, left_side, right_side, reason in references:
-            if (
-                node_type not in {"Bridge", "HalfDuplexClient", "HalfDuplexServer"}
-                and target != node.get("next")
-            ):
-                branch_graph_edges.append((name, target, field_path))
-            if target not in by_name:
-                error(
-                    f"nodes[{positions[name]}].{field_path}",
-                    f"Branch target '{target}' does not exist in this config.",
-                )
-                continue
-            if target == name:
-                error(
-                    f"nodes[{positions[name]}].{field_path}",
-                    "A node cannot reference itself as a paired or branch target.",
-                )
-                continue
-            if node_type == "Bridge" and by_name[target].get("type") != "Bridge":
-                continue
-            left_neighbor: dict[str, Any] | None = None
-            right_neighbor: dict[str, Any] | None = None
-            if node_type == "Bridge":
-                peer = by_name[target]
-                if left_side == "prev":
-                    left_predecessors = incoming.get(name, [])
-                    right_predecessors = incoming.get(target, [])
-                    if len(left_predecessors) == 1:
-                        left_neighbor = by_name[left_predecessors[0]]
-                    if len(right_predecessors) == 1:
-                        right_neighbor = by_name[right_predecessors[0]]
-                else:
-                    left_next = node.get("next")
-                    right_next = peer.get("next")
-                    left_neighbor = by_name.get(left_next) if isinstance(left_next, str) else None
-                    right_neighbor = by_name.get(right_next) if isinstance(right_next, str) else None
-            elif node_type == "HalfDuplexClient":
-                download = settings.get("download") if isinstance(settings, dict) else None
-                left_neighbor = by_name.get(download) if isinstance(download, str) else None
-                right_neighbor = node
-            else:
-                predecessors = incoming.get(name, [])
-                if len(predecessors) == 1:
-                    left_neighbor = by_name[predecessors[0]]
-                # These nodes bind their named branch below themselves, so the
-                # configured owner is the previous neighbor of the branch entry.
-                right_neighbor = node
-
-            try:
-                relation = analyze_registered_side_relation(
-                    node,
-                    left_side,
-                    by_name[target],
-                    right_side,
-                    left_neighbor=left_neighbor,
-                    right_neighbor=right_neighbor,
-                    relation="same",
-                    reason=reason,
-                )
-            except LayerContractError as exc:
-                warning(
-                    f"nodes[{positions[name]}].{field_path}",
-                    f"Registered branch-layer relation could not be checked: {exc}",
-                )
-                continue
-            relation["paths"] = [field_path]
-            connection_checks.append(relation)
-            relation_path = f"nodes[{positions[name]}].{field_path}"
-            if relation["status"] == "incompatible":
-                error(relation_path, relation["message"])
-            elif relation["status"] != "compatible":
-                warning(relation_path, relation["message"])
-
     # Enforce the relative SameAs/Opposite constraints used by transparent
     # WaterWall middle nodes (for example SpeedLimit and DomainResolver).
-    for name, current_node in by_name.items():
+    for name in by_name:
         for previous in incoming.get(name, []):
             for following in adjacency.get(name, []):
                 try:
                     relation = analyze_node_transition(
-                        by_name[previous], current_node, by_name[following]
+                        by_name[previous], by_name[name], by_name[following]
                     )
                 except LayerContractError:
                     relation = None
@@ -591,23 +341,6 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                     f"PacketSplitStream branch target '{target}' is already "
                     "connected to another previous tunnel.",
                 )
-
-    # Model named fallback/destination branches for reachability and cycle checks.
-    # Their layer relationship is checked separately above because these are
-    # non-adjacent WaterWall chain bindings, not ordinary next edges.
-    for source, target, field_path in branch_graph_edges:
-        if target not in by_name or target == source:
-            continue
-        other_predecessors = sorted(
-            predecessor for predecessor in incoming.get(target, []) if predecessor != source
-        )
-        if other_predecessors:
-            error(
-                f"nodes[{positions[source]}].{field_path}",
-                f"Branch target '{target}' is already connected to another previous tunnel.",
-            )
-        adjacency[source].append(target)
-        incoming[target].append(source)
 
     heads: list[str] = []
     for name, node in by_name.items():
@@ -649,25 +382,7 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         placement = inventory_entry.get("common_placement", "")
         is_end = _is_end(node_type, placement)
         next_name = node.get("next")
-        settings = node.get("settings")
-        has_half_duplex_paths = (
-            node_type == "HalfDuplexClient"
-            and isinstance(settings, dict)
-            and isinstance(settings.get("upload"), str)
-            and bool(settings.get("upload"))
-            and isinstance(settings.get("download"), str)
-            and bool(settings.get("download"))
-        )
-        has_half_duplex_secondary_pair = (
-            node_type == "HalfDuplexServer"
-            and _named_setting_target(node, ("pair",)) is not None
-        )
-        if (
-            not is_end
-            and "next" not in node
-            and not has_half_duplex_paths
-            and not has_half_duplex_secondary_pair
-        ):
+        if not is_end and "next" not in node:
             error(
                 f"nodes[{positions[name]}].next",
                 f"{node_type} is not documented as a chain end and must continue to another node.",

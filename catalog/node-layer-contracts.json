@@ -20,8 +20,7 @@
     "Control is a semantic node role, not a distinct WaterWall layer group; control nodes retain their implementation-declared L4 contract.",
     "PacketsToStream changes its next-side L4 qualifier from settings.protocol (both/tcp/udp) during node construction.",
     "UserController changes both L4 side qualifiers when payload-mode is stream or datagram; dest_context->protocol leaves both generic.",
-    "HintConnectionIN and HintPacketIN are profile placeholders documented by WaterWall-Docs and are rejected as unresolved runtime inputs.",
-    "WireGuardServer with settings.mode=connection inserts an internal PacketsToConnection, user-binding and UserController pipeline before the configured next node; the effective visible next-side contract is L4 connection."
+    "HintConnectionIN and HintPacketIN are profile placeholders documented by WaterWall-Docs and are rejected as unresolved runtime inputs."
   ],
   "contracts": {
     "APIServer": {
@@ -133,7 +132,12 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/HeaderClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.data equal to dest_context->protocol or line->dest_ctx->protocol widens prev from L4Stream to L4",
+      "dynamic_source_paths": [
+        "tunnels/HeaderClient/common/helpers.c",
+        "tunnels/HeaderClient/instance/create.c"
+      ]
     },
     "HttpClient": {
       "layer_group": "kNodeLayer4",
@@ -349,7 +353,13 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/JunkDatagramSender/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "generation enabled iff resend-again-times, packet-count-perline-max and selected-protocol mask are all nonzero; then both sides are L3 or L4Datagram with SameAs",
+      "dynamic_source_paths": [
+        "tunnels/JunkDatagramSender/instance/create.c",
+        "tunnels/JunkDatagramSender/common/settings.c",
+        "tunnels/JunkDatagramSender/include/JunkDatagramSender/structure.h"
+      ]
     },
     "LoggerTunnel": {
       "layer_group": "kNodeLayerAnything",
@@ -367,7 +377,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/SpeedLimit/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "work-mode=pause restricts both sides to L3|L4Stream and SameAs; drop leaves base metadata",
+      "dynamic_source_paths": [
+        "tunnels/SpeedLimit/instance/create.c"
+      ]
     },
     "ObfuscatorClient": {
       "layer_group": "kNodeLayerAnything",
@@ -376,7 +390,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/ObfuscatorClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "tls_record_header (or legacy tls_header) adds L3|L4Stream side masks and SameAs constraints",
+      "dynamic_source_paths": [
+        "tunnels/ObfuscatorClient/instance/create.c"
+      ]
     },
     "ObfuscatorServer": {
       "layer_group": "kNodeLayerAnything",
@@ -385,7 +403,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/ObfuscatorServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "tls_record_header (or legacy tls_header) adds L3|L4Stream side masks and SameAs constraints",
+      "dynamic_source_paths": [
+        "tunnels/ObfuscatorServer/instance/create.c"
+      ]
     },
     "EncryptionClient": {
       "layer_group": "kNodeLayer4",
@@ -394,7 +416,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/EncryptionClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.packet-mode switches layer_group and both side masks to L3",
+      "dynamic_source_paths": [
+        "tunnels/EncryptionClient/instance/create.c"
+      ]
     },
     "EncryptionServer": {
       "layer_group": "kNodeLayer4",
@@ -403,7 +429,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/EncryptionServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.packet-mode switches layer_group and both side masks to L3",
+      "dynamic_source_paths": [
+        "tunnels/EncryptionServer/instance/create.c"
+      ]
     },
     "HeaderServer": {
       "layer_group": "kNodeLayer4",
@@ -412,7 +442,12 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/HeaderServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.override controls prev/next between L4, L4Stream and L4Stream-to-L4 protocol mode",
+      "dynamic_source_paths": [
+        "tunnels/HeaderServer/common/helpers.c",
+        "tunnels/HeaderServer/instance/create.c"
+      ]
     },
     "Router": {
       "layer_group": "kNodeLayer4",
@@ -448,7 +483,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/Socks5Server/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "connect/udp booleans select next-side L4 kind; udp=false narrows prev to L4Stream",
+      "dynamic_source_paths": [
+        "tunnels/Socks5Server/instance/create.c"
+      ]
     },
     "UserController": {
       "layer_group": "kNodeLayer4",
@@ -458,7 +497,10 @@
       "can_have_next": true,
       "source_path": "tunnels/Internals/UserController/instance/node.c",
       "source_kind": "pinned_implementation",
-      "dynamic": "settings.payload-mode"
+      "dynamic": "payload-mode stream/datagram selects both L4 side qualifiers",
+      "dynamic_source_paths": [
+        "tunnels/Internals/UserController/instance/create.c"
+      ]
     },
     "EnetClient": {
       "layer_group": "kNodeLayer4",
@@ -675,7 +717,10 @@
       "can_have_next": true,
       "source_path": "tunnels/PacketsToStream/instance/node.c",
       "source_kind": "pinned_implementation",
-      "dynamic": "settings.protocol"
+      "dynamic": "settings.protocol selects next-side L4 stream/datagram/both",
+      "dynamic_source_paths": [
+        "tunnels/PacketsToStream/instance/create.c"
+      ]
     },
     "SpeedTestClient": {
       "layer_group": "kNodeLayer4",
@@ -684,7 +729,11 @@
       "can_have_prev": false,
       "can_have_next": true,
       "source_path": "tunnels/SpeedTestClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.mode=udp selects L4Datagram next; tcp/default selects L4Stream",
+      "dynamic_source_paths": [
+        "tunnels/SpeedTestClient/instance/create.c"
+      ]
     },
     "SpeedTestServer": {
       "layer_group": "kNodeLayer4",
@@ -747,7 +796,11 @@
       "can_have_prev": false,
       "can_have_next": true,
       "source_path": "tunnels/TesterClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "packet-mode switches group to L3; otherwise dest-context.protocol narrows next to stream/datagram",
+      "dynamic_source_paths": [
+        "tunnels/TesterClient/instance/create.c"
+      ]
     },
     "TesterServer": {
       "layer_group": "kNodeLayerAnything",
@@ -756,7 +809,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/TesterServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "packet-mode switches group to L3 and enables next; normal mode is L4 terminal",
+      "dynamic_source_paths": [
+        "tunnels/TesterServer/instance/create.c"
+      ]
     },
     "TrojanClient": {
       "layer_group": "kNodeLayer4",
@@ -783,7 +840,12 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/VmessClient/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "security/options matrix selects prev-side stream, datagram or generic L4; auto security is not statically resolvable",
+      "dynamic_source_paths": [
+        "tunnels/VmessClient/instance/create.c",
+        "tunnels/Internals/VmessCommon/src/crypto.c"
+      ]
     },
     "TrojanServer": {
       "layer_group": "kNodeLayer4",
@@ -792,7 +854,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/TrojanServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "connect/udp booleans select next-side L4Stream, L4Datagram or generic L4",
+      "dynamic_source_paths": [
+        "tunnels/TrojanServer/instance/create.c"
+      ]
     },
     "VlessServer": {
       "layer_group": "kNodeLayer4",
@@ -801,7 +867,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/VlessServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "connect/udp booleans select next-side L4Stream, L4Datagram or generic L4",
+      "dynamic_source_paths": [
+        "tunnels/VlessServer/instance/create.c"
+      ]
     },
     "VmessServer": {
       "layer_group": "kNodeLayer4",
@@ -810,7 +880,11 @@
       "can_have_prev": true,
       "can_have_next": true,
       "source_path": "tunnels/VmessServer/instance/node.c",
-      "source_kind": "pinned_implementation"
+      "source_kind": "pinned_implementation",
+      "dynamic": "connect/udp and allowed-security select next-side L4Stream, L4Datagram or generic L4",
+      "dynamic_source_paths": [
+        "tunnels/VmessServer/instance/create.c"
+      ]
     },
     "UdpConnector": {
       "layer_group": "kNodeLayer4",
