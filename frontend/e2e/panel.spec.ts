@@ -19,6 +19,10 @@ test.afterEach(async ({ page }) => {
   expect(errors, `Browser console/runtime errors:\n${errors.join("\n")}`).toEqual([]);
 });
 
+async function navigate(page: Page, label: string): Promise<void> {
+  await page.locator("nav").getByRole("button", { name: label, exact: true }).click();
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN_USERNAME);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
@@ -62,7 +66,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
 }) => {
   await signIn(page);
 
-  await page.getByRole("button", { name: "Node Catalog" }).click();
+  await navigate(page, "Node Catalog");
   const schemaCard = page.locator(".node-card").filter({
     has: page.locator(".schema-open-button"),
   }).first();
@@ -75,7 +79,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
     .getByRole("button", { name: "Inspect fields and JSON" }).click();
   await expect(page.locator(".node-schema-workbench h2")).toHaveText(nodeName);
 
-  await page.getByRole("button", { name: "Tunnel Builder" }).click();
+  await navigate(page, "Tunnel Builder");
   await expect(page.getByLabel("WaterWall config graph editor")).toBeVisible();
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-state").first()).toBeVisible();
@@ -88,7 +92,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
     ["Backups", "Backups"],
   ] as const;
   for (const [navigationLabel, heading] of views) {
-    await page.getByRole("button", { name: navigationLabel }).click();
+    await navigate(page, navigationLabel);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
   }
 });
@@ -117,7 +121,7 @@ test("Agent registry renders local fixture data without enabling remote transpor
     });
   });
 
-  await page.getByRole("button", { name: "Servers" }).click();
+  await navigate(page, "Servers");
   await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
   await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
   await expect(page.locator(".agent-transport-note").getByText("Transport not enabled.", { exact: true })).toBeVisible();
