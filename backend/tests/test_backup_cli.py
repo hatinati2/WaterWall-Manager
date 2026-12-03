@@ -3,6 +3,7 @@ import io
 import json
 import os
 import sqlite3
+import stat
 import tarfile
 
 import pytest
@@ -237,7 +238,7 @@ def test_restore_replaces_manager_state_and_environment_only(tmp_path):
     ca_file.write_bytes(b"locally-changed-key")
     os.chmod(ca_file, 0o600)
     env_file.write_text("WATERWALL_MANAGER_PORT=19999\n")
-    os.chmod(env_file, 0o640)
+    os.chmod(env_file, 0o600)
     database = sqlite3.connect(state / "agents.sqlite3")
     database.execute("DELETE FROM sample")
     database.commit()
@@ -254,6 +255,7 @@ def test_restore_replaces_manager_state_and_environment_only(tmp_path):
     assert result["contains_waterwall_configuration"] is False
     assert ca_file.read_bytes() == b"private-manager-ca-material"
     assert "WATERWALL_MANAGER_PORT=18765" in env_file.read_text()
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
     restored_db = sqlite3.connect(state / "agents.sqlite3")
     assert restored_db.execute("SELECT value FROM sample").fetchone() == ("agents.sqlite3",)
     restored_db.close()
