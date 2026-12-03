@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "PingServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "icmp-type": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "echo-reply",
+                "destination-unreachable",
+                "source-quench",
+                "redirect",
+                "alternate-host-address",
+                "echo-request",
+                "echo",
+                "router-advertisement",
+                "router-solicitation",
+                "time-exceeded",
+                "parameter-problem",
+                "timestamp",
+                "timestamp-reply",
+                "information-request",
+                "information-reply",
+                "address-mask-request",
+                "address-mask-reply",
+                "traceroute",
+                "datagram-conversion-error",
+                "mobile-host-redirect",
+                "ipv6-where-are-you",
+                "ipv6-i-am-here",
+                "mobile-registration-request",
+                "mobile-registration-reply",
+                "domain-name-request",
+                "domain-name-reply",
+                "skip",
+                "photuris",
+                "seamoby",
+                "extended-echo-request",
+                "extended-echo-reply",
+                "experiment-1",
+                "experiment-2"
+              ]
+            }
+          ],
+          "default": "echo-request",
+          "description": "Outbound ICMPv4 type; symbolic names follow the official node reference."
+        },
+        "icmp-code": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            {
+              "type": "string",
+              "enum": [
+                "no-code",
+                "net-unreachable",
+                "host-unreachable",
+                "protocol-unreachable",
+                "port-unreachable",
+                "fragmentation-needed-and-dont-fragment-was-set",
+                "source-route-failed",
+                "destination-network-unknown",
+                "destination-host-unknown",
+                "source-host-isolated",
+                "communication-with-destination-network-is-administratively-prohibited",
+                "communication-with-destination-host-is-administratively-prohibited",
+                "destination-network-unreachable-for-type-of-service",
+                "destination-host-unreachable-for-type-of-service",
+                "communication-administratively-prohibited",
+                "host-precedence-violation",
+                "precedence-cutoff-in-effect",
+                "redirect-datagram-for-the-network-or-subnet",
+                "redirect-datagram-for-the-host",
+                "redirect-datagram-for-the-type-of-service-and-network",
+                "redirect-datagram-for-the-type-of-service-and-host",
+                "alternate-address-for-host",
+                "normal-router-advertisement",
+                "does-not-route-common-traffic",
+                "time-to-live-exceeded-in-transit",
+                "fragment-reassembly-time-exceeded",
+                "pointer-indicates-the-error",
+                "missing-a-required-option",
+                "bad-length",
+                "bad-spi",
+                "authentication-failed",
+                "decompression-failed",
+                "decryption-failed",
+                "need-authentication",
+                "need-authorization",
+                "no-error",
+                "malformed-query",
+                "no-such-interface",
+                "no-such-table-entry",
+                "multiple-interfaces-satisfy-query"
+              ]
+            }
+          ],
+          "default": 0,
+          "description": "Outbound ICMPv4 code. Symbolic names are type-dependent."
+        },
+        "identifier": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "const": "random"
+            }
+          ],
+          "description": "Stable nonzero random identifier or a 16-bit integer; random is the effective default when sequence-start is set."
+        },
+        "sequence-start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 1,
+          "description": "Initial 16-bit sequence when identifier is configured."
+        },
+        "send-replies": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "x-waterwall-validation": [
+        "Only the documented settings are accepted; unknown settings are rejected.",
+        "ICMP code-name validity depends on the selected icmp-type. The schema accepts the official union of code names; callers should choose only names listed for that type.",
+        "Each peer chooses its own outbound ICMP type and code; the pair does not require these values to match.",
+        "identifier and sequence-start use 16-bit unsigned values. The effective identifier default is random when sequence-start is configured; sequence-start defaults to 1 when identifier is set.",
+        "send-replies enables exact Echo Reply generation only for accepted Echo Requests (type 8, code 0)."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "PingServer",
+    "documentation_version": 161,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "PingClient",
+    "notes": [
+      "Layer-3 ICMPv4 packet transform; it requires packet-line neighbors, not ordinary UDP stream lines.",
+      "The official reference documents a 10-byte left-padding requirement.",
+      "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
+    ],
+    "layer": "L3",
+    "required_padding_left": 10
+  }
+}
