@@ -813,8 +813,9 @@
       "common_placement": "Test chains, paired with `SpeedTestServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "SpeedTestServer",
@@ -824,8 +825,9 @@
       "common_placement": "Test chains, paired with `SpeedTestClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "StreamFragmenter",
@@ -893,8 +895,9 @@
       "common_placement": "Chain end for mixed TCP/UDP routing.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpConnector.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TcpUdpListener",
@@ -904,8 +907,9 @@
       "common_placement": "Chain head for mixed TCP/UDP entry.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpListener.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TesterClient",
