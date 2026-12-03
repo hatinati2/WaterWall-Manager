@@ -134,6 +134,8 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .core-editor-actions .primary-button { cursor:pointer; }
 .secondary-button { border:1px solid #34445a; border-radius:8px; background:#1b2737; color:#b8c6d8; padding:9px 12px; font-size:11px; cursor:pointer; }
 .secondary-button:hover { border-color:#50647e; background:#222f42; }
+.logout-button { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.logout-button:disabled { opacity:.55; cursor:wait; }
 .validation-panel { padding:15px; }
 .validation-title { color:#e0e9f4; font-size:12px; font-weight:650; padding-bottom:12px; border-bottom:1px solid #273448; }
 .validation-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:220px; text-align:center; color:#7f91a9; gap:12px; }
