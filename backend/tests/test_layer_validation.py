@@ -42,8 +42,7 @@ def test_stream_to_packet_edge_recommends_stream_to_packets() -> None:
     result = analyze_node_connection(node("tcp-in", "TcpListener"), node("tun", "TunDevice"))
 
     assert result["status"] == "incompatible"
-    assert any("StreamToPackets" in item for item in result["recommended_bridges"])
-    assert any("ConnectionToPackets" in item for item in result["recommended_bridges"])
+    assert result["recommended_bridges"] == ["StreamToPackets"]
     assert "outputs L4 connection (stream)" in result["message"]
 
 

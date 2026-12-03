@@ -228,6 +228,28 @@ def check_local() -> tuple[list[str], dict[str, set[str]], list[str]]:
             else:
                 errors.append(f"{node_type}: unknown layer contract source kind")
 
+            dynamic_sources = contract.get("dynamic_source_paths", [])
+            if not isinstance(dynamic_sources, list):
+                errors.append(f"{node_type}: dynamic_source_paths must be an array")
+                dynamic_sources = []
+            if bool(contract.get("dynamic")) != bool(dynamic_sources):
+                errors.append(f"{node_type}: dynamic rule metadata and source paths must be declared together")
+            for dynamic_path in dynamic_sources:
+                if (
+                    not isinstance(dynamic_path, str)
+                    or not dynamic_path.startswith("tunnels/")
+                    or not dynamic_path.endswith((".c", ".h"))
+                ):
+                    errors.append(f"{node_type}: invalid dynamic implementation source path")
+                    continue
+                tracked.setdefault(code_repo, set()).add(dynamic_path)
+
+        dynamic_count = sum(
+            1 for item in layer_contracts.values() if isinstance(item, dict) and item.get("dynamic")
+        )
+        if dynamic_count != layer_meta.get("dynamic_contract_count"):
+            errors.append("Layer contract dynamic-node count does not match source-pins.json")
+
         dynamic_sources = layer_meta.get("dynamic_layer_contract_source_paths", [])
         if not isinstance(dynamic_sources, list) or not dynamic_sources:
             errors.append("Layer contract dynamic source paths must be a non-empty list")
