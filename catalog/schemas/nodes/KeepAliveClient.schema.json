@@ -16,7 +16,8 @@
           "type": "integer",
           "minimum": 1,
           "default": 30000,
-          "description": "Periodic ping interval in milliseconds. WaterWall requires a value of at least 1."
+          "description": "Periodic ping interval in milliseconds. WaterWall requires a value of at least 1.",
+          "maximum": 2147483647
         },
         "sensitive-mode": {
           "type": "boolean",
