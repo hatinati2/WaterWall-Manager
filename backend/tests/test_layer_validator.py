@@ -323,7 +323,7 @@ def test_malformed_dynamic_json_values_return_unknown_without_crashing() -> None
 def test_catalog_dynamic_contracts_track_source_files() -> None:
     catalog = json.loads((ROOT / "catalog" / "node-layer-contracts.json").read_text())
     dynamic = [item for item in catalog["contracts"].values() if item.get("dynamic")]
-    assert len(dynamic) == 18
+    assert len(dynamic) == 19
     assert all(item.get("dynamic_source_paths") for item in dynamic)
 
 
@@ -366,3 +366,17 @@ def test_vmess_server_disabled_connect_still_uses_declared_datagram_side() -> No
         node("udp-out", "UdpConnector"),
     )
     assert result["status"] == "compatible"
+
+
+def test_wireguard_server_mode_switches_public_next_layer() -> None:
+    packet = analyze_node_connection(
+        node("wireguard", "WireGuardServer", {"mode": "packet"}),
+        node("connector", "TcpUdpConnector"),
+    )
+    connection = analyze_node_connection(
+        node("wireguard", "WireGuardServer", {"mode": "connection"}),
+        node("connector", "TcpUdpConnector"),
+    )
+    assert packet["status"] == "incompatible"
+    assert connection["status"] == "compatible"
+    assert connection["from_output"] == "L4 connection (stream or datagram)"
