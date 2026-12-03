@@ -1268,6 +1268,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [backupVerifyingId, setBackupVerifyingId] = useState("");
   const [backupError, setBackupError] = useState("");
   const [backupNotice, setBackupNotice] = useState("");
+  const [restoreGuideBackup, setRestoreGuideBackup] = useState<ManagerBackup | null>(null);
   const [activePage, setActivePage] = useState("Dashboard");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
@@ -3369,22 +3370,63 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         <span>{item.modified_at ? `Stored ${new Date(item.modified_at).toLocaleString()}` : "Stored backup archive"}</span>
                         <span>{formatBackupBytes(item.size_bytes)} · {item.status === "verified" ? "Integrity verified" : item.status === "unsafe" ? "Unsafe file metadata" : "Not yet verified"}</span>
                       </div>
-                      <button
-                        className="secondary-button"
-                        onClick={() => void verifyManagerBackup(item.id)}
-                        disabled={item.status === "unsafe" || backupVerifyingId !== "" || backupCreating}
-                      >
-                        <ShieldCheck size={13} /> {backupVerifyingId === item.id ? "Verifying…" : item.status === "verified" ? "Verify again" : "Verify archive"}
-                      </button>
+                      <div className="backup-item-actions">
+                        <button
+                          className="secondary-button"
+                          onClick={() => void verifyManagerBackup(item.id)}
+                          disabled={item.status === "unsafe" || backupVerifyingId !== "" || backupCreating}
+                        >
+                          <ShieldCheck size={13} /> {backupVerifyingId === item.id ? "Verifying…" : item.status === "verified" ? "Verify again" : "Verify archive"}
+                        </button>
+                        {item.status === "verified" && (
+                          <button
+                            className="secondary-button"
+                            onClick={() => setRestoreGuideBackup(item)}
+                            disabled={backupVerifyingId !== "" || backupCreating}
+                          >
+                            <ArrowRight size={13} /> Prepare restore instructions
+                          </button>
+                        )}
+                      </div>
                     </article>
                   ))}
                 </div>
               )}
 
+              {restoreGuideBackup && (
+                <section className="backup-restore-guide" aria-label="Restore instructions">
+                  <div className="backup-restore-guide-heading">
+                    <div>
+                      <span className="section-title">OFFLINE MAINTENANCE</span>
+                      <h3>Restore guide</h3>
+                      <p>Selected archive: <code>{restoreGuideBackup.id}</code></p>
+                    </div>
+                    <button className="secondary-button" onClick={() => setRestoreGuideBackup(null)}>Close guide</button>
+                  </div>
+                  <ol className="backup-restore-steps">
+                    <li><strong>Use a maintenance window.</strong> The panel does not execute restore commands or stop services. Run the following commands directly on the Manager host as an administrator.</li>
+                    <li><strong>Stop the Manager service.</strong> The CLI checks systemd itself and refuses to write unless <code>waterwall-manager.service</code> reports exactly <code>inactive</code>.</li>
+                    <li><strong>Copy and verify the selected archive.</strong> The panel-owned archive is copied to a root-owned private directory; the root-only CLI verifies it again before proceeding.</li>
+                    <li><strong>Restore with an automatic safety snapshot.</strong> The CLI creates and verifies a fresh snapshot of the current installation, checks that the Manager service is still inactive, and only then starts the staged two-target restore with rollback on a swap failure.</li>
+                    <li><strong>Start and review the service.</strong> Start it only after the CLI reports a successful restore. A restored settings file can change the panel URL and invalidate existing sessions, so sign in again using the restored panel path.</li>
+                  </ol>
+                  <pre className="backup-restore-commands">{[
+                    "sudo systemctl stop waterwall-manager.service",
+                    `sudo install -d -o root -g root -m 0700 /root/waterwall-manager-restore-${restoreGuideBackup.id}`,
+                    `sudo install -o root -g root -m 0600 /var/lib/waterwall-manager-backups/${restoreGuideBackup.id} /root/waterwall-manager-restore-${restoreGuideBackup.id}/selected.tar.gz`,
+                    `sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup verify /root/waterwall-manager-restore-${restoreGuideBackup.id}/selected.tar.gz`,
+                    `sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup restore /root/waterwall-manager-restore-${restoreGuideBackup.id}/selected.tar.gz --confirm-manager-stopped --pre-restore-backup /root/waterwall-manager-restore-${restoreGuideBackup.id}/pre-restore.tar.gz`,
+                    "sudo systemctl start waterwall-manager.service",
+                    "sudo systemctl status waterwall-manager.service --no-pager",
+                  ].join("\\n")}</pre>
+                  <p className="backup-restore-guide-warning">Do not start the service when the restore command reports an incomplete rollback. Preserve the pre-restore archive and rollback paths for recovery. The panel does not expose a one-click restore endpoint or privileged system operation.</p>
+                </section>
+              )}
+
               {backupTotal >= backupMax && <p className="backup-footnote">The panel has reached its fixed archive limit. It does not automatically delete old backups; use the documented root-only CLI workflow to manage retention.</p>}
               <div className="backup-restore-note">
-                <strong>Restore remains a separate maintenance operation</strong>
-                <p>Restoration is not available in the panel. To restore, first create and verify a fresh backup, stop <code>waterwall-manager.service</code> separately, then use the root-only backup CLI and its rollback procedure documented in BACKUP-RESTORE.md. The panel never stops services or replaces Manager state.</p>
+                <strong>Restore stays outside the web service</strong>
+                <p>Only integrity-verified backups offer a guided restore checklist. Actual restore remains a root-only CLI operation. The CLI verifies service inactivity and creates a fresh verified pre-restore snapshot; the panel never stops services or replaces Manager state.</p>
               </div>
             </section>
           )}
