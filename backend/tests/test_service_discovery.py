@@ -32,10 +32,12 @@ def service_properties(
     active_state: str = "active",
     exec_start: str = "",
     control_group: str = "",
+    fragment_path: str = "",
 ) -> str:
     return (
         f"Id={unit}\n"
         f"Description={description}\n"
+        f"FragmentPath={fragment_path}\n"
         f"ControlGroup={control_group}\n"
         "LoadState=loaded\n"
         f"ActiveState={active_state}\n"
@@ -331,7 +333,7 @@ def test_runtime_service_discovery_api_is_read_only(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
         "discover_waterwall_services",
-        lambda: payload,
+        lambda custom_offset=0: payload,
     )
 
     response = client.get("/api/runtime/services")
@@ -467,3 +469,149 @@ def test_systemd_service_discovery_allowlists_dependency_and_exit_properties() -
         "Restart", "RestartUSec", "Result", "ExecMainStatus",
     ):
         assert property_name in service_discovery.PROPERTY_NAMES
+
+def test_custom_service_discovery_continues_beyond_first_64_units(monkeypatch) -> None:
+    unit_names = [f"service-{index:03d}.service" for index in range(70)]
+    show_pages: list[list[str]] = []
+
+    def fake_run(
+        _systemctl: Path,
+        args: list[str],
+    ) -> subprocess.CompletedProcess[str]:
+        if args[0] == "list-units":
+            return completed(
+                "".join(
+                    f"{unit} loaded inactive dead Generic service\n"
+                    for unit in unit_names
+                )
+            )
+        if args[0] == "list-unit-files":
+            return completed("")
+        if args[0] == "show":
+            names = [name for name in args if name.endswith(".service")]
+            show_pages.append(names)
+            return completed(
+                "\n".join(
+                    service_properties(
+                        unit,
+                        description="Generic service",
+                        active_state="inactive",
+                        exec_start=(
+                            "{ path=/opt/waterwall/bin/core ; "
+                            "argv[]=/opt/waterwall/bin/core --config:/etc/core/nodes.json ; "
+                            "ignore_errors=no }"
+                            if unit == "service-069.service"
+                            else "{ path=/usr/sbin/example ; argv[]=/usr/sbin/example ; ignore_errors=no }"
+                        ),
+                    )
+                    for unit in names
+                )
+            )
+        raise AssertionError(f"Unexpected systemctl operation: {args}")
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(service_discovery, "_run_systemctl", fake_run)
+
+    first_page = service_discovery.discover_waterwall_services()
+    second_page = service_discovery.discover_waterwall_services(custom_offset=64)
+
+    assert first_page["status"] == "partial"
+    assert first_page["services"] == []
+    assert first_page["scan"]["custom_units_offset"] == 0
+    assert first_page["scan"]["custom_units_scanned"] == 64
+    assert first_page["scan"]["custom_units_next_offset"] == 64
+    assert first_page["scan"]["custom_units_has_more"] is True
+    assert first_page["scan"]["complete"] is False
+
+    assert second_page["status"] == "found"
+    assert len(second_page["services"]) == 1
+    assert second_page["services"][0]["unit"] == "service-069.service"
+    assert second_page["services"][0]["match_reason"] == "executable_path"
+    assert second_page["scan"]["custom_units_offset"] == 64
+    assert second_page["scan"]["custom_units_scanned"] == 6
+    assert second_page["scan"]["custom_units_next_offset"] is None
+    assert second_page["scan"]["custom_units_has_more"] is False
+    assert second_page["scan"]["complete"] is True
+    assert [len(page) for page in show_pages] == [64, 6]
+
+
+def test_discovery_reports_systemd_template_metadata_for_escaped_instance(monkeypatch) -> None:
+    instance = r"waterwall@edge\x2dwest.service"
+
+    def fake_run(
+        _systemctl: Path,
+        args: list[str],
+    ) -> subprocess.CompletedProcess[str]:
+        if args[0] == "list-units":
+            return completed(f"{instance} loaded active running WaterWall edge instance\n")
+        if args[0] == "list-unit-files":
+            return completed(f"{instance} enabled enabled\n")
+        if args[0] == "show":
+            return completed(
+                service_properties(
+                    instance,
+                    description="WaterWall edge instance",
+                    exec_start="{ path=/usr/local/bin/Waterwall ; argv[]=/usr/local/bin/Waterwall ; ignore_errors=no }",
+                    fragment_path="/etc/systemd/system/waterwall@.service",
+                )
+            )
+        raise AssertionError(f"Unexpected systemctl operation: {args}")
+
+    monkeypatch.setattr(
+        service_discovery,
+        "_find_systemctl",
+        lambda: Path("/usr/bin/systemctl"),
+    )
+    monkeypatch.setattr(service_discovery, "_run_systemctl", fake_run)
+
+    result = service_discovery.discover_waterwall_services()
+
+    assert result["status"] == "found"
+    assert result["services"][0]["unit"] == instance
+    assert result["services"][0]["template"] == {
+        "kind": "instance",
+        "template_unit": "waterwall@.service",
+        "instance_name": r"edge\x2dwest",
+        "fragment_is_template": True,
+    }
+
+
+def test_template_definition_is_reported_without_instance_name() -> None:
+    metadata = service_discovery._systemd_template_metadata(
+        "waterwall@.service",
+        "/etc/systemd/system/waterwall@.service",
+    )
+
+    assert metadata == {
+        "kind": "template",
+        "template_unit": "waterwall@.service",
+        "instance_name": None,
+        "fragment_is_template": True,
+    }
+
+
+def test_service_discovery_api_passes_custom_offset_and_bounds_it(monkeypatch) -> None:
+    received: list[int] = []
+    payload = {
+        "status": "partial",
+        "available": True,
+        "services": [],
+        "read_only": True,
+    }
+    monkeypatch.setattr(
+        manager_main,
+        "discover_waterwall_services",
+        lambda custom_offset=0: received.append(custom_offset) or payload,
+    )
+
+    response = client.get("/api/runtime/services", params={"custom_offset": 64})
+    invalid_response = client.get("/api/runtime/services", params={"custom_offset": 100_001})
+
+    assert response.status_code == 200
+    assert invalid_response.status_code == 422
+    assert received == [64]
+
