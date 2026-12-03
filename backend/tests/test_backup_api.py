@@ -3,8 +3,8 @@ import os
 import stat
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
+import pytest
 
 from waterwall_manager.main import app
 
