@@ -3418,7 +3418,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     `sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup restore /root/waterwall-manager-restore-${restoreGuideBackup.id}/selected.tar.gz --confirm-manager-stopped --pre-restore-backup /root/waterwall-manager-restore-${restoreGuideBackup.id}/pre-restore.tar.gz`,
                     "sudo systemctl start waterwall-manager.service",
                     "sudo systemctl status waterwall-manager.service --no-pager",
-                  ].join("\\n")}</pre>
+                  ].join("\n")}</pre>
                   <p className="backup-restore-guide-warning">Do not start the service when the restore command reports an incomplete rollback. Preserve the pre-restore archive and rollback paths for recovery. The panel does not expose a one-click restore endpoint or privileged system operation.</p>
                 </section>
               )}
