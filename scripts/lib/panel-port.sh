@@ -79,7 +79,10 @@ wm_prompt_panel_http_port() {
       continue
     fi
 
-    printf '%s\n' "$((10#$value))"
+    # Store the answer in the current shell. Do not print it for command
+    # substitution: prompting from a subshell can stop on SIGTTIN when it
+    # tries to read from the controlling terminal.
+    WM_PANEL_HTTP_PORT="$((10#$value))"
     exec {tty_fd}>&-
     return 0
   done
