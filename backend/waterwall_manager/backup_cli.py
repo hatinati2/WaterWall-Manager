@@ -895,6 +895,7 @@ def restore_backup(
     state_dir: str | os.PathLike[str],
     env_file: str | os.PathLike[str],
     manager_stopped_confirmed: bool = False,
+    require_service_inactive: bool = False,
 ) -> dict[str, Any]:
     """Restore Manager-only state with sibling staging and rollback on any swap failure.
 
@@ -1000,6 +1001,20 @@ def restore_backup(
             _remove_restore_path(stage_state)
             _remove_restore_path(stage_env)
             raise
+
+        if require_service_inactive:
+            try:
+                _require_manager_service_inactive()
+            except BackupError:
+                try:
+                    _remove_restore_path(stage_state)
+                    _remove_restore_path(stage_env)
+                except OSError:
+                    raise BackupError(
+                        "The Manager service is not inactive and private restore staging "
+                        "files could not be cleaned up; preserve them for manual review."
+                    ) from None
+                raise
 
         state_moved = False
         env_moved = False
@@ -1239,6 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
                 state_dir=args.state_dir,
                 env_file=args.env_file,
                 manager_stopped_confirmed=args.confirm_manager_stopped,
+                require_service_inactive=True,
             )
             result["pre_restore_backup"] = str(Path(args.pre_restore_backup))
             result["pre_restore_backup_sha256"] = pre_restore["archive_sha256"]
