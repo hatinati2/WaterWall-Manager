@@ -1262,3 +1262,10 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .graph-io-status { margin:9px 0 0; font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
 .graph-io-status.success { color:#80d2b9; }
 .graph-io-status.error { color:#e4a0a5; }
+
+
+/* Source-backed Stream / Datagram / Packet connection diagnostics. */
+.graph-connection-list h3 { color:#b6c8e2; }
+.graph-connection-check.compatible { background:#172a2a; border-left:2px solid #5b9e8b; }
+.graph-connection-check.compatible code { color:#92d8c6; }
+.graph-connection-check .graph-bridge-suggestion { display:block; margin-top:3px; color:#f0d093; font-weight:600; }

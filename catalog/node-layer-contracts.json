@@ -1,0 +1,898 @@
+{
+  "schema_version": 1,
+  "description": "Immutable per-side WaterWall node layer contracts extracted from official node implementation metadata. Stream/datagram qualifiers are preserved; profile hints are documented separately.",
+  "source": {
+    "repository": "radkesvat/WaterWall",
+    "commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "metadata_files": "tunnels/**/instance/node.c and tunnels/Internals/**/instance/node.c"
+  },
+  "semantics": {
+    "kNodeLayer3": "Layer 3 packet-line data",
+    "kNodeLayer4": "Layer 4 connection-line data; unless qualified, it permits stream or datagram",
+    "kNodeLayer4Stream": "Layer 4 stream connection",
+    "kNodeLayer4Datagram": "Layer 4 datagram connection",
+    "kNodeLayerAnything": "Layer 3 or Layer 4",
+    "kNodeLayerSameAsPrev": "The next side follows the previous side's resolved layer",
+    "kNodeLayerSameAsNext": "The previous side follows the next side's resolved layer",
+    "kNodeLayerNone": "No connection allowed on this side"
+  },
+  "notes": [
+    "Control is a semantic node role, not a distinct WaterWall layer group; control nodes retain their implementation-declared L4 contract.",
+    "PacketsToStream changes its next-side L4 qualifier from settings.protocol (both/tcp/udp) during node construction.",
+    "UserController changes both L4 side qualifiers when payload-mode is stream or datagram; dest_context->protocol leaves both generic.",
+    "HintConnectionIN and HintPacketIN are profile placeholders documented by WaterWall-Docs and are rejected as unresolved runtime inputs."
+  ],
+  "contracts": {
+    "APIServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "semantic_role": "control",
+      "source_path": "tunnels/APIServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "AuthenticationClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "semantic_role": "control",
+      "source_path": "tunnels/AuthenticationClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "AuthenticationServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "semantic_role": "control",
+      "source_path": "tunnels/AuthenticationServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Bgp4Client": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Bgp4Client/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Bgp4Server": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Bgp4Server/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ConnectionFisherClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ConnectionFisherClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ConnectionFisherServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ConnectionFisherServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ConnectionStripeClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ConnectionStripeClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ConnectionStripeServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ConnectionStripeServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HalfDuplexClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HalfDuplexClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HalfDuplexServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HalfDuplexServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HeaderClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HeaderClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HttpClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HttpClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HttpProxyClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HttpProxyClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HttpProxyServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HttpProxyServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HttpServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HttpServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "KeepAliveClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/KeepAliveClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "KeepAliveServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/KeepAliveServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "MuxClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/MuxClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "MuxServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/MuxServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "RealityClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/RealityClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "RealityServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/RealityServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ReverseClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ReverseClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ReverseServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ReverseServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "RtmpClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/RtmpClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "RtmpServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/RtmpServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "SoftIpLimiter": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/SoftIpLimiter/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "StreamFragmenter": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Internals/StreamFragmenter/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TlsClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TlsClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TlsServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TlsServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "BlackHole": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerAnything",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "source_path": "tunnels/BlackHole/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Bridge": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerAnything",
+      "layer_group_next_node": "kNodeLayerAnything",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Bridge/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ConnectionToPackets": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ConnectionToPackets/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Disturber": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Disturber/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "DomainResolver": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Internals/DomainResolver/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "JunkDatagramSender": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/JunkDatagramSender/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "LoggerTunnel": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/logger/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "SpeedLimit": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/SpeedLimit/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ObfuscatorClient": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ObfuscatorClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "ObfuscatorServer": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerSameAsNext",
+      "layer_group_next_node": "kNodeLayerSameAsPrev",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/ObfuscatorServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "EncryptionClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/EncryptionClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "EncryptionServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/EncryptionServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HeaderServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/HeaderServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Router": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Router/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "SniffRouter": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/SniffRouter/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Socks5Client": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Socks5Client/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Socks5Server": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Socks5Server/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UserController": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Internals/UserController/instance/node.c",
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.payload-mode"
+    },
+    "EnetClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/EnetClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "GnsClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/GnsClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "KcpClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/KcpClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "QuicClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/QuicClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "EnetServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/EnetServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "GnsServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/GnsServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "KcpServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/KcpServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "QuicServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/QuicServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "FakeTcpHeaderClient": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/FakeTcpHeaderClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "FakeTcpHeaderServer": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/FakeTcpHeaderServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PacketCounter": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PacketCounter/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Ping6Client": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Ping6Client/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "Ping6Server": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Ping6Server/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PingClient": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PingClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PingServer": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PingServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "RawSocket": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/RawSocket/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "SynReply": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/Internals/SynReply/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TunDevice": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TunDevice/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "IpManipulator": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayerAnything",
+      "layer_group_next_node": "kNodeLayerAnything",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/IpManipulator/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "IpOverrider": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayerAnything",
+      "layer_group_next_node": "kNodeLayerAnything",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/IpOverrider/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PacketGenerator": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/PacketGenerator/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PacketSplitStream": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PacketSplitStream/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PacketsToConnection": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PacketsToConnection/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "PacketsToStream": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/PacketsToStream/instance/node.c",
+      "source_kind": "pinned_implementation",
+      "dynamic": "settings.protocol"
+    },
+    "SpeedTestClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/SpeedTestClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "SpeedTestServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "source_path": "tunnels/SpeedTestServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "StreamToPackets": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/StreamToPackets/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TcpConnector": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "source_path": "tunnels/TcpConnector/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TcpListener": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/TcpListener/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TcpUdpConnector": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "source_path": "tunnels/TcpUdpConnector/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TcpUdpListener": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/TcpUdpListener/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TesterClient": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayerAnything",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/TesterClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TesterServer": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerAnything",
+      "layer_group_next_node": "kNodeLayerAnything",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TesterServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TrojanClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TrojanClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "VlessClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/VlessClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "VmessClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/VmessClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "TrojanServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/TrojanServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "VlessServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/VlessServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "VmessServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/VmessServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UdpConnector": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayerNone",
+      "can_have_prev": true,
+      "can_have_next": false,
+      "source_path": "tunnels/UdpConnector/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UdpListener": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer3 | kNodeLayer4Datagram",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/UdpListener/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UdpStatelessSocket": {
+      "layer_group": "kNodeLayerAnything",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer3 | kNodeLayer4Datagram",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "source_path": "tunnels/UdpStatelessSocket/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UdpOverTcpClient": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer4Stream",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/UdpOverTcpClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "UdpOverTcpServer": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Stream",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/UdpOverTcpServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "WireGuardClient": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer3",
+      "layer_group_next_node": "kNodeLayer4Datagram",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/WireGuardClient/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "WireGuardServer": {
+      "layer_group": "kNodeLayer3 | kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayer4Datagram",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": true,
+      "can_have_next": true,
+      "source_path": "tunnels/WireGuardServer/instance/node.c",
+      "source_kind": "pinned_implementation"
+    },
+    "HintConnectionIN": {
+      "layer_group": "kNodeLayer4",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer4",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "profile_hint": true,
+      "source_path": "docs/02-noderefs/HintConnectionIN.mdx",
+      "source_kind": "official_documentation"
+    },
+    "HintPacketIN": {
+      "layer_group": "kNodeLayer3",
+      "layer_group_prev_node": "kNodeLayerNone",
+      "layer_group_next_node": "kNodeLayer3",
+      "can_have_prev": false,
+      "can_have_next": true,
+      "profile_hint": true,
+      "source_path": "docs/02-noderefs/HintPacketIN.mdx",
+      "source_kind": "official_documentation"
+    }
+  }
+}

@@ -275,6 +275,48 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         adjacency[source].append(target)
         incoming[target].append(source)
 
+    # Validate each concrete edge against the exact per-side WaterWall
+    # layer contract. Router and PacketSplitStream named edges share this path.
+    connection_checks: list[dict[str, Any]] = []
+    for (source, target), fields in sorted(edge_paths.items()):
+        if target not in by_name or source == target:
+            continue
+        try:
+            check = analyze_node_connection(by_name[source], by_name[target])
+        except LayerContractError as exc:
+            warning(
+                f"nodes[{positions[source]}].{fields[0]}",
+                f"Layer compatibility was not checked because the pinned contract registry is unavailable: {exc}",
+            )
+            continue
+        check["paths"] = fields
+        connection_checks.append(check)
+        issue_path = f"nodes[{positions[source]}].{fields[0]}"
+        if check["status"] == "incompatible":
+            error(issue_path, check["message"])
+        elif check["status"] != "compatible":
+            warning(issue_path, check["message"])
+
+    # Enforce the relative SameAs/Opposite constraints used by transparent
+    # WaterWall middle nodes (for example SpeedLimit and DomainResolver).
+    for name in by_name:
+        for previous in incoming.get(name, []):
+            for following in adjacency.get(name, []):
+                try:
+                    relation = analyze_node_transition(
+                        by_name[previous], by_name[name], by_name[following]
+                    )
+                except LayerContractError:
+                    relation = None
+                if relation is None:
+                    continue
+                connection_checks.append(relation)
+                relation_path = f"nodes[{positions[name]}]"
+                if relation["status"] == "incompatible":
+                    error(relation_path, relation["message"])
+                elif relation["status"] != "compatible":
+                    warning(relation_path, relation["message"])
+
     # Each PacketSplitStream branch is bound directly below the splitter.
     # WaterWall rejects a target that already has another previous tunnel.
     for name, node in by_name.items():
@@ -384,6 +426,8 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
         "node_count": len(nodes),
         "chain_heads": sorted(heads),
         "schema_nodes_checked": schema_nodes_checked,
+        "connections_checked": len(connection_checks),
+        "connection_checks": connection_checks,
         "errors": errors,
         "warnings": warnings,
         "runtime_validation_required": True,
