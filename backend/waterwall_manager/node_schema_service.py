@@ -34,6 +34,10 @@ SUPPORTED_SCHEMA_TYPES = {
     "Disturber",
     "EncryptionClient",
     "EncryptionServer",
+    "EnetClient",
+    "EnetServer",
+    "GnsClient",
+    "GnsServer",
     "HalfDuplexClient",
     "HalfDuplexServer",
     "HeaderClient",
@@ -49,6 +53,8 @@ SUPPORTED_SCHEMA_TYPES = {
     "KeepAliveServer",
     "MuxClient",
     "MuxServer",
+    "ObfuscatorClient",
+    "ObfuscatorServer",
     "PacketCounter",
     "PacketSplitStream",
     "PacketsToConnection",
@@ -233,6 +239,19 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
     def add(path: str, message: str) -> None:
         errors.append({"path": path, "message": message})
 
+
+    if node_type in {"EnetClient", "EnetServer"}:
+        no_recv_timeout = settings.get("no-recv-timeout-ms", 30000)
+        ping_interval = settings.get("ping-interval-ms", 10000)
+        if (
+            type(no_recv_timeout) is int
+            and type(ping_interval) is int
+            and ping_interval >= no_recv_timeout
+        ):
+            add(
+                "settings.ping-interval-ms",
+                "ENet ping-interval-ms must be strictly smaller than no-recv-timeout-ms.",
+            )
 
     if node_type == "ReverseServer":
         activation_min = settings.get("activation-min-size", 64)

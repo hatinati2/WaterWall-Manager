@@ -56,7 +56,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 3 — catalog and config engine\n- [ ] Keep the catalog and Core Settings snapshots pinned to explicit WaterWall / WaterWall-Docs commits and check for upstream drift before each catalog update.
 - Exact settings schemas for every public documented node.
-- [x] JSON Schema meta-validation and cross-field tests for 63 extracted node schemas.
+- [x] JSON Schema meta-validation and cross-field tests for 69 extracted node schemas.
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
 - [x] Extract SOCKS5, VLESS and Trojan client/server schemas with local/database authentication rules.
 - [x] Extract HTTP and TLS client/server schemas, including HTTP/1.1 split mode, WebSocket, TLS versions, ALPN, ECH, fragmentation and record shaping.

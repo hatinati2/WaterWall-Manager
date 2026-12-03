@@ -200,7 +200,7 @@
       "common_placement": "Paired with `EnetServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EnetClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EnetClient.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -211,7 +211,7 @@
       "common_placement": "Paired with `EnetClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/EnetServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/EnetServer.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -244,7 +244,7 @@
       "common_placement": "Paired with `GnsServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/GnsClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/GnsClient.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -255,7 +255,7 @@
       "common_placement": "Paired with `GnsClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/GnsServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/GnsServer.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -501,7 +501,7 @@
       "common_placement": "Paired with `ObfuscatorServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ObfuscatorClient.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -512,7 +512,7 @@
       "common_placement": "Paired with `ObfuscatorClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ObfuscatorServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ObfuscatorServer.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
