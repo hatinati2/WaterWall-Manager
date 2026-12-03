@@ -91,6 +91,11 @@ for name in systemctl git stat getent id flock cp mv rm install grep userdel gro
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
 done
 
+for parent in /opt /etc /var /var/lib /var/backups /run /run/lock; do
+  [[ -d "$parent" && ! -L "$parent" ]] || die "Expected system directory $parent is missing or is a symlink."
+  [[ "$(stat -c '%u' "$parent")" == "0" ]] || die "Expected system directory $parent is not root-owned."
+done
+
 [[ -d "$INSTALL_ROOT" && ! -L "$INSTALL_ROOT" ]] || die "The Manager install root is missing or is a symlink."
 [[ -d "$SOURCE_DIR" && ! -L "$SOURCE_DIR" ]] || die "The Manager source directory is missing or is a symlink."
 [[ -d "$VENV_DIR" && ! -L "$VENV_DIR" ]] || die "The Manager Python environment is missing or is a symlink."
@@ -102,6 +107,12 @@ done
 [[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] || die "The installed Manager systemd unit is missing or is a symlink."
 [[ ! -e "$SERVICE_FILE.d" && ! -L "$SERVICE_FILE.d" ]] \
   || die "Manager systemd drop-ins exist; review them manually before uninstall."
+fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)" \
+  || die "Cannot determine the loaded Manager systemd unit path."
+[[ "$fragment_path" == "$SERVICE_FILE" ]] || die "systemd resolves the Manager service from an unexpected unit path."
+dropin_paths="$(systemctl show -p DropInPaths --value "$SERVICE_NAME" 2>/dev/null)" \
+  || die "Cannot determine Manager systemd drop-in paths."
+[[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
 
 for path in "$INSTALL_ROOT" "$SOURCE_DIR" "$VENV_DIR"; do
   [[ "$(stat -c '%u' "$path")" == "0" ]] || die "$path is not owned by root."
@@ -132,6 +143,8 @@ wm_group_record="$(getent group waterwall-manager)" || die "The Manager service 
 IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
 [[ "$wm_group" == "waterwall-manager" && "$wm_group_gid" == "$wm_gid" ]] \
   || die "The Manager account does not use its dedicated primary group."
+[[ -z "$wm_group_members" ]] || die "The Manager group has supplementary members; refusing to alter it."
+[[ "$(id -G waterwall-manager)" == "$wm_gid" ]] || die "The Manager account belongs to unexpected supplementary groups."
 [[ "$(stat -c '%u:%g:%a' "$STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
   || die "The Manager state directory ownership or permissions are unexpected."
 [[ "$(stat -c '%u:%g:%a' "$ENV_DIR")" == "0:$wm_gid:750" ]] \
@@ -142,7 +155,6 @@ env_mode="$(stat -c '%a' "$ENV_FILE")"
 [[ "$env_mode" == "600" || "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
 
 if [[ "$MODE" == "remove" ]]; then
-  [[ -z "$wm_group_members" ]] || die "The Manager group has supplementary members; refusing to remove it."
   other_group_users="$(getent passwd | awk -F: -v gid="$wm_gid" '$4 == gid && $1 != "waterwall-manager" { print $1 }')"
   [[ -z "$other_group_users" ]] || die "Other accounts use the Manager group; refusing to remove state/account."
   shopt -s nullglob dotglob
@@ -264,7 +276,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[[ ! -e "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" ]] \
+[[ ! -e "$INSTALL_ROLLBACK" && ! -L "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" && ! -L "$ENV_ROLLBACK" ]] \
   || die "A previous uninstall rollback path exists; inspect it before continuing."
 [[ ! -L "$BACKUP_ROOT" ]] || die "The Manager backup directory must not be a symlink."
 if [[ ! -e "$BACKUP_ROOT" ]]; then
