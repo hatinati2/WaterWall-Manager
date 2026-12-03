@@ -16,10 +16,14 @@ from typing import Any
 SYSTEMCTL_CANDIDATES = (Path("/usr/bin/systemctl"), Path("/bin/systemctl"))
 COMMAND_TIMEOUT_SECONDS = 4.0
 MAX_COMMAND_OUTPUT = 512 * 1024
-MAX_DISCOVERED_UNITS = 32
+MAX_DIRECT_MATCHES = 32
 MAX_CUSTOM_SCAN_UNITS = 64
+MAX_DISCOVERED_UNITS = MAX_DIRECT_MATCHES + MAX_CUSTOM_SCAN_UNITS
+MAX_CUSTOM_SCAN_OFFSET = 100_000
 SYSTEMCTL_SHOW_BATCH_SIZE = 64
-UNIT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.@:-]*\.service$")
+UNIT_NAME_PATTERN = re.compile(
+    r"^[A-Za-z0-9_](?:[A-Za-z0-9_.@:-]|\\x[0-9A-Fa-f]{2})*\.service$"
+)
 PROPERTY_NAMES = (
     "Id", "Names", "Description", "LoadState", "ActiveState", "SubState",
     "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart",
@@ -356,6 +360,25 @@ def _systemd_service_diagnostics(properties: Mapping[str, str]) -> dict[str, Any
     }
 
 
+def _systemd_template_metadata(unit: str, fragment_path: str | None) -> dict[str, Any] | None:
+    """Describe a systemd template or instance without invoking systemd-escape."""
+    if not unit.endswith(".service"):
+        return None
+    stem = unit[:-len(".service")]
+    template_prefix, separator, instance_name = stem.partition("@")
+    if not separator:
+        return None
+    template_unit = f"{template_prefix}@.service"
+    return {
+        "kind": "instance" if instance_name else "template",
+        "template_unit": template_unit,
+        "instance_name": instance_name or None,
+        "fragment_is_template": (
+            Path(fragment_path).name == template_unit if fragment_path else False
+        ),
+    }
+
+
 def _service_summary(
     unit: str,
     discovered: Mapping[str, str],
@@ -363,6 +386,7 @@ def _service_summary(
     match_reason: str,
 ) -> dict[str, Any]:
     binary_path, config_path = _extract_execstart_paths(properties.get("ExecStart", ""))
+    fragment_path = _absolute_path(properties.get("FragmentPath"))
     dropins = properties.get("DropInPaths", "")
     drop_in_paths = [
         path
@@ -383,7 +407,11 @@ def _service_summary(
             properties.get("UnitFileState")
             or discovered.get("unit_file_state", "unknown")
         ),
-        "fragment_path": _absolute_path(properties.get("FragmentPath")),
+        "fragment_path": fragment_path,
+        "template": _systemd_template_metadata(
+            properties.get("Id") or unit,
+            fragment_path,
+        ),
         "drop_in_paths": drop_in_paths,
         "user": (properties.get("User") or "")[:128] or None,
         "group": (properties.get("Group") or "")[:128] or None,
@@ -399,8 +427,15 @@ def _service_summary(
     }
 
 
-def discover_waterwall_services() -> dict[str, Any]:
-    """Discover WaterWall services by unit labels and a bounded ExecStart metadata scan."""
+def discover_waterwall_services(custom_offset: int = 0) -> dict[str, Any]:
+    """Discover WaterWall services, paging through custom-named units in bounded batches."""
+    if (
+        isinstance(custom_offset, bool)
+        or not isinstance(custom_offset, int)
+        or custom_offset < 0
+        or custom_offset > MAX_CUSTOM_SCAN_OFFSET
+    ):
+        raise ValueError("custom service scan offset is outside the supported range.")
     systemctl = _find_systemctl()
     if systemctl is None:
         return {
@@ -465,12 +500,14 @@ def discover_waterwall_services() -> dict[str, Any]:
             unit.casefold(),
         )
     )
-    custom_units = other_units[:MAX_CUSTOM_SCAN_UNITS]
-    scan_truncated = len(other_units) > MAX_CUSTOM_SCAN_UNITS
-    direct_truncated = len(direct_units) > MAX_DISCOVERED_UNITS
-    inspection_units = (
-        direct_units[:MAX_DISCOVERED_UNITS] + custom_units
-    )
+    direct_page = direct_units[:MAX_DIRECT_MATCHES]
+    direct_truncated = len(direct_units) > MAX_DIRECT_MATCHES
+
+    custom_start = min(custom_offset, len(other_units))
+    custom_units = other_units[custom_start : custom_start + MAX_CUSTOM_SCAN_UNITS]
+    custom_end = custom_start + len(custom_units)
+    scan_truncated = custom_end < len(other_units)
+    inspection_units = direct_page + custom_units
 
     properties_by_unit: dict[str, dict[str, str]] = {}
     failed_units: set[str] = set()
@@ -515,29 +552,40 @@ def discover_waterwall_services() -> dict[str, Any]:
     total_matches = len(services)
     result_truncated = total_matches > MAX_DISCOVERED_UNITS
     services = services[:MAX_DISCOVERED_UNITS]
-    truncated = scan_truncated or direct_truncated or result_truncated
     had_failures = bool(failed_units)
+    truncated = scan_truncated or direct_truncated or result_truncated or had_failures
     status = (
         "partial"
-        if truncated or had_failures
+        if truncated
         else "found"
         if services
         else "not_found"
     )
-    scan_complete = not scan_truncated and not had_failures
-    message = (
-        f"Discovered {total_matches} matching systemd service unit(s)."
-        if services
-        else (
-            "No match found in the inspected service units; the configured scan limit was reached."
-            if scan_truncated
-            else "No WaterWall-related systemd service was found."
-        )
-    )
-    if result_truncated:
-        message += f" Only the first {MAX_DISCOVERED_UNITS} matches are shown."
+    scan_complete = not truncated
     if had_failures:
-        message += " Some unit metadata queries were unavailable."
+        custom_next_offset: int | None = custom_start
+    elif scan_truncated:
+        custom_next_offset = custom_end
+    else:
+        custom_next_offset = None
+
+    if services:
+        message = f"Discovered {total_matches} matching WaterWall service unit(s) in this scan page."
+    elif had_failures:
+        message = "Some service metadata queries were unavailable; retry this scan page before continuing."
+    elif scan_truncated:
+        message = "No WaterWall match was found in this page; additional custom-named services remain to scan."
+    else:
+        message = "No WaterWall-related systemd service was found in the inspected units."
+
+    if direct_truncated:
+        message += f" Only the first {MAX_DIRECT_MATCHES} direct name/description matches were inspected."
+    if result_truncated:
+        message += f" Only the first {MAX_DISCOVERED_UNITS} matches from this page are shown."
+    if scan_truncated:
+        message += " Continue with the next page to inspect more custom-named services."
+    if had_failures:
+        message += " Repeating the current page retries unavailable metadata queries."
 
     return {
         "status": status,
@@ -547,15 +595,24 @@ def discover_waterwall_services() -> dict[str, Any]:
         "message": message,
         "scan": {
             "candidate_units": len(all_units),
+            "direct_units_available": len(direct_units),
+            "direct_units_scanned": len(direct_page),
+            "direct_units_truncated": direct_truncated,
             "custom_units_available": len(other_units),
+            "custom_units_offset": custom_start,
             "custom_units_scanned": len(custom_units),
+            "custom_units_next_offset": custom_next_offset,
+            "custom_units_has_more": scan_truncated,
+            "custom_units_retry_required": had_failures,
+            "failed_units": len(failed_units),
             "max_custom_units": MAX_CUSTOM_SCAN_UNITS,
             "complete": scan_complete,
         },
         "limitations": [
-            "Unit-name and description matches are prioritized before the bounded command-metadata scan.",
-            "At most 64 other system service units are inspected for an executable/config path containing WaterWall.",
+            "Unit-name and description matches are inspected first, up to 32 direct matches per request.",
+            "At most 64 additional custom-named system service units are inspected per request; the API returns a continuation offset for the next page.",
             "ExecStart is parsed as metadata only and is never executed; raw command arguments are never returned.",
+            "Templated service names are reported as systemd template/instance metadata; escaped instance names remain in their systemd-escaped form.",
             "A renamed binary and config path with no WaterWall marker cannot be identified automatically.",
             "WaterWall config contents are not read and no service is changed.",
         ],
