@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
   FileSearch, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
-  TerminalSquare, XCircle, SlidersHorizontal
+  TerminalSquare, XCircle, SlidersHorizontal, LogOut
 } from "lucide-react";
 
 type Health = {
@@ -1182,7 +1182,7 @@ function AgentManagement() {
   );
 }
 
-function DashboardApp() {
+function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => void; loggingOut: boolean; logoutError: string }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [apiError, setApiError] = useState("");
   const [runtimeProbe, setRuntimeProbe] = useState<RuntimeProbeResult | null>(null);
@@ -1774,11 +1774,15 @@ function DashboardApp() {
           <div className="top-actions">
             <span className="mode"><Globe size={14} /> HTTP panel mode</span>
             <button className="icon-button" aria-label="Help"><CircleHelp size={18} /></button>
+            <button className="secondary-button logout-button" onClick={onLogout} disabled={loggingOut}>
+              <LogOut size={14} /> {loggingOut ? "Signing out…" : "Sign out"}
+            </button>
             <div className="avatar">A</div>
           </div>
         </header>
 
         <div className="page">
+          {logoutError && <div className="auth-error" role="alert">{logoutError}</div>}
           <div className="page-heading">
             <div>
               <div className="eyebrow">NETWORK CONTROL CENTER</div>
@@ -3323,6 +3327,22 @@ function App() {
     }
   }
 
+  async function submitLogout() {
+    setSubmitting(true);
+    setLoginError("");
+    try {
+      const response = await panelFetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign out failed. Please try again.");
+      setAuthenticated(false);
+      setUsername("");
+      setPassword("");
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Sign out failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   if (checking) {
     return <main className="auth-screen"><div className="auth-card">Opening WaterWall Manager…</div></main>;
   }
@@ -3363,7 +3383,7 @@ function App() {
     );
   }
 
-  return <DashboardApp />;
+  return <DashboardApp onLogout={() => void submitLogout()} loggingOut={submitting} logoutError={loginError} />;
 }
 
 export default App;
