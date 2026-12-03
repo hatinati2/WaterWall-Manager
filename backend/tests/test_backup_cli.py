@@ -7,7 +7,14 @@ import tarfile
 
 import pytest
 
-from waterwall_manager.backup_cli import BackupError, create_backup, verify_backup
+import waterwall_manager.backup_cli as backup_cli
+
+from waterwall_manager.backup_cli import (
+    BackupError,
+    create_backup,
+    restore_backup,
+    verify_backup,
+)
 
 
 def private_dir(path):
@@ -220,3 +227,97 @@ def test_create_refuses_manager_environment_file_with_unsafe_mode(tmp_path):
             env_file=env_file,
             output=output_dir / "unsafe-env.tar.gz",
         )
+
+def test_restore_replaces_manager_state_and_environment_only(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    archive = output_dir / "restore-source.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=archive)
+
+    ca_file = state / "manager-ca" / "manager-ca.pem"
+    ca_file.write_bytes(b"locally-changed-key")
+    os.chmod(ca_file, 0o600)
+    env_file.write_text("WATERWALL_MANAGER_PORT=19999\n")
+    os.chmod(env_file, 0o640)
+    database = sqlite3.connect(state / "agents.sqlite3")
+    database.execute("DELETE FROM sample")
+    database.commit()
+    database.close()
+
+    result = restore_backup(
+        archive=archive,
+        state_dir=state,
+        env_file=env_file,
+        manager_stopped_confirmed=True,
+    )
+
+    assert result["status"] == "restored"
+    assert result["contains_waterwall_configuration"] is False
+    assert ca_file.read_bytes() == b"private-manager-ca-material"
+    assert "WATERWALL_MANAGER_PORT=18765" in env_file.read_text()
+    restored_db = sqlite3.connect(state / "agents.sqlite3")
+    assert restored_db.execute("SELECT value FROM sample").fetchone() == ("agents.sqlite3",)
+    restored_db.close()
+
+
+def test_restore_requires_explicit_stopped_service_confirmation(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    archive = output_dir / "restore-confirmation.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=archive)
+
+    with pytest.raises(BackupError, match="Stop waterwall-manager.service first"):
+        restore_backup(
+            archive=archive,
+            state_dir=state,
+            env_file=env_file,
+        )
+
+
+def test_restore_rolls_back_both_targets_if_second_swap_fails(tmp_path, monkeypatch):
+    state, env_file, output_dir = build_sources(tmp_path)
+    archive = output_dir / "restore-rollback.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=archive)
+    original_env = env_file.read_bytes()
+    marker = state / "pre-restore-marker.txt"
+    marker.write_text("keep-old-state")
+    os.chmod(marker, 0o600)
+
+    real_rename = os.rename
+
+    def fail_new_environment_swap(source, destination):
+        if (
+            os.fspath(source).startswith(os.fspath(env_file.parent / ".manager.env.restore-"))
+            and Path(destination) == env_file
+        ):
+            raise OSError("simulated second-target rename failure")
+        return real_rename(source, destination)
+
+    monkeypatch.setattr(backup_cli.os, "rename", fail_new_environment_swap)
+
+    with pytest.raises(BackupError, match="previous Manager state was restored"):
+        restore_backup(
+            archive=archive,
+            state_dir=state,
+            env_file=env_file,
+            manager_stopped_confirmed=True,
+        )
+
+    assert marker.read_text() == "keep-old-state"
+    assert env_file.read_bytes() == original_env
+    assert not list(state.parent.glob(".state.rollback-*"))
+    assert not list(state.parent.glob(".state.restore-*"))
+
+
+def test_restore_rejects_non_private_or_non_root_owned_archive(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    archive = output_dir / "restore-private.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=archive)
+    os.chmod(archive, 0o644)
+
+    with pytest.raises(BackupError, match="unsafe ownership, permissions or size"):
+        restore_backup(
+            archive=archive,
+            state_dir=state,
+            env_file=env_file,
+            manager_stopped_confirmed=True,
+        )
+
