@@ -18,6 +18,7 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "RtmpClient": "RtmpServer",
     "EnetClient": "EnetServer",
     "GnsClient": "GnsServer",
     "ObfuscatorClient": "ObfuscatorServer",
@@ -395,6 +396,41 @@ def _check_encryption_pair(
         ]
 
     return checks
+
+def _check_rtmp_pair(
+    client_node: dict[str, Any],
+    server_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Compare the RTMP application and stream names used by both peers."""
+    client_settings = client_node.get("settings")
+    server_settings = server_node.get("settings")
+    if not isinstance(client_settings, dict) or not isinstance(server_settings, dict):
+        add_warning(
+            path,
+            "RTMP settings are not objects; per-node schema validation is required.",
+        )
+        return ["RtmpClient/RtmpServer node-type pairing only"]
+
+    for key, default in (("app", "waterwall"), ("stream", "tunnel")):
+        client_value = client_settings.get(key, default)
+        server_value = server_settings.get(key, default)
+        if isinstance(client_value, str) and isinstance(server_value, str):
+            if client_value != server_value:
+                add_error(
+                    f"{path}.{key}",
+                    f"RtmpClient and RtmpServer must use the same {key} name.",
+                )
+        else:
+            add_warning(
+                f"{path}.{key}",
+                f"RTMP {key} compatibility requires valid strings on both peers.",
+            )
+
+    return ["shared RTMP application name", "shared RTMP stream name"]
+
 
 def _check_obfuscator_pair(
     client_node: dict[str, Any],
@@ -3464,6 +3500,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         checks: list[str]
         if client_type == "EncryptionClient":
             checks = _check_encryption_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "RtmpClient":
+            checks = _check_rtmp_pair(
                 client_node,
                 server_node,
                 pair_path,
