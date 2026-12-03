@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SpeedTestServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "report-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1000
+        },
+        "json-summary": {
+          "type": "boolean",
+          "default": false
+        },
+        "quiet": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "Only SpeedTestServer instance/create.c reads report-interval-ms, json-summary, and quiet.",
+        "report-interval-ms must be a positive integer; json-summary and quiet are JSON booleans.",
+        "The server is a chain end and has no next node. Per-stream mode, direction, duration, warmup, payload size and pacing are negotiated in the SpeedTestClient HELLO frame."
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SpeedTestServer",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/include/SpeedTestServer/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/description.md"
+    ],
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "SpeedTestClient",
+    "chain_end": true,
+    "can_have_prev": true,
+    "can_have_next": false,
+    "layer_group": "L4",
+    "layer_group_prev_node": "L4",
+    "layer_group_next_node": "None",
+    "required_padding_left": 0,
+    "supports_splice": true,
+    "notes": [
+      "Chain-end throughput test server; receives test parameters in the client's HELLO frame.",
+      "Its local configuration consists only of report-interval-ms, json-summary and quiet, as directly read in instance/create.c.",
+      "The server does not have a next node and does not have local configuration for the client's mode or payload choices."
+    ]
+  }
+}
