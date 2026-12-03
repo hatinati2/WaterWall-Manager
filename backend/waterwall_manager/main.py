@@ -8,6 +8,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agents.registry import (
+    AgentRegistryError,
+    approve_agent,
+    issue_pairing_invitation,
+    list_agents,
+    revoke_agent,
+)
 from waterwall_manager.backup_cli import BackupError
 from waterwall_manager.backup_service import (
     BackupNotFound,
@@ -15,13 +22,6 @@ from waterwall_manager.backup_service import (
     create_manager_backup,
     list_manager_backups,
     verify_manager_backup,
-)
-from waterwall_manager.agents.registry import (
-    AgentRegistryError,
-    approve_agent,
-    issue_pairing_invitation,
-    list_agents,
-    revoke_agent,
 )
 from waterwall_manager.catalog_service import (
     CatalogError,
