@@ -133,6 +133,40 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
+test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const editor = page.getByLabel("WaterWall config graph editor");
+  await editor.fill(JSON.stringify({
+    name: "typed-layer-mismatch",
+    nodes: [
+      {
+        name: "tcp-input",
+        type: "TcpListener",
+        settings: { address: "127.0.0.1", port: 18080 },
+        next: "packet-output",
+      },
+      {
+        name: "packet-output",
+        type: "TunDevice",
+        settings: {},
+      },
+    ],
+  }));
+
+  await page.getByRole("button", { name: "Validate graph" }).click();
+  const connection = page.locator(".graph-connection-check").filter({
+    hasText: "StreamToPackets",
+  });
+  await expect(connection).toBeVisible();
+  await expect(connection).toContainText("Incompatible");
+  await expect(connection).toContainText("TcpListener outputs L4 connection (stream)");
+  await expect(connection).toContainText("Recommended intermediary:");
+  await expect(connection).toContainText("StreamToPackets");
+  await expect(connection).toContainText("ConnectionToPackets");
+});
+
 test("Tunnel Builder imports and exports WaterWall JSON without rewriting its text", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

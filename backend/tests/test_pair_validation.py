@@ -2918,12 +2918,6 @@ def reality_pair_request(
                     "settings": {"address": "dest_context->address", "port": "dest_context->port"},
                 },
                 {
-                    "name": "visitor-entry",
-                    "type": "TcpListener",
-                    "settings": {"address": "127.0.0.1", "port": 9443},
-                    "next": "visitor",
-                },
-                {
                     "name": "visitor",
                     "type": "TcpConnector",
                     "settings": {"address": "www.example.net", "port": 443},

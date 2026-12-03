@@ -170,6 +170,99 @@ def check_local() -> tuple[list[str], dict[str, set[str]], list[str]]:
         if schema_version is not None and inventory_version is not None and schema_version != inventory_version:
             version_skews.append(f"{node_type}: schema extraction v{schema_version}, inventory reference v{inventory_version}")
 
+    # Verify the source-pinned layer contract table and include its actual
+    # implementation/documentation inputs in weekly drift tracking.
+    layer_meta = manifest.get("node_layer_contracts", {})
+    layer_path = layer_meta.get("path") if isinstance(layer_meta, dict) else None
+    if not isinstance(layer_path, str) or not layer_path:
+        errors.append("node_layer_contracts.path must identify the layer contract registry")
+    else:
+        try:
+            layer_registry = read_json(ROOT / layer_path)
+        except ProvenanceError as exc:
+            errors.append(str(exc))
+            layer_registry = {}
+        layer_source = layer_registry.get("source", {})
+        if not isinstance(layer_source, dict):
+            layer_source = {}
+            errors.append("Layer contract registry source metadata must be an object")
+        layer_contracts = layer_registry.get("contracts", {})
+        if not isinstance(layer_contracts, dict):
+            errors.append("Layer contract registry contracts must be an object")
+            layer_contracts = {}
+        expected_layer_count = layer_meta.get("expected_count")
+        if expected_layer_count != 96 or len(layer_contracts) != expected_layer_count:
+            errors.append("Layer contract registry must contain exactly 96 entries")
+        if set(layer_contracts) != set(inventory_map):
+            errors.append("Layer contract registry must cover exactly the node inventory")
+        if (
+            layer_source.get("repository") != layer_meta.get("source_repository")
+            or layer_source.get("commit") != layer_meta.get("source_commit")
+            or layer_meta.get("source_repository") != code_repo
+            or layer_meta.get("source_commit") != code_pin
+        ):
+            errors.append("Layer contract implementation source does not match source-pins.json")
+        docs_pin_for_layers = main_pin(docs_repo, manifest)
+        if (
+            layer_meta.get("documentation_repository") != docs_repo
+            or layer_meta.get("documentation_commit") != docs_pin_for_layers
+        ):
+            errors.append("Layer contract documentation source does not match source-pins.json")
+        for node_type, contract in layer_contracts.items():
+            if not isinstance(contract, dict):
+                errors.append(f"{node_type}: layer contract must be an object")
+                continue
+            source_path = contract.get("source_path")
+            source_kind = contract.get("source_kind")
+            if not isinstance(source_path, str) or not source_path:
+                errors.append(f"{node_type}: layer contract source_path is missing")
+                continue
+            if source_kind == "pinned_implementation":
+                if not source_path.startswith("tunnels/") or not source_path.endswith("/instance/node.c"):
+                    errors.append(f"{node_type}: implementation layer source path is not a node.c file")
+                tracked.setdefault(code_repo, set()).add(source_path)
+            elif source_kind == "official_documentation":
+                if not source_path.startswith("docs/02-noderefs/") or not source_path.endswith(".mdx"):
+                    errors.append(f"{node_type}: documentation layer source path is not a node reference")
+                tracked.setdefault(docs_repo, set()).add(source_path)
+            else:
+                errors.append(f"{node_type}: unknown layer contract source kind")
+
+        dynamic_sources = layer_meta.get("dynamic_layer_contract_source_paths", [])
+        if not isinstance(dynamic_sources, list) or not dynamic_sources:
+            errors.append("Layer contract dynamic source paths must be a non-empty list")
+        else:
+            if len(set(item for item in dynamic_sources if isinstance(item, str))) != len(dynamic_sources):
+                errors.append("Layer contract dynamic source paths must not contain duplicates")
+            for source_path in dynamic_sources:
+                if (
+                    not isinstance(source_path, str)
+                    or not source_path
+                    or not source_path.startswith("tunnels/")
+                    or not source_path.endswith("/instance/create.c")
+                       and not source_path.endswith("/instance/chain.c")
+                ):
+                    errors.append("Layer contract dynamic source path is invalid")
+                    continue
+                tracked.setdefault(code_repo, set()).add(source_path)
+
+        relation_sources = layer_meta.get("registered_relation_source_paths", [])
+        if not isinstance(relation_sources, list) or not relation_sources:
+            errors.append("Layer contract registered relation source paths must be a non-empty list")
+        else:
+            if len(set(item for item in relation_sources if isinstance(item, str))) != len(relation_sources):
+                errors.append("Layer contract registered relation source paths must not contain duplicates")
+            for source_path in relation_sources:
+                if (
+                    not isinstance(source_path, str)
+                    or not source_path
+                    or not (source_path.startswith("ww/") or source_path.startswith("tunnels/"))
+                    or not source_path.endswith((".c", ".h"))
+                ):
+                    errors.append("Layer contract registered relation source path is invalid")
+                    continue
+                tracked.setdefault(code_repo, set()).add(source_path)
+
     tracked.setdefault(docs_repo, set()).add(inv_meta.get("source_path", ""))
     core_meta = manifest.get("core_settings", {})
     tracked.setdefault(docs_repo, set()).add(core_meta.get("documentation_path", ""))
