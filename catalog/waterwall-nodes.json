@@ -14,9 +14,10 @@
       "description": "Authenticated access to explicitly registered node operations, including authentication status and user management.",
       "common_placement": "Terminal node after TcpListener, HttpServer or KcpServer.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/APIServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/APIServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 9
     },
     {
       "type": "AuthenticationClient",
@@ -25,9 +26,10 @@
       "description": "Maintains the authentication-control session and local users table for nodes that use its API.",
       "common_placement": "Control-chain head leading to `AuthenticationServer`, often through `TcpConnector`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationClient",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/AuthenticationClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 164
     },
     {
       "type": "AuthenticationServer",
@@ -36,9 +38,10 @@
       "description": "Terminal authentication-control backend that serves users and accepts client requests.",
       "common_placement": "End of an `AuthenticationClient` control chain; it has no `next`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/AuthenticationServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/AuthenticationServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 168
     },
     {
       "type": "Bgp4Client",
@@ -223,8 +226,8 @@
       "description": "Inserts fake TCP and a per-packet protocol byte into an existing IPv4 packet; removes them from replies.",
       "common_placement": "Packet chains before RawSocket, paired with `FakeTcpHeaderServer`; TCP/UDP, ICMP and opaque IPv4 carriage.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderClient",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/FakeTcpHeaderClient.mdx",
-      "schema_status": "pending-extraction",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderClient/instance/create.c",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -234,8 +237,8 @@
       "description": "Removes fake TCP and its protocol byte from requests; inserts both into native replies.",
       "common_placement": "After RawSocket and address restoration, before a suitable native packet consumer.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/FakeTcpHeaderServer.mdx",
-      "schema_status": "pending-extraction",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/create.c",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -385,9 +388,10 @@
       "description": "Applies packet-level TCP/TLS/SNI manipulation tricks.",
       "common_placement": "Packet chains.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/IpManipulator",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/IpManipulator.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "IpOverrider",
@@ -808,24 +812,26 @@
     {
       "type": "SpeedTestClient",
       "family": "diagnostics",
-      "paired_node": null,
+      "paired_node": "SpeedTestServer",
       "description": "Generates speed-test traffic.",
       "common_placement": "Test chains, paired with `SpeedTestServer`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestClient.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "SpeedTestServer",
       "family": "diagnostics",
-      "paired_node": null,
+      "paired_node": "SpeedTestClient",
       "description": "Responds to speed-test traffic.",
       "common_placement": "Test chains, paired with `SpeedTestClient`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestServer",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/SpeedTestServer.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 153
     },
     {
       "type": "StreamFragmenter",
@@ -892,9 +898,10 @@
       "description": "Combines TCP and UDP connector behavior behind one node.",
       "common_placement": "Chain end for mixed TCP/UDP routing.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpConnector",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpConnector.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpConnector/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TcpUdpListener",
@@ -903,9 +910,10 @@
       "description": "Combines TCP and UDP listener behavior behind one node.",
       "common_placement": "Chain head for mixed TCP/UDP entry.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpListener.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpListener/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "TesterClient",
@@ -1046,12 +1054,13 @@
       "description": "DEPRECATED — existing configurations remain supported. For new configurations use UdpListener for incoming UDP or UdpConnector for outgoing UDP. This shared-socket adapter has behavior that is not always a direct replacement.",
       "common_placement": "UDP chain head only. Retain for existing configurations that depend on the same bound socket for sending and receiving; do not recommend it for new configurations.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UdpStatelessSocket",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UdpStatelessSocket.mdx",
-      "schema_status": "pending-extraction",
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/create.c",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build",
       "lifecycle_status": "deprecated",
       "recommended_for_new_configs": false,
-      "documentation_version": 157
+      "documentation_version": 157,
+      "schema_documentation_version": 157
     },
     {
       "type": "UserController",
@@ -1060,9 +1069,10 @@
       "description": "Advanced support node that enforces authenticated-user limits through `AuthenticationClient`.",
       "common_placement": "Usually created internally by authenticated server nodes.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UserController",
-      "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/UserController.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/create.c",
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 159
     },
     {
       "type": "VlessClient",

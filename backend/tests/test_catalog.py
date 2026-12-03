@@ -13,7 +13,7 @@ def test_catalog_contains_unique_documented_nodes() -> None:
     assert len(names) == 96
     assert len(names) == len(set(names))
     assert all(node["documentation_url"].startswith("https://") for node in nodes)
-    assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 84
+    assert sum(node.get("schema_status") == "reference-extracted" for node in nodes) == 96
     deprecated = next(node for node in nodes if node["type"] == "UdpStatelessSocket")
     assert deprecated["lifecycle_status"] == "deprecated"
     assert deprecated["recommended_for_new_configs"] is False
@@ -274,3 +274,21 @@ def test_bgp4_client_inventory_references_its_extracted_schema() -> None:
 
     assert node["schema_status"] == "reference-extracted"
     assert node["schema_documentation_version"] == 154
+
+def test_speedtest_inventory_nodes_reference_source_derived_schemas() -> None:
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads(
+        (root / "catalog" / "waterwall-nodes.json").read_text(encoding="utf-8")
+    )
+    expected_versions = {"SpeedTestClient": 153, "SpeedTestServer": 153}
+    selected = {
+        node["type"]: node
+        for node in catalog["nodes"]
+        if node["type"] in expected_versions
+    }
+
+    assert set(selected) == set(expected_versions)
+    for node_type, version in expected_versions.items():
+        assert selected[node_type]["schema_status"] == "reference-extracted"
+        assert selected[node_type]["schema_documentation_version"] == version
+        assert selected[node_type]["paired_node"] in expected_versions

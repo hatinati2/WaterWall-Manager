@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "FakeTcpHeaderServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string",
+          "minLength": 1
+        },
+        "server-port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 40000
+        },
+        "client-port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "client-port-range": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "items": false,
+          "description": "Inclusive port range with at most 1024 ports."
+        },
+        "sequence": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "string",
+              "enum": [
+                "random_node",
+                "random_port"
+              ]
+            }
+          ],
+          "default": "random_port"
+        },
+        "acknowledgment": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "string",
+              "enum": [
+                "random_node",
+                "random_port",
+                "random_packet"
+              ]
+            }
+          ],
+          "default": 0
+        },
+        "increment-sequence": {
+          "type": "boolean",
+          "default": true
+        },
+        "increment-acknowledgment": {
+          "type": "boolean",
+          "default": false
+        },
+        "flags": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "default": [
+            {
+              "ack": true,
+              "psh": true
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "fin": {
+                "type": "boolean"
+              },
+              "syn": {
+                "type": "boolean"
+              },
+              "rst": {
+                "type": "boolean"
+              },
+              "psh": {
+                "type": "boolean"
+              },
+              "ack": {
+                "type": "boolean"
+              },
+              "urg": {
+                "type": "boolean"
+              },
+              "ece": {
+                "type": "boolean"
+              },
+              "cwr": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "window": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 65535
+        },
+        "urgent-pointer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "options": {
+          "type": "string",
+          "pattern": "^(?:[0-9A-Fa-f]{8}){0,10}$",
+          "default": "",
+          "description": "Hexadecimal bytes in 4-byte groups, 0..40 bytes."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "client-port",
+              "client-port-range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "client-port-range",
+              "client-port"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "acknowledgment": {
+                "const": "random_packet"
+              }
+            },
+            "required": [
+              "acknowledgment"
+            ]
+          },
+          "then": {
+            "properties": {
+              "increment-acknowledgment": {
+                "not": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "FakeTcpHeaderServer",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/FakeTcpHeaderServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/FakeTcpHeaderCommon/src/faketcpheader_settings.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/FakeTcpHeaderCommon/include/FakeTcpHeaderCommon/faketcpheader_wire.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/FakeTcpHeaderCommon/src/faketcpheader_wire.c"
+    ],
+    "notes": [
+      "Both peers share the exact same strict C settings parser. Unknown setting keys are rejected.",
+      "The default client port range is 40001..40016 when neither client-port nor client-port-range is supplied; client-port and client-port-range are mutually exclusive.",
+      "server-port must lie outside the selected client port or port range. The inclusive range may contain at most 1024 ports.",
+      "increment-acknowledgment cannot be true with acknowledgment=random_packet.",
+      "A nonempty password enables an internal packet Encryption helper; runtime availability of that helper is a separate capability gate.",
+      "Optional nonempty password enables an internal packet Encryption helper; actual runtime availability is not verified by this schema."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer3",
+    "layer_group_prev_node": "kNodeLayer3",
+    "layer_group_next_node": "kNodeLayer3",
+    "required_padding_left": 61
+  }
+}

@@ -56,7 +56,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Phase 3 — catalog and config engine\n- [ ] Keep the catalog and Core Settings snapshots pinned to explicit WaterWall / WaterWall-Docs commits and check for upstream drift before each catalog update.
 - Exact settings schemas for every public documented node.
-- [x] JSON Schema meta-validation and cross-field tests for 84 extracted node schemas.
+- [x] JSON Schema meta-validation and cross-field tests for 96 extracted node schemas.
 - [x] Add a schema workbench in Node Catalog with field metadata, example JSON and node validation for extracted nodes.
 - [x] Extract SOCKS5, VLESS and Trojan client/server schemas with local/database authentication rules.
 - [x] Extract HTTP and TLS client/server schemas, including HTTP/1.1 split mode, WebSocket, TLS versions, ALPN, ECH, fragmentation and record shaping.
@@ -79,6 +79,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Extract the BlackHole chain-end schema with case-insensitive mode aliases and explicit no-next semantics.
 - [x] Extract the SpeedLimit schema and validate exact rate cardinality, mode values, and uint64 bucket/refill arithmetic.
 - [x] Extract Disturber settings with their exact defaults, percentage semantics, and runtime delay-clamping behavior.
+- [x] Source-audit TesterClient/TesterServer, SpeedTestClient/SpeedTestServer, Disturber, LoggerTunnel, PingClient/PingServer and KeepAliveClient/KeepAliveServer against pinned WaterWall main C sources and matching official references; add Manager-only schema validation tests.
 - [x] Extract PacketCounter IPv4-range/protocol schemas and validate normalized protocol uniqueness and report-total overflow.
 - [x] Extract PacketSplitStream's required `up`/`down` named-branch schema and prohibit ordinary `next`.
 - [x] Validate PacketSplitStream branch existence, cycles, distinctness, self-reference and exclusive predecessor binding.
@@ -128,3 +129,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 ## Release gate
 
 A feature is not complete merely because a UI control exists. It needs a documented schema, compatibility validation, generated-config tests, runtime validation on a supported WaterWall build, and a failure/rollback test when it changes live services.
+
+- [x] Extract the combined TCP/UDP wrapper schemas (`TcpUdpConnector` and `TcpUdpListener`) against the pinned core C implementations and official references.
+
+- [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate installed-build probe.

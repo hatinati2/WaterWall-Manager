@@ -167,7 +167,7 @@
     "node_type": "PingClient",
     "documentation_version": 161,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/PingClient",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/PingClient.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/PingClient/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "paired_node": "PingServer",
@@ -177,6 +177,15 @@
       "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
     ],
     "layer": "L3",
-    "required_padding_left": 10
+    "required_padding_left": 10,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/PingClient/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/PingClient/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/PingCommon/src/ping_ipv4_config.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/PingCommon/src/ping_ipv4_node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/PingCommon/include/PingCommon/ping_ipv4.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/PingClient/description.md"
+    ]
   }
 }

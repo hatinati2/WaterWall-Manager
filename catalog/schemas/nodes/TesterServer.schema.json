@@ -25,17 +25,20 @@
         "max-payload-size": {
           "type": "integer",
           "minimum": 0,
-          "default": 0
+          "default": 0,
+          "maximum": 2147483647
         },
         "split-payload-delay-ms": {
           "type": "integer",
           "minimum": 0,
-          "default": 1
+          "default": 1,
+          "maximum": 2147483647
         },
         "split-payload-burst": {
           "type": "integer",
           "minimum": 1,
-          "default": 1
+          "default": 1,
+          "maximum": 2147483647
         },
         "packet-stateless": {
           "type": "boolean",
@@ -84,7 +87,7 @@
             "source-ip",
             "dest-ip"
           ],
-          "additionalProperties": false,
+          "additionalProperties": true,
           "allOf": [
             {
               "if": {
@@ -102,10 +105,7 @@
                   "protocol": {
                     "const": 6
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
+                }
               }
             },
             {
@@ -124,10 +124,7 @@
                   "protocol": {
                     "const": 17
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
+                }
               }
             },
             {
@@ -146,10 +143,7 @@
                   "protocol": {
                     "const": 1
                   }
-                },
-                "required": [
-                  "protocol"
-                ]
+                }
               }
             },
             {
@@ -193,6 +187,16 @@
         {
           "if": {
             "properties": {
+              "packet-init-on-start": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-init-on-start"
+            ]
+          },
+          "then": {
+            "properties": {
               "packet-mode": {
                 "const": true
               }
@@ -200,48 +204,6 @@
             "required": [
               "packet-mode"
             ]
-          },
-          "then": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "streaming-response"
-                  ]
-                },
-                {
-                  "required": [
-                    "split-payload-delay-ms"
-                  ]
-                },
-                {
-                  "required": [
-                    "split-payload-burst"
-                  ]
-                }
-              ]
-            }
-          },
-          "else": {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "packet-init-on-start"
-                  ]
-                },
-                {
-                  "required": [
-                    "packet-stateless"
-                  ]
-                },
-                {
-                  "required": [
-                    "packet-ipv4"
-                  ]
-                }
-              ]
-            }
           }
         },
         {
@@ -265,10 +227,32 @@
               "packet-mode"
             ],
             "not": {
+              "properties": {
+                "max-payload-size": {
+                  "minimum": 1
+                }
+              },
               "required": [
                 "max-payload-size"
               ]
             }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "packet-ipv4"
+            ]
+          },
+          "then": {
+            "properties": {
+              "packet-mode": {
+                "const": true
+              }
+            },
+            "required": [
+              "packet-mode"
+            ]
           }
         }
       ],
@@ -295,16 +279,26 @@
     "node_type": "TesterServer",
     "documentation_version": 153,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterServer",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterServer.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "paired_node": "TesterClient",
     "notes": [
-      "Synthetic stream/packet test sink; next is allowed only for packet-mode bridged topologies.",
-      "The packet-ipv4 sub-object creates or validates complete synthetic IPv4 packets using the documented address, transport and worker-affinity fields.",
-      "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
+      "Synthetic test server. Stream mode is a terminal node; next is allowed only with packet-mode=true.",
+      "Settings and startup guards are extracted from tunnels/TesterServer/instance/create.c at the recorded source commit.",
+      "Explicit false/zero values remain valid; packet-specific features require packet-mode only when enabled.",
+      "packet-ipv4 protocol is derived from transport when omitted; an explicitly supplied protocol must match tcp=6, udp=17 or icmp=1.",
+      "max-payload-size=0 is compatible with packet-stateless; a positive max-payload-size is not.",
+      "No WaterWall runtime tests are included."
     ],
-    "chain_end": true
+    "chain_end": true,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/include/TesterServer/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/description.md"
+    ]
   },
   "allOf": [
     {

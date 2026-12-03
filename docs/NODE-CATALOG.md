@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 84 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 96 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -476,3 +476,56 @@ Manager emits a warning when the field is present.
 The two ConnectionStripe node references do not declare individual
 documentation versions; those metadata fields are intentionally omitted.
 No WaterWall runtime tests are added or run.
+
+
+## Twenty-first extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| TesterClient | 153 |
+| TesterServer | 153 |
+| SpeedTestClient | 153 |
+| SpeedTestServer | 153 |
+| Disturber | 154 |
+| LoggerTunnel | 153 |
+| PingClient | 161 |
+| PingServer | 161 |
+| KeepAliveClient | 156 |
+| KeepAliveServer | 155 |
+
+This batch was source-audited against WaterWall main commit
+`9ed31cd11554fdef73b4198413da3baebc951a83` and cross-checked against the
+matching official WaterWall-Docs node references. Source file links and the
+inspected commit are recorded in each schema's `x-waterwall` provenance.
+
+The existing Tester schemas were corrected to match the actual C startup
+guards: explicit false/zero values are not rejected merely because the key is
+present; protocol numbers for synthetic IPv4 TCP/UDP/ICMP headers are derived
+when omitted and checked when explicit; packet-stateless permits
+max-payload-size=0 but rejects positive caps; and TesterServer's optional
+`next` is allowed only with packet-mode=true. Manager semantic validation
+also checks the packet-header minimum sizes and TesterClient destination
+domain byte limit.
+
+SpeedTestClient and SpeedTestServer schemas are newly extracted from their
+`instance/create.c`, node metadata and structure headers. The client schema
+covers mode/direction aliases, dynamic defaults, payload ceilings, exclusive
+bandwidth choices and the computed timeout requirement. The server schema
+contains only its local reporting/quiet settings and rejects `next`, matching
+its chain-end node metadata.
+
+Ping code-name/type compatibility is checked by the Manager semantic
+validator using the same ICMPv4 type/code name table as PingCommon.
+LoggerTunnel's `level` and `output-mode` constraints now apply only in the
+modes where the C parser actually reads them. Disturber and KeepAlive metadata
+also include pinned C source provenance.
+
+Validation in this batch is limited to JSON Schema and Manager-side tests.
+No WaterWall node runtime tests or binary startup tests are added or run.
+The catalog now has 86 reference-extracted schemas out of 96 nodes.
+
+
+The 88 reference-extracted schemas also include `TcpUdpConnector` and `TcpUdpListener`. Their wrapper settings are checked against the pinned C implementations of both internal TCP and UDP child nodes; runtime capability remains unverified.
+
+
+The final eight reference-extracted schemas complete the 96-node documentation catalogue: APIServer, AuthenticationClient, AuthenticationServer, FakeTcpHeaderClient, FakeTcpHeaderServer, IpManipulator, UdpStatelessSocket (deprecated compatibility node), and UserController. Their provenance is pinned to WaterWall core commit `9ed31cd11554fdef73b4198413da3baebc951a83`; official per-node documentation versions are recorded where the upstream references publish one. No WaterWall runtime or binary startup tests are implied by this extraction.

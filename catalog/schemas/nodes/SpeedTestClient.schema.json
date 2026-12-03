@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "SpeedTestClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "TCP",
+            "udp",
+            "UDP"
+          ],
+          "default": "tcp"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "upload",
+            "UPLOAD",
+            "send",
+            "download",
+            "DOWNLOAD",
+            "receive",
+            "bidirectional",
+            "both",
+            "BOTH"
+          ],
+          "default": "upload"
+        },
+        "duration-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000,
+          "maximum": 2147483647
+        },
+        "warmup-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "maximum": 2147483647
+        },
+        "report-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1000,
+          "maximum": 2147483647
+        },
+        "start-delay-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 50,
+          "maximum": 2147483647
+        },
+        "timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default is warmup-ms + duration-ms + 30000; the explicit or effective value must exceed warmup-ms + duration-ms.",
+          "maximum": 2147483647
+        },
+        "connection-count": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "maximum": 2147483647
+        },
+        "payload-size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216,
+          "description": "Default TCP 131072 bytes; default UDP 3800 bytes. UDP maximum 64952 bytes."
+        },
+        "target-bits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional non-negative finite TCP target rate in bits per second."
+        },
+        "udp-target-bits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional non-negative finite UDP target rate in bits per second."
+        },
+        "target-megabits-per-sec": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional non-negative finite target rate in decimal megabits per second (multiplied by 1000000)."
+        },
+        "verify-payload": {
+          "type": "boolean",
+          "default": false
+        },
+        "json-summary": {
+          "type": "boolean",
+          "default": false
+        },
+        "terminate-on-complete": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "target-bits-per-sec",
+                  "udp-target-bits-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "target-bits-per-sec",
+                  "target-megabits-per-sec"
+                ]
+              },
+              {
+                "required": [
+                  "udp-target-bits-per-sec",
+                  "target-megabits-per-sec"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "udp",
+                  "UDP"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "payload-size": {
+                "maximum": 64952
+              }
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Settings are read directly by SpeedTestClient's instance/create.c parser; unknown fields are ignored by that parser.",
+        "mode defaults to tcp and accepts exactly tcp, TCP, udp, or UDP. direction defaults to upload and accepts the documented aliases.",
+        "duration-ms, report-interval-ms, and connection-count must be positive integers. warmup-ms and start-delay-ms must be non-negative integers.",
+        "timeout-ms defaults to warmup-ms + duration-ms + 30000 and must be strictly greater than warmup-ms + duration-ms; the effective value must fit signed INT_MAX.",
+        "payload-size defaults to 131072 bytes for TCP and 3800 bytes for UDP. It is limited to 16777216 generally and 64952 for UDP.",
+        "At most one of target-bits-per-sec, udp-target-bits-per-sec, target-megabits-per-sec may be present. A configured value is non-negative; converted bits per second must be finite and less than 2^64.",
+        "When no target field is configured, TCP defaults to unlimited/backpressure pacing (0) and UDP defaults to 10000000 bits per second."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "SpeedTestClient",
+    "documentation_version": 153,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/SpeedTestClient",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/include/SpeedTestClient/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/description.md"
+    ],
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "SpeedTestServer",
+    "chain_head": true,
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "L4",
+    "layer_group_prev_node": "None",
+    "layer_group_next_node": "L4",
+    "required_padding_left": 0,
+    "blocks_splice": false,
+    "notes": [
+      "Chain-head throughput test client; creates one owned test line per connection-count entry.",
+      "Configuration defaults, accepted string aliases, payload caps, and pacing alternatives are extracted from instance/create.c and structure.h.",
+      "The server receives per-stream mode, direction, sizes and pacing in HELLO; only its own fallback report interval and output flags are local."
+    ]
+  }
+}
