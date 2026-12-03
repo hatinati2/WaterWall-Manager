@@ -330,12 +330,15 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         else:
             effective_type = None
         raw_code = settings.get("icmp-code", 0)
-        if isinstance(raw_code, str) and effective_type is not None:
-            if (effective_type, raw_code) not in icmp_code_names:
-                add(
-                    "settings.icmp-code",
-                    "Ping icmp-code symbolic names must be defined for the selected icmp-type, matching PingCommon's source parser.",
-                )
+        if (
+            isinstance(raw_code, str)
+            and effective_type is not None
+            and (effective_type, raw_code) not in icmp_code_names
+        ):
+            add(
+                "settings.icmp-code",
+                "Ping icmp-code symbolic names must be defined for the selected icmp-type, matching PingCommon's source parser.",
+            )
 
     if node_type in {"TesterClient", "TesterServer"}:
         packet_ipv4 = settings.get("packet-ipv4")
