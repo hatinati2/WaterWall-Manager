@@ -49,6 +49,7 @@ MODE=""
 CONFIRM_MANAGER=0
 CONFIRM_REMOVE_STATE=0
 DRY_RUN_REQUESTED=0
+DRY_RUN_REQUESTED=0
 
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
@@ -72,6 +73,7 @@ done
 
 [[ -n "$MODE" ]] || MODE="keep"
 if (( APPLY == 1 )); then
+  [[ -n "$MODE" ]] || die "Applying uninstall requires an explicit --keep-state or --remove-state mode."
   (( CONFIRM_MANAGER == 1 )) || die "Applying uninstall requires --confirm-manager-only."
   if [[ "$MODE" == "remove" ]]; then
     (( CONFIRM_REMOVE_STATE == 1 )) || die "Removing state requires --confirm-remove-state."
