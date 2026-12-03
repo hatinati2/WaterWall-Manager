@@ -354,8 +354,6 @@ def test_restore_cli_requires_exact_inactive_systemd_state(monkeypatch):
 
 @pytest.mark.parametrize("active_state", ["active", "activating", "deactivating", "failed", ""])
 def test_restore_cli_refuses_any_manager_state_other_than_inactive(monkeypatch, active_state):
-    from waterwall_manager import service_discovery
-
     monkeypatch.setattr(
         service_discovery,
         "_find_systemctl",
@@ -373,8 +371,6 @@ def test_restore_cli_refuses_any_manager_state_other_than_inactive(monkeypatch, 
 
 
 def test_restore_cli_fails_closed_when_systemctl_cannot_confirm_state(monkeypatch):
-    from waterwall_manager import service_discovery
-
     monkeypatch.setattr(service_discovery, "_find_systemctl", lambda: None)
     with pytest.raises(BackupError, match="trusted systemctl"):
         backup_cli._require_manager_service_inactive()
