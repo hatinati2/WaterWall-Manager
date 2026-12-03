@@ -115,9 +115,9 @@ def test_compiler_canonicalizes_legacy_algorithm_aliases() -> None:
 
 def test_packet_mode_compiles_to_xchacha_without_stream_frame_setting() -> None:
     request = compile_request()
-    for document, encryption_name in (
-        (request["client_config"], "encrypt-out"),
-        (request["server_config"], "encrypt-in"),
+    for document, encryption_name, in_name, out_name, in_ip, out_ip in (
+        (request["client_config"], "encrypt-out", "ww-ci0", "ww-co0", "10.250.0.1/24", "10.250.1.1/24"),
+        (request["server_config"], "encrypt-in", "ww-si0", "ww-so0", "10.251.0.1/24", "10.251.1.1/24"),
     ):
         encryption = document["nodes"][1]
         encryption["next"] = "packet-output"
@@ -125,11 +125,15 @@ def test_packet_mode_compiles_to_xchacha_without_stream_frame_setting() -> None:
             {
                 "name": "packet-input",
                 "type": "TunDevice",
-                "settings": {},
+                "settings": {"device-name": in_name, "device-ip": in_ip},
                 "next": encryption_name,
             },
             encryption,
-            {"name": "packet-output", "type": "TunDevice", "settings": {}},
+            {
+                "name": "packet-output",
+                "type": "TunDevice",
+                "settings": {"device-name": out_name, "device-ip": out_ip},
+            },
         ]
         settings = document["nodes"][1]["settings"]
         settings["packet-mode"] = True
