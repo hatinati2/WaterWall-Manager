@@ -46,10 +46,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/APIServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 9,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/create.c",
+        "inventory_documentation_version": 9
       },
       {
         "node_type": "AuthenticationClient",
@@ -57,10 +57,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/AuthenticationClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationClient/instance/create.c",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "AuthenticationServer",
@@ -68,10 +68,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/AuthenticationServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 168,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/AuthenticationServer/instance/create.c",
+        "inventory_documentation_version": 168
       },
       {
         "node_type": "Bgp4Client",
@@ -79,10 +79,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Bgp4Client.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bgp4Client.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bgp4Client.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "Bgp4Server",
@@ -90,10 +90,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Bgp4Server.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bgp4Server.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bgp4Server.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "BlackHole",
@@ -101,10 +101,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/BlackHole.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/BlackHole.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/BlackHole.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "Bridge",
@@ -112,10 +112,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Bridge.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bridge.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Bridge.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "ConnectionFisherClient",
@@ -123,10 +123,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ConnectionFisherClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionFisherClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionFisherClient.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "ConnectionFisherServer",
@@ -134,10 +134,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ConnectionFisherServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionFisherServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionFisherServer.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "ConnectionStripeClient",
@@ -145,10 +145,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ConnectionStripeClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionStripeClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionStripeClient.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "ConnectionStripeServer",
@@ -156,10 +156,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ConnectionStripeServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionStripeServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionStripeServer.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "ConnectionToPackets",
@@ -167,10 +167,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ConnectionToPackets.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 163,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionToPackets.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ConnectionToPackets.mdx",
+        "inventory_documentation_version": 163
       },
       {
         "node_type": "Disturber",
@@ -178,10 +178,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Disturber.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Disturber.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Disturber.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "DomainResolver",
@@ -189,10 +189,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/DomainResolver.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 166,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/DomainResolver.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/DomainResolver.mdx",
+        "inventory_documentation_version": 166
       },
       {
         "node_type": "EncryptionClient",
@@ -200,10 +200,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/EncryptionClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EncryptionClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EncryptionClient.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "EncryptionServer",
@@ -211,10 +211,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/EncryptionServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EncryptionServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EncryptionServer.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "EnetClient",
@@ -222,10 +222,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/EnetClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EnetClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EnetClient.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "EnetServer",
@@ -233,10 +233,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/EnetServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EnetServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/EnetServer.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "FakeTcpHeaderClient",
@@ -244,10 +244,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/FakeTcpHeaderClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderClient/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderClient/instance/create.c",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "FakeTcpHeaderServer",
@@ -255,10 +255,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/FakeTcpHeaderServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/FakeTcpHeaderServer/instance/create.c",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "GnsClient",
@@ -266,10 +266,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/GnsClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/GnsClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/GnsClient.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "GnsServer",
@@ -277,10 +277,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/GnsServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/GnsServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/GnsServer.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "HalfDuplexClient",
@@ -288,10 +288,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HalfDuplexClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 163,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HalfDuplexClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HalfDuplexClient.mdx",
+        "inventory_documentation_version": 163
       },
       {
         "node_type": "HalfDuplexServer",
@@ -299,10 +299,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HalfDuplexServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 156,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HalfDuplexServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HalfDuplexServer.mdx",
+        "inventory_documentation_version": 156
       },
       {
         "node_type": "HeaderClient",
@@ -310,10 +310,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HeaderClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 155,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HeaderClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HeaderClient.mdx",
+        "inventory_documentation_version": 155
       },
       {
         "node_type": "HeaderServer",
@@ -321,10 +321,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HeaderServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HeaderServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HeaderServer.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "HintConnectionIN",
@@ -332,10 +332,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HintConnectionIN.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HintConnectionIN.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HintConnectionIN.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "HintPacketIN",
@@ -343,10 +343,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HintPacketIN.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HintPacketIN.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HintPacketIN.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "HttpClient",
@@ -354,10 +354,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HttpClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpClient.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "HttpProxyClient",
@@ -365,10 +365,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HttpProxyClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 4,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpProxyClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpProxyClient.mdx",
+        "inventory_documentation_version": 4
       },
       {
         "node_type": "HttpProxyServer",
@@ -376,10 +376,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HttpProxyServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 4,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpProxyServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpProxyServer.mdx",
+        "inventory_documentation_version": 4
       },
       {
         "node_type": "HttpServer",
@@ -387,10 +387,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/HttpServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/HttpServer.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "IpManipulator",
@@ -398,10 +398,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/IpManipulator.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 157,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/IpManipulator/instance/create.c",
+        "inventory_documentation_version": 157
       },
       {
         "node_type": "IpOverrider",
@@ -409,10 +409,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/IpOverrider.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/IpOverrider.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/IpOverrider.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "JunkDatagramSender",
@@ -420,10 +420,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/JunkDatagramSender.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 157,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/JunkDatagramSender.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/JunkDatagramSender.mdx",
+        "inventory_documentation_version": 157
       },
       {
         "node_type": "KcpClient",
@@ -431,10 +431,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/KcpClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KcpClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KcpClient.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "KcpServer",
@@ -442,10 +442,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/KcpServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KcpServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KcpServer.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "KeepAliveClient",
@@ -453,10 +453,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/KeepAliveClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 156,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KeepAliveClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KeepAliveClient.mdx",
+        "inventory_documentation_version": 156
       },
       {
         "node_type": "KeepAliveServer",
@@ -464,10 +464,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/KeepAliveServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 155,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KeepAliveServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/KeepAliveServer.mdx",
+        "inventory_documentation_version": 155
       },
       {
         "node_type": "LoggerTunnel",
@@ -475,10 +475,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/LoggerTunnel.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/LoggerTunnel.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/LoggerTunnel.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "MuxClient",
@@ -486,10 +486,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/MuxClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 163,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/MuxClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/MuxClient.mdx",
+        "inventory_documentation_version": 163
       },
       {
         "node_type": "MuxServer",
@@ -497,10 +497,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/MuxServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 163,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/MuxServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/MuxServer.mdx",
+        "inventory_documentation_version": 163
       },
       {
         "node_type": "ObfuscatorClient",
@@ -508,10 +508,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ObfuscatorClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ObfuscatorClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ObfuscatorClient.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "ObfuscatorServer",
@@ -519,10 +519,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ObfuscatorServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ObfuscatorServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ObfuscatorServer.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "PacketCounter",
@@ -530,10 +530,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PacketCounter.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketCounter.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketCounter.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "PacketGenerator",
@@ -541,10 +541,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PacketGenerator.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 155,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketGenerator.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketGenerator.mdx",
+        "inventory_documentation_version": 155
       },
       {
         "node_type": "PacketSplitStream",
@@ -552,10 +552,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PacketSplitStream.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketSplitStream.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketSplitStream.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "PacketsToConnection",
@@ -563,10 +563,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PacketsToConnection.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketsToConnection.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketsToConnection.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "PacketsToStream",
@@ -574,10 +574,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PacketsToStream.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketsToStream.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PacketsToStream.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "Ping6Client",
@@ -585,10 +585,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Ping6Client.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 4,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Ping6Client.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Ping6Client.mdx",
+        "inventory_documentation_version": 4
       },
       {
         "node_type": "Ping6Server",
@@ -596,10 +596,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Ping6Server.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 4,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Ping6Server.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Ping6Server.mdx",
+        "inventory_documentation_version": 4
       },
       {
         "node_type": "PingClient",
@@ -607,10 +607,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PingClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 161,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PingClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PingClient.mdx",
+        "inventory_documentation_version": 161
       },
       {
         "node_type": "PingServer",
@@ -618,10 +618,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/PingServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 161,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PingServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/PingServer.mdx",
+        "inventory_documentation_version": 161
       },
       {
         "node_type": "QuicClient",
@@ -629,10 +629,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/QuicClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/QuicClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/QuicClient.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "QuicServer",
@@ -640,10 +640,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/QuicServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/QuicServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/QuicServer.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "RawSocket",
@@ -651,10 +651,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/RawSocket.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RawSocket.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RawSocket.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "RealityClient",
@@ -662,10 +662,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/RealityClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RealityClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RealityClient.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "RealityServer",
@@ -673,10 +673,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/RealityServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RealityServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RealityServer.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "ReverseClient",
@@ -684,10 +684,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ReverseClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 156,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ReverseClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ReverseClient.mdx",
+        "inventory_documentation_version": 156
       },
       {
         "node_type": "ReverseServer",
@@ -695,10 +695,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/ReverseServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 158,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ReverseServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/ReverseServer.mdx",
+        "inventory_documentation_version": 158
       },
       {
         "node_type": "Router",
@@ -706,10 +706,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Router.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 161,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Router.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Router.mdx",
+        "inventory_documentation_version": 161
       },
       {
         "node_type": "RtmpClient",
@@ -717,10 +717,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/RtmpClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RtmpClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RtmpClient.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "RtmpServer",
@@ -728,10 +728,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/RtmpServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RtmpServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/RtmpServer.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "SniffRouter",
@@ -739,10 +739,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SniffRouter.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 155,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SniffRouter.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SniffRouter.mdx",
+        "inventory_documentation_version": 155
       },
       {
         "node_type": "Socks5Client",
@@ -750,10 +750,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Socks5Client.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 162,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Socks5Client.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Socks5Client.mdx",
+        "inventory_documentation_version": 162
       },
       {
         "node_type": "Socks5Server",
@@ -761,10 +761,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/Socks5Server.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 162,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Socks5Server.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/Socks5Server.mdx",
+        "inventory_documentation_version": 162
       },
       {
         "node_type": "SoftIpLimiter",
@@ -772,10 +772,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SoftIpLimiter.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SoftIpLimiter.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SoftIpLimiter.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "SpeedLimit",
@@ -783,10 +783,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SpeedLimit.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SpeedLimit.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SpeedLimit.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "SpeedTestClient",
@@ -794,10 +794,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SpeedTestClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestClient/instance/create.c",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "SpeedTestServer",
@@ -805,10 +805,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SpeedTestServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/SpeedTestServer/instance/create.c",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "StreamFragmenter",
@@ -816,10 +816,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/StreamFragmenter.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/StreamFragmenter.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/StreamFragmenter.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "StreamToPackets",
@@ -827,10 +827,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/StreamToPackets.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/StreamToPackets.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/StreamToPackets.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "SynReply",
@@ -838,10 +838,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/SynReply.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": null,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SynReply.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/SynReply.mdx",
+        "inventory_documentation_version": null
       },
       {
         "node_type": "TcpConnector",
@@ -849,10 +849,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TcpConnector.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TcpConnector.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TcpConnector.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "TcpListener",
@@ -860,10 +860,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TcpListener.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TcpListener.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TcpListener.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "TcpUdpConnector",
@@ -871,10 +871,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TcpUdpConnector.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 157,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpConnector/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpConnector/instance/create.c",
+        "inventory_documentation_version": 157
       },
       {
         "node_type": "TcpUdpListener",
@@ -882,10 +882,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TcpUdpListener.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 157,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpListener/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TcpUdpListener/instance/create.c",
+        "inventory_documentation_version": 157
       },
       {
         "node_type": "TesterClient",
@@ -893,10 +893,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TesterClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TesterClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TesterClient.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "TesterServer",
@@ -904,10 +904,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TesterServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TesterServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TesterServer.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "TlsClient",
@@ -915,10 +915,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TlsClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TlsClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TlsClient.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "TlsServer",
@@ -926,10 +926,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TlsServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 164,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TlsServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TlsServer.mdx",
+        "inventory_documentation_version": 164
       },
       {
         "node_type": "TrojanClient",
@@ -937,10 +937,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TrojanClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 160,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TrojanClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TrojanClient.mdx",
+        "inventory_documentation_version": 160
       },
       {
         "node_type": "TrojanServer",
@@ -948,10 +948,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TrojanServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 160,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TrojanServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TrojanServer.mdx",
+        "inventory_documentation_version": 160
       },
       {
         "node_type": "TunDevice",
@@ -959,10 +959,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/TunDevice.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 170,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TunDevice.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/TunDevice.mdx",
+        "inventory_documentation_version": 170
       },
       {
         "node_type": "UdpConnector",
@@ -970,10 +970,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UdpConnector.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpConnector.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpConnector.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "UdpListener",
@@ -981,10 +981,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UdpListener.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 154,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpListener.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpListener.mdx",
+        "inventory_documentation_version": 154
       },
       {
         "node_type": "UdpOverTcpClient",
@@ -992,10 +992,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UdpOverTcpClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpOverTcpClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpOverTcpClient.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "UdpOverTcpServer",
@@ -1003,10 +1003,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UdpOverTcpServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 153,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpOverTcpServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/UdpOverTcpServer.mdx",
+        "inventory_documentation_version": 153
       },
       {
         "node_type": "UdpStatelessSocket",
@@ -1014,10 +1014,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UdpStatelessSocket.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 157,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/UdpStatelessSocket/instance/create.c",
+        "inventory_documentation_version": 157
       },
       {
         "node_type": "UserController",
@@ -1025,10 +1025,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/UserController.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 159,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/create.c"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/create.c",
+        "inventory_documentation_version": 159
       },
       {
         "node_type": "VlessClient",
@@ -1036,10 +1036,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/VlessClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VlessClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VlessClient.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "VlessServer",
@@ -1047,10 +1047,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/VlessServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VlessServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VlessServer.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "VmessClient",
@@ -1058,10 +1058,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/VmessClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VmessClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VmessClient.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "VmessServer",
@@ -1069,10 +1069,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/VmessServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VmessServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/VmessServer.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "WireGuardClient",
@@ -1080,10 +1080,10 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/WireGuardClient.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/WireGuardClient.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/WireGuardClient.mdx",
+        "inventory_documentation_version": 165
       },
       {
         "node_type": "WireGuardServer",
@@ -1091,11 +1091,12 @@
         "documentation_repository": "radkesvat/WaterWall-Docs",
         "documentation_path": "docs/02-noderefs/WireGuardServer.mdx",
         "documentation_commit": "1ce8d08171ffc73bb22db2988fb151a757b80e53",
-        "documentation_version": 165,
         "implementation_repository": "radkesvat/WaterWall",
         "implementation_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
-        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/WireGuardServer.mdx"
+        "inventory_source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/1ce8d08171ffc73bb22db2988fb151a757b80e53/docs/02-noderefs/WireGuardServer.mdx",
+        "inventory_documentation_version": 165
       }
     ]
-  }
+  },
+  "documentation_version_semantics": "Each schema file's x-waterwall.documentation_version records the documentation revision used when that schema metadata was last extracted. schemas.entries[].inventory_documentation_version records the current per-node documentation revision in the pinned node inventory. A difference is preserved and reported as schema-source lag; it is not rewritten or treated as a manifest-integrity failure."
 }
