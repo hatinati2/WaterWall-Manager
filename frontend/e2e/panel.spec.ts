@@ -26,8 +26,19 @@ test.beforeEach(async ({ page }) => {
   page.on("response", (response) => {
     if (response.status() < 400) return;
     const url = new URL(response.url());
-    const key = `${url.pathname}:${response.status()}`;
-    if (!expectedHttpFailures.get(page)?.has(key)) {
+    const allowed = [...(expectedHttpFailures.get(page) ?? [])].some((entry) => {
+      const separator = entry.lastIndexOf(":");
+      const expectedPath = entry.slice(0, separator);
+      const expectedStatus = Number(entry.slice(separator + 1));
+      if (expectedStatus !== response.status()) return false;
+      const wildcard = expectedPath.indexOf("*");
+      if (wildcard < 0) return expectedPath === url.pathname;
+      return (
+        url.pathname.startsWith(expectedPath.slice(0, wildcard)) &&
+        url.pathname.endsWith(expectedPath.slice(wildcard + 1))
+      );
+    });
+    if (!allowed) {
       errors.push(`unexpected HTTP ${response.status()}: ${url.pathname}`);
     }
   });
@@ -293,8 +304,7 @@ test("Backups view reports verification failures for an existing archive", async
   await page.getByRole("button", { name: "Create backup" }).click();
   const backupItem = page.locator(".backup-item").first();
   await expect(backupItem).toBeVisible();
-  const backupId = await backupItem.locator(".backup-item-details strong").innerText();
-  allowExpectedHttpFailure(page, `/api/backups/${backupId}/verify`, 422);
+  allowExpectedHttpFailure(page, "/api/backups/*/verify", 422);
   await backupItem.getByRole("button", { name: "Verify archive" }).click();
 
   await expect(page.getByRole("alert")).toContainText("Archive failed integrity verification in test fixture.");
