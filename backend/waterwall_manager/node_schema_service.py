@@ -255,6 +255,151 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type == "SpeedTestClient":
+        duration = settings.get("duration-ms", 10000)
+        warmup = settings.get("warmup-ms", 0)
+        timeout = settings.get("timeout-ms")
+        max_int = 2147483647
+
+        if type(duration) is int and type(warmup) is int:
+            if timeout is None:
+                effective_timeout = warmup + duration + 30000
+                if effective_timeout > max_int:
+                    add(
+                        "settings.timeout-ms",
+                        "The default SpeedTestClient timeout exceeds INT_MAX; set a valid timeout-ms or shorten duration/warmup.",
+                    )
+            elif type(timeout) is int:
+                if timeout <= warmup + duration:
+                    add(
+                        "settings.timeout-ms",
+                        "SpeedTestClient timeout-ms must be greater than warmup-ms plus duration-ms.",
+                    )
+
+        rate_fields = (
+            ("target-bits-per-sec", 1.0),
+            ("udp-target-bits-per-sec", 1.0),
+            ("target-megabits-per-sec", 1000000.0),
+        )
+        selected_rates = [(key, multiplier) for key, multiplier in rate_fields if key in settings]
+        if len(selected_rates) > 1:
+            add(
+                "settings",
+                "Only one of target-bits-per-sec, udp-target-bits-per-sec and target-megabits-per-sec may be configured.",
+            )
+        for key, multiplier in selected_rates:
+            raw_rate = settings.get(key)
+            if type(raw_rate) not in (int, float):
+                continue
+            try:
+                scaled_rate = float(raw_rate) * multiplier
+            except (OverflowError, ValueError):
+                scaled_rate = math.inf
+            if not math.isfinite(scaled_rate) or scaled_rate < 0 or scaled_rate >= 2**64:
+                add(
+                    f"settings.{key}",
+                    "SpeedTestClient pacing rate must convert to a finite non-negative value below the unsigned 64-bit limit.",
+                )
+
+    if node_type == "TcpUdpConnector":
+        dns = settings.get("dns-behaviour")
+        if isinstance(dns, dict):
+            resolve = dns.get("resolve")
+            mode = dns.get("mode", "native") if resolve is True else None
+            if resolve is True:
+                servers = dns.get("servers")
+                if mode == "native" and ("servers" in dns or "dns-next" in dns):
+                    add(
+                        "settings.dns-behaviour",
+                        "TcpUdpConnector native DNS mode rejects servers and dns-next.",
+                    )
+                elif mode == "direct":
+                    if not isinstance(servers, list) or not servers:
+                        add(
+                            "settings.dns-behaviour.servers",
+                            "Direct DNS mode requires 1..32 numeric server endpoints.",
+                        )
+                    if "dns-next" in dns:
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "Direct DNS mode does not accept dns-next.",
+                        )
+                elif mode == "chain":
+                    if not isinstance(servers, list) or not servers:
+                        add(
+                            "settings.dns-behaviour.servers",
+                            "Chain DNS mode requires 1..32 numeric server endpoints.",
+                        )
+                    dns_next = dns.get("dns-next")
+                    if not isinstance(dns_next, str) or not dns_next.strip():
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "Chain DNS mode requires an explicit non-empty dns-next branch.",
+                        )
+                    elif dns_next == config.get("name"):
+                        add(
+                            "settings.dns-behaviour.dns-next",
+                            "TcpUdpConnector dns-next cannot reference the connector itself.",
+                        )
+
+                if isinstance(servers, list):
+                    for index, endpoint in enumerate(servers):
+                        endpoint_path = f"settings.dns-behaviour.servers[{index}]"
+                        if (
+                            not isinstance(endpoint, str)
+                            or not endpoint
+                            or endpoint != endpoint.strip()
+                            or "%" in endpoint
+                        ):
+                            add(
+                                endpoint_path,
+                                "DNS server must be a numeric IP endpoint without whitespace or an IPv6 interface scope.",
+                            )
+                            continue
+
+                        host = endpoint
+                        port_text = None
+                        bracketed_ipv6 = endpoint.startswith("[")
+                        valid_endpoint = True
+                        if bracketed_ipv6:
+                            closing = endpoint.find("]")
+                            if closing < 0:
+                                valid_endpoint = False
+                            else:
+                                host = endpoint[1:closing]
+                                suffix = endpoint[closing + 1:]
+                                if not suffix.startswith(":") or len(suffix) == 1:
+                                    valid_endpoint = False
+                                else:
+                                    port_text = suffix[1:]
+                        else:
+                            try:
+                                ipaddress.ip_address(endpoint)
+                            except ValueError:
+                                if endpoint.count(":") == 1:
+                                    host, port_text = endpoint.rsplit(":", 1)
+                                else:
+                                    valid_endpoint = False
+                        try:
+                            parsed_host = ipaddress.ip_address(host)
+                        except ValueError:
+                            parsed_host = None
+                            valid_endpoint = False
+                        if bracketed_ipv6 and (
+                            parsed_host is None or parsed_host.version != 6
+                        ):
+                            valid_endpoint = False
+                        if port_text is not None and (
+                            not port_text.isdigit()
+                            or not 1 <= int(port_text) <= 65535
+                        ):
+                            valid_endpoint = False
+                        if not valid_endpoint:
+                            add(
+                                endpoint_path,
+                                "Use numeric IPv4, IPv4:port, bare IPv6 or [IPv6]:port with port 1..65535.",
+                            )
+
     if node_type == "StreamFragmenter":
         cuts = settings.get("cuts")
         if isinstance(cuts, list):
@@ -748,7 +893,7 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
                     "Expected packet count per IP is too large for the selected ranges and protocols.",
                 )
 
-    if node_type in {"TcpListener", "UdpListener"}:
+    if node_type in {"TcpListener", "UdpListener", "TcpUdpListener"}:
         port_range = settings.get("port-range")
         if (
             isinstance(port_range, list)
