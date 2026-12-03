@@ -31,7 +31,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "(?i)^(dns|dhcp|ntp|quic-http3|quic|http3|http/3|quic/http3|rtp-rtcp-srtp|rtp|rtcp|srtp|stun-turn-ice|stun|turn|ice|mdns|snmp|syslog|ipsec-nat-t|ipsec-natt|natt|sip|all)$"
+            "pattern": "^(?:[dD][nN][sS]|[dD][hH][cC][pP]|[nN][tT][pP]|[qQ][uU][iI][cC]-[hH][tT][tT][pP]3|[qQ][uU][iI][cC]|[hH][tT][tT][pP]3|[hH][tT][tT][pP]/3|[qQ][uU][iI][cC]/[hH][tT][tT][pP]3|[rR][tT][pP]-[rR][tT][cC][pP]-[sS][rR][tT][pP]|[rR][tT][pP]|[rR][tT][cC][pP]|[sS][rR][tT][pP]|[sS][tT][uU][nN]-[tT][uU][rR][nN]-[iI][cC][eE]|[sS][tT][uU][nN]|[tT][uU][rR][nN]|[iI][cC][eE]|[mM][dD][nN][sS]|[sS][nN][mM][pP]|[sS][yY][sS][lL][oO][gG]|[iI][pP][sS][eE][cC]-[nN][aA][tT]-[tT]|[iI][pP][sS][eE][cC]-[nN][aA][tT][tT]|[nN][aA][tT][tT]|[sS][iI][pP]|[aA][lL][lL])$"
           },
           "description": "Omitted uses all implemented generators; an empty array is accepted and disables junk generation."
         },
