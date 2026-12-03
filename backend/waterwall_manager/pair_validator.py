@@ -18,6 +18,7 @@ from waterwall_manager.graph_validator import (
 )
 
 CLIENT_SERVER_PAIRS = {
+    "PacketsToStream": "StreamToPackets",
     "RtmpClient": "RtmpServer",
     "EnetClient": "EnetServer",
     "GnsClient": "GnsServer",
@@ -396,6 +397,38 @@ def _check_encryption_pair(
         ]
 
     return checks
+
+def _check_packets_to_stream_pair(
+    packet_node: dict[str, Any],
+    stream_node: dict[str, Any],
+    path: str,
+    add_error: Any,
+    add_warning: Any,
+) -> list[str]:
+    """Check heartbeat enablement across the packet/stream bridge pair."""
+    packet_settings = packet_node.get("settings")
+    stream_settings = stream_node.get("settings")
+    if not isinstance(packet_settings, dict):
+        packet_settings = {}
+    if not isinstance(stream_settings, dict):
+        stream_settings = {}
+
+    packet_sensitive = packet_settings.get("sensitive-mode", False)
+    stream_sensitive = stream_settings.get("sensitive-mode", False)
+    if type(packet_sensitive) is bool and type(stream_sensitive) is bool:
+        if packet_sensitive != stream_sensitive:
+            add_error(
+                f"{path}.sensitive-mode",
+                "PacketsToStream and StreamToPackets must agree on sensitive-mode heartbeat handling.",
+            )
+    else:
+        add_warning(
+            f"{path}.sensitive-mode",
+            "Packet bridge heartbeat compatibility requires boolean sensitive-mode settings on both nodes.",
+        )
+
+    return ["shared sensitive-mode heartbeat enablement"]
+
 
 def _check_rtmp_pair(
     client_node: dict[str, Any],
@@ -3500,6 +3533,14 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
         checks: list[str]
         if client_type == "EncryptionClient":
             checks = _check_encryption_pair(
+                client_node,
+                server_node,
+                pair_path,
+                add_error,
+                add_warning,
+            )
+        elif client_type == "PacketsToStream":
+            checks = _check_packets_to_stream_pair(
                 client_node,
                 server_node,
                 pair_path,
