@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "ReverseClient"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "minimum-unused": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minimum number of unused established reverse links to keep ready per tunnel; effective default is workers × 4."
+        },
+        "reverse-secret-length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 640
+        },
+        "reverse-secret": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[\\u0000-\\u007F]+$",
+          "description": "Optional non-empty ASCII reverse-link handshake secret; it must match on ReverseClient and ReverseServer."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "minimum-unused defaults to four times the effective worker count; this is a runtime-derived default, not a fixed integer.",
+        "reverse-secret-length must match ReverseServer and any SniffRouter reverse detector used for this topology.",
+        "reverse-secret must be the same non-empty ASCII string on all participating reverse-handshake peers."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Outbound peer path that eventually reaches a matching ReverseServer."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "ReverseClient",
+    "documentation_version": 156,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ReverseClient",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ReverseClient.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "ReverseServer",
+    "notes": [
+      "ReverseClient owns its spare outbound links and uses a Bridge pair to attach the local-facing path; it is not an ordinary listener or connector.",
+      "The peer path must provide byte-stream connectivity to ReverseServer and preserve the handshake.",
+      "The reverse secret settings must match ReverseServer and any SniffRouter reverse detector in front of the peers.",
+      "The node has layer-4 stream edges, supports splice and requires no left padding."
+    ],
+    "layer": "L4",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
