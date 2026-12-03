@@ -325,9 +325,20 @@ def create_backup(
     state_dir: str | os.PathLike[str],
     env_file: str | os.PathLike[str],
     output: str | os.PathLike[str],
+    env_owner_uid: int | None = None,
 ) -> dict[str, Any]:
-    """Create one immutable mode-0600 archive of Manager state and manager.env."""
-    root_uid = os.geteuid()
+    """Create one immutable mode-0600 archive of Manager state and manager.env.
+
+    The default keeps the historical root-only CLI behavior. A trusted caller may
+    explicitly supply the expected owner UID for the read-only EnvironmentFile so
+    the unprivileged panel service can create a private Manager backup without
+    gaining root privileges. The backup output directory must always belong to
+    the process creating the archive and remain private.
+    """
+    process_uid = os.geteuid()
+    expected_env_owner = process_uid if env_owner_uid is None else env_owner_uid
+    if isinstance(expected_env_owner, bool) or not isinstance(expected_env_owner, int) or expected_env_owner < 0:
+        raise BackupError("The Manager environment owner UID is invalid.")
     state_value = Path(state_dir)
     env_path = Path(env_file)
     output_path = Path(output)
@@ -344,7 +355,7 @@ def create_backup(
     state_directory = _check_directory(state_value, owner_uid=state_owner)
     env_data, env_info = _read_file(
         env_path,
-        owner_uid=root_uid,
+        owner_uid=expected_env_owner,
         allow_group_read=True,
         max_bytes=MAX_ENV_BYTES,
     )
@@ -354,7 +365,7 @@ def create_backup(
     output_parent = output_path.parent
     if output_parent.resolve(strict=True) != output_parent:
         raise BackupError("The backup output directory must not traverse symlinks.")
-    _check_directory(output_parent, owner_uid=root_uid)
+    _check_directory(output_parent, owner_uid=process_uid)
     env_parent = env_path.parent.resolve(strict=True)
     if _is_within(output_path, state_directory) or _is_within(output_path, env_parent):
         raise BackupError("The backup archive must be stored outside Manager state and settings directories.")
