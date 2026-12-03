@@ -61,7 +61,19 @@ def test_official_quic_examples_pass_shared_alpn_pair_validation(transport: str)
         {
             "client_config": _load_example(f"quic-{transport}-client"),
             "server_config": _load_example(f"quic-{transport}-server"),
-            "pairs": [{"client_node": "quic", "server_node": "quic"}],
+            "pairs": [
+                {"client_node": "quic", "server_node": "quic"},
+                *(
+                    [
+                        {
+                            "client_node": "udp-over-tcp",
+                            "server_node": "udp-over-tcp",
+                        }
+                    ]
+                    if transport == "stream"
+                    else []
+                ),
+            ],
         }
     )
 
