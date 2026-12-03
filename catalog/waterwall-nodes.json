@@ -165,8 +165,9 @@
       "common_placement": "Usually created internally by connector/router/client nodes.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/DomainResolver",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/DomainResolver.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 166
     },
     {
       "type": "EncryptionClient",
