@@ -31,7 +31,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Origin/Host hardening, persistent rate limits and audit log.
 - [x] Add the panel systemd unit. A restricted local Agent unit remains planned.
 - [x] Create and verify a private, Manager-only state backup archive.
-- Restore with ownership/mode checks and an atomic rollback plan.
+- [x] Add a root-only Manager state restore command with archive re-verification, SQLite integrity checks, owner/mode mapping, sibling staging and rollback across the Manager state and environment targets.
 - Upgrade and uninstall.
 
 ## Phase 2 — host/runtime management

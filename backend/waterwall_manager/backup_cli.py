@@ -1,4 +1,4 @@
-"""Create and verify a private backup of WaterWall Manager state only."""
+"""Create, verify and restore private backups of WaterWall Manager state only."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import io
 import json
 import os
 import secrets
+import shutil
 import sqlite3
 import stat
 import sys
@@ -640,10 +641,434 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
     }
 
 
+
+def _restore_parent_directory(
+    path: Path, *, owner_uid: int
+) -> Path:
+    """Require a real, root-owned, non-writable parent for atomic target swaps."""
+    try:
+        if not path.is_absolute() or path.resolve(strict=True) != path:
+            raise BackupError("Restore target parents must be absolute and must not traverse symlinks.")
+        info = path.stat(follow_symlinks=False)
+    except BackupError:
+        raise
+    except (OSError, RuntimeError):
+        raise BackupError("A restore target parent is unavailable.") from None
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != owner_uid
+        or info.st_mode & 0o022
+    ):
+        raise BackupError("A restore target parent has unsafe ownership or permissions.")
+    return path
+
+
+@contextmanager
+def _restore_lock(parent: Path, *, owner_uid: int) -> Iterator[None]:
+    """Serialize restore commands using a persistent, private lock file."""
+    lock_path = parent / ".waterwall-manager-restore.lock"
+    descriptor = -1
+    try:
+        descriptor = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != owner_uid
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+            or info.st_mode & 0o600 != 0o600
+        ):
+            raise BackupError("The Manager restore lock has unsafe metadata.")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise BackupError("Another Manager restore operation is already running.") from None
+        yield
+    except BackupError:
+        raise
+    except OSError:
+        raise BackupError("The Manager restore lock is unavailable.") from None
+    finally:
+        if descriptor >= 0:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(descriptor)
+
+
+def _write_restore_file(
+    path: Path,
+    data: bytes,
+    *,
+    mode: int,
+    owner_uid: int,
+    owner_gid: int,
+) -> None:
+    descriptor = -1
+    try:
+        descriptor = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        view = memoryview(data)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("short write")
+            view = view[written:]
+        if (owner_uid, owner_gid) != (os.geteuid(), os.getegid()):
+            os.fchown(descriptor, owner_uid, owner_gid)
+        os.fchmod(descriptor, mode)
+        os.fsync(descriptor)
+    except OSError:
+        raise BackupError("A staged Manager restore file could not be written safely.") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+
+
+def _chown_restore_path(path: Path, *, owner_uid: int, owner_gid: int) -> None:
+    info = path.stat(follow_symlinks=False)
+    if (info.st_uid, info.st_gid) != (owner_uid, owner_gid):
+        os.chown(path, owner_uid, owner_gid, follow_symlinks=False)
+
+
+def _fsync_directory(path: Path) -> None:
+    descriptor = -1
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        os.fsync(descriptor)
+    except OSError:
+        raise BackupError("A restore target directory could not be synchronized.") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def _remove_restore_path(path: Path) -> None:
+    """Remove only a path created or renamed by this restore operation."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(info.st_mode):
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def _materialize_restore_stage(
+    archive_path: Path,
+    *,
+    stage_state: Path,
+    stage_env: Path,
+    state_owner_uid: int,
+    state_owner_gid: int,
+    env_owner_uid: int,
+    env_owner_gid: int,
+) -> None:
+    """Extract verified entries without tarfile's path-based extraction helpers."""
+    try:
+        with tarfile.open(archive_path, mode="r:gz") as archive:
+            members = archive.getmembers()
+            member_by_path = {
+                _safe_member_path(member.name): member
+                for member in members[1:]
+            }
+            manifest_stream = archive.extractfile(members[0])
+            if manifest_stream is None:
+                raise BackupError("The verified backup manifest cannot be read.")
+            manifest = json.loads(manifest_stream.read(MAX_MANIFEST_BYTES + 1))
+            records = {
+                _safe_member_path(record["path"]): record
+                for record in manifest["entries"]
+            }
+
+            os.mkdir(stage_state, 0o700)
+            directory_records = sorted(
+                (
+                    (name, record)
+                    for name, record in records.items()
+                    if record["type"] == "directory" and name != "state"
+                ),
+                key=lambda item: (len(PurePosixPath(item[0]).parts), item[0]),
+            )
+            for name, _record in directory_records:
+                relative = PurePosixPath(name).parts[1:]
+                target = stage_state.joinpath(*relative)
+                target.mkdir(mode=0o700)
+
+            for name, record in records.items():
+                if record["type"] != "file":
+                    continue
+                member = member_by_path.get(name)
+                if member is None or not member.isreg():
+                    raise BackupError("A verified backup file entry is missing.")
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise BackupError("A verified backup file entry cannot be read.")
+                data = stream.read(record["size"] + 1)
+                if (
+                    len(data) != record["size"]
+                    or hashlib.sha256(data).hexdigest() != record["sha256"]
+                ):
+                    raise BackupError("A backup file changed after verification.")
+
+                if name == "manager.env":
+                    target = stage_env
+                    owner_uid = env_owner_uid
+                    owner_gid = env_owner_gid
+                    mode = record["mode"]
+                else:
+                    relative = PurePosixPath(name).parts[1:]
+                    target = stage_state.joinpath(*relative)
+                    owner_uid = state_owner_uid
+                    owner_gid = state_owner_gid
+                    mode = record["mode"]
+                _write_restore_file(
+                    target,
+                    data,
+                    mode=mode,
+                    owner_uid=owner_uid,
+                    owner_gid=owner_gid,
+                )
+
+            state_record = records["state"]
+            for name, record in reversed(directory_records):
+                relative = PurePosixPath(name).parts[1:]
+                target = stage_state.joinpath(*relative)
+                _chown_restore_path(target, owner_uid=state_owner_uid, owner_gid=state_owner_gid)
+                os.chmod(target, record["mode"])
+            _chown_restore_path(
+                stage_state,
+                owner_uid=state_owner_uid,
+                owner_gid=state_owner_gid,
+            )
+            os.chmod(stage_state, state_record["mode"])
+
+        for database_path in stage_state.rglob("*.sqlite3"):
+            try:
+                connection = sqlite3.connect(
+                    f"{database_path.as_uri()}?mode=ro",
+                    uri=True,
+                    timeout=5.0,
+                )
+                try:
+                    result = connection.execute("PRAGMA quick_check").fetchone()
+                    if result is None or result[0] != "ok":
+                        raise BackupError("A restored Manager database failed its integrity check.")
+                finally:
+                    connection.close()
+            except BackupError:
+                raise
+            except sqlite3.Error:
+                raise BackupError("A restored Manager database is invalid.") from None
+    except BackupError:
+        raise
+    except (OSError, tarfile.TarError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        raise BackupError("The Manager restore staging area could not be prepared safely.") from None
+
+
+def restore_backup(
+    *,
+    archive: str | os.PathLike[str],
+    state_dir: str | os.PathLike[str],
+    env_file: str | os.PathLike[str],
+    manager_stopped_confirmed: bool = False,
+) -> dict[str, Any]:
+    """Restore Manager-only state with sibling staging and rollback on any swap failure.
+
+    The caller must stop waterwall-manager.service before invoking this operation.
+    This function never starts, stops or restarts services and never touches WaterWall files.
+    """
+    if not manager_stopped_confirmed:
+        raise BackupError(
+            "Stop waterwall-manager.service first and explicitly confirm that it is stopped."
+        )
+
+    root_uid = os.geteuid()
+    state_path = Path(state_dir)
+    env_path = Path(env_file)
+    archive_path = Path(archive)
+    if (
+        not state_path.is_absolute()
+        or not env_path.is_absolute()
+        or not archive_path.is_absolute()
+    ):
+        raise BackupError("Restore archive and target paths must be absolute.")
+
+    state_parent = _restore_parent_directory(state_path.parent, owner_uid=root_uid)
+    env_parent = _restore_parent_directory(env_path.parent, owner_uid=root_uid)
+    try:
+        state_info = state_path.stat(follow_symlinks=False)
+    except OSError:
+        raise BackupError("The existing Manager state directory is unavailable.") from None
+    state_owner_uid = state_info.st_uid
+    _check_directory(state_path, owner_uid=state_owner_uid)
+    env_data, env_info = _read_file(
+        env_path,
+        owner_uid=root_uid,
+        allow_group_read=True,
+        max_bytes=MAX_ENV_BYTES,
+    )
+    del env_data
+    if env_info.st_mode & 0o037 or env_info.st_mode & 0o600 != 0o600:
+        raise BackupError("The existing Manager environment file has unsafe permissions.")
+
+    _restore_parent_directory(archive_path.parent, owner_uid=root_uid)
+    try:
+        if archive_path.resolve(strict=True) != archive_path:
+            raise BackupError("The backup archive path must not traverse symlinks.")
+        archive_info = archive_path.stat(follow_symlinks=False)
+    except BackupError:
+        raise
+    except (OSError, RuntimeError):
+        raise BackupError("The backup archive is unavailable.") from None
+    if (
+        not stat.S_ISREG(archive_info.st_mode)
+        or archive_info.st_uid != root_uid
+        or archive_info.st_nlink != 1
+        or archive_info.st_mode & 0o077
+        or archive_info.st_size <= 0
+        or archive_info.st_size > MAX_ARCHIVE_BYTES
+    ):
+        raise BackupError("The backup archive has unsafe ownership, permissions or size.")
+    if _is_within(archive_path, state_path) or _is_within(archive_path, env_parent):
+        raise BackupError("The backup archive must be stored outside Manager state and settings.")
+
+    verified = verify_backup(archive_path)
+    state_owner_gid = state_info.st_gid
+    env_owner_gid = env_info.st_gid
+    token = secrets.token_hex(16)
+    stage_state = state_parent / f".{state_path.name}.restore-{token}"
+    rollback_state = state_parent / f".{state_path.name}.rollback-{token}"
+    stage_env = env_parent / f".{env_path.name}.restore-{token}"
+    rollback_env = env_parent / f".{env_path.name}.rollback-{token}"
+    paths = (stage_state, rollback_state, stage_env, rollback_env)
+    if any(os.path.lexists(path) for path in paths):
+        raise BackupError("A restore staging path unexpectedly already exists.")
+
+    with _restore_lock(state_parent, owner_uid=root_uid):
+        # Re-check the exact target inodes after acquiring the exclusive restore lock.
+        try:
+            current_state = state_path.stat(follow_symlinks=False)
+            current_env = env_path.stat(follow_symlinks=False)
+            current_archive = archive_path.stat(follow_symlinks=False)
+        except OSError:
+            raise BackupError("A restore target changed before staging.") from None
+        if (
+            (current_state.st_dev, current_state.st_ino)
+            != (state_info.st_dev, state_info.st_ino)
+            or (current_env.st_dev, current_env.st_ino)
+            != (env_info.st_dev, env_info.st_ino)
+            or (current_archive.st_dev, current_archive.st_ino)
+            != (archive_info.st_dev, archive_info.st_ino)
+        ):
+            raise BackupError("A restore source or target changed during preflight.")
+
+        try:
+            _materialize_restore_stage(
+                archive_path,
+                stage_state=stage_state,
+                stage_env=stage_env,
+                state_owner_uid=state_owner_uid,
+                state_owner_gid=state_owner_gid,
+                env_owner_uid=root_uid,
+                env_owner_gid=env_owner_gid,
+            )
+        except BackupError:
+            _remove_restore_path(stage_state)
+            _remove_restore_path(stage_env)
+            raise
+
+        state_moved = False
+        env_moved = False
+        new_state_installed = False
+        new_env_installed = False
+        try:
+            os.rename(state_path, rollback_state)
+            state_moved = True
+            os.rename(env_path, rollback_env)
+            env_moved = True
+            os.rename(stage_state, state_path)
+            new_state_installed = True
+            os.rename(stage_env, env_path)
+            new_env_installed = True
+            _fsync_directory(state_parent)
+            if env_parent != state_parent:
+                _fsync_directory(env_parent)
+
+            _check_directory(state_path, owner_uid=state_owner_uid)
+            _read_file(
+                env_path,
+                owner_uid=root_uid,
+                allow_group_read=True,
+                max_bytes=MAX_ENV_BYTES,
+            )
+        except (OSError, BackupError):
+            rollback_errors: list[str] = []
+            try:
+                if new_env_installed:
+                    os.rename(env_path, stage_env)
+                if new_state_installed:
+                    os.rename(state_path, stage_state)
+                if env_moved:
+                    os.rename(rollback_env, env_path)
+                if state_moved:
+                    os.rename(rollback_state, state_path)
+                _fsync_directory(state_parent)
+                if env_parent != state_parent:
+                    _fsync_directory(env_parent)
+            except (OSError, BackupError):
+                rollback_errors.append("filesystem rollback")
+            if rollback_errors:
+                raise BackupError(
+                    "Restore failed and automatic rollback was incomplete; preserve the "
+                    "rollback files in the Manager parent directories for manual recovery."
+                ) from None
+            _remove_restore_path(stage_state)
+            _remove_restore_path(stage_env)
+            raise BackupError("Restore failed; the previous Manager state was restored.") from None
+
+        rollback_cleanup_pending = False
+        try:
+            _remove_restore_path(rollback_state)
+        except OSError:
+            rollback_cleanup_pending = True
+        try:
+            rollback_env.unlink()
+        except OSError:
+            rollback_cleanup_pending = True
+        try:
+            _fsync_directory(state_parent)
+            if env_parent != state_parent:
+                _fsync_directory(env_parent)
+        except BackupError:
+            rollback_cleanup_pending = True
+
+    return {
+        "status": "restored",
+        "archive": str(archive_path),
+        "archive_sha256": verified["archive_sha256"],
+        "entry_count": verified["entry_count"],
+        "rollback_cleanup_pending": rollback_cleanup_pending,
+        "contains_waterwall_configuration": False,
+    }
+
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-backup",
-        description="Create or verify a backup of WaterWall Manager's own state only.",
+        description="Create, verify or restore a backup of WaterWall Manager state only.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     create = subparsers.add_parser("create", help="create a private Manager state archive")
@@ -659,6 +1084,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify = subparsers.add_parser("verify", help="verify a previously created archive")
     verify.add_argument("archive", help="absolute path to the archive")
+    restore = subparsers.add_parser("restore", help="restore Manager state from a verified archive")
+    restore.add_argument("archive", help="absolute path to the archive")
+    restore.add_argument(
+        "--state-dir",
+        default=os.environ.get("WATERWALL_MANAGER_STATE_DIR", "/var/lib/waterwall-manager"),
+    )
+    restore.add_argument(
+        "--env-file",
+        default="/etc/waterwall-manager/manager.env",
+        help="root-owned Manager environment file",
+    )
+    restore.add_argument(
+        "--confirm-manager-stopped",
+        action="store_true",
+        required=True,
+        help="confirm that waterwall-manager.service was stopped separately before restore",
+    )
     return parser
 
 
@@ -675,8 +1117,15 @@ def main(argv: list[str] | None = None) -> int:
                 env_file=args.env_file,
                 output=args.output,
             )
-        else:
+        elif args.command == "verify":
             result = verify_backup(args.archive)
+        else:
+            result = restore_backup(
+                archive=args.archive,
+                state_dir=args.state_dir,
+                env_file=args.env_file,
+                manager_stopped_confirmed=args.confirm_manager_stopped,
+            )
     except BackupError as exc:
         print(f"WaterWall Manager backup failed: {exc}", file=sys.stderr)
         return 2
