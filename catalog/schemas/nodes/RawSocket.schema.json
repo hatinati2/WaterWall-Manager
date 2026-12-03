@@ -14,7 +14,12 @@
       "properties": {
         "opaque-flow-mode": {
           "type": "string",
-          "enum": ["prefix", "peer", "spread", "auto"],
+          "enum": [
+            "prefix",
+            "peer",
+            "spread",
+            "auto"
+          ],
           "default": "prefix",
           "description": "Opaque IPv4 receive worker selection policy."
         },
@@ -87,7 +92,10 @@
         },
         "capture-filter-mode": {
           "type": "string",
-          "enum": ["source-ip", "dest-ip"],
+          "enum": [
+            "source-ip",
+            "dest-ip"
+          ],
           "description": "Filter mode for captured traffic. Required when capture ranges configured. Currently only 'source-ip' implemented; 'dest-ip' fails with message to use TunDevice for outgoing capture."
         },
         "skip-sysctl": {
@@ -135,7 +143,10 @@
         },
         "fragment-policy": {
           "type": "string",
-          "enum": ["reassemble", "preserve-fragments"],
+          "enum": [
+            "reassemble",
+            "preserve-fragments"
+          ],
           "default": "reassemble",
           "description": "IPv4 fragment handling: reassemble (assemble before publication) or preserve-fragments (keep boundaries)."
         }
@@ -164,8 +175,7 @@
   "required": [
     "name",
     "type",
-    "settings",
-    "next"
+    "settings"
   ],
   "additionalProperties": true,
   "x-waterwall": {
@@ -179,6 +189,9 @@
     "chain_head": true,
     "chain_end": true,
     "can_have_prev": true,
-    "can_have_next": true
+    "can_have_next": true,
+    "notes": [
+      "Node-level next is optional: this packet edge can be the terminal chain end when the deployment does not attach another node."
+    ]
   }
 }
