@@ -121,6 +121,8 @@ def packet_mode_pair_request() -> dict:
     request = pair_request()
     client_encryption = request["client_config"]["nodes"][3]
     server_encryption = request["server_config"]["nodes"][1]
+    client_encryption["next"] = "packet-output"
+    server_encryption["next"] = "packet-output"
 
     request["client_config"]["nodes"] = [
         {
