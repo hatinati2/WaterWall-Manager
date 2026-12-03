@@ -4,7 +4,12 @@ from copy import deepcopy
 from fastapi.testclient import TestClient
 
 from waterwall_manager.main import app
-from waterwall_manager.pair_validator import validate_config_pair
+from waterwall_manager.catalog_service import get_node_catalog
+from waterwall_manager.pair_validator import (
+    CLIENT_SERVER_PAIRS,
+    OPTIONAL_TRANSPORT_CLIENT_TYPES,
+    validate_config_pair,
+)
 
 client = TestClient(app)
 
@@ -4441,3 +4446,525 @@ def test_connection_fisher_pair_warns_about_undocumented_server_settings() -> No
         for item in result["warnings"]
     )
 
+
+
+def authentication_pair_request(
+    *,
+    client_credentials: list[tuple[str, str]] | None = None,
+    server_credentials: list[dict] | None = None,
+) -> dict:
+    if client_credentials is None:
+        client_credentials = [("edge-a", "client-secret-a")]
+    if server_credentials is None:
+        server_credentials = [
+            {"name": name, "secret": secret, "allow-user-pull": True}
+            for name, secret in client_credentials
+        ]
+
+    client_nodes = []
+    pairs = []
+    for index, (name, secret) in enumerate(client_credentials):
+        client_node_name = f"auth-client-{index}"
+        relay_name = f"auth-relay-{index}"
+        client_nodes.extend(
+            [
+                {
+                    "name": client_node_name,
+                    "type": "AuthenticationClient",
+                    "settings": {"name": name, "secret": secret},
+                    "next": relay_name,
+                },
+                {
+                    "name": relay_name,
+                    "type": "TcpConnector",
+                    "settings": {"address": "auth.example.net", "port": 9000},
+                },
+            ]
+        )
+        pairs.append(
+            {"client_node": client_node_name, "server_node": "auth-db"}
+        )
+
+    return {
+        "client_config": {
+            "name": "authentication-client-config",
+            "config-version": 1,
+            "nodes": client_nodes,
+        },
+        "server_config": {
+            "name": "authentication-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "auth-entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 9000},
+                    "next": "auth-db",
+                },
+                {
+                    "name": "auth-db",
+                    "type": "AuthenticationServer",
+                    "settings": {
+                        "db-path": "./users.db",
+                        "file-save-rate-ms": 1000,
+                        "auth-clients": server_credentials,
+                    },
+                },
+            ],
+        },
+        "pairs": pairs,
+    }
+
+
+def tester_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "tester-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "tester-out",
+                    "type": "TesterClient",
+                    "settings": client_settings or {},
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 9443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "tester-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 9443},
+                    "next": "tester-in",
+                },
+                {
+                    "name": "tester-in",
+                    "type": "TesterServer",
+                    "settings": server_settings or {},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "tester-out", "server_node": "tester-in"}],
+    }
+
+
+def ping6_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "ping6-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "raw-out",
+                    "type": "RawSocket",
+                    "settings": {},
+                    "next": "ping6-out",
+                },
+                {
+                    "name": "ping6-out",
+                    "type": "Ping6Client",
+                    "settings": client_settings or {},
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 9443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "ping6-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "raw-in",
+                    "type": "RawSocket",
+                    "settings": {},
+                    "next": "ping6-in",
+                },
+                {
+                    "name": "ping6-in",
+                    "type": "Ping6Server",
+                    "settings": server_settings or {},
+                    "next": "relay-out",
+                },
+                {
+                    "name": "relay-out",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 8443},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "ping6-out", "server_node": "ping6-in"}],
+    }
+
+
+def reverse_pair_request(
+    *,
+    client_settings: dict | None = None,
+    server_settings: dict | None = None,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "reverse-client-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "reverse-out",
+                    "type": "ReverseClient",
+                    "settings": client_settings or {},
+                    "next": "relay",
+                },
+                {
+                    "name": "relay",
+                    "type": "TcpConnector",
+                    "settings": {"address": "reverse.example.net", "port": 9443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "reverse-server-config",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 9443},
+                    "next": "reverse-in",
+                },
+                {
+                    "name": "reverse-in",
+                    "type": "ReverseServer",
+                    "settings": server_settings or {},
+                    "next": "application",
+                },
+                {
+                    "name": "application",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 8080},
+                },
+            ],
+        },
+        "pairs": [{"client_node": "reverse-out", "server_node": "reverse-in"}],
+    }
+
+
+def test_pair_map_covers_every_client_pair_declared_by_catalog() -> None:
+    catalog = get_node_catalog()
+    expected = {
+        item["type"]: item["paired_node"]
+        for item in catalog["nodes"]
+        if item.get("paired_node")
+        and (
+            item["type"].endswith("Client")
+            or item["type"] in {"PacketsToStream", "TcpConnector", "TcpUdpConnector"}
+        )
+    }
+
+    assert expected
+    assert {key: CLIENT_SERVER_PAIRS[key] for key in expected} == expected
+    assert OPTIONAL_TRANSPORT_CLIENT_TYPES == {"TcpConnector", "TcpUdpConnector"}
+
+
+def test_authentication_pair_matches_named_server_credential_without_echoing_secret() -> None:
+    request = authentication_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True
+    assert any(
+        "shared Authentication control-plane secret matches" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+
+
+def test_authentication_pair_rejects_secret_mismatch_without_echoing_values() -> None:
+    request = authentication_pair_request(
+        client_credentials=[("edge-a", "private-client-secret")],
+        server_credentials=[{"name": "edge-a", "secret": "different-server-secret"}],
+    )
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(
+        "secret must match" in item["message"]
+        for item in result["errors"]
+    )
+    serialized_diagnostics = repr(result["errors"] + result["warnings"])
+    assert "private-client-secret" not in serialized_diagnostics
+    assert "different-server-secret" not in serialized_diagnostics
+
+
+def test_authentication_pair_requires_a_matching_server_client_name() -> None:
+    request = authentication_pair_request(
+        client_credentials=[("edge-a", "client-secret-a")],
+        server_credentials=[{"name": "edge-b", "secret": "client-secret-a"}],
+    )
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(
+        "name must match an entry" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_multiple_authentication_clients_can_map_to_one_authentication_server() -> None:
+    request = authentication_pair_request(
+        client_credentials=[("edge-a", "secret-a"), ("edge-b", "secret-b")],
+        server_credentials=[
+            {"name": "edge-a", "secret": "secret-a"},
+            {"name": "edge-b", "secret": "secret-b"},
+        ],
+    )
+    result = validate_config_pair(request)
+
+    assert result["pair_count"] == 2
+    assert result["valid"] is True
+    assert {item["server_node"] for item in result["pair_checks"]} == {"auth-db"}
+
+
+def test_reverse_pair_accepts_defaults_and_matching_shared_handshake() -> None:
+    default_result = validate_config_pair(reverse_pair_request())
+    shared_result = validate_config_pair(
+        reverse_pair_request(
+            client_settings={
+                "reverse-secret-length": 768,
+                "reverse-secret": "private-reverse-secret",
+            },
+            server_settings={
+                "reverse-secret-length": 768,
+                "reverse-secret": "private-reverse-secret",
+            },
+        )
+    )
+
+    assert any(
+        "shared reverse-secret-length" in check
+        for check in default_result["pair_checks"][0]["checks"]
+    )
+    assert any(
+        "shared optional reverse-secret" in check
+        for check in shared_result["pair_checks"][0]["checks"]
+    )
+    assert not any(
+        "reverse-secret" in item["path"]
+        for item in shared_result["errors"]
+    )
+
+
+def test_reverse_pair_rejects_handshake_length_and_secret_mismatch_without_echoing_secret() -> None:
+    result = validate_config_pair(
+        reverse_pair_request(
+            client_settings={
+                "reverse-secret-length": 700,
+                "reverse-secret": "private-client-reverse-secret",
+            },
+            server_settings={
+                "reverse-secret-length": 701,
+                "reverse-secret": "private-server-reverse-secret",
+            },
+        )
+    )
+
+    assert any(
+        "same reverse-secret-length" in item["message"]
+        for item in result["errors"]
+    )
+    assert any(
+        "same reverse-secret" in item["message"]
+        for item in result["errors"]
+    )
+    serialized_diagnostics = repr(result["errors"] + result["warnings"])
+    assert "private-client-reverse-secret" not in serialized_diagnostics
+    assert "private-server-reverse-secret" not in serialized_diagnostics
+
+
+def test_ping6_pair_accepts_matching_direct_mode_defaults() -> None:
+    result = validate_config_pair(ping6_pair_request())
+
+    assert any(
+        "shared immutable Ping6 mode" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+    assert not any(
+        item["path"].endswith(".mode")
+        for item in result["errors"]
+    )
+
+
+def test_ping6_pair_requires_same_mode_and_mirrored_inner_ipv6_endpoints() -> None:
+    result = validate_config_pair(
+        ping6_pair_request(
+            client_settings={
+                "mode": "ipv6-in-ipv4",
+                "local-ipv6": "2001:db8::1",
+                "peer-ipv6": "2001:db8::2",
+            },
+            server_settings={
+                "mode": "ipv6-in-ipv4",
+                "local-ipv6": "2001:db8::9",
+                "peer-ipv6": "2001:db8::1",
+            },
+        )
+    )
+
+    assert any(
+        "inner IPv6 endpoints must be mirrored" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_ping6_pair_rejects_mode_mismatch() -> None:
+    result = validate_config_pair(
+        ping6_pair_request(
+            client_settings={"mode": "direct"},
+            server_settings={"mode": "ipv6-in-ipv4"},
+        )
+    )
+
+    assert any(
+        "same immutable mode" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_tester_pair_accepts_matching_defaults_and_packet_ipv4_envelope() -> None:
+    result = validate_config_pair(
+        tester_pair_request(
+            client_settings={
+                "packet-mode": True,
+                "chunk-count": 8,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                },
+            },
+            server_settings={
+                "packet-mode": True,
+                "chunk-count": 8,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "udp",
+                    "protocol": 17,
+                    "ttl": 64,
+                },
+            },
+        )
+    )
+
+    assert any(
+        "shared deterministic chunk-count prefix" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+    assert not any(
+        "packet-ipv4" in item["path"]
+        for item in result["errors"]
+    )
+
+
+def test_tester_pair_rejects_packet_mode_and_chunk_count_mismatches() -> None:
+    result = validate_config_pair(
+        tester_pair_request(
+            client_settings={"packet-mode": True, "chunk-count": 8},
+            server_settings={"packet-mode": False, "chunk-count": 7},
+        )
+    )
+
+    assert any("same packet-mode" in item["message"] for item in result["errors"])
+    assert any("same deterministic chunk-count" in item["message"] for item in result["errors"])
+
+
+def test_tester_pair_rejects_packet_ipv4_request_envelope_mismatch() -> None:
+    result = validate_config_pair(
+        tester_pair_request(
+            client_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.20",
+                    "transport": "tcp",
+                },
+            },
+            server_settings={
+                "packet-mode": True,
+                "packet-ipv4": {
+                    "source-ip": "198.51.100.10",
+                    "dest-ip": "203.0.113.21",
+                    "transport": "tcp",
+                },
+            },
+        )
+    )
+
+    assert any(
+        "packet-ipv4 dest-ip must describe the same request envelope" in item["message"]
+        for item in result["errors"]
+    )
+
+
+def test_half_duplex_pair_documents_dynamic_intro_pairing_without_settings_comparison() -> None:
+    result = validate_config_pair(
+        {
+            "client_config": {
+                "name": "half-client-config",
+                "nodes": [
+                    {
+                        "name": "half-out",
+                        "type": "HalfDuplexClient",
+                        "next": "relay",
+                    },
+                    {
+                        "name": "relay",
+                        "type": "TcpConnector",
+                        "settings": {"address": "203.0.113.20", "port": 9443},
+                    },
+                ],
+            },
+            "server_config": {
+                "name": "half-server-config",
+                "nodes": [
+                    {
+                        "name": "entry",
+                        "type": "TcpListener",
+                        "settings": {"address": "0.0.0.0", "port": 9443},
+                        "next": "half-in",
+                    },
+                    {
+                        "name": "half-in",
+                        "type": "HalfDuplexServer",
+                        "next": "service",
+                    },
+                    {
+                        "name": "service",
+                        "type": "TcpConnector",
+                        "settings": {"address": "127.0.0.1", "port": 8080},
+                    },
+                ],
+            },
+            "pairs": [{"client_node": "half-out", "server_node": "half-in"}],
+        }
+    )
+
+    assert any(
+        "generated 17-byte intro" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
