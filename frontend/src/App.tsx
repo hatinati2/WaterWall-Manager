@@ -1473,9 +1473,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         throw new Error('The WaterWall config must contain a "nodes" array.');
       }
 
-      // Keep the original text instead of serializing the parsed value. This
-      // preserves whitespace, key order, numeric notation and user comments
-      // outside the JSON document (which will correctly be rejected by JSON.parse).
+      // Keep the original text instead of serializing the parsed value.
+      // This preserves whitespace, key order, numeric notation and any UTF-8 BOM.
       setGraphDraft(originalText);
       setGraphValidation(null);
       setGraphValidationError("");
