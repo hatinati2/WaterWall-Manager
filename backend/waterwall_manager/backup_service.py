@@ -25,6 +25,10 @@ class BackupNotFound(BackupError):
     """Raised when an archive identifier is not present in the private backup store."""
 
 
+class BackupStoreFull(BackupError):
+    """Raised when the private store reaches its fixed retention ceiling."""
+
+
 def _is_within(path: Path, parent: Path) -> bool:
     try:
         path.relative_to(parent)
@@ -161,7 +165,7 @@ def create_manager_backup(*, state_dir: str | os.PathLike[str]) -> dict[str, Any
         if BACKUP_ID_PATTERN.fullmatch(item.name)
     )
     if existing >= MAX_BACKUPS:
-        raise BackupError(
+        raise BackupStoreFull(
             "The backup store is full. Use the documented root-only CLI workflow to archive or remove old backups."
         )
 
