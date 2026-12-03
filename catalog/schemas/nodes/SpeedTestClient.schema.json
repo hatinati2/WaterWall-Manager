@@ -77,12 +77,14 @@
         "target-bits-per-sec": {
           "type": "number",
           "minimum": 0,
-          "description": "Optional rate in bits/s; zero means unlimited."
+          "description": "Optional rate in bits/s; zero means unlimited.",
+          "default": 0
         },
         "udp-target-bits-per-sec": {
           "type": "number",
           "minimum": 0,
-          "description": "UDP pacing rate in bits/s; default 10000000."
+          "description": "UDP pacing rate in bits/s; default 10000000.",
+          "default": 10000000
         },
         "target-megabits-per-sec": {
           "type": "number",
@@ -188,7 +190,7 @@
     "can_have_next": true,
     "layer_group": "kNodeLayer4",
     "layer_group_prev_node": "kNodeLayerNone",
-    "layer_group_next_node": "kNodeLayer4",
+    "layer_group_next_node": "kNodeLayer4Stream (TCP) or kNodeLayer4Datagram (UDP)",
     "required_padding_left": 0,
     "supports_splice": true,
     "chain_head": true
