@@ -60,8 +60,9 @@
       "common_placement": "Paired with `Bgp4Client`.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Bgp4Server",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Bgp4Server.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 154
     },
     {
       "type": "BlackHole",
@@ -119,7 +120,7 @@
       "common_placement": "Before a reliable transport path to `ConnectionStripeServer`, such as TLS/TCP or KCP/UDP.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionStripeClient",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionStripeClient.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
@@ -130,7 +131,7 @@
       "common_placement": "After transport decoding, before the application-side path or destination connector.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/ConnectionStripeServer",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/ConnectionStripeServer.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
