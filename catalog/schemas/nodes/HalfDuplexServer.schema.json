@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "HalfDuplexServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "pair": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional primary HalfDuplexServer name; identifies this node as a secondary."
+        }
+      },
+      "additionalProperties": false
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Required for a primary; forbidden for a secondary that sets settings.pair."
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "settings": {
+            "required": [
+              "pair"
+            ]
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "next"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "next"
+        ]
+      }
+    }
+  ],
+  "x-waterwall": {
+    "node_type": "HalfDuplexServer",
+    "documentation_version": 156,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/HalfDuplexServer",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/HalfDuplexServer.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "HalfDuplexClient",
+    "notes": [
+      "Every instance requires a previous layer-4 stream transport node.",
+      "Without settings.pair this node is a primary and requires a nonempty next application-side node.",
+      "With settings.pair this node is a secondary and next must be omitted completely; the primary owns the application path.",
+      "The pair target must be a primary HalfDuplexServer in the same config; self-reference, pair chains and cycles are rejected by WaterWall.",
+      "The node requires no left padding and supports splice."
+    ],
+    "layer": "L4",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
