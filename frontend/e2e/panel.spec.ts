@@ -252,18 +252,34 @@ test("Backups view creates and verifies private Manager-only archives", async ({
 
   await expect(page.getByRole("heading", { name: "Manager state backups" })).toBeVisible();
   await expect(page.getByText("These archives are not encrypted", { exact: true })).toBeVisible();
-  await expect(page.getByText("Restore remains a separate maintenance operation", { exact: true })).toBeVisible();
+  await expect(page.getByText("Restore stays outside the web service", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create backup" }).click();
   const backupItem = page.locator(".backup-item").first();
   await expect(backupItem).toBeVisible();
   await expect(backupItem).toContainText(/manager-\d{8}T\d{6}Z-[a-f0-9]{12}\.tar\.gz/);
   await expect(backupItem).toContainText("Not yet verified");
+  await expect(backupItem.getByRole("button", { name: "Prepare restore instructions" })).toHaveCount(0);
   await expect(page.getByRole("status")).toContainText("Private backup created");
 
   await backupItem.getByRole("button", { name: "Verify archive" }).click();
   await expect(backupItem).toContainText("Integrity verified");
   await expect(page.getByRole("status")).toContainText("Integrity verification passed");
+  await expect(backupItem.getByRole("button", { name: "Prepare restore instructions" })).toBeVisible();
+
+  const backupId = await backupItem.locator(".backup-item-details strong").innerText();
+  await backupItem.getByRole("button", { name: "Prepare restore instructions" }).click();
+  const restoreGuide = page.getByRole("region", { name: "Restore instructions" });
+  await expect(restoreGuide).toBeVisible();
+  await expect(restoreGuide).toContainText(backupId);
+  await expect(restoreGuide).toContainText("exactly inactive");
+  await expect(restoreGuide.locator("pre")).toContainText(
+    `/var/lib/waterwall-manager-backups/${backupId}`,
+  );
+  await expect(restoreGuide.locator("pre")).toContainText("--pre-restore-backup");
+  await expect(restoreGuide.locator("pre")).toContainText("systemctl stop waterwall-manager.service");
+  await expect(restoreGuide.locator("pre")).toContainText("systemctl start waterwall-manager.service");
+  await expect(restoreGuide.getByRole("button", { name: "Run restore now" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Restore", exact: true })).toHaveCount(0);
   await expect(backupItem).not.toContainText("/var/lib/");
 });

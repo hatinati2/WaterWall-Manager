@@ -53,10 +53,12 @@ their respective views; and the Agent registry's Retry action can recover from a
 local API failure.
 
 The Backups view uses the real local Manager API to create private mode-0600 archives
-and verify their manifests and file digests. Browser tests also cover create and verification
-failures. Restore, download, delete and retention cleanup remain unavailable in the panel;
-the root-only CLI and its rollback procedure are still the only restore path. The backup CLI
-and API are covered by `backend/tests/test_backup_cli.py` and
-`backend/tests/test_backup_api.py`; operational safety constraints are documented in
+and verify their manifests and file digests. Browser tests cover create/verification success
+and failure, and the verified-only offline restore guide. The guide displays commands but
+does not execute them: no restore endpoint, download, delete, or retention cleanup is exposed
+to the panel. The root-only CLI remains the only restore path; it requires systemd to report
+the Manager service as inactive and creates/verifies a fresh pre-restore snapshot before
+writing. The backup CLI and API are covered by `backend/tests/test_backup_cli.py` and
+`backend/tests/test_backup_api.py`; safety constraints are documented in
 [BACKUP-RESTORE.md](./BACKUP-RESTORE.md).
 
