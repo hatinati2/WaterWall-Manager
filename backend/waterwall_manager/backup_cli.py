@@ -9,8 +9,8 @@ import io
 import json
 import os
 import secrets
-import sqlite3
 import shutil
+import sqlite3
 import stat
 import sys
 import tarfile
@@ -734,6 +734,14 @@ def _write_restore_file(
             os.close(descriptor)
 
 
+
+
+def _chown_restore_path(path: Path, *, owner_uid: int, owner_gid: int) -> None:
+    info = path.stat(follow_symlinks=False)
+    if (info.st_uid, info.st_gid) != (owner_uid, owner_gid):
+        os.chown(path, owner_uid, owner_gid, follow_symlinks=False)
+
+
 def _fsync_directory(path: Path) -> None:
     descriptor = -1
     try:
@@ -838,9 +846,13 @@ def _materialize_restore_stage(
             for name, record in reversed(directory_records):
                 relative = PurePosixPath(name).parts[1:]
                 target = stage_state.joinpath(*relative)
-                os.chown(target, state_owner_uid, state_owner_gid, follow_symlinks=False)
+                _chown_restore_path(target, owner_uid=state_owner_uid, owner_gid=state_owner_gid)
                 os.chmod(target, record["mode"])
-            os.chown(stage_state, state_owner_uid, state_owner_gid, follow_symlinks=False)
+            _chown_restore_path(
+                stage_state,
+                owner_uid=state_owner_uid,
+                owner_gid=state_owner_gid,
+            )
             os.chmod(stage_state, state_record["mode"])
 
         for database_path in stage_state.rglob("*.sqlite3"):
