@@ -249,6 +249,119 @@ def _semantic_checks(node_type: str, config: dict[str, Any]) -> list[dict[str, s
         errors.append({"path": path, "message": message})
 
 
+    if node_type == "DomainResolver":
+        resolve = settings.get("resolve", True)
+        mode = settings.get("mode", "native")
+        servers = settings.get("servers")
+
+        if resolve is False:
+            for key in ("mode", "strategy", "verbose", "servers", "dns-next"):
+                if key in settings:
+                    add(
+                        f"settings.{key}",
+                        "DomainResolver resolve=false rejects all other DNS policy fields.",
+                    )
+        else:
+            if mode == "native":
+                for key in ("servers", "dns-next"):
+                    if key in settings:
+                        add(
+                            f"settings.{key}",
+                            "DomainResolver native mode uses core DNS and rejects servers and dns-next.",
+                        )
+            elif mode == "direct":
+                if not isinstance(servers, list) or not servers:
+                    add(
+                        "settings.servers",
+                        "DomainResolver direct mode requires 1..32 numeric DNS server endpoints.",
+                    )
+                if "dns-next" in settings:
+                    add(
+                        "settings.dns-next",
+                        "DomainResolver direct mode does not accept dns-next.",
+                    )
+            elif mode == "chain":
+                if not isinstance(servers, list) or not servers:
+                    add(
+                        "settings.servers",
+                        "DomainResolver chain mode requires 1..32 numeric DNS server endpoints.",
+                    )
+                dns_next = settings.get("dns-next")
+                if dns_next is not None and (
+                    not isinstance(dns_next, str) or not dns_next.strip()
+                ):
+                    add(
+                        "settings.dns-next",
+                        "DomainResolver dns-next must be a non-empty node name when supplied.",
+                    )
+
+        if isinstance(servers, list):
+            if not 1 <= len(servers) <= 32:
+                add(
+                    "settings.servers",
+                    "DomainResolver servers must contain between 1 and 32 numeric endpoints.",
+                )
+            for index, endpoint in enumerate(servers):
+                endpoint_path = f"settings.servers[{index}]"
+                if (
+                    not isinstance(endpoint, str)
+                    or not endpoint
+                    or endpoint != endpoint.strip()
+                    or "%" in endpoint
+                ):
+                    add(
+                        endpoint_path,
+                        "DNS server must be a numeric IP endpoint without whitespace or an IPv6 interface scope.",
+                    )
+                    continue
+
+                host = endpoint
+                port_text = None
+                bracketed_ipv6 = endpoint.startswith("[")
+                endpoint_valid = True
+
+                if bracketed_ipv6:
+                    closing = endpoint.find("]")
+                    if closing < 0:
+                        endpoint_valid = False
+                    else:
+                        host = endpoint[1:closing]
+                        suffix = endpoint[closing + 1 :]
+                        if not suffix.startswith(":") or len(suffix) == 1:
+                            endpoint_valid = False
+                        else:
+                            port_text = suffix[1:]
+                else:
+                    try:
+                        ipaddress.ip_address(endpoint)
+                    except ValueError:
+                        if endpoint.count(":") == 1:
+                            host, port_text = endpoint.rsplit(":", 1)
+                        else:
+                            endpoint_valid = False
+
+                try:
+                    parsed_host = ipaddress.ip_address(host)
+                except ValueError:
+                    endpoint_valid = False
+                    parsed_host = None
+
+                if bracketed_ipv6 and (
+                    parsed_host is None or parsed_host.version != 6
+                ):
+                    endpoint_valid = False
+                if port_text is not None and (
+                    not port_text.isdigit()
+                    or not 1 <= int(port_text) <= 65535
+                ):
+                    endpoint_valid = False
+
+                if not endpoint_valid:
+                    add(
+                        endpoint_path,
+                        "Use a numeric IPv4, IPv4:port, bare IPv6, or [IPv6]:port endpoint with a port from 1 through 65535.",
+                    )
+
     if node_type == "SynReply":
         reply_source = settings.get("reply-source-ip")
         if isinstance(reply_source, str):
