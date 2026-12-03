@@ -44,3 +44,18 @@ exceptions fail the tests.
 
 The frontend CI job installs the backend dependencies, builds the production SPA, installs
 Playwright Chromium, and runs `npm run test:e2e`.
+
+## Additional error and Backup-view coverage
+
+The browser suite also verifies that invalid installer credentials stay on the sign-in
+screen with a visible error; catalog and graph-validation API failures are surfaced in
+their respective views; and the Agent registry's Retry action can recover from a temporary
+local API failure.
+
+The Backups navigation item is currently a roadmap placeholder, not a backup-management
+UI. Its browser test asserts that the page remains explicit about this state and exposes
+no create, verify, restore, or other controls. This avoids presenting CLI-only capabilities
+as if they were already available in the panel. The separate Manager backup CLI is covered
+by the backend tests in `backend/tests/test_backup_cli.py`; operational usage and safety
+constraints are documented in [BACKUP-RESTORE.md](./BACKUP-RESTORE.md).
+
