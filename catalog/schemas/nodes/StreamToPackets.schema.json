@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "StreamToPackets"
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "sensitive-mode": {
+          "type": "boolean",
+          "default": false
+        },
+        "packet-validation-level": {
+          "type": "string",
+          "enum": [
+            "none",
+            "loose",
+            "hard"
+          ],
+          "default": "none"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "StreamToPackets",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamToPackets",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/StreamToPackets.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Inverse of PacketsToStream: recovers IPv4 packet boundaries from a headerless concatenated stream using each IPv4 total-length field.",
+      "IPv4-only; there is no 2-byte packet-length prefix.",
+      "sensitive-mode enables heartbeat handling for tagged IPv4 ping packets from PacketsToStream."
+    ],
+    "layer_group": "L3|L4",
+    "layer_group_prev_node": "L4",
+    "layer_group_next_node": "L3",
+    "can_have_prev": true,
+    "can_have_next": true,
+    "required_padding_left": 0,
+    "documentation_version": 153,
+    "paired_node": "PacketsToStream"
+  }
+}
