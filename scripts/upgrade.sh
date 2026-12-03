@@ -48,7 +48,7 @@ fi
 [[ "$#" -eq 0 ]] || die "Unexpected argument. Use --help for usage."
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for command_name in git python3 npm node systemctl curl flock install stat getent; do
+for command_name in git python3 npm node systemctl curl flock install stat getent grep; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -64,7 +64,7 @@ for directory in "$INSTALL_ROOT" "$SOURCE_DIR" "$VENV_DIR"; do
   [[ "$(stat -c '%u' "$directory")" == "0" ]] || die "$directory is not owned by root."
 done
 [[ "$(stat -c '%u' "$ENV_FILE")" == "0" ]] || die "$ENV_FILE is not owned by root."
-[[ "$(stat -c '%a' "$ENV_FILE")" =~ ^6[0-4]0$ ]] || die "$ENV_FILE permissions are not restricted."
+[[ "$(stat -c '%a' "$ENV_FILE")" =~ ^(600|640)$ ]] || die "$ENV_FILE permissions are not restricted."
 [[ "$(stat -c '%u' "$SERVICE_FILE")" == "0" ]] || die "$SERVICE_FILE is not owned by root."
 
 # The current systemd unit must continue to point at the stable install paths.
