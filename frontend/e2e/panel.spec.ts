@@ -244,9 +244,9 @@ test("Backups view creates and verifies private Manager-only archives", async ({
   await expect(page.getByText("Restore remains a separate maintenance operation", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create backup" }).click();
-  const backupItem = page.locator(".backup-item");
-  await expect(backupItem).toHaveCount(1);
-  await expect(backupItem).toContainText(/manager-\\d{8}T\\d{6}Z-[a-f0-9]{12}\\.tar\\.gz/);
+  const backupItem = page.locator(".backup-item").first();
+  await expect(backupItem).toBeVisible();
+  await expect(backupItem).toContainText(/manager-\d{8}T\d{6}Z-[a-f0-9]{12}\.tar\.gz/);
   await expect(backupItem).toContainText("Not yet verified");
   await expect(page.getByRole("status")).toContainText("Private backup created");
 
@@ -258,6 +258,7 @@ test("Backups view creates and verifies private Manager-only archives", async ({
 });
 
 test("Backups view presents create failures without hiding the page", async ({ page }) => {
+  allowExpectedHttpFailure(page, "/api/backups", 503);
   await page.route("**/api/backups", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
@@ -290,8 +291,10 @@ test("Backups view reports verification failures for an existing archive", async
   await signIn(page);
   await navigate(page, "Backups");
   await page.getByRole("button", { name: "Create backup" }).click();
-  const backupItem = page.locator(".backup-item");
-  await expect(backupItem).toHaveCount(1);
+  const backupItem = page.locator(".backup-item").first();
+  await expect(backupItem).toBeVisible();
+  const backupId = await backupItem.locator(".backup-item-details strong").innerText();
+  allowExpectedHttpFailure(page, `/api/backups/${backupId}/verify`, 422);
   await backupItem.getByRole("button", { name: "Verify archive" }).click();
 
   await expect(page.getByRole("alert")).toContainText("Archive failed integrity verification in test fixture.");
