@@ -295,7 +295,7 @@
     "node_type": "TesterServer",
     "documentation_version": 153,
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TesterServer",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TesterServer.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "paired_node": "TesterClient",
@@ -304,7 +304,14 @@
       "The packet-ipv4 sub-object creates or validates complete synthetic IPv4 packets using the documented address, transport and worker-affinity fields.",
       "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
     ],
-    "chain_end": true
+    "chain_end": true,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/include/TesterServer/structure.h",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/TesterServer/description.md"
+    ]
   },
   "allOf": [
     {
