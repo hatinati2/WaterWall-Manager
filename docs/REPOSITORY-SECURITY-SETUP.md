@@ -6,8 +6,12 @@ interface.
 
 ## Controls already configured in the repository
 
-- **Dependency graph:** this repository is public. GitHub permanently enables
-  the dependency graph for public repositories.
+- **Dependency graph:** GitHub's current documentation says it is permanently
+  enabled for public repositories. However, the first live Dependency Review
+  workflow run on this repository failed with
+  `Dependency review is not supported on this repository. Please ensure that
+  Dependency graph is enabled`. Treat the feature as not verified until the
+  workflow succeeds after checking the repository's settings.
 - **Dependabot version updates:** `.github/dependabot.yml` schedules weekly
   updates for backend pip dependencies, frontend npm dependencies and GitHub
   Actions.
@@ -24,8 +28,11 @@ interface.
 
 Open [WaterWall-Manager repository settings](https://github.com/hatinati2/WaterWall-Manager/settings/security_analysis).
 
-1. Under **Security / Advanced Security**, verify **Dependency graph** is
-   enabled. For a public repository it is permanently enabled by GitHub.
+1. Under **Security / Advanced Security**, inspect **Dependency graph**.
+   Although GitHub's documentation says this is permanently enabled for
+   public repositories, the live Dependency Review action reported that the
+   feature is unsupported for this repository. Resolve that discrepancy here
+   and rerun the workflow until Dependency Review succeeds.
 2. Enable **Dependabot alerts**. This turns on notifications for known
    vulnerabilities in the dependency graph.
 3. Enable **Dependabot security updates** so GitHub can propose security
@@ -79,4 +86,5 @@ After applying the settings:
 - [ ] Force pushes and branch deletion are blocked.
 - [ ] Required rules also apply to administrators.
 
-The dependency graph is already enabled by the repository's public visibility.
+The dependency graph is not considered verified until the Dependency Review
+workflow completes successfully.
