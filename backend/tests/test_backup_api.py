@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from waterwall_manager import backup_service
 from waterwall_manager.auth import hash_password
 from waterwall_manager.main import app
 
@@ -195,8 +196,6 @@ def test_backup_api_refuses_unsafe_or_overlapping_backup_directory(backup_client
 
 
 def test_backup_api_enforces_fixed_archive_limit(backup_client, monkeypatch):
-    from waterwall_manager import backup_service
-
     client, _ = backup_client
     csrf = sign_in(client)
     monkeypatch.setattr(backup_service, "MAX_BACKUPS", 1)
