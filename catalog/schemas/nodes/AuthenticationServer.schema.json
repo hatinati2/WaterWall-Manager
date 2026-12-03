@@ -30,7 +30,6 @@
         "snapshot-max-bytes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000,
           "default": 268435456
         },
         "snapshot-idle-timeout-ms": {
@@ -210,7 +209,8 @@
       "The C server accepts unrecognized top-level settings but validates the listed typed fields and rejects duplicate verbose, snapshot limits, audit-log and producer permission fields.",
       "normal-backups and normal-backups-path must be supplied together; normal-backups-count-limit is legal only when both are enabled.",
       "Each auth-client name must be unique, and each name/secret pair must fit the escaped 16,375-byte Authenticate handshake envelope including a 64-byte epoch.",
-      "Database file existence, path safety, backup filesystem checks and audit path canonicalization are runtime filesystem checks, not JSON Schema validation."
+      "Database file existence, path safety, backup filesystem checks and audit path canonicalization are runtime filesystem checks, not JSON Schema validation.",
+      "snapshot-max-bytes is a positive integer bounded by the source host's SIZE_MAX and INT64_MAX; the Manager enforces the unsigned host-representable ceiling."
     ],
     "can_have_prev": true,
     "can_have_next": false,
