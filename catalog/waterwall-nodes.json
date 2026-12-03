@@ -408,8 +408,9 @@
       "common_placement": "Packet or UDP-oriented evasion/test paths.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/JunkDatagramSender",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/JunkDatagramSender.mdx",
-      "schema_status": "pending-extraction",
-      "runtime_support": "must-probe-installed-build"
+      "schema_status": "reference-extracted",
+      "runtime_support": "must-probe-installed-build",
+      "schema_documentation_version": 157
     },
     {
       "type": "KcpClient",
@@ -833,7 +834,7 @@
       "common_placement": "Middle of a TCP chain at the desired shaping point.",
       "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamFragmenter",
       "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/StreamFragmenter.mdx",
-      "schema_status": "pending-extraction",
+      "schema_status": "reference-extracted",
       "runtime_support": "must-probe-installed-build"
     },
     {
