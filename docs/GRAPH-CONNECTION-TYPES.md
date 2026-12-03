@@ -50,7 +50,7 @@ A bridge changes the contract across its own two sides. Suggestions below follow
 
 | Required change | Candidate node(s) | Notes |
 | --- | --- | --- |
-| L4 stream → L3 packet | `StreamToPackets` | Reads the stream-side packet framing and reconstructs packet-line data. |
+| L4 stream → L3 packet | `ConnectionToPackets`; or `StreamToPackets` when the stream carries `PacketsToStream` framing | The layer contract alone cannot distinguish ordinary TCP application data from packet-framed stream bytes. Choose by payload semantics. |
 | L3 packet → L4 stream | `PacketsToStream` with `settings.protocol: "tcp"`; or `PacketsToConnection` | `PacketsToStream` carries packet boundaries over a stream. `PacketsToConnection` turns packet flows into ordinary TCP/UDP connections. |
 | L3 packet → L4 datagram | `PacketsToStream` with `settings.protocol: "udp"`; or `PacketsToConnection` | Choose the PTS protocol to match the next side. PTC exposes connection semantics, not raw packet framing. |
 | L4 datagram → L3 packet | `ConnectionToPackets` | Converts datagram/connection input to packet-line output. |
@@ -64,6 +64,48 @@ A bridge changes the contract across its own two sides. Suggestions below follow
 **`PacketsToConnection` and `ConnectionToPackets`** bridge IP packets and normal transport connections through the in-process transport stack. They are directional counterparts, not the packet-framing pair. The former accepts packets on `prev` and emits L4 connections on `next`; the latter accepts L4 connections and emits packets on `next`.
 
 **`PacketSplitStream`** is not a layer converter. Its named `up` and `down` branches remain Layer 3 and are checked as packet edges.
+
+## Registered relations between separate branches
+
+The node side metadata is not the entire layer-solver contract. WaterWall also calls
+`tunnelchainRegisterLayerRelation` while assembling named branches. The Manager
+models the relationships whose two endpoint sides are explicitly named by config:
+
+- **Bridge pairs:** reciprocal `Bridge.settings.pair` nodes must agree on both
+  `prev == prev` and `next == next`. The Manager also verifies that the peer
+  exists, is another Bridge, and points back to the original node.
+- **HalfDuplexClient:** when `settings.upload` and `settings.download` are both
+  present, both named branch entries are checked against the node's stream output.
+  The two settings replace top-level `next`; the download branch is the primary
+  next chain, while the upload branch is linked as a second output.
+- **RealityServer:** `settings.destination` is checked against the server's
+  previous-side layer relation.
+- **TLS / VLESS / VMess / Trojan server fallback:** the first configured fallback
+  alias (`fallback-node-name`, `fallback-node`, or `fallback`) is checked against
+  the server's previous-side layer relation.
+- **HttpProxyServer fallback:** `settings.fallback-node-name` is checked against
+  the proxy's previous-side layer relation.
+
+These relations compare the **resolved adjacent edges**, not just the broad
+layer masks advertised by the two nodes. For a `prev` relation, the validator
+resolves the incoming edge on each node; for a `next` relation, it resolves the
+outgoing edge. This catches two individually valid branches that resolve to
+different layers. The registered relation itself constrains L3 versus L4; normal
+per-edge checks continue to enforce stream/datagram qualifiers. An unqualified
+L4 still means stream or datagram. Named fallback/destination branches are also
+included in reachability and cycle checks without being treated as an ordinary
+`next` field.
+
+**HalfDuplexServer secondary pairing is deliberately reported as unknown.** The
+core registers the secondary's previous side against an internal owner tunnel
+created by the primary server. That owner is not independently named in JSON.
+The Manager validates that `settings.pair` names a primary HalfDuplexServer
+(with no `pair` of its own), accepts the secondary's omitted top-level `next`,
+and emits a warning rather than guessing that the primary's visible `next`
+has the same side contract.
+
+All source paths backing these registered relations are pinned in
+`catalog/source-pins.json` and included in upstream drift reporting.
 
 ## Control nodes
 

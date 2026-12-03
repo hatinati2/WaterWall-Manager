@@ -6,6 +6,7 @@ from pathlib import Path
 from waterwall_manager.layer_validator import (
     analyze_node_connection,
     analyze_node_transition,
+    analyze_registered_side_relation,
     connection_contract_summary,
 )
 
@@ -41,7 +42,8 @@ def test_stream_to_packet_edge_recommends_stream_to_packets() -> None:
     result = analyze_node_connection(node("tcp-in", "TcpListener"), node("tun", "TunDevice"))
 
     assert result["status"] == "incompatible"
-    assert result["recommended_bridges"] == ["StreamToPackets"]
+    assert any("StreamToPackets" in item for item in result["recommended_bridges"])
+    assert any("ConnectionToPackets" in item for item in result["recommended_bridges"])
     assert "outputs L4 connection (stream)" in result["message"]
 
 
@@ -158,6 +160,36 @@ def test_same_as_layer_constraints_are_checked_across_transparent_nodes() -> Non
     assert result["through_type"] == "SpeedLimit"
     assert "same layer" in result["message"]
     assert any("PacketsToStream" in item for item in result["recommended_bridges"])
+
+
+def test_registered_same_side_relation_rejects_l3_to_l4_pairing() -> None:
+    result = analyze_registered_side_relation(
+        node("bridge-left", "Bridge"),
+        "prev",
+        node("bridge-right", "Bridge"),
+        "prev",
+        left_neighbor=node("packet-input", "TunDevice"),
+        right_neighbor=node("stream-input", "TcpListener"),
+        reason="paired Bridge input",
+    )
+
+    assert result["status"] == "incompatible"
+    assert result["kind"] == "registered-layer-relation"
+    assert "same L3/L4 layer" in result["message"]
+
+
+def test_registered_same_side_relation_accepts_two_packet_sides() -> None:
+    result = analyze_registered_side_relation(
+        node("bridge-left", "Bridge"),
+        "prev",
+        node("bridge-right", "Bridge"),
+        "prev",
+        left_neighbor=node("packet-input-left", "TunDevice"),
+        right_neighbor=node("packet-input-right", "TunDevice"),
+        reason="paired Bridge input",
+    )
+
+    assert result["status"] == "compatible"
 
 
 def test_same_as_constraint_accepts_matching_layers() -> None:
