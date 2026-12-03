@@ -9,15 +9,15 @@ from collections import defaultdict
 from typing import Any
 
 from waterwall_manager.catalog_service import CatalogError, get_node_catalog
-from waterwall_manager.node_schema_service import (
-    NodeSchemaError,
-    validate_node_config,
-)
 from waterwall_manager.layer_validator import (
     LayerContractError,
     analyze_node_connection,
     analyze_node_transition,
     analyze_registered_side_relation,
+)
+from waterwall_manager.node_schema_service import (
+    NodeSchemaError,
+    validate_node_config,
 )
 
 CONFIG_FIELDS = {
@@ -480,9 +480,11 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                     })
 
         for field_path, target, left_side, right_side, reason in references:
-            if node_type != "Bridge" and node_type != "HalfDuplexClient" and node_type != "HalfDuplexServer":
-                if target != node.get("next"):
-                    branch_graph_edges.append((name, target, field_path))
+            if (
+                node_type not in {"Bridge", "HalfDuplexClient", "HalfDuplexServer"}
+                and target != node.get("next")
+            ):
+                branch_graph_edges.append((name, target, field_path))
             if target not in by_name:
                 error(
                     f"nodes[{positions[name]}].{field_path}",
@@ -552,12 +554,12 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
 
     # Enforce the relative SameAs/Opposite constraints used by transparent
     # WaterWall middle nodes (for example SpeedLimit and DomainResolver).
-    for name in by_name:
+    for name, current_node in by_name.items():
         for previous in incoming.get(name, []):
             for following in adjacency.get(name, []):
                 try:
                     relation = analyze_node_transition(
-                        by_name[previous], by_name[name], by_name[following]
+                        by_name[previous], current_node, by_name[following]
                     )
                 except LayerContractError:
                     relation = None
