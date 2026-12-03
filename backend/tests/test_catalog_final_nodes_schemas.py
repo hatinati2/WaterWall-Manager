@@ -80,6 +80,17 @@ def test_apiserver_rejects_duplicate_client_identity_and_wildcard_permission() -
     assert duplicate["valid"] is False
     assert any("must be unique" in item["message"] for item in duplicate["errors"])
     assert wildcard["valid"] is False
+    too_long_gateway_name = _node(
+        "APIServer",
+        settings={
+            "clients": [
+                {"name": "agent", "token": "cc" * 32, "allow": [{"config": "core", "node": "api", "operations": ["status.read"]}]}
+            ]
+        },
+    )
+    too_long_gateway_name["name"] = "g" * 257
+    name_result = validate_node_config("APIServer", too_long_gateway_name)
+    assert name_result["valid"] is False
 
 
 def test_authenticationclient_defaults_and_escaped_credential_budget() -> None:
@@ -188,6 +199,16 @@ def test_fake_tcp_header_defaults_port_ranges_and_peer_parser_schema() -> None:
     assert valid_range["valid"] is True
     assert overlap["valid"] is False
     assert random_ack["valid"] is False
+    with_password = validate_node_config(
+        "FakeTcpHeaderClient",
+        _node("FakeTcpHeaderClient", settings={"password": "shared-carrier-secret"}),
+    )
+    empty_password = validate_node_config(
+        "FakeTcpHeaderServer",
+        _node("FakeTcpHeaderServer", settings={"password": ""}),
+    )
+    assert with_password["valid"] is True
+    assert empty_password["valid"] is False
     assert get_node_schema("FakeTcpHeaderClient")["x-waterwall"]["required_padding_left"] == 61
     assert get_node_schema("FakeTcpHeaderServer")["x-waterwall"]["source_commit"] == SOURCE_COMMIT
 
@@ -209,10 +230,20 @@ def test_ipmanipulator_requires_a_trick_and_checks_source_compositions() -> None
         "IpManipulator",
         _node("IpManipulator", settings={"first-sni": "decoy.example", "up-tcp-bit-ack": "off"}),
     )
+    too_long_overlap = validate_node_config(
+        "IpManipulator",
+        _node("IpManipulator", settings={"overlap-sni": "x" * 256}),
+    )
+    blender_without_packet_count = validate_node_config(
+        "IpManipulator",
+        _node("IpManipulator", settings={"sni-blender": True}),
+    )
     assert no_trick["valid"] is False
     assert basic_proto_swap["valid"] is True
     assert conflicting_sni["valid"] is False
     assert conflicting_upstream_flags["valid"] is False
+    assert too_long_overlap["valid"] is False
+    assert blender_without_packet_count["valid"] is False
 
 
 def test_ipmanipulator_enforces_stateful_delay_and_distinct_protocol_mappings() -> None:
