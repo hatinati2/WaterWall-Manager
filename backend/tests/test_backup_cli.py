@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from waterwall_manager import backup_cli
+from waterwall_manager import backup_cli, service_discovery
 from waterwall_manager.backup_cli import (
     BackupError,
     create_backup,
@@ -337,8 +337,6 @@ def test_restore_rejects_non_private_or_non_root_owned_archive(tmp_path):
         )
 
 def test_restore_cli_requires_exact_inactive_systemd_state(monkeypatch):
-    from waterwall_manager import service_discovery
-
     monkeypatch.setattr(
         service_discovery,
         "_find_systemctl",
@@ -473,4 +471,38 @@ def test_restore_cli_orders_state_check_snapshot_and_restore(monkeypatch, capsys
     assert payload["pre_restore_backup"] == "/root/restore/pre-restore.tar.gz"
     assert payload["pre_restore_backup_sha256"] == "b" * 64
     assert payload["selected_archive_sha256"] == "a" * 64
+\n
+
+def test_restore_cli_rechecks_service_state_after_staging_before_swapping(
+    tmp_path, monkeypatch
+):
+    state, env_file, output_dir = build_sources(tmp_path)
+    archive = output_dir / "service-race.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=archive)
+
+    marker = state / "pre-restore-marker.txt"
+    marker.write_text("keep-current-state")
+    os.chmod(marker, 0o600)
+    env_file.write_text("WATERWALL_MANAGER_PORT=19999\\n")
+    os.chmod(env_file, 0o600)
+    current_env = env_file.read_bytes()
+
+    def service_became_active():
+        raise BackupError("waterwall-manager.service must be fully inactive")
+
+    monkeypatch.setattr(backup_cli, "_require_manager_service_inactive", service_became_active)
+
+    with pytest.raises(BackupError, match="must be fully inactive"):
+        restore_backup(
+            archive=archive,
+            state_dir=state,
+            env_file=env_file,
+            manager_stopped_confirmed=True,
+            require_service_inactive=True,
+        )
+
+    assert marker.read_text() == "keep-current-state"
+    assert env_file.read_bytes() == current_env
+    assert not list(state.parent.glob(".state.restore-*"))
+    assert not list(state.parent.glob(".manager.env.restore-*"))
 \n
