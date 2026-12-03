@@ -83,8 +83,18 @@ git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || die "The installed source is not a Git checkout."
 [[ "$(git -C "$SOURCE_DIR" remote get-url origin)" == "$REPOSITORY_URL" ]] \
   || die "The installed source has an unexpected Git remote."
-[[ -z "$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=normal)" ]] \
-  || die "The installed source contains local changes; preserve or review them before upgrading."
+local_changes="$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=normal)"
+if [[ -n "$local_changes" ]]; then
+  while IFS= read -r change; do
+    # npm install in earlier installer releases generated this untracked file.
+    [[ "$change" == "?? frontend/package-lock.json" ]] \
+      || die "The installed source contains local changes; preserve or review them before upgrading."
+  done <<<"$local_changes"
+fi
+if [[ -e "$SOURCE_DIR/frontend/package-lock.json" ]]; then
+  [[ -f "$SOURCE_DIR/frontend/package-lock.json" && ! -L "$SOURCE_DIR/frontend/package-lock.json" ]] \
+    || die "The generated frontend package lock is not a regular file."
+fi
 
 readonly CURRENT_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
 STAGE_ROOT=""
@@ -208,7 +218,7 @@ log "Building the staged frontend without touching the running installation."
   if [[ -f package-lock.json ]]; then
     npm ci --no-audit --no-fund
   else
-    npm install --no-audit --no-fund
+    npm install --package-lock=false --no-audit --no-fund
   fi
   npm run build
 )
