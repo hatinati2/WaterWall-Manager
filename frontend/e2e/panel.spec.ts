@@ -137,7 +137,7 @@ test("Tunnel Builder imports and exports WaterWall JSON without rewriting its te
   await signIn(page);
   await navigate(page, "Tunnel Builder");
 
-  const original = [
+  const original = "\uFEFF" + [
     "{",
     '  "name" : "lossless-round-trip-🧪",',
     '  "config-version": 1,',
