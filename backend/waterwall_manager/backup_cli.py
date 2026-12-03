@@ -12,6 +12,7 @@ import secrets
 import shutil
 import sqlite3
 import stat
+import subprocess
 import sys
 import tarfile
 from collections.abc import Iterator
@@ -1094,7 +1095,7 @@ def _require_manager_service_inactive() -> None:
                 "waterwall-manager.service",
             ),
         )
-    except (OSError, __import__("subprocess").TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         raise BackupError("The Manager service state could not be checked safely.") from None
 
     if result.returncode != 0:
