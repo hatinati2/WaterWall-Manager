@@ -64,7 +64,7 @@
   "x-waterwall": {
     "node_type": "LoggerTunnel",
     "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/LoggerTunnel",
-    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/LoggerTunnel.mdx",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/logger/instance/create.c",
     "schema_status": "reference-extracted",
     "runtime_support": "must-probe-installed-build",
     "notes": [
@@ -78,6 +78,12 @@
     "can_have_prev": true,
     "can_have_next": true,
     "required_padding_left": 0,
-    "documentation_version": 153
+    "documentation_version": 153,
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/logger/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/logger/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/logger/description.md"
+    ]
   }
 }
