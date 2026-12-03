@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "DomainResolver"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "resolve": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable DNS lookup; false disables lookup and passes through."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "native",
+            "direct",
+            "chain"
+          ],
+          "default": "native"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "core-settings",
+            "accept-dns-returned-order",
+            "prefer-ipv4",
+            "prefer-ipv6",
+            "only-ipv4",
+            "only-ipv6"
+          ],
+          "default": "core-settings"
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "servers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Numeric IP endpoints only: IPv4, IPv4:port, bare IPv6, or [IPv6]:port."
+        },
+        "dns-next": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional separate DNS entry in chain mode; omitted uses next. Naming next itself is supported."
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "resolve": {
+                "const": false
+              }
+            },
+            "required": [
+              "resolve"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "mode"
+                  ]
+                },
+                {
+                  "required": [
+                    "strategy"
+                  ]
+                },
+                {
+                  "required": [
+                    "verbose"
+                  ]
+                },
+                {
+                  "required": [
+                    "servers"
+                  ]
+                },
+                {
+                  "required": [
+                    "dns-next"
+                  ]
+                }
+              ]
+            },
+            "x-waterwall-validation": "When resolve=false, no other DNS policy fields may be configured."
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "direct"
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            "then": {
+              "required": [
+                "servers"
+              ],
+              "not": {
+                "required": [
+                  "dns-next"
+                ]
+              }
+            },
+            "else": {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "chain"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "servers"
+                ]
+              },
+              "else": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "servers"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "dns-next"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "When settings is omitted or empty, resolve=true, mode=native, strategy=core-settings and verbose=false are effective defaults.",
+        "native mode uses core DNS and rejects servers and dns-next.",
+        "direct mode requires servers and rejects dns-next; DNS travels through a private TCP/UDP connector.",
+        "chain mode requires servers and uses the configured root next by default, or dns-next when a separate entry is selected.",
+        "resolve=false disables lookup and rejects all other DNS policy fields.",
+        "DNS server addresses must be numeric IPv4/IPv6 endpoints; hostnames and interface-scoped IPv6 addresses are not accepted.",
+        "Direct and chain modes inherit the supported core c-ares retry, timeout, cache, flags, search-domain, lookup-source and failover settings; unsupported core socket buffers, sortlist and resolvconf path are not configurable here.",
+        "Neither native nor direct adds DNS encryption. Chain mode is encrypted only when its chosen branch provides encryption."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Application continuation; also the default DNS chain entry when mode=chain."
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "DomainResolver",
+    "documentation_version": 166,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/DomainResolver",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/DomainResolver.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Transparent middle node; it cannot be a chain head or tail.",
+      "Application edge preserves its surrounding layer group; the DNS side edge is independently constrained to L4.",
+      "In native mode DNS uses core settings. Direct and chain are explicit transports and do not silently fall back to native DNS on failure.",
+      "An omitted dns-next in chain mode reuses next; an explicit dns-next equal to next is also supported."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "Anything",
+    "layer_group_prev_node": "SameAsNext",
+    "layer_group_next_node": "SameAsPrev",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
