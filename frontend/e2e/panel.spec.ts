@@ -135,3 +135,88 @@ test("Agent registry renders local fixture data without enabling remote transpor
   expect(request.headers()["x-csrf-token"]).toBeTruthy();
   await expect(page.getByLabel("One-time pairing token")).toHaveValue(/\S+/);
 });
+
+test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {
+  await page.getByLabel("Username").fill(ADMIN_USERNAME);
+  await page.getByLabel("Password").fill("incorrect-browser-smoke-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page.getByText("Invalid username or password", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  await expect(page.getByLabel("Username")).toHaveValue(ADMIN_USERNAME);
+});
+
+test("catalog and graph validation API failures are rendered as recoverable UI errors", async ({
+  page,
+}) => {
+  await page.route("**/api/catalog/nodes**", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Catalog unavailable in browser smoke fixture." }),
+    });
+  });
+  await page.route("**/api/validate/config", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Validator unavailable in browser smoke fixture." }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Node Catalog");
+  await expect(
+    page.getByText("Catalog API unavailable: Catalog API returned 503", { exact: true }),
+  ).toBeVisible();
+
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: "Validate graph" }).click();
+  await expect(page.locator(".validation-error").getByText("Could not validate")).toBeVisible();
+  await expect(page.locator(".validation-error")).toContainText("Structure validator returned 503");
+});
+
+test("Agent registry error exposes Retry and recovers after the local fixture returns", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/agents", async (route) => {
+    attempts += 1;
+    if (attempts === 1) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Agent registry temporarily unavailable." }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ agents: [] }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Servers");
+  await expect(page.locator(".agent-error")).toContainText(
+    "Agent registry temporarily unavailable.",
+  );
+  await page.locator(".agent-error").getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator(".agent-empty-state strong")).toHaveText("No Agents registered yet");
+  expect(attempts).toBe(2);
+});
+
+test("Backups view stays explicitly disabled until its management controls are implemented", async ({
+  page,
+}) => {
+  await signIn(page);
+  await navigate(page, "Backups");
+
+  const roadmap = page.locator(".planned-page");
+  await expect(roadmap.getByRole("heading", { name: "Backups module" })).toBeVisible();
+  await expect(roadmap).toContainText(
+    "This module is in the implementation roadmap. Its controls will be enabled only after the backend, validation rules and safety checks are ready.",
+  );
+  await expect(roadmap.locator("button, input, select, textarea, a")).toHaveCount(0);
+});
