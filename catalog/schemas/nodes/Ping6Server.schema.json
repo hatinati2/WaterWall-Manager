@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "Ping6Server"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "string",
+              "const": "random"
+            }
+          ],
+          "default": "random",
+          "description": "Stable nonzero random local identifier or 16-bit integer; peer replies mirror the request identifier."
+        },
+        "sequence-start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 1
+        },
+        "send-replies": {
+          "type": "boolean",
+          "default": false
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "direct",
+            "ipv6-in-ipv4"
+          ],
+          "default": "direct",
+          "description": "Immutable mode selected for the node instance."
+        },
+        "local-ipv6": {
+          "type": "string",
+          "format": "ipv6",
+          "description": "Bare local inner IPv6 endpoint; required only in ipv6-in-ipv4 mode."
+        },
+        "peer-ipv6": {
+          "type": "string",
+          "format": "ipv6",
+          "description": "Bare peer inner IPv6 endpoint; required only in ipv6-in-ipv4 mode."
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "ipv6-in-ipv4"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "local-ipv6",
+              "peer-ipv6"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "local-ipv6"
+                  ]
+                },
+                {
+                  "required": [
+                    "peer-ipv6"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "Settings may be omitted or empty; only the documented settings are accepted.",
+        "Direct mode forbids local-ipv6 and peer-ipv6. ipv6-in-ipv4 requires both fields.",
+        "Address values must be bare IPv6 unicast literals without brackets, zone identifiers or prefixes; unspecified, loopback, multicast and IPv4-mapped addresses are rejected by the source implementation.",
+        "Both peers must explicitly select the same immutable mode and mirrored inner endpoint values.",
+        "The configured mode selects the left-padding requirement: 9 bytes for direct or 49 bytes for ipv6-in-ipv4."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "Ping6Server",
+    "documentation_version": 4,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/Ping6Server",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/Ping6Server.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "paired_node": "Ping6Client",
+    "notes": [
+      "Layer-3 ICMPv6 packet transform supporting direct and fixed IPv6-in-IPv4 carrier modes.",
+      "The schema uses the IPv6 format checker; source-specific rejection of non-unicast IPv6 classes is documented separately.",
+      "Runtime support is not tested by this schema extraction; installed-build capability is a separate deployment gate."
+    ],
+    "layer": "L3",
+    "required_padding_left": "9 bytes (direct) or 49 bytes (ipv6-in-ipv4)"
+  }
+}
