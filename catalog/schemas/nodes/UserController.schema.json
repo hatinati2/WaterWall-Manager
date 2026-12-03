@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "UserController"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "auth-client-node-name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "payload-mode": {
+          "type": "string",
+          "enum": [
+            "stream",
+            "datagram",
+            "dest_context->protocol"
+          ]
+        },
+        "verbose": {
+          "type": "boolean",
+          "default": false
+        },
+        "sweep-interval-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 1000
+        }
+      },
+      "required": [
+        "auth-client-node-name",
+        "payload-mode"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "UserController",
+    "documentation_version": 159,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/UserController",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/prepair.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/Internals/UserController/include/UserController/structure.h"
+    ],
+    "notes": [
+      "auth-client-node-name must resolve to a distinct AuthenticationClient node in the same config during prepair.",
+      "payload-mode selects stream, datagram or protocol-from-destination behavior; internal creators may bind a metadata resolver instead of this manual setting.",
+      "The installed authentication/runtime state and user-limit enforcement are not validated by this reference schema."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4",
+    "layer_group_next_node": "kNodeLayer4",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
