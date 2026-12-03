@@ -346,7 +346,7 @@ def test_restore_cli_requires_exact_inactive_systemd_state(monkeypatch):
         service_discovery,
         "_run_systemctl",
         lambda systemctl, args: subprocess.CompletedProcess(
-            [str(systemctl), *args], 0, stdout="inactive\\n", stderr=""
+            [str(systemctl), *args], 0, stdout="inactive\n", stderr=""
         ),
     )
     backup_cli._require_manager_service_inactive()
@@ -479,7 +479,7 @@ def test_restore_cli_rechecks_service_state_after_staging_before_swapping(
     marker = state / "pre-restore-marker.txt"
     marker.write_text("keep-current-state")
     os.chmod(marker, 0o600)
-    env_file.write_text("WATERWALL_MANAGER_PORT=19999\\n")
+    env_file.write_text("WATERWALL_MANAGER_PORT=19999\n")
     os.chmod(env_file, 0o600)
     current_env = env_file.read_bytes()
 
