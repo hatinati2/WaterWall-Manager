@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 88 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 96 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -526,3 +526,6 @@ The catalog now has 86 reference-extracted schemas out of 96 nodes.
 
 
 The 88 reference-extracted schemas also include `TcpUdpConnector` and `TcpUdpListener`. Their wrapper settings are checked against the pinned C implementations of both internal TCP and UDP child nodes; runtime capability remains unverified.
+
+
+The final eight reference-extracted schemas complete the 96-node documentation catalogue: APIServer, AuthenticationClient, AuthenticationServer, FakeTcpHeaderClient, FakeTcpHeaderServer, IpManipulator, UdpStatelessSocket (deprecated compatibility node), and UserController. Their provenance is pinned to WaterWall core commit `9ed31cd11554fdef73b4198413da3baebc951a83`; official per-node documentation versions are recorded where the upstream references publish one. No WaterWall runtime or binary startup tests are implied by this extraction.
