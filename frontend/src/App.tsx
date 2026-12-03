@@ -1464,7 +1464,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     }
 
     try {
-      const originalText = await file.text();
+      const fileBytes = new Uint8Array(await file.arrayBuffer());
+      const originalText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fileBytes);
       const parsed = JSON.parse(originalText.replace(/^\uFEFF/, "")) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("The WaterWall config root must be a JSON object.");
