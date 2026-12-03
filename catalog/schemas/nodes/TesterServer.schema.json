@@ -325,7 +325,10 @@
               "packet-mode"
             ]
           }
-        }
+        },
+        "required": [
+          "settings"
+        ]
       }
     }
   ]
