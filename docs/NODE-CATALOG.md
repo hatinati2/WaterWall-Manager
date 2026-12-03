@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 79 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 81 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -427,3 +427,27 @@ explicit DNS servers and do not silently fall back to native resolution; the
 selected chain is encrypted only when that branch provides encryption. The
 Manager tests validate documented schema and request behavior only; no
 WaterWall runtime tests are added or run.
+
+
+## Twenty-third extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| StreamFragmenter | Not declared in the node reference |
+| JunkDatagramSender | 157 |
+
+StreamFragmenter's schema models counter and timed eligibility, the exact
+three-element cut tuple, bounded cut count and delay/chance values, and the
+TLS ClientHello mode's timeout gate. Manager semantic validation enforces
+strictly increasing offsets. Zero count, zero duration or an empty cut list
+remain valid disable-shaping choices; wait-for-est still defaults to true.
+
+JunkDatagramSender's schema captures its per-line trigger counts, protocol
+allowlist (including documented case-insensitive aliases), optional empty
+selection and delayed duplicate timing. Clamp behavior is deliberately
+preserved rather than converted into stricter numeric minimums: negative
+counts/timing values are accepted where the implementation clamps or disables
+them, and the maximum/trigger values retain their documented clamp rules.
+
+No WaterWall node runtime tests are added or run; the tests cover only the
+Manager's JSON Schema and validation behavior.

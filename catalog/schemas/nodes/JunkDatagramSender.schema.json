@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "JunkDatagramSender"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "packet-count-perline-min": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero."
+        },
+        "packet-count-perline-max": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero; values above 256 are clamped to 256; values below the minimum are clamped up to it."
+        },
+        "resend-again-times": {
+          "type": "integer",
+          "default": 1,
+          "description": "Negative values are clamped to zero; values above 256 are clamped to 256; zero disables junk sending."
+        },
+        "selected-protocols": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[dD][nN][sS]|[dD][hH][cC][pP]|[nN][tT][pP]|[qQ][uU][iI][cC]-[hH][tT][tT][pP]3|[qQ][uU][iI][cC]|[hH][tT][tT][pP]3|[hH][tT][tT][pP]/3|[qQ][uU][iI][cC]/[hH][tT][tT][pP]3|[rR][tT][pP]-[rR][tT][cC][pP]-[sS][rR][tT][pP]|[rR][tT][pP]|[rR][tT][cC][pP]|[sS][rR][tT][pP]|[sS][tT][uU][nN]-[tT][uU][rR][nN]-[iI][cC][eE]|[sS][tT][uU][nN]|[tT][uU][rR][nN]|[iI][cC][eE]|[mM][dD][nN][sS]|[sS][nN][mM][pP]|[sS][yY][sS][lL][oO][gG]|[iI][pP][sS][eE][cC]-[nN][aA][tT]-[tT]|[iI][pP][sS][eE][cC]-[nN][aA][tT][tT]|[nN][aA][tT][tT]|[sS][iI][pP]|[aA][lL][lL])$"
+          },
+          "description": "Omitted uses all implemented generators; an empty array is accepted and disables junk generation."
+        },
+        "keep-sending-max-ms": {
+          "type": "integer",
+          "default": 0,
+          "description": "Zero or negative disables delayed duplicate sends; a positive value sets the maximum random delay in milliseconds."
+        }
+      },
+      "additionalProperties": true,
+      "x-waterwall-validation": [
+        "The implementation clamps negative packet-count-perline-min/max values to zero, clamps packet-count-perline-max to 256, and raises the maximum to the minimum when needed.",
+        "resend-again-times is clamped to 0..256; zero disables junk triggers.",
+        "selected-protocols is matched case-insensitively. Omission selects all implemented generators; an empty list selects none. Disabled protocol placeholders are rejected.",
+        "keep-sending-max-ms <= 0 disables delayed duplicates; a positive value schedules one delayed duplicate per generated junk payload."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "JunkDatagramSender",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/JunkDatagramSender",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/JunkDatagramSender.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Dual-layer helper that sends generated datagram payloads before forwarding the real upstream payload unchanged.",
+      "Only upstream payload callbacks trigger junk batches; no junk is generated from Init alone.",
+      "Generated datagrams depend on the protocol generators included in the exact build.",
+      "Supports splice only when every other finalized chain node and build setting allows it."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "Anything",
+    "layer_group_prev_node": "SameAsNext",
+    "layer_group_next_node": "SameAsPrev",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "StreamFragmenter"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "counter",
+            "timed"
+          ]
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Number of upstream Payload callbacks eligible in counter mode."
+        },
+        "duration-ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Timed eligibility window in milliseconds."
+        },
+        "bypass_chance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "wait-for-est": {
+          "type": "boolean",
+          "default": true
+        },
+        "tls-hello-fragment": {
+          "type": "boolean",
+          "default": false
+        },
+        "tls-hello-timeout-ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 1000
+        },
+        "cuts": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 64,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295,
+                "description": "Strictly increasing offset inside the original payload or initial TLS ClientHello."
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Delay in milliseconds before emitting the fragment."
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Independent percentage chance for this cut."
+              }
+            ],
+            "items": false
+          }
+        }
+      },
+      "required": [
+        "mode",
+        "cuts"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "counter"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "count"
+            ],
+            "not": {
+              "required": [
+                "duration-ms"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "timed"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "duration-ms"
+            ],
+            "not": {
+              "required": [
+                "count"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tls-hello-fragment": {
+                "const": true
+              }
+            },
+            "required": [
+              "tls-hello-fragment"
+            ]
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "tls-hello-timeout-ms"
+              ]
+            }
+          }
+        }
+      ],
+      "x-waterwall-validation": [
+        "count is required only in counter mode; duration-ms is required only in timed mode. The inactive mode field is forbidden.",
+        "cuts is required and may be empty; every entry is exactly [offset, delay_ms, chance_percent].",
+        "Cut offsets must be strictly increasing; the Manager semantic validator checks ordering.",
+        "tls-hello-timeout-ms is accepted only when tls-hello-fragment=true. The effective default is 1000 ms.",
+        "Zero count, zero duration or an empty cuts array disables shaping and TLS probing, but every supplied field remains validated.",
+        "wait-for-est defaults to true and can still hold upstream input even when shaping is disabled."
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "StreamFragmenter",
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/StreamFragmenter",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/StreamFragmenter.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Layer-4 stream middle node that applies per-line upstream payload shaping using independent eligibility and cut decisions.",
+      "Default startup gating holds all upstream input until the first downstream Est has been forwarded.",
+      "Optional initial TLS ClientHello mode rewrites record boundaries while preserving handshake bytes; it does not infer SNI or create independent TLS/TCP profiles."
+    ],
+    "can_have_prev": true,
+    "can_have_next": true,
+    "layer_group": "L4",
+    "layer_group_prev_node": "L4Stream",
+    "layer_group_next_node": "L4Stream",
+    "required_padding_left": 0,
+    "supports_splice": true
+  }
+}
