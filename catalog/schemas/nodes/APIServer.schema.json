@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "APIServer"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "max_request_envelope": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864,
+          "default": 1048576,
+          "description": "Positive envelope byte limit."
+        },
+        "max_response_envelope": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864,
+          "default": 1048576,
+          "description": "Positive envelope byte limit; Manager also requires at least 1024."
+        },
+        "max_input_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 268435456,
+          "default": 2097152
+        },
+        "max_line_memory": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824,
+          "default": 8388608
+        },
+        "max_input_fragments": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 256
+        },
+        "max_queued_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 8
+        },
+        "max_sessions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 256
+        },
+        "max_jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
+          "default": 64
+        },
+        "handler_working_memory": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824,
+          "default": 8388608
+        },
+        "max_memory": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648,
+          "default": 67108864
+        },
+        "max_unauthenticated_memory": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648,
+          "description": "Defaults to max(max_line_memory, max_memory / 4); the effective value must fit the configured line/job memory geometry."
+        },
+        "frame_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 15000
+        },
+        "request_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 10000
+        },
+        "output_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 15000
+        },
+        "idle_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 60000
+        },
+        "clients": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "not": {
+                  "const": "*"
+                }
+              },
+              "token": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{64}$",
+                "description": "Exactly 32 bytes encoded as 64 hexadecimal characters."
+              },
+              "allow": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 512,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "config": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "not": {
+                        "const": "*"
+                      }
+                    },
+                    "node": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "not": {
+                        "const": "*"
+                      }
+                    },
+                    "operations": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "not": {
+                          "const": "*"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "config",
+                    "node",
+                    "operations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "token",
+              "allow"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "clients"
+      ],
+      "additionalProperties": false
+    },
+    "next": false
+  },
+  "required": [
+    "name",
+    "type",
+    "settings"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "APIServer",
+    "documentation_version": 9,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/APIServer",
+    "source_url": "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/create.c",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "source_commit": "9ed31cd11554fdef73b4198413da3baebc951a83",
+    "source_files": [
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/create.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/common/config.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/instance/node.c",
+      "https://github.com/radkesvat/WaterWall/blob/9ed31cd11554fdef73b4198413da3baebc951a83/tunnels/APIServer/include/APIServer/structure.h"
+    ],
+    "notes": [
+      "Strict settings/client/permission object keys follow apiserverLoadSettings and apiserverObjectKeysValid.",
+      "The configured bearer token is a unique 32-byte value represented as 64 hexadecimal characters. Cross-config permission target resolution is performed during server prepair, not by this per-node schema."
+    ],
+    "can_have_prev": true,
+    "can_have_next": false,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayer4Stream",
+    "layer_group_next_node": "kNodeLayerNone",
+    "required_padding_left": 0,
+    "chain_end": true,
+    "blocks_splice": true
+  }
+}
