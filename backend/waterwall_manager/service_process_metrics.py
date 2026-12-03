@@ -266,10 +266,11 @@ def collect_service_process_metrics(
     if page_size > 0:
         rss_bytes = first_stat["resident_pages"] * page_size
         virtual_bytes = first_stat["virtual_bytes"]
+        peak_rss_bytes = _parse_peak_rss(status_content)
         result["memory"] = {
             "available": True,
             "rss_bytes": rss_bytes,
-            "peak_rss_bytes": _parse_peak_rss(status_content),
+            "peak_rss_bytes": peak_rss_bytes,
             "virtual_bytes": virtual_bytes,
         }
 
@@ -297,7 +298,11 @@ def collect_service_process_metrics(
     result["available"] = bool(core_metrics_available)
     result["status"] = (
         "complete"
-        if core_metrics_available and len(io_values) == len(IO_COUNTER_NAMES)
+        if (
+            core_metrics_available
+            and result["memory"]["peak_rss_bytes"] is not None
+            and len(io_values) == len(IO_COUNTER_NAMES)
+        )
         else "partial"
         if core_metrics_available
         else "unavailable"
