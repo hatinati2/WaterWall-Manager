@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from waterwall_manager.node_schema_service import get_node_schema, validate_node_config
 from waterwall_manager.pair_validator import CLIENT_SERVER_PAIRS
 
@@ -122,9 +125,6 @@ def test_speedtest_pair_is_registered_and_inventory_is_synchronized() -> None:
 
 
 def test_all_requested_family_schemas_pin_c_source_and_official_doc_versions() -> None:
-    from pathlib import Path
-    import json
-
     root = Path(__file__).resolve().parents[2]
     expected = {
         "TesterClient": (153, "tunnels/TesterClient/instance/create.c"),
