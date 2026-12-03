@@ -26,7 +26,7 @@ UNIT_NAME_PATTERN = re.compile(
 )
 PROPERTY_NAMES = (
     "Id", "Names", "Description", "LoadState", "ActiveState", "SubState",
-    "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart",
+    "UnitFileState", "FragmentPath", "DropInPaths", "ExecStart", "MainPID",
     "WorkingDirectory", "User", "Group", "ControlGroup",
     "NoNewPrivileges", "PrivateTmp", "PrivateDevices", "ProtectSystem",
     "ProtectHome", "ProtectKernelTunables", "ProtectKernelModules",
@@ -221,6 +221,61 @@ def _waterwall_match_reason(
     if "waterwall" in exec_start.casefold():
         return "execstart_metadata"
     return None
+
+
+
+
+def resolve_waterwall_service_main_pid(
+    unit: str,
+) -> tuple[int | None, str | None, bool]:
+    """Resolve only a verified WaterWall service's systemd MainPID.
+
+    The PID is returned to the local API handler only; callers must never
+    serialize it to a browser response.
+    """
+    if not isinstance(unit, str) or not UNIT_NAME_PATTERN.fullmatch(unit):
+        return None, "A valid systemd service unit is required.", False
+
+    systemctl = _find_systemctl()
+    if systemctl is None:
+        return None, "A trusted systemctl executable is unavailable.", False
+
+    property_names = ("Id", "Description", "ExecStart", "MainPID")
+    try:
+        shown = _run_systemctl(
+            systemctl,
+            [
+                "show",
+                "--no-pager",
+                f"--property={','.join(property_names)}",
+                unit,
+            ],
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "systemd service metadata is unavailable.", False
+    if shown.returncode != 0:
+        return None, "systemd service metadata is unavailable.", False
+
+    properties = _parse_multi_properties(shown.stdout).get(unit)
+    if properties is None or properties.get("Id") != unit:
+        return None, "The requested service could not be verified.", False
+    match_reason = _waterwall_match_reason(
+        unit,
+        {"description": properties.get("Description", "")},
+        properties,
+    )
+    if match_reason is None:
+        return None, "The requested service is not identifiable as WaterWall.", False
+
+    raw_pid = (properties.get("MainPID") or "").strip()
+    if not re.fullmatch(r"[0-9]{1,10}", raw_pid):
+        return None, "systemd did not expose a valid main-process identifier.", True
+    pid = int(raw_pid)
+    if pid == 0:
+        return None, "The WaterWall service has no active main process.", True
+    if pid > 2**31 - 1:
+        return None, "systemd exposed an out-of-range main-process identifier.", True
+    return pid, None, True
 
 
 def _systemd_boolean(value: str | None) -> bool | None:
