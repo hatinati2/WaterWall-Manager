@@ -159,8 +159,9 @@ it is not treated as verified here. Resolve the discrepancy in repository
 Settings / Security & analysis and rerun the workflow successfully before
 making Dependency Review a required status check.
 
-Dependabot alerts and Dependabot security updates remain repository-level
-settings that must be enabled in GitHub Settings / Security & analysis.
+Dependabot alerts must be enabled in GitHub Settings / Security & analysis.
+Dependabot security updates must be verified there; GitHub may make the toggle
+unavailable on public repositories where the feature is always enabled.
 Branch protection also remains an administrator-managed repository setting.
 The connected integration used during this maintenance could not read the
 branch-protection endpoint (HTTP 403) and does not provide repository security
