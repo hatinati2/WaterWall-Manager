@@ -23,9 +23,10 @@ exporting a complete config JSON file without reformatting the document.
   re-serialized representation. Its name is `waterwall-config.json`.
 
 This preserves JSON text details such as whitespace, key order, numeric
-lexical notation, and a UTF-8 BOM across import and export. The file is decoded
-as UTF-8 by the browser File API; non-UTF-8 encodings are not supported. JSON
-comments and trailing commas are invalid and are not accepted.
+lexical notation, and a UTF-8 BOM across import and export. The raw file
+bytes are decoded with a strict UTF-8 `TextDecoder` configured to retain the
+BOM character; invalid UTF-8 and other encodings are rejected. JSON comments
+and trailing commas are invalid and are not accepted.
 
 ## Validation boundary
 
