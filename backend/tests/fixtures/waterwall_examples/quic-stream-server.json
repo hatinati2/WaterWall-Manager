@@ -1,0 +1,38 @@
+{
+  "name": "quic-stream-server",
+  "nodes": [
+    {
+      "name": "carrier",
+      "type": "TcpListener",
+      "settings": {
+        "address": "127.0.0.1",
+        "port": 4433
+      },
+      "next": "udp-over-tcp"
+    },
+    {
+      "name": "udp-over-tcp",
+      "type": "UdpOverTcpServer",
+      "settings": {},
+      "next": "quic"
+    },
+    {
+      "name": "quic",
+      "type": "QuicServer",
+      "settings": {
+        "cert-file": "server.crt",
+        "key-file": "server.key",
+        "protocol": "h3"
+      },
+      "next": "application"
+    },
+    {
+      "name": "application",
+      "type": "TcpConnector",
+      "settings": {
+        "address": "127.0.0.1",
+        "port": 9000
+      }
+    }
+  ]
+}
