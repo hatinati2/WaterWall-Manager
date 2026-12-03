@@ -223,10 +223,12 @@ def collect_service_process_metrics(
     ):
         return _empty_result("systemd did not provide a valid main-process identifier.")
 
-    first_stat = _parse_process_stat(
-        content := _read_proc_file(pid, "stat", proc_root),
-        pid,
-    ) if content is not None else None
+    initial_stat_content = _read_proc_file(pid, "stat", proc_root)
+    first_stat = (
+        _parse_process_stat(initial_stat_content, pid)
+        if initial_stat_content is not None
+        else None
+    )
     if first_stat is None:
         return _empty_result("The service main-process metadata is unavailable or access was denied.")
 
@@ -295,7 +297,7 @@ def collect_service_process_metrics(
     result["available"] = bool(core_metrics_available)
     result["status"] = (
         "complete"
-        if core_metrics_available and result["io"]["available"]
+        if core_metrics_available and len(io_values) == len(IO_COUNTER_NAMES)
         else "partial"
         if core_metrics_available
         else "unavailable"
