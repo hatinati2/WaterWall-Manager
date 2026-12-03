@@ -4,7 +4,8 @@
   "properties": {
     "name": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 256
     },
     "type": {
       "const": "APIServer"
@@ -208,7 +209,8 @@
     ],
     "notes": [
       "Strict settings/client/permission object keys follow apiserverLoadSettings and apiserverObjectKeysValid.",
-      "The configured bearer token is a unique 32-byte value represented as 64 hexadecimal characters. Cross-config permission target resolution is performed during server prepair, not by this per-node schema."
+      "The configured bearer token is a unique 32-byte value represented as 64 hexadecimal characters. Cross-config permission target resolution is performed during server prepair, not by this per-node schema.",
+      "The node identifier itself is limited to 1..256 UTF-8 bytes by APIServer's create handler."
     ],
     "can_have_prev": true,
     "can_have_next": false,
