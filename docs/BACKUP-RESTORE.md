@@ -59,29 +59,93 @@ The archive is NOT encrypted. It contains the administrator password hash, panel
 
 ## Restore an archive
 
-Restore replaces only the existing Manager environment file and the Manager-owned state directory. It does not read or write WaterWall core.json, node configuration files, binaries, WaterWall services, unrelated host files, firewall rules, the Manager source checkout or its Python/frontend environments.
+Restore replaces only the existing Manager environment file and the Manager-owned state
+directory. It does not read or write WaterWall core.json, node configuration files,
+binaries, WaterWall services, unrelated host files, firewall rules, the Manager source
+checkout or its Python/frontend environments.
 
-Before restoring, create and verify a fresh backup of the current installation. Then stop the Manager service separately:
+The Backups panel can prepare a guided command checklist for an integrity-verified
+archive. It does not stop or start services, does not call the restore CLI and does not
+expose a restore API. The actual operation must be run locally as root.
 
-    systemctl stop waterwall-manager.service
+### Prepare a root-owned copy
 
-Run the restore command as root, using the same target paths as the installation:
+Use the exact archive ID displayed in the panel. Keep the directory root-owned and private:
 
-    /opt/waterwall-manager/venv/bin/waterwall-manager-backup restore /root/waterwall-manager-backups/manager-backup.tar.gz --confirm-manager-stopped
+    sudo install -d -o root -g root -m 0700 /root/waterwall-manager-restore
+    sudo install -o root -g root -m 0600 \
+      /var/lib/waterwall-manager-backups/<exact-archive-id>.tar.gz \
+      /root/waterwall-manager-restore/selected.tar.gz
+    sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup verify \
+      /root/waterwall-manager-restore/selected.tar.gz
 
-The required flag is an explicit operator acknowledgement. The command does not invoke systemctl, independently check the service state, or start/stop/restart any service. Keep the Manager service stopped until the restore result and target files have been reviewed.
+The archive is not encrypted. Do not copy it to public storage, attach it to tickets,
+or commit it to source control.
 
-The restore process:
+### Stop and restore
 
-- Re-verifies the archive manifest, allowlisted paths, entry types, modes, sizes and file digests before writing anything.
-- Extracts only regular files and directories into private staging paths beside the target locations; it does not use tarfile's general-purpose extraction helpers.
-- Checks every restored SQLite database with SQLite's integrity check before replacing either target.
-- Maps Manager state ownership to the currently installed Manager state directory's owner/group, and keeps manager.env root-owned using the target installation's group. Archived safe file modes are restored.
-- Replaces the state directory and manager.env using same-parent renames. If either replacement fails, it attempts to restore both original targets before returning an error.
-- Leaves a private rollback copy in place and reports cleanup pending if removal of the pre-restore copy fails.
+First stop only the Manager unit:
 
-The state directory and manager.env may reside on different filesystems, so the two renames are not one filesystem-level atomic operation. The Manager service must remain stopped during the operation; the restore command provides a rollback sequence across both targets rather than claiming a cross-filesystem atomic syscall. If automatic rollback is incomplete, preserve the hidden .rollback-* paths in the target parent directories for manual recovery.
+    sudo systemctl stop waterwall-manager.service
+    sudo systemctl show --property=ActiveState --value waterwall-manager.service
 
-A restore returns the Manager state and secrets to the versions in the selected archive. Sessions issued after that backup will no longer be valid. The archive is still unencrypted and must remain protected as described above.
+The second command should report exactly `inactive`. The restore CLI performs this check
+itself using a trusted systemctl binary and refuses to proceed for `active`, `activating`,
+`deactivating`, `failed`, unknown or unavailable states. A textual confirmation flag
+alone is not sufficient.
 
-Manager upgrade, uninstall, key rotation and post-restore service restart are separate operations and are not performed by this command.
+Run the restore command with a new, non-existing path for the pre-restore safety archive:
+
+    sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup restore \
+      /root/waterwall-manager-restore/selected.tar.gz \
+      --confirm-manager-stopped \
+      --pre-restore-backup /root/waterwall-manager-restore/pre-restore.tar.gz
+
+The CLI performs the following sequence before changing either restore target:
+
+1. Confirms systemd reports `waterwall-manager.service` as exactly `inactive`.
+2. Validates the selected archive's root ownership, private permissions, safe path,
+   manifest and every file digest.
+3. Creates a fresh backup of the current Manager state and `manager.env` at the
+   `--pre-restore-backup` destination.
+4. Fully verifies that new safety archive and confirms its SHA-256 digest matches the
+   digest reported by the creation operation.
+5. Checks the service state again immediately before invoking the existing staged
+   two-target restore and rollback procedure.
+
+The pre-restore archive path must not already exist. Backups are never overwritten.
+If creation or verification of the safety archive fails, the restore is not started.
+The CLI never stops, starts, enables, disables, masks or restarts a service.
+
+### Review and start
+
+Start the Manager service only after the restore command reports `status: restored` and
+the result has been reviewed:
+
+    sudo systemctl start waterwall-manager.service
+    sudo systemctl status waterwall-manager.service --no-pager
+
+If the restore command reports an incomplete automatic rollback, do not start the service.
+Preserve the hidden rollback paths and both verified archives for recovery.
+
+The verified pre-restore archive can be used to return to the state that existed immediately
+before the selected restore. Stop the Manager service again, then run a second restore with
+a new safety-archive path:
+
+    sudo systemctl stop waterwall-manager.service
+    sudo /opt/waterwall-manager/venv/bin/waterwall-manager-backup restore \
+      /root/waterwall-manager-restore/pre-restore.tar.gz \
+      --confirm-manager-stopped \
+      --pre-restore-backup /root/waterwall-manager-restore/pre-rollback.tar.gz
+
+Start the service only after that command reports success.
+
+A restored `manager.env` can contain an older generated panel URL and session-signing
+secret. The URL may therefore change and existing sessions may become invalid; sign in
+again using the restored panel path. The archive remains unencrypted and must stay private.
+
+The state directory and `manager.env` may reside on different filesystems, so the two
+renames are not one filesystem-level atomic operation. The restore command provides a
+rollback sequence across both targets rather than claiming a cross-filesystem atomic
+syscall. Manager upgrade, uninstall, key rotation and post-restore service restart remain
+separate operations and are not performed by the CLI automatically.
