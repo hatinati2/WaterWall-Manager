@@ -228,6 +228,24 @@ def check_local() -> tuple[list[str], dict[str, set[str]], list[str]]:
             else:
                 errors.append(f"{node_type}: unknown layer contract source kind")
 
+        dynamic_sources = layer_meta.get("dynamic_layer_contract_source_paths", [])
+        if not isinstance(dynamic_sources, list) or not dynamic_sources:
+            errors.append("Layer contract dynamic source paths must be a non-empty list")
+        else:
+            if len(set(item for item in dynamic_sources if isinstance(item, str))) != len(dynamic_sources):
+                errors.append("Layer contract dynamic source paths must not contain duplicates")
+            for source_path in dynamic_sources:
+                if (
+                    not isinstance(source_path, str)
+                    or not source_path
+                    or not source_path.startswith("tunnels/")
+                    or not source_path.endswith("/instance/create.c")
+                       and not source_path.endswith("/instance/chain.c")
+                ):
+                    errors.append("Layer contract dynamic source path is invalid")
+                    continue
+                tracked.setdefault(code_repo, set()).add(source_path)
+
         relation_sources = layer_meta.get("registered_relation_source_paths", [])
         if not isinstance(relation_sources, list) or not relation_sources:
             errors.append("Layer contract registered relation source paths must be a non-empty list")

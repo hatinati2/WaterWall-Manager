@@ -133,6 +133,10 @@ def _effective_contract(node: dict[str, Any]) -> dict[str, Any] | None:
         elif mode == "datagram":
             contract["layer_group_prev_node"] = "kNodeLayer4Datagram"
             contract["layer_group_next_node"] = "kNodeLayer4Datagram"
+    elif node_type == "WireGuardServer" and settings.get("mode") == "connection":
+        # WireGuardServer's onChain path inserts PacketsToConnection,
+        # binding and UserController before the configured next node.
+        contract["layer_group_next_node"] = "kNodeLayer4"
     return contract
 
 
@@ -233,7 +237,11 @@ def analyze_node_connection(
             f"{result['to_input']}. These WaterWall layer contracts do not overlap."
         )
         if result["recommended_bridges"]:
-            result["message"] += " Insert a compatible bridge between these nodes."
+            result["message"] += (
+                " Insert a compatible bridge between these nodes. Suggested intermediary: "
+                + " or ".join(result["recommended_bridges"])
+                + "."
+            )
         return result
 
     if edge_domain == _LAYER4 and (from_l4 & to_l4) == 0:
@@ -244,7 +252,11 @@ def analyze_node_connection(
             f"outputs {_display_l4(from_l4)} while {target_type} accepts {_display_l4(to_l4)}."
         )
         if result["recommended_bridges"]:
-            result["message"] += " Insert one of the suggested transport adapters between them."
+            result["message"] += (
+                " Insert one of the suggested transport adapters between them: "
+                + " or ".join(result["recommended_bridges"])
+                + "."
+            )
         return result
 
     if edge_domain & _LAYER4 and not (from_l4 & to_l4) and edge_domain & _LAYER3:

@@ -20,7 +20,8 @@
     "Control is a semantic node role, not a distinct WaterWall layer group; control nodes retain their implementation-declared L4 contract.",
     "PacketsToStream changes its next-side L4 qualifier from settings.protocol (both/tcp/udp) during node construction.",
     "UserController changes both L4 side qualifiers when payload-mode is stream or datagram; dest_context->protocol leaves both generic.",
-    "HintConnectionIN and HintPacketIN are profile placeholders documented by WaterWall-Docs and are rejected as unresolved runtime inputs."
+    "HintConnectionIN and HintPacketIN are profile placeholders documented by WaterWall-Docs and are rejected as unresolved runtime inputs.",
+    "WireGuardServer with settings.mode=connection inserts an internal PacketsToConnection, user-binding and UserController pipeline before the configured next node; the effective visible next-side contract is L4 connection."
   ],
   "contracts": {
     "APIServer": {

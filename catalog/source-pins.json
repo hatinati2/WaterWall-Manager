@@ -1121,6 +1121,12 @@
       "tunnels/VlessServer/instance/chain.c",
       "tunnels/VmessServer/instance/chain.c",
       "tunnels/TrojanServer/instance/chain.c"
+    ],
+    "dynamic_layer_contract_source_paths": [
+      "tunnels/PacketsToStream/instance/create.c",
+      "tunnels/Internals/UserController/instance/create.c",
+      "tunnels/WireGuardServer/instance/chain.c",
+      "tunnels/WireGuardServer/instance/create.c"
     ]
   }
 }

@@ -107,6 +107,26 @@ has the same side contract.
 All source paths backing these registered relations are pinned in
 `catalog/source-pins.json` and included in upstream drift reporting.
 
+## Runtime-inserted layer adapters
+
+Some nodes insert internal adapters while WaterWall assembles the chain. The
+registry preserves the static `node.c` metadata, while the Manager applies
+source-backed effective-side overrides when the setting selects a different
+pipeline.
+
+In particular, `WireGuardServer` with `settings.mode: "connection"` inserts
+`PacketsToConnection`, a user-binding tunnel and `UserController` before the
+configured next node. Its effective visible output is therefore Layer 4
+connection data, not the Layer 3 packet output used by `mode: "packet"`.
+The Manager applies this override only for connection mode. This behavior is
+derived from `tunnels/WireGuardServer/instance/chain.c` and
+`instance/create.c`, both tracked as dynamic layer-contract sources.
+
+The `PacketsToStream` and `UserController` settings similarly change their
+per-side L4 qualifiers during node construction. Their implementation files
+are pinned separately from the static node metadata and included in drift
+reporting.
+
 ## Control nodes
 
 `Control` is a semantic role, not a separate layer group in WaterWall's connection-layer enum. For example, `AuthenticationClient` and `AuthenticationServer` are control-purpose nodes whose implementation contract is still L4 stream. The registry records that semantic role separately and does not invent a fifth transport layer.
