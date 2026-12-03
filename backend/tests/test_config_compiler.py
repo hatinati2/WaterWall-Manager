@@ -115,11 +115,22 @@ def test_compiler_canonicalizes_legacy_algorithm_aliases() -> None:
 
 def test_packet_mode_compiles_to_xchacha_without_stream_frame_setting() -> None:
     request = compile_request()
-    for document, index in (
-        (request["client_config"], 1),
-        (request["server_config"], 1),
+    for document, encryption_name in (
+        (request["client_config"], "encrypt-out"),
+        (request["server_config"], "encrypt-in"),
     ):
-        settings = document["nodes"][index]["settings"]
+        encryption = document["nodes"][1]
+        document["nodes"] = [
+            {
+                "name": "packet-input",
+                "type": "TunDevice",
+                "settings": {},
+                "next": encryption_name,
+            },
+            encryption,
+            {"name": "packet-output", "type": "TunDevice", "settings": {}},
+        ]
+        settings = document["nodes"][1]["settings"]
         settings["packet-mode"] = True
         settings["algorithm"] = "xchacha20-poly1305"
 
