@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "TcpUdpListener"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "port-range": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "items": false
+        },
+        "nodelay": {
+          "type": "boolean",
+          "default": false
+        },
+        "linger-on-normal-close": {
+          "type": "boolean",
+          "default": true
+        },
+        "large-send-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
+        },
+        "large-recv-buffer": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
+        },
+        "interface": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fwmark": {
+          "type": "integer"
+        },
+        "balance-group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "balance-interval": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "initial-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active-idle-timeout-ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "multiport-backend": {
+          "type": "string",
+          "enum": [
+            "iptables",
+            "socket"
+          ]
+        },
+        "whitelist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "blacklist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "port"
+              ],
+              "not": {
+                "required": [
+                  "port-range"
+                ]
+              }
+            },
+            {
+              "required": [
+                "port-range"
+              ],
+              "not": {
+                "required": [
+                  "port"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "next": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "settings",
+    "next"
+  ],
+  "additionalProperties": true,
+  "x-waterwall": {
+    "node_type": "TcpUdpListener",
+    "documentation_version": 157,
+    "documentation_url": "https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/TcpUdpListener",
+    "source_url": "https://github.com/radkesvat/WaterWall-Docs/blob/main/docs/02-noderefs/TcpUdpListener.mdx",
+    "schema_status": "reference-extracted",
+    "runtime_support": "must-probe-installed-build",
+    "notes": [
+      "Chain-head wrapper that creates internal TcpListener and UdpListener children using the same settings object.",
+      "Both child listeners own their own sockets and line lifecycles; downstream nodes receive both TCP and UDP lines.",
+      "The same local address/port or address/port-range is applied to both protocols."
+    ],
+    "can_have_prev": false,
+    "can_have_next": true,
+    "layer_group": "kNodeLayer4",
+    "layer_group_prev_node": "kNodeLayerNone",
+    "layer_group_next_node": "kNodeLayer4",
+    "required_padding_left": 0,
+    "supports_splice": true,
+    "chain_head": true
+  }
+}
