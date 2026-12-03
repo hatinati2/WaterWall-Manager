@@ -37,7 +37,7 @@ Template is a developer scaffold, not an ordinary end-user node.
 
 ## Schema completeness policy
 
-The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 84 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
+The 96-node inventory includes each node's official purpose, common placement, source URL and paired node where the documentation identifies one. Per-node settings schemas are being extracted separately. The 88 extracted schemas (out of 96 catalog entries at this snapshot) are under `catalog/schemas/nodes/` and are served through `/api/catalog/schemas`. Their status is `reference-extracted`, not runtime-verified. The frontend Node Catalog exposes these schemas through a read-only workbench with field metadata, example JSON and a validation report; it does not save or deploy.
 
 For every node, extract and test exact setting keys, JSON types, defaults, required/conditional fields, numeric bounds, accepted input/output models, pair constraints and placement rules from its own official reference.
 
@@ -476,3 +476,32 @@ Manager emits a warning when the field is present.
 The two ConnectionStripe node references do not declare individual
 documentation versions; those metadata fields are intentionally omitted.
 No WaterWall runtime tests are added or run.
+
+
+## Twenty-fifth extracted schema batch
+
+| Node | Source documentation version |
+|---|---:|
+| SpeedTestClient | 153 |
+| SpeedTestServer | 153 |
+| TcpUdpConnector | 157 |
+| TcpUdpListener | 157 |
+
+The SpeedTest schemas capture the optional client settings and terminal server
+defaults, including TCP/UDP mode, direction aliases, warmup and measurement
+windows, per-stream timeout, connection count, payload limits, alternative
+pacing rates, verification and process-termination behavior. Manager semantic
+validation checks the timeout against warmup plus duration, the calculated
+default timeout, exclusive pacing-rate choices and the finite unsigned-64-bit
+rate boundary.
+
+TcpUdpConnector and TcpUdpListener are wrappers that instantiate both TCP and
+UDP child nodes. Their schemas therefore validate shared settings and port
+syntax rather than accepting UDP-only connector syntax that the TCP child
+rejects. The connector requires exactly one destination style and models
+native/direct/chain DNS without automatic fallback; chain mode requires an
+explicit separate dns-next. The listener requires an address and exactly one
+port or port-range; Manager validation also checks range ordering.
+
+No WaterWall runtime tests are added or run. The new tests exercise the
+Manager's JSON Schema and semantic validator only.
