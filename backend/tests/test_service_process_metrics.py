@@ -196,3 +196,20 @@ def test_process_stat_parser_rejects_pid_mismatch_and_malformed_counters() -> No
     content = "9999 (worker) S 1 2 3 0 0 0 1 0 2 0 100 50 0 0 20 0 4 0 999 1073741824 1024 0"
     assert process_metrics._parse_process_stat(content, 1234) is None
     assert process_metrics._parse_process_stat("not a proc stat", 1234) is None
+
+def test_missing_peak_rss_is_reported_as_partial_without_guessing(tmp_path, monkeypatch) -> None:
+    proc_root = tmp_path / "proc"
+    write_process(proc_root, status_content="Name:\twaterwall\nThreads:\t4\n")
+    monkeypatch.setattr(
+        process_metrics.os,
+        "sysconf",
+        lambda name: 100 if name == "SC_CLK_TCK" else 4096,
+    )
+
+    result = collect_service_process_metrics(1234, proc_root=proc_root)
+
+    assert result["status"] == "partial"
+    assert result["available"] is True
+    assert result["memory"]["rss_bytes"] == 4_194_304
+    assert result["memory"]["peak_rss_bytes"] is None
+
