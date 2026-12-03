@@ -24,7 +24,12 @@
         },
         "opaque-flow-mode": {
           "type": "string",
-          "enum": ["prefix", "peer", "spread", "auto"],
+          "enum": [
+            "prefix",
+            "peer",
+            "spread",
+            "auto"
+          ],
           "default": "prefix",
           "description": "Opaque IPv4 receive worker selection policy."
         },
@@ -57,7 +62,11 @@
         },
         "route-table": {
           "type": "string",
-          "enum": ["off", "main", "auto"],
+          "enum": [
+            "off",
+            "main",
+            "auto"
+          ],
           "default": "off",
           "description": "Controls native system route installation. Linux also accepts numeric/named routing table."
         },
@@ -77,7 +86,9 @@
             "type": "string",
             "minLength": 1
           },
-          "default": ["0.0.0.0/0"],
+          "default": [
+            "0.0.0.0/0"
+          ],
           "description": "IPv4 CIDRs to route toward the TUN interface when routing is enabled. Mixed IPv4/IPv6 rejected."
         },
         "route-exclude-cidrs": {
@@ -112,12 +123,18 @@
         },
         "fragment-policy": {
           "type": "string",
-          "enum": ["reassemble", "preserve-fragments"],
+          "enum": [
+            "reassemble",
+            "preserve-fragments"
+          ],
           "default": "reassemble",
           "description": "IPv4 fragment handling: reassemble (assemble before publication) or preserve-fragments (keep boundaries)."
         }
       },
-      "required": ["device-name", "device-ip"],
+      "required": [
+        "device-name",
+        "device-ip"
+      ],
       "additionalProperties": true,
       "x-waterwall-validation": [
         "device-ip must be a valid IPv4 CIDR string; IPv6 is rejected.",
@@ -144,8 +161,7 @@
   "required": [
     "name",
     "type",
-    "settings",
-    "next"
+    "settings"
   ],
   "additionalProperties": true,
   "x-waterwall": {
@@ -159,6 +175,9 @@
     "chain_head": true,
     "chain_end": true,
     "can_have_prev": true,
-    "can_have_next": true
+    "can_have_next": true,
+    "notes": [
+      "Node-level next is optional: this packet edge can be the terminal chain end when the deployment does not attach another node."
+    ]
   }
 }
