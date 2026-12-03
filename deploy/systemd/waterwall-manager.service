@@ -12,13 +12,14 @@ WorkingDirectory=/opt/waterwall-manager/source/backend
 EnvironmentFile=/etc/waterwall-manager/manager.env
 Environment=WATERWALL_MANAGER_FRONTEND_DIR=/opt/waterwall-manager/source/frontend/dist
 Environment=WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager
+Environment=WATERWALL_MANAGER_BACKUP_DIR=/var/lib/waterwall-manager-backups
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/waterwall-manager/venv/bin/python -m waterwall_manager.server
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15
 UMask=0077
-StateDirectory=waterwall-manager
+StateDirectory=waterwall-manager waterwall-manager-backups
 StateDirectoryMode=0700
 NoNewPrivileges=true
 PrivateTmp=true
