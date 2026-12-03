@@ -9,9 +9,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add CI workflow; backend tests, Ruff lint and frontend build passed on the first scaffold run.
 - [x] Add CodeQL scanning for Python, JavaScript/TypeScript and GitHub Actions workflows on pull requests, pushes to `main`, and a weekly schedule.
 - [x] Configure Dependabot weekly version-update pull requests for backend pip dependencies, frontend npm dependencies and GitHub Actions.
-- [ ] Verify/enable Dependency Graph in repository Settings. Although GitHub's docs say public repositories have it permanently enabled, the live Dependency Review action reports the graph as unsupported here; see [Repository security settings](REPOSITORY-SECURITY-SETUP.md).
+- [ ] Enable and verify Dependency Graph in repository Settings. GitHub documents that it is not enabled by default, including for public repositories; the first Dependency Review run confirms it is not currently available to this workflow. See [Repository security settings](REPOSITORY-SECURITY-SETUP.md).
 - [x] Add a Dependency Review workflow for pull requests to `main`, failing on newly introduced moderate-or-higher vulnerabilities; its first run identified the missing/unavailable Dependency Graph prerequisite, so it is not operational until that setting is resolved.
-- [ ] Enable and verify Dependabot alerts and Dependabot security updates in repository Settings.
+- [ ] Enable and verify Dependabot alerts and Dependabot security updates in repository Settings after enabling Dependency Graph.
 - [ ] Configure and verify `main` branch protection: require PRs and CI/CodeQL/Dependency Review checks, block force pushes/deletions, and apply requirements to administrators. The connected integration cannot read or write this admin setting; see [Repository security settings](REPOSITORY-SECURITY-SETUP.md).
 - [x] Add global core.json settings reference and machine-readable inventory.
 - [x] Add read-only backend APIs for node/core catalogs, summary, family filtering and node lookup.
