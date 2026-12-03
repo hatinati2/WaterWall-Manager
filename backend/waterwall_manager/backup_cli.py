@@ -900,7 +900,9 @@ def restore_backup(
     """Restore Manager-only state with sibling staging and rollback on any swap failure.
 
     The caller must stop waterwall-manager.service before invoking this operation.
-    This function never starts, stops or restarts services and never touches WaterWall files.
+    The CLI can request an additional systemd inactivity check after staging and
+    immediately before swapping targets. This function never starts, stops or
+    restarts services and never touches WaterWall files.
     """
     if not manager_stopped_confirmed:
         raise BackupError(
