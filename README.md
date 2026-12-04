@@ -59,10 +59,10 @@ This installs the Manager panel service only; it does not install or alter Water
 
 ## Access recovery and uninstall
 
-On an existing server, upgrade the Manager first if it predates the recovery command:
+On an existing server, fetch and run the current upgrader from `main`. This is important for older installations whose local upgrade script may not contain the latest permission and rollback fixes:
 
 ```bash
-sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
 ```
 
 Show the saved panel URL and administrator username (the password is never stored in reversible form):
