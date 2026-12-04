@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -759,3 +760,114 @@ def test_real_mtls_outbound_prepare_and_token_bound_remote_cancel(tmp_path, monk
     }
     assert len(prepare_calls) == 2
     assert {call["role"] for call in prepare_calls} == {"client", "server"}
+
+
+
+def test_same_deployment_id_concurrent_prepare_is_serialized_before_candidate_creation(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def blocking_prepare(body):
+        calls.append(body)
+        entered.set()
+        if not release.wait(timeout=5):
+            raise AssertionError("test did not release the first prepare operation")
+        now = int(datetime.now(UTC).timestamp())
+        return {
+            "prepared": True,
+            "deployment_id": body["deployment_id"],
+            "local_role": body["role"],
+            "candidate_id": LOCAL_CANDIDATE_ID,
+            "topology_sha256": topology_blueprint_sha256(TOPOLOGY),
+            "config_sha256": LOCAL_CONFIG_HASH,
+            "nodes_sha256": LOCAL_NODES_HASH,
+            "waterwall_version": "1.6.96",
+            "prepare_token": LOCAL_TOKEN,
+            "prepared_at": now,
+            "expires_at": now + 300,
+        }
+
+    from waterwall_manager import main
+
+    monkeypatch.setattr(main, "manager_core_prepare_config", blocking_prepare)
+    _fake_transport(monkeypatch)
+
+    async def run():
+        first = asyncio.create_task(prepare_two_host_deployment(
+            local_state,
+            deployment_id=DEPLOYMENT_ID,
+            topology=TOPOLOGY,
+            local_role="client",
+            remote_profile_id=PROFILE_ID,
+        ))
+        assert await asyncio.to_thread(entered.wait, 3)
+        second = asyncio.create_task(prepare_two_host_deployment(
+            local_state,
+            deployment_id=DEPLOYMENT_ID,
+            topology=TOPOLOGY,
+            local_role="client",
+            remote_profile_id=PROFILE_ID,
+        ))
+        await asyncio.sleep(0.1)
+        assert not second.done()
+        release.set()
+        first_result = await first
+        with pytest.raises(AgentDeploymentCoordinatorError, match="already has"):
+            await second
+        return first_result
+
+    result = asyncio.run(run())
+    assert result["state"] == "prepared"
+    assert len(calls) == 1
+
+
+def test_concurrent_cancel_requests_only_dispatch_each_cleanup_once(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+    assert _run_prepare(local_state, local_role="client")["state"] == "prepared"
+
+    async def run():
+        cancellation_started = asyncio.Event()
+        allow_cancellation = asyncio.Event()
+        remote_cancel_calls = []
+
+        async def controlled_exchange(profile, payload, *, timeout_seconds=20.0):
+            assert payload["operation"] == "waterwall.config.prepare.cancel"
+            remote_cancel_calls.append(payload["candidate_id"])
+            cancellation_started.set()
+            await allow_cancellation.wait()
+            return {
+                "deployment_protocol_version": 1,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.config.prepare.cancelled",
+                "deployment_id": payload["deployment_id"],
+                "candidate_id": payload["candidate_id"],
+                "cancelled": True,
+            }
+
+        monkeypatch.setattr(coordinator, "exchange_deployment_request", controlled_exchange)
+        first = asyncio.create_task(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+        await cancellation_started.wait()
+        second = asyncio.create_task(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+        await asyncio.sleep(0.1)
+        assert not second.done()
+        allow_cancellation.set()
+        return await first, await second, remote_cancel_calls
+
+    first, second, remote_cancel_calls = asyncio.run(run())
+    assert first["state"] == second["state"] == "cancelled"
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert remote_cancel_calls == [REMOTE_CANDIDATE_ID]
