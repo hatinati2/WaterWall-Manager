@@ -63,6 +63,7 @@ def test_parse_unit_scoped_read_only_request() -> None:
         "shell.execute",
         "waterwall.service.restart",
         "waterwall.config.write",
+        "waterwall.config.prepare",
         "waterwall.service.lifecycle",
     ],
 )

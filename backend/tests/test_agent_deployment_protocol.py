@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from waterwall_manager.agents.deployment_protocol import (
+    MAX_DEPLOYMENT_MESSAGE_BYTES,
+    DeploymentProtocolError,
+    PreparedDeploymentReceipt,
+    parse_prepare_deployment_request,
+    topology_sha256,
+    validate_prepared_deployment_receipt,
+)
+
+NOW = 1_800_000_000
+REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+DEPLOYMENT_ID = "6e92cc72-8398-4f29-80ad-0b448f3dc244"
+CANDIDATE_ID = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+TOKEN = "A" * 43
+
+
+def blueprint(template: str = "tcp-encrypted") -> dict:
+    value = {
+        "template": template,
+        "client_endpoint": {"id": "source-west", "label": "Source edge"},
+        "server_endpoint": {"id": "service-hub", "label": "Service hub"},
+        "client": {
+            "listen_address": "127.0.0.1",
+            "listen_port": 1080,
+            "remote_address": "203.0.113.44",
+            "remote_port": 9443,
+        },
+        "server": {
+            "listen_address": "0.0.0.0",
+            "listen_port": 9443,
+            "destination_address": "127.0.0.1",
+            "destination_port": 443,
+        },
+    }
+    if template == "tcp-encrypted":
+        value["encryption"] = {
+            "password": "replace-with-a-random-secret",
+            "salt": "tunnel-alpha",
+            "kdf_iterations": 12000,
+            "algorithm": "chacha20-poly1305",
+        }
+    return value
+
+
+def request_payload(**overrides) -> dict:
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare",
+        "local_role": "server",
+        "topology": blueprint(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def receipt_payload(**overrides) -> dict:
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "candidate_id": CANDIDATE_ID,
+        "operation": "waterwall.config.prepared",
+        "local_role": "server",
+        "topology_sha256": "a" * 64,
+        "config_sha256": "b" * 64,
+        "nodes_sha256": "c" * 64,
+        "waterwall_version": "1.6.96",
+        "prepare_token": TOKEN,
+        "prepared_at": NOW,
+        "expires_at": NOW + 300,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def parse(payload: dict):
+    return parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+
+
+def test_parse_strict_prepare_request_and_role() -> None:
+    request = parse(request_payload())
+
+    assert request.operation == "waterwall.config.prepare"
+    assert request.local_role == "server"
+    assert request.topology.client.remote_port == request.topology.server.listen_port
+    assert request.topology.encryption is not None
+
+
+def test_plain_topology_requires_absent_encryption_settings() -> None:
+    request = parse(request_payload(topology=blueprint("tcp-forward")))
+
+    assert request.topology.template == "tcp-forward"
+    assert request.topology.encryption is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda p: p.update(local_role="host"),
+        lambda p: p.update(extra="not-allowed"),
+        lambda p: p["topology"].update(extra="not-allowed"),
+        lambda p: p["topology"]["client"].update(config_path="/etc/shadow"),
+        lambda p: p.update(operation="shell.execute"),
+        lambda p: p.update(deployment_protocol_version=2),
+    ],
+)
+def test_prepare_parser_rejects_unknown_roles_fields_and_operations(change) -> None:
+    payload = request_payload()
+    change(payload)
+
+    with pytest.raises(DeploymentProtocolError):
+        parse(payload)
+
+
+def test_prepare_parser_rejects_invalid_topology_and_plain_encryption_mismatch() -> None:
+    payload = request_payload()
+    payload["topology"]["client"]["remote_port"] = 9444
+    with pytest.raises(DeploymentProtocolError):
+        parse(payload)
+
+    payload = request_payload(topology=blueprint("tcp-forward"))
+    payload["topology"]["encryption"] = {"password": "unused"}
+    with pytest.raises(DeploymentProtocolError):
+        parse(payload)
+
+
+def test_prepare_parser_rejects_nonmatching_encryption_or_oversized_password() -> None:
+    payload = request_payload()
+    payload["topology"]["encryption"]["password"] = "x" * 33
+    with pytest.raises(DeploymentProtocolError):
+        parse(payload)
+
+
+def test_prepare_parser_rejects_duplicate_keys_and_large_messages() -> None:
+    raw = (
+        b'{"deployment_protocol_version":1,"request_id":"' + REQUEST_ID.encode()
+        + b'","deployment_id":"' + DEPLOYMENT_ID.encode()
+        + b'","issued_at":1800000000,"expires_at":1800000030,'
+        b'"operation":"waterwall.config.prepare","operation":"shell.execute",'
+        b'"local_role":"server","topology":{}}'
+    )
+    with pytest.raises(DeploymentProtocolError, match="Duplicate"):
+        parse_prepare_deployment_request(raw, now_epoch=NOW)
+    with pytest.raises(DeploymentProtocolError, match="size"):
+        parse_prepare_deployment_request(b"x" * (MAX_DEPLOYMENT_MESSAGE_BYTES + 1), now_epoch=NOW)
+
+
+def test_prepare_parser_enforces_expiry_clock_and_strict_integer_types() -> None:
+    with pytest.raises(DeploymentProtocolError, match="expired"):
+        parse(request_payload(issued_at=NOW - 30, expires_at=NOW))
+    with pytest.raises(DeploymentProtocolError, match="lifetime"):
+        parse(request_payload(expires_at=NOW + 61))
+    with pytest.raises(DeploymentProtocolError, match="future"):
+        parse(request_payload(issued_at=NOW + 31, expires_at=NOW + 60))
+    with pytest.raises(DeploymentProtocolError):
+        parse(request_payload(issued_at=True))
+
+
+def test_topology_digest_is_canonical_and_changes_with_secret() -> None:
+    first = parse(request_payload())
+    second_payload = request_payload()
+    second_payload["topology"]["client"] = dict(reversed(list(second_payload["topology"]["client"].items())))
+    second = parse(second_payload)
+    assert topology_sha256(first) == topology_sha256(second)
+
+    changed = request_payload()
+    changed["topology"]["encryption"]["password"] = "another-secret"
+    assert topology_sha256(first) != topology_sha256(parse(changed))
+
+
+def test_valid_prepared_receipt_is_typed_and_contains_no_config_path() -> None:
+    receipt = validate_prepared_deployment_receipt(receipt_payload())
+
+    assert isinstance(receipt, PreparedDeploymentReceipt)
+    assert receipt.deployment_id == DEPLOYMENT_ID
+    assert receipt.local_role == "server"
+    assert receipt.expires_at == NOW + 300
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda p: p.update(extra="not-allowed"),
+        lambda p: p.update(prepare_token="short"),
+        lambda p: p.update(config_sha256="not-a-digest"),
+        lambda p: p.update(expires_at=NOW),
+        lambda p: p.update(expires_at=NOW + 601),
+        lambda p: p.update(local_role="host"),
+    ],
+)
+def test_receipt_validation_rejects_bad_token_hashes_expiry_and_extra_fields(change) -> None:
+    payload = receipt_payload()
+    change(payload)
+
+    with pytest.raises(DeploymentProtocolError):
+        validate_prepared_deployment_receipt(payload)

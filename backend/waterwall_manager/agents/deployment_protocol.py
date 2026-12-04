@@ -1,0 +1,212 @@
+"""Strict, separate protocol contract for staged two-host deployment preparation.
+
+This module defines data contracts only. It does not authenticate peers, stage
+files, invoke the Core helper, commit a config, or control a service. The caller
+must authenticate the mTLS peer and enforce replay protection before parsing.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+
+DEPLOYMENT_PROTOCOL_VERSION = 1
+MAX_DEPLOYMENT_MESSAGE_BYTES = 32 * 1024
+MAX_DEPLOYMENT_REQUEST_TTL_SECONDS = 60
+MAX_DEPLOYMENT_CLOCK_SKEW_SECONDS = 30
+MAX_PREPARED_CANDIDATE_TTL_SECONDS = 600
+
+_UUID_PATTERN = (
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-"
+    r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+_SHA256_PATTERN = r"^[0-9a-f]{64}$"
+_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{43}$"
+
+UUIDString = Annotated[str, Field(pattern=_UUID_PATTERN)]
+EpochSeconds = Annotated[int, Field(ge=0, le=2**63 - 1)]
+TopologyAddress = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\s/]+$")]
+EndpointId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
+EndpointLabel = Annotated[str, Field(min_length=1, max_length=128)]
+Port = Annotated[int, Field(ge=1, le=65535)]
+
+
+class DeploymentProtocolError(ValueError):
+    """Raised when a deployment-preparation message is invalid."""
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class EndpointIdentity(_StrictModel):
+    id: EndpointId
+    label: EndpointLabel
+
+
+class ClientEndpointSettings(_StrictModel):
+    listen_address: TopologyAddress
+    listen_port: Port
+    remote_address: TopologyAddress
+    remote_port: Port
+
+
+class ServerEndpointSettings(_StrictModel):
+    listen_address: TopologyAddress
+    listen_port: Port
+    destination_address: TopologyAddress
+    destination_port: Port
+
+
+class EncryptionSettings(_StrictModel):
+    password: Annotated[str, Field(min_length=1, max_length=256)]
+    salt: Annotated[str, Field(max_length=32)] = "waterwall-encryption"
+    kdf_iterations: Annotated[int, Field(ge=1, le=1_000_000)] = 12_000
+    algorithm: Literal["chacha20-poly1305"] = "chacha20-poly1305"
+
+
+class TopologyBlueprint(_StrictModel):
+    template: Literal["tcp-forward", "tcp-encrypted"]
+    client_endpoint: EndpointIdentity
+    server_endpoint: EndpointIdentity
+    client: ClientEndpointSettings
+    server: ServerEndpointSettings
+    encryption: EncryptionSettings | None = None
+
+    @model_validator(mode="after")
+    def validate_blueprint_contract(self) -> TopologyBlueprint:
+        if self.client_endpoint.id == self.server_endpoint.id:
+            raise ValueError("Client and server endpoint IDs must be different")
+        if self.client.remote_port != self.server.listen_port:
+            raise ValueError("Client remote_port must match server listen_port")
+        if self.template == "tcp-encrypted":
+            if self.encryption is None:
+                raise ValueError("Encrypted topology requires encryption settings")
+            if self.encryption.kdf_iterations > 1 and len(self.encryption.password.encode("utf-8")) > 32:
+                raise ValueError("Encryption password exceeds the supported UTF-8 byte limit")
+            if len(self.encryption.salt.encode("utf-8")) > 32:
+                raise ValueError("Encryption salt exceeds the supported UTF-8 byte limit")
+        elif self.encryption is not None:
+            raise ValueError("Plain TCP topology must not include encryption settings")
+        return self
+
+
+class PrepareDeploymentRequest(_StrictModel):
+    """Request sent by an approved Manager to prepare one local endpoint only."""
+
+    deployment_protocol_version: Literal[1]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal["waterwall.config.prepare"]
+    local_role: Literal["client", "server"]
+    topology: TopologyBlueprint
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> PrepareDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        return self
+
+
+class PreparedDeploymentReceipt(_StrictModel):
+    """Secret-minimised receipt returned after a candidate is durably staged."""
+
+    deployment_protocol_version: Literal[1]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    candidate_id: UUIDString
+    operation: Literal["waterwall.config.prepared"]
+    local_role: Literal["client", "server"]
+    topology_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    config_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    nodes_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    waterwall_version: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9.+_-]*$")]
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+    prepared_at: EpochSeconds
+    expires_at: EpochSeconds
+
+    @model_validator(mode="after")
+    def validate_candidate_window(self) -> PreparedDeploymentReceipt:
+        if self.expires_at <= self.prepared_at:
+            raise ValueError("Prepared candidate expiry must follow preparation time")
+        if self.expires_at - self.prepared_at > MAX_PREPARED_CANDIDATE_TTL_SECONDS:
+            raise ValueError("Prepared candidate lifetime exceeds the protocol limit")
+        return self
+
+
+_REQUEST_ADAPTER = TypeAdapter(PrepareDeploymentRequest)
+_RECEIPT_ADAPTER = TypeAdapter(PreparedDeploymentReceipt)
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DeploymentProtocolError("Duplicate JSON object keys are not allowed")
+        result[key] = value
+    return result
+
+
+def parse_prepare_deployment_request(
+    raw_message: bytes | bytearray,
+    *,
+    now_epoch: int | None = None,
+) -> PrepareDeploymentRequest:
+    """Parse a bounded prepare request; caller must authenticate/replay-check first."""
+    if not isinstance(raw_message, (bytes, bytearray)):
+        raise DeploymentProtocolError("Deployment messages must be UTF-8 bytes")
+    if not raw_message or len(raw_message) > MAX_DEPLOYMENT_MESSAGE_BYTES:
+        raise DeploymentProtocolError("Deployment message size is outside the protocol limit")
+    try:
+        decoded = bytes(raw_message).decode("utf-8")
+    except UnicodeDecodeError:
+        raise DeploymentProtocolError("Deployment message must be valid UTF-8") from None
+    try:
+        payload = json.loads(decoded, object_pairs_hook=_reject_duplicate_keys)
+    except DeploymentProtocolError:
+        raise
+    except (json.JSONDecodeError, RecursionError):
+        raise DeploymentProtocolError("Deployment message is not valid JSON") from None
+    if not isinstance(payload, dict):
+        raise DeploymentProtocolError("Deployment request must be a JSON object")
+    try:
+        request = _REQUEST_ADAPTER.validate_python(payload, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Deployment request does not match prepare protocol v1") from None
+
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise DeploymentProtocolError("Invalid deployment protocol clock value")
+    if request.issued_at > now_epoch + MAX_DEPLOYMENT_CLOCK_SKEW_SECONDS:
+        raise DeploymentProtocolError("Deployment request issue time is too far in the future")
+    if request.expires_at <= now_epoch:
+        raise DeploymentProtocolError("Deployment request has expired")
+    return request
+
+
+def validate_prepared_deployment_receipt(payload: object) -> PreparedDeploymentReceipt:
+    """Validate a peer's prepared receipt before it can enter a coordinator decision."""
+    try:
+        return _RECEIPT_ADAPTER.validate_python(payload, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Prepared deployment receipt is invalid") from None
+
+
+def topology_sha256(request: PrepareDeploymentRequest) -> str:
+    """Return a canonical digest shared by both endpoints without exposing secrets."""
+    canonical = json.dumps(
+        request.topology.model_dump(mode="json"),
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
