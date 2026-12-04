@@ -56,6 +56,8 @@ Example:
 - Invalid, expired, or excessively future-dated requests fail closed.
 - The parser returns a typed request object or a generic protocol error. It does not return Pydantic internals or echo caller-supplied secret-like values.
 
+The local dispatcher accepts only an `AuthenticatedAgentRequest` produced by the transport authentication/replay-check path, and rejects peers that are not in approved state. It returns a response envelope containing protocol version, request ID, operation name and result. Encoded responses are capped at 256 KiB; oversized or non-JSON-safe results fail closed rather than being truncated.
+
 The request ID is not, by itself, replay protection. The transport library now authenticates the TLS-verified Ed25519 certificate against an approved registry peer before parsing, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. These checks are not yet wired to a listener or Agent daemon.
 
 ## Required transport and enrollment before any listener ships
