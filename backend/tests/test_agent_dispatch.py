@@ -8,13 +8,25 @@ from waterwall_manager.agents import dispatch
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
-    dispatch_agent_request,
+    dispatch_authenticated_agent_request,
 )
 from waterwall_manager.agents.protocol import AgentProtocolError, parse_agent_request
+from waterwall_manager.agents.registry import AgentPeer
+from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 
 NOW = 1_800_000_000
 REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
 UNIT = "waterwall@edge.service"
+PEER = AgentPeer(
+    agent_id="6e92cc72-8398-4f29-80ad-0b448f3dc244",
+    manager_id="2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+    fingerprint="sha256:" + "a" * 64,
+    display_name="test-peer",
+    status="approved",
+    created_at=NOW,
+    approved_at=NOW,
+    revoked_at=None,
+)
 SERVICE = {
     "unit": UNIT,
     "inspection_status": "read",
@@ -35,8 +47,13 @@ def make_request(operation: str, args: dict[str, object] | None = None):
     return parse_agent_request(json.dumps(payload).encode(), now_epoch=NOW)
 
 
+def dispatch_request(request):
+    authenticated = AuthenticatedAgentRequest(peer=PEER, request=request)
+    return dispatch_authenticated_agent_request(authenticated)
+
+
 def test_dispatch_agent_ping_returns_protocol_envelope() -> None:
-    response = dispatch_agent_request(make_request("agent.ping"))
+    response = dispatch_request(make_request("agent.ping"))
 
     assert response == {
         "protocol_version": 1,
@@ -62,7 +79,7 @@ def test_dispatch_agent_ping_returns_protocol_envelope() -> None:
 def test_dispatches_host_read_only_operations(monkeypatch, operation, dependency, expected) -> None:
     monkeypatch.setattr(dispatch, dependency, lambda: expected)
 
-    response = dispatch_agent_request(make_request(operation))
+    response = dispatch_request(make_request(operation))
 
     assert response["operation"] == operation
     assert response["result"] == expected
@@ -186,3 +203,28 @@ def test_does_not_expose_raw_paths_or_commands_in_dispatch_inputs() -> None:
             "waterwall.service.metrics.read",
             {"unit": UNIT, "control_group": "/system.slice/other.service"},
         )
+
+
+def test_rejects_raw_request_without_transport_authentication() -> None:
+    with pytest.raises(AgentDispatchError, match="authenticated Agent request"):
+        dispatch_authenticated_agent_request(make_request("agent.ping"))
+
+
+def test_rejects_non_approved_peer() -> None:
+    pending_peer = AgentPeer(
+        agent_id=PEER.agent_id,
+        manager_id=PEER.manager_id,
+        fingerprint=PEER.fingerprint,
+        display_name=PEER.display_name,
+        status="pending_approval",
+        created_at=NOW,
+        approved_at=None,
+        revoked_at=None,
+    )
+    authenticated = AuthenticatedAgentRequest(
+        peer=pending_peer,
+        request=make_request("agent.ping"),
+    )
+
+    with pytest.raises(AgentDispatchError, match="not approved"):
+        dispatch_authenticated_agent_request(authenticated)
