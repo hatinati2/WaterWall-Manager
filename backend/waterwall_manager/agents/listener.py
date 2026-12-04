@@ -17,13 +17,13 @@ import struct
 from pathlib import Path
 from typing import Any
 
+from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
     dispatch_authenticated_agent_deployment_request,
     dispatch_authenticated_agent_request,
 )
-from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
 from waterwall_manager.agents.protocol import (
     MAX_AGENT_MESSAGE_BYTES,
     PROTOCOL_VERSION,

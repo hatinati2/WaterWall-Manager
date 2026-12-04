@@ -25,6 +25,10 @@ from waterwall_manager.agents.protocol import (
     WaterwallServicePortsObserveRequest,
     WaterwallServicesDiscoverRequest,
 )
+from waterwall_manager.agents.registry import (
+    AgentRegistryError,
+    has_agent_deployment_permission,
+)
 from waterwall_manager.agents.transport import (
     AuthenticatedAgentDeploymentRequest,
     AuthenticatedAgentRequest,
@@ -149,8 +153,6 @@ def dispatch_authenticated_agent_deployment_request(
     if authenticated.peer.status != "approved":
         raise AgentDispatchError("The Agent peer is not approved.")
 
-    from waterwall_manager.agents.registry import has_agent_deployment_permission
-
     try:
         if isinstance(authenticated.request, PrepareDeploymentRequest):
             permitted = has_agent_deployment_permission(
@@ -163,7 +165,7 @@ def dispatch_authenticated_agent_deployment_request(
                 has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "client")
                 or has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "server")
             )
-    except Exception:
+    except AgentRegistryError:
         raise AgentDispatchError("Agent deployment authorization is unavailable.") from None
     if not permitted:
         raise AgentDispatchError("This Agent is not explicitly authorized for deployment preparation.")
@@ -171,6 +173,7 @@ def dispatch_authenticated_agent_deployment_request(
     request = authenticated.request
     if isinstance(request, PrepareDeploymentRequest):
         from fastapi import HTTPException
+
         from waterwall_manager.main import manager_core_prepare_config
 
         try:
@@ -210,7 +213,10 @@ def dispatch_authenticated_agent_deployment_request(
             "receipt": receipt.model_dump(mode="json"),
         }
     elif isinstance(request, CancelPreparedDeploymentRequest):
-        from waterwall_manager.core_lifecycle import CoreLifecycleError, discard_prepared_core_config
+        from waterwall_manager.core_lifecycle import (
+            CoreLifecycleError,
+            discard_prepared_core_config,
+        )
 
         try:
             discarded = discard_prepared_core_config(request.candidate_id, request.prepare_token)
