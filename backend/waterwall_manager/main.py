@@ -9,7 +9,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
-from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError, topology_blueprint_sha256
+from waterwall_manager.agents.deployment_protocol import (
+    DeploymentProtocolError,
+    topology_blueprint_sha256,
+)
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,

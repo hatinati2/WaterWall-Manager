@@ -608,7 +608,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             marker = helper._new_installation_marker()
             marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
             patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
                 result = helper._prepare_config_candidate(
                     self._prepare_graph("client"),
                     "client",
@@ -636,7 +636,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             marker = helper._new_installation_marker()
             marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
             patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
                 first = helper._prepare_config_candidate(
                     self._prepare_graph(), "client",
                     "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
@@ -661,7 +661,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             marker = helper._new_installation_marker()
             marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
             patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
                 result = helper._prepare_config_candidate(
                     self._prepare_graph(), "client",
                     "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
@@ -683,7 +683,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             marker = helper._new_installation_marker()
             marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
             patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
                 first = helper._prepare_config_candidate(
                     self._prepare_graph(), "client",
                     "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 30,
