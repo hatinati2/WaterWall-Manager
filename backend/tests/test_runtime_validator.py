@@ -173,6 +173,73 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     assert len(calls) == 2
     assert "must-not-appear" not in json.dumps(result)
     assert result["isolation"]["network"].startswith("isolated")
+    evidence = result["capability_probe"]
+    assert evidence["status"] == "graph_startup_observed"
+    assert evidence["method"] == "isolated_graph_startup"
+    assert evidence["waterwall_version"] == "1.46.96"
+    assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
+    assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert "password" not in json.dumps(evidence).lower()
+    assert "settings" not in json.dumps(evidence).lower()
+
+
+def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.96"},
+        },
+    )
+    monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
+    monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
+    calls = iter(["startup_window_passed", "runtime_exited_before_startup"])
+
+    def mixed_run(*_args):
+        status = next(calls)
+        return {
+            "status": status,
+            "exit_code": 1 if status != "startup_window_passed" else None,
+            "startup_marker_seen": status == "startup_window_passed",
+            "duration_ms": 100,
+            "output_truncated": False,
+            "message": status,
+        }
+
+    monkeypatch.setattr(runtime_validator, "_run_one_config", mixed_run)
+    result = runtime_validator.validate_runtime_pair(pair_body())
+
+    evidence = result["capability_probe"]
+    assert result["status"] == "rejected"
+    assert evidence["status"] == "not_confirmed"
+    assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
+    assert evidence["endpoints"]["server"]["graph_startup_observed"] is False
+    assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+
+
+def test_node_type_evidence_uses_only_sanitized_type_labels() -> None:
+    config = {
+        "nodes": [
+            {"type": "TcpListener", "name": "credential-bearing-name", "settings": {"password": "secret"}},
+            {"type": "TcpListener"},
+            {"type": "Bad type"},
+            {"type": "A" * 65},
+            {"type": 42},
+        ]
+    }
+
+    labels, truncated = runtime_validator._safe_node_type_labels(config)
+
+    assert labels == ["TcpListener"]
+    assert truncated is False
+
+    oversized = {"nodes": [{"type": f"Node{index}"} for index in range(300)]}
+    bounded_labels, was_truncated = runtime_validator._safe_node_type_labels(oversized)
+    assert len(bounded_labels) == runtime_validator.MAX_REPORTED_NODE_TYPES
+    assert was_truncated is True
 
 
 def test_stage_writes_only_private_temp_files(tmp_path) -> None:

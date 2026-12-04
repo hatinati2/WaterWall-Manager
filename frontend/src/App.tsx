@@ -542,11 +542,30 @@ type RuntimeEndpointResult = {
   message: string;
 };
 
+type RuntimeCapabilityEndpoint = {
+  startup_status: string;
+  graph_startup_observed: boolean;
+  node_types_in_graph: string[];
+  node_types_truncated: boolean;
+};
+
+type RuntimeCapabilityProbe = {
+  status: string;
+  method: string;
+  waterwall_version: string;
+  endpoints: {
+    client: RuntimeCapabilityEndpoint;
+    server: RuntimeCapabilityEndpoint;
+  };
+  scope: string;
+};
+
 type RuntimePairValidation = {
   status: string;
   available: boolean;
   reason?: string;
   waterwall_version?: string;
+  capability_probe?: RuntimeCapabilityProbe;
   isolation?: {
     backend: string;
     namespaces: string[];
@@ -3057,6 +3076,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                 </div>
                               );
                             })}
+                            {runtimeValidation.capability_probe && (
+                              <div className="runtime-report-message">
+                                <strong>Node-type evidence for this WaterWall build</strong>
+                                <p>
+                                  Version {runtimeValidation.capability_probe?.waterwall_version}; this is evidence
+                                  from the submitted graphs, not an exhaustive per-node capability list.
+                                </p>
+                                {(["client", "server"] as const).map((role) => {
+                                  const evidence = runtimeValidation.capability_probe?.endpoints[role];
+                                  if (!evidence) return null;
+                                  return (
+                                    <div className="runtime-endpoint-result" key={role}>
+                                      <div>
+                                        <strong>{role === "client" ? "Client node types" : "Server node types"}</strong>
+                                        <span>
+                                          {evidence.graph_startup_observed
+                                            ? "Combined graph reached the startup marker"
+                                            : "Graph startup was not confirmed"}
+                                        </span>
+                                        <small>
+                                          {evidence.node_types_in_graph.join(", ") || "No node type labels reported"}
+                                          {evidence.node_types_truncated ? " (list truncated)" : ""}
+                                        </small>
+                                      </div>
+                                      <div className={`runtime-result-status ${evidence.graph_startup_observed ? "passed" : "not-passed"}`}>
+                                        {evidence.graph_startup_observed ? "observed" : "not confirmed"}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                                <p>{runtimeValidation.capability_probe?.scope}</p>
+                              </div>
+                            )}
                             {runtimeValidation.errors?.map((item, index) => (
                               <div className="validation-item error" key={`${item.path}-${index}`}>
                                 <code>{item.path}</code><span>{item.message}</span>

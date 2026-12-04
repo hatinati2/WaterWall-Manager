@@ -55,6 +55,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
   were not created and registered by this Manager.
 - [x] Retain isolated networkless startup-window validation without invoking
   a config against the live host or using an unsandboxed fallback.
+- [x] Return on-demand, version-bound node-type evidence for submitted graphs
+  that reach the isolated startup marker; this is not an exhaustive or
+  per-node capability inventory.
 - [ ] Generate, stage and register a Manager-owned Core config, then connect
   the guarded Start/Restart actions to the tunnel deployment flow.
 - [ ] Add precise port ownership/conflict detection for Manager-generated
