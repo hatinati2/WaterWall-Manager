@@ -41,7 +41,7 @@ case "$1" in
   *) usage >&2; die "Choose show or reset-password." ;;
 esac
 
-for name in python3 systemctl stat getent flock mktemp cp chmod chown mv hostname; do
+for name in python3 systemctl stat getent flock mktemp cp chmod chown mv hostname install rm cat; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
 done
 
@@ -148,7 +148,12 @@ case "$ACTION" in
   reset-password)
     [[ -f "/etc/systemd/system/$SERVICE_NAME" && ! -L "/etc/systemd/system/$SERVICE_NAME" ]] \
       || die "The Manager systemd service unit is missing or unsafe."
-    local tty_fd password confirmation password_hash new_session_secret backup_file
+    tty_fd=""
+    password=""
+    confirmation=""
+    password_hash=""
+    new_session_secret=""
+    backup_file=""
     if ! exec {tty_fd}<>/dev/tty 2>/dev/null; then
       die "Password reset requires an interactive terminal."
     fi
