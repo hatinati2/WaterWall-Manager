@@ -86,7 +86,7 @@ The HTTP-only panel requirement applies to browser access. It does not permit pl
 
 ## Future write operations
 
-Remote configuration deployment and remote service lifecycle actions through Agents remain absent from v1. The local panel now has a dedicated lifecycle surface for its own Core only. Any future Agent write operation requires a separate versioned operation contract, per-operation authorization, immutable prepare/commit/verify plans, host identity checks, Manager-owned path confinement, backups, idempotency, explicit rollback behavior and failure-injection tests. Never add a generic `exec`, `run_command` or caller-selected path field. Agent-side service discovery and probing are also limited to the remote Manager's ownership-verified Core.
+Remote configuration deployment and remote service lifecycle actions through Agents remain absent from v1. A separate, non-dispatched prepare request/receipt contract is now documented in [Two-host deployment prepare protocol](AGENT-DEPLOYMENT-PREPARE.md); it does not change the read-only v1 allowlist or permit writes. The local panel now has a dedicated lifecycle surface for its own Core only. Any future Agent write operation requires a separate versioned operation contract, per-operation authorization, immutable prepare/commit/verify plans, host identity checks, Manager-owned path confinement, backups, idempotency, explicit rollback behavior and failure-injection tests. Never add a generic `exec`, `run_command` or caller-selected path field. Agent-side service discovery and probing are also limited to the remote Manager's ownership-verified Core.
 
 
 ## Pairing and persistent identity

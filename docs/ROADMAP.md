@@ -146,6 +146,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add an alternative import path for externally issued Manager certificate chains and matching keys; validate DNS and IP SAN identities and verify chain signatures against the system trusted CA store. No ACME issuance or renewal automation.
 - [x] Add a local-only, one-time Manager-Agent certificate provisioning command for private-CA or externally issued public certificates, with DNS/IP SANs, strict file permissions and non-secret identity metadata. It does not start a listener.
 - Back up and rotate the Manager CA; renew/rotate the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
+- [x] Define a separate strict prepare-request and prepared-receipt contract for two-host deployment, including canonical topology digest and bounded one-time preparation token metadata; it is not wired to Agent dispatch or host mutations. See [Two-host deployment prepare contract](AGENT-DEPLOYMENT-PREPARE.md).
+- Persist one owner-bound staged candidate per Manager with hash/token verification and expiry; preparation must not alter active config or service state.
 - Multi-host prepare/commit/verify deployment and rollback.
 - Cross-host connectivity tests and partial-failure recovery.
 - Multiple independent tunnels per host.
