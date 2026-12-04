@@ -3,12 +3,12 @@
 set -Eeuo pipefail
 set +x
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPOSITORY_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-readonly HELPER_SOURCE="\${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
+readonly HELPER_SOURCE="${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
 readonly HELPER_PATH="/usr/local/libexec/waterwall-manager-core"
 readonly SUDOERS_PATH="/etc/sudoers.d/waterwall-manager-core"
-readonly STAMP_PATH="/etc/waterwall-manager/core-helper.sha256"
+readonly STAMP_PATH="/usr/local/libexec/waterwall-manager-core.sha256"
 readonly SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
 
 die() { printf '[WaterWall Manager Core helper] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -48,7 +48,7 @@ source_hash="$(sha256sum "$helper_tmp" | awk '{print $1}')"
 mv -f -- "$helper_tmp" "$HELPER_PATH"
 helper_tmp=""
 
-stamp_tmp="$(mktemp /etc/waterwall-manager/.core-helper.sha256.XXXXXX)"
+stamp_tmp="$(mktemp /usr/local/libexec/.waterwall-manager-core.sha256.XXXXXX)"
 printf '%s\n' "$source_hash" > "$stamp_tmp"
 chown root:root "$stamp_tmp"
 chmod 0644 "$stamp_tmp"
