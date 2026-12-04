@@ -84,4 +84,18 @@ This is HTTP-only by design. HTTP does not encrypt the password, session cookie 
 
 ## Scope boundary
 
-The installer creates the panel service only. It does not install or manage a WaterWall binary, change existing WaterWall runtime settings, deploy tunnel configs, or install a remote Agent. An end-to-end live VPS installation test is still required before treating the installer as production-ready.
+The installer creates the Manager panel service and provisions a root-owned,
+allowlisted helper for the optional Core lifecycle page. It does not download
+or start WaterWall Core during the one-line install. The administrator chooses
+a release from the WaterWall Core page when ready.
+
+A Core install uses only the dedicated Manager-owned paths and
+waterwall-manager-core.service. Existing WaterWall binaries, processes,
+services, tunnel configs, ports and firewall rules are not discovered,
+adopted, changed or stopped. The Core service is enabled for boot but is not
+started until a configuration generated and registered by this Manager exists.
+No sample tunnel or imported config is created. See
+[Core lifecycle](CORE-LIFECYCLE.md).
+
+An end-to-end live VPS installation and tunnel-deployment test is still
+required before treating tunnel creation or production traffic as ready.
