@@ -291,13 +291,13 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
             (proc / "tcp").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
-                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\\n"
-                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n"
+                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\n",
                 encoding="ascii",
             )
             (proc / "tcp6").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
                 encoding="ascii",
             )
             graph = {"nodes": [
@@ -321,13 +321,13 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
             (proc / "tcp").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
-                "0: 0200000A:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\\n"
-                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0200000A:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n"
+                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\n",
                 encoding="ascii",
             )
             (proc / "tcp6").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
                 encoding="ascii",
             )
             graph = {"nodes": [
@@ -348,8 +348,8 @@ class CoreLifecycleHelperTests(unittest.TestCase):
     def test_targeted_port_check_detects_duplicate_graph_listeners(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            (proc / "tcp").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n", encoding="ascii")
-            (proc / "tcp6").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n", encoding="ascii")
+            (proc / "tcp").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n", encoding="ascii")
+            (proc / "tcp6").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n", encoding="ascii")
             graph = {"nodes": [
                 {"name": "one", "type": "TcpListener", "settings": {"address": "0.0.0.0", "port": 18080}},
                 {"name": "two", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080}},
@@ -425,6 +425,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
                 patch.object(helper, "_check_listener_conflicts", return_value={"status": "clear", "conflicts": []}),
                 patch.object(helper, "_save_owner", side_effect=lambda value: saved.update(value)),
+                patch.object(helper.os, "chown", return_value=None),
                 patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
             ):
                 result = helper._rollback_config()
@@ -457,12 +458,12 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
             (proc / "tcp").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
-                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n",
                 encoding="ascii",
             )
             (proc / "tcp6").write_text(
-                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n",
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
                 encoding="ascii",
             )
             graph = {"nodes": [

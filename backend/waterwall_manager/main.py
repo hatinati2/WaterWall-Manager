@@ -601,16 +601,6 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
     if pair_validation.get("valid") is not True:
         raise HTTPException(status_code=422, detail="Both generated endpoint graphs and their declared pairs must pass validation.")
 
-    runtime = validate_runtime_pair({
-        "client_config": client_config,
-        "server_config": server_config,
-    })
-    if runtime.get("status") != "startup_window_passed":
-        raise HTTPException(
-            status_code=409,
-            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
-        )
-
     selected_config = client_config if role == "client" else server_config
     port_report = _core_api_call(check_core_config_ports, selected_config, role)
     if port_report.get("status") != "clear":
