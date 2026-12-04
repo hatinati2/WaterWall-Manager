@@ -201,7 +201,12 @@ trap cleanup EXIT
 STAGE_ROOT="$(mktemp -d "${INSTALL_ROOT}/.upgrade.XXXXXX")"
 STAGE_SOURCE="${STAGE_ROOT}/source"
 log "Fetching the latest Manager source from ${REPOSITORY_BRANCH}."
-git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"
+(
+  # The staging directory stays private under umask 077; the installed
+  # checkout must be traversable by the unprivileged systemd service user.
+  umask 022
+  git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"
+)
 readonly TARGET_COMMIT="$(git -C "$STAGE_SOURCE" rev-parse HEAD)"
 if [[ "$TARGET_COMMIT" == "$CURRENT_COMMIT" ]]; then
   log "Manager is already at ${CURRENT_COMMIT}; no upgrade is needed."
