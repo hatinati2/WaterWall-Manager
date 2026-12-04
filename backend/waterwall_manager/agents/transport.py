@@ -18,6 +18,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
+from waterwall_manager.agents.deployment_protocol import (
+    DeploymentRequest,
+    parse_prepare_deployment_request,
+)
 from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
 from waterwall_manager.agents.registry import (
     AgentPeer,
@@ -37,6 +41,14 @@ class AuthenticatedAgentRequest:
 
     peer: AgentPeer
     request: AgentRequest
+
+
+@dataclass(frozen=True)
+class AuthenticatedAgentDeploymentRequest:
+    """A separate deployment request from an authenticated, replay-checked mTLS peer."""
+
+    peer: AgentPeer
+    request: DeploymentRequest
 
 
 def _secure_tls_file(path_value: str | os.PathLike[str], *, private: bool) -> str:
@@ -239,3 +251,33 @@ def authenticate_agent_request(
     except AgentRegistryError:
         raise AgentTransportError("Agent request was rejected by identity or replay protection") from None
     return AuthenticatedAgentRequest(peer=peer, request=request)
+
+
+
+def authenticate_agent_deployment_request(
+    database_path: str | os.PathLike[str],
+    *,
+    peer_certificate_der: bytes,
+    raw_message: bytes | bytearray,
+    now_epoch: int | None = None,
+) -> AuthenticatedAgentDeploymentRequest:
+    """Authenticate and replay-check one prepare/cancel request before dispatch.
+
+    Deployment writes use a distinct strict contract; ordinary Agent approval
+    is not a deployment grant. The dispatcher checks the separate local grant
+    immediately before invoking the owner-bound Core lifecycle operation.
+    """
+    peer = authenticate_agent_certificate(database_path, peer_certificate_der)
+    request = parse_prepare_deployment_request(raw_message, now_epoch=now_epoch)
+    try:
+        accept_agent_request_id(
+            database_path,
+            agent_id=peer.agent_id,
+            request_id=request.request_id,
+            issued_at=request.issued_at,
+            expires_at=request.expires_at,
+            now_epoch=now_epoch,
+        )
+    except AgentRegistryError:
+        raise AgentTransportError("Agent deployment request was rejected by identity or replay protection") from None
+    return AuthenticatedAgentDeploymentRequest(peer=peer, request=request)

@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+from waterwall_manager.agents.dispatch import (
+    AgentDispatchError,
+    dispatch_authenticated_agent_deployment_request,
+)
+from waterwall_manager.agents.registry import AgentPeer
+from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+NOW = 1_800_000_000
+REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+DEPLOYMENT_ID = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+AGENT_ID = "c73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+
+
+def _peer(status: str = "approved") -> AgentPeer:
+    return AgentPeer(
+        agent_id=AGENT_ID,
+        manager_id="d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        fingerprint="sha256:" + "a" * 64,
+        display_name="paired-peer",
+        status=status,
+        created_at=NOW,
+        approved_at=NOW if status == "approved" else None,
+        revoked_at=None,
+    )
+
+
+def _authenticated():
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare",
+        "local_role": "server",
+        "topology": {
+            "template": "tcp-forward",
+            "client_endpoint": {"id": "endpoint-a", "label": "Client"},
+            "server_endpoint": {"id": "endpoint-b", "label": "Server"},
+            "client": {
+                "listen_address": "127.0.0.1",
+                "listen_port": 1080,
+                "remote_address": "203.0.113.10",
+                "remote_port": 9443,
+            },
+            "server": {
+                "listen_address": "0.0.0.0",
+                "listen_port": 9443,
+                "destination_address": "127.0.0.1",
+                "destination_port": 443,
+            },
+        },
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    return AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+
+
+def test_approved_peer_without_explicit_deployment_grant_is_denied(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+    from waterwall_manager import main
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: False)
+    monkeypatch.setattr(
+        main,
+        "manager_core_prepare_config",
+        lambda *_: (_ for _ in ()).throw(AssertionError("prepare must not run")),
+    )
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            _authenticated(), database_path=str(tmp_path / "agents.sqlite3")
+        )
+
+
+def test_dispatch_uses_local_prepare_boundary_and_returns_validated_minimal_receipt(
+    monkeypatch, tmp_path
+):
+    from waterwall_manager.agents import registry
+    from waterwall_manager import main
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    captured = []
+    staged = {
+        "prepared": True,
+        "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "deployment_id": DEPLOYMENT_ID,
+        "local_role": "server",
+        "topology_sha256": "1" * 64,
+        "config_sha256": "2" * 64,
+        "nodes_sha256": "3" * 64,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": NOW,
+        "expires_at": NOW + 300,
+    }
+    monkeypatch.setattr(main, "manager_core_prepare_config", lambda body: captured.append(body) or staged)
+    response = dispatch_authenticated_agent_deployment_request(
+        _authenticated(), database_path=str(tmp_path / "agents.sqlite3")
+    )
+
+    assert captured[0]["role"] == "server"
+    assert captured[0]["deployment_id"] == DEPLOYMENT_ID
+    assert response["operation"] == "waterwall.config.prepared"
+    assert response["receipt"]["candidate_id"] == staged["candidate_id"]
+    assert response["receipt"]["prepare_token"] == staged["prepare_token"]
+    assert "config" not in response
+    assert "nodes" not in response
+
+
+def test_pending_peer_is_denied_before_permission_check(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(
+        registry,
+        "has_agent_deployment_permission",
+        lambda *_: (_ for _ in ()).throw(AssertionError("permission lookup must not run")),
+    )
+    authenticated = _authenticated()
+    pending = AuthenticatedAgentDeploymentRequest(peer=_peer("pending_approval"), request=authenticated.request)
+    with pytest.raises(AgentDispatchError, match="not approved"):
+        dispatch_authenticated_agent_deployment_request(
+            pending, database_path=str(tmp_path / "agents.sqlite3")
+        )
+
+
+def test_dispatch_rejects_non_authenticated_deployment_request(tmp_path):
+    with pytest.raises(AgentDispatchError, match="authenticated Agent deployment request"):
+        dispatch_authenticated_agent_deployment_request(
+            _authenticated().request, database_path=str(tmp_path / "agents.sqlite3")
+        )
+
+
+
+def test_cancel_dispatch_uses_only_candidate_id_and_one_time_token(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    token = "A" * 43
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare.cancel",
+        "candidate_id": candidate_id,
+        "prepare_token": token,
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    calls = []
+    monkeypatch.setattr(
+        "waterwall_manager.core_lifecycle.discard_prepared_core_config",
+        lambda candidate, capability: calls.append((candidate, capability))
+        or {"candidate_id": candidate, "discarded": True},
+    )
+
+    response = dispatch_authenticated_agent_deployment_request(
+        authenticated, database_path=str(tmp_path / "agents.sqlite3")
+    )
+
+    assert calls == [(candidate_id, token)]
+    assert response["operation"] == "waterwall.config.prepare.cancelled"
+    assert response["candidate_id"] == candidate_id
+    assert "prepare_token" not in response
+
+
+
+def test_peer_permission_is_bound_to_the_requested_local_role(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+    from waterwall_manager import main
+
+    calls = []
+    monkeypatch.setattr(
+        registry,
+        "has_agent_deployment_permission",
+        lambda _database, _agent, role: calls.append(role) or role == "server",
+    )
+    monkeypatch.setattr(
+        main,
+        "manager_core_prepare_config",
+        lambda *_: (_ for _ in ()).throw(AssertionError("wrong role must not stage")),
+    )
+    # The helper request asks for server by default; change only the requested role.
+    authenticated = _authenticated()
+    payload = authenticated.request.model_dump(mode="json")
+    payload["local_role"] = "client"
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    denied = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            denied, database_path=str(tmp_path / "agents.sqlite3")
+        )
+    assert calls == ["client"]

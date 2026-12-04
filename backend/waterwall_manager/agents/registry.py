@@ -80,6 +80,11 @@ CREATE TABLE IF NOT EXISTS agent_request_replays (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS agent_request_replays_expiry
     ON agent_request_replays(expires_at);
+CREATE TABLE IF NOT EXISTS agent_deployment_permissions (
+    agent_id TEXT PRIMARY KEY REFERENCES agent_peers(agent_id) ON DELETE RESTRICT,
+    local_role TEXT NOT NULL CHECK (local_role IN ('client', 'server')),
+    granted_at INTEGER NOT NULL
+);
 """
 
 
@@ -577,6 +582,85 @@ def revoke_agent(
         assert updated is not None
         return _peer_from_row(updated)
 
+
+
+
+def set_agent_deployment_permission(
+    database_path: str | os.PathLike[str],
+    agent_id: str,
+    *,
+    enabled: bool,
+    local_role: str,
+    now_epoch: int | None = None,
+) -> bool:
+    """Grant/revoke prepare-only capability for one approved peer and exact local role."""
+    now = _now(now_epoch)
+    if not isinstance(enabled, bool) or not isinstance(local_role, str) or local_role not in {"client", "server"}:
+        raise AgentRegistryError("Deployment permission role or state is invalid")
+    try:
+        canonical_agent_id = str(uuid.UUID(agent_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentRegistryError("Agent was not found") from None
+    with _connection(database_path) as connection, _transaction(connection):
+        manager_id = _manager_id(connection)
+        row = connection.execute(
+            "SELECT status FROM agent_peers WHERE agent_id = ? AND manager_id = ?",
+            (canonical_agent_id, manager_id),
+        ).fetchone()
+        if row is None:
+            raise AgentRegistryError("Agent was not found")
+        if enabled and row["status"] != "approved":
+            raise AgentRegistryError("Agent must be approved before deployment permission is granted")
+        if enabled:
+            connection.execute(
+                """
+                INSERT INTO agent_deployment_permissions(agent_id, local_role, granted_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(agent_id) DO UPDATE SET
+                    local_role = excluded.local_role,
+                    granted_at = excluded.granted_at
+                """,
+                (canonical_agent_id, local_role, now),
+            )
+        else:
+            connection.execute(
+                "DELETE FROM agent_deployment_permissions WHERE agent_id = ? AND local_role = ?",
+                (canonical_agent_id, local_role),
+            )
+        return bool(connection.execute(
+            """
+            SELECT 1 FROM agent_deployment_permissions p
+            JOIN agent_peers a ON a.agent_id = p.agent_id
+            WHERE p.agent_id = ? AND p.local_role = ?
+              AND a.manager_id = ? AND a.status = 'approved'
+            """,
+            (canonical_agent_id, local_role, manager_id),
+        ).fetchone())
+
+
+def has_agent_deployment_permission(
+    database_path: str | os.PathLike[str],
+    agent_id: str,
+    local_role: str,
+) -> bool:
+    """Return true only for an approved peer granted this exact local endpoint role."""
+    if not isinstance(local_role, str) or local_role not in {"client", "server"}:
+        return False
+    try:
+        canonical_agent_id = str(uuid.UUID(agent_id))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    with _connection(database_path) as connection, _transaction(connection):
+        manager_id = _manager_id(connection)
+        return bool(connection.execute(
+            """
+            SELECT 1 FROM agent_deployment_permissions p
+            JOIN agent_peers a ON a.agent_id = p.agent_id
+            WHERE p.agent_id = ? AND p.local_role = ?
+              AND a.manager_id = ? AND a.status = 'approved'
+            """,
+            (canonical_agent_id, local_role, manager_id),
+        ).fetchone())
 
 
 def get_approved_agent_identity(

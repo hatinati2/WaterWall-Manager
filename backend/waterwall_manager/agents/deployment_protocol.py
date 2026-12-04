@@ -115,6 +115,36 @@ class PrepareDeploymentRequest(_StrictModel):
         return self
 
 
+class CancelPreparedDeploymentRequest(_StrictModel):
+    """Cancel exactly one Manager-owned candidate using its one-time capability."""
+
+    deployment_protocol_version: Literal[1]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal["waterwall.config.prepare.cancel"]
+    candidate_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> CancelPreparedDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        return self
+
+
+DeploymentRequest = Annotated[
+    PrepareDeploymentRequest | CancelPreparedDeploymentRequest,
+    Field(discriminator="operation"),
+]
+
+
 class PreparedDeploymentReceipt(_StrictModel):
     """Secret-minimised receipt returned after a candidate is durably staged."""
 
@@ -141,7 +171,7 @@ class PreparedDeploymentReceipt(_StrictModel):
         return self
 
 
-_REQUEST_ADAPTER = TypeAdapter(PrepareDeploymentRequest)
+_REQUEST_ADAPTER = TypeAdapter(DeploymentRequest)
 _RECEIPT_ADAPTER = TypeAdapter(PreparedDeploymentReceipt)
 
 
@@ -158,8 +188,8 @@ def parse_prepare_deployment_request(
     raw_message: bytes | bytearray,
     *,
     now_epoch: int | None = None,
-) -> PrepareDeploymentRequest:
-    """Parse a bounded prepare request; caller must authenticate/replay-check first."""
+) -> DeploymentRequest:
+    """Parse a bounded prepare/cancel request; caller must authenticate/replay-check first."""
     if not isinstance(raw_message, (bytes, bytearray)):
         raise DeploymentProtocolError("Deployment messages must be UTF-8 bytes")
     if not raw_message or len(raw_message) > MAX_DEPLOYMENT_MESSAGE_BYTES:
@@ -179,7 +209,7 @@ def parse_prepare_deployment_request(
     try:
         request = _REQUEST_ADAPTER.validate_python(payload, strict=True)
     except ValidationError:
-        raise DeploymentProtocolError("Deployment request does not match prepare protocol v1") from None
+        raise DeploymentProtocolError("Deployment request does not match deployment protocol v1") from None
 
     if now_epoch is None:
         now_epoch = int(time.time())

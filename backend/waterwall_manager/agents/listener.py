@@ -1,7 +1,8 @@
-"""Bounded TLS 1.3 mTLS listener for read-only Agent protocol v1 requests.
+"""Bounded TLS 1.3 mTLS listener for read-only Agent v1 and prepare-only deployment requests.
 
-The listener handles one length-prefixed request per connection. It has no
-shell, file-write, firewall, or systemd lifecycle operation.
+The listener handles one length-prefixed request per connection. The separate
+deployment contract can stage or cancel only an owner-bound Core config candidate;
+it has no activation, shell, arbitrary file, firewall or systemd lifecycle operation.
 """
 from __future__ import annotations
 
@@ -19,14 +20,17 @@ from typing import Any
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
+    dispatch_authenticated_agent_deployment_request,
     dispatch_authenticated_agent_request,
 )
+from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
 from waterwall_manager.agents.protocol import (
     MAX_AGENT_MESSAGE_BYTES,
     PROTOCOL_VERSION,
 )
 from waterwall_manager.agents.transport import (
     AgentTransportError,
+    authenticate_agent_deployment_request,
     authenticate_agent_request,
 )
 
@@ -163,16 +167,35 @@ async def _handle_connection(
             await _write_rejection(writer)
             return
 
-        authenticated = await asyncio.to_thread(
-            authenticate_agent_request,
-            database_path,
-            peer_certificate_der=peer_certificate_der,
-            raw_message=raw_message,
-        )
-        response = await asyncio.wait_for(
-            asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
-            timeout=_OPERATION_TIMEOUT_SECONDS,
-        )
+        try:
+            authenticated_deployment = await asyncio.to_thread(
+                authenticate_agent_deployment_request,
+                database_path,
+                peer_certificate_der=peer_certificate_der,
+                raw_message=raw_message,
+            )
+        except DeploymentProtocolError:
+            # Protocol v1 remains read-only. Only a strictly parsed deployment
+            # envelope can reach the separately authorized prepare/cancel dispatcher.
+            authenticated = await asyncio.to_thread(
+                authenticate_agent_request,
+                database_path,
+                peer_certificate_der=peer_certificate_der,
+                raw_message=raw_message,
+            )
+            response = await asyncio.wait_for(
+                asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
+                timeout=_OPERATION_TIMEOUT_SECONDS,
+            )
+        else:
+            response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    dispatch_authenticated_agent_deployment_request,
+                    authenticated_deployment,
+                    database_path=str(database_path),
+                ),
+                timeout=_OPERATION_TIMEOUT_SECONDS,
+            )
         frame = _encode_frame(response, max_bytes=MAX_AGENT_RESPONSE_BYTES)
         writer.write(frame)
         await asyncio.wait_for(writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
