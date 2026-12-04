@@ -7,8 +7,8 @@ import ipaddress
 import os
 import stat
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 from waterwall_manager.agents.listener import (
     AgentListenerError,
