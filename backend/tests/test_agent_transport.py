@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import ssl
+import struct
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from waterwall_manager.agents.listener import start_agent_listener
 from waterwall_manager.agents.registry import (
     approve_agent,
     complete_pairing,
@@ -485,3 +489,112 @@ def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
             raw_message=_request(),
             now_epoch=NOW + 4,
         )
+
+
+
+def test_mtls_listener_dispatches_one_read_only_request_and_rejects_replay(tmp_path):
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    database = state_directory / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+
+    async def exchange(server, port: int, request_payload: bytes) -> dict:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=client_context,
+            server_hostname="localhost",
+        )
+        writer.write(struct.pack("!I", len(request_payload)) + request_payload)
+        await writer.drain()
+        header = await asyncio.wait_for(reader.readexactly(4), timeout=5)
+        response_size = struct.unpack("!I", header)[0]
+        response_payload = await asyncio.wait_for(
+            reader.readexactly(response_size),
+            timeout=5,
+        )
+        writer.close()
+        await writer.wait_closed()
+        return json.loads(response_payload)
+
+    async def exercise() -> tuple[dict, dict]:
+        server = await start_agent_listener(
+            state_directory,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            port = server.sockets[0].getsockname()[1]
+            now = int(time.time())
+            request_payload = json.dumps(
+                {
+                    "protocol_version": 1,
+                    "request_id": REQUEST_ID,
+                    "issued_at": now,
+                    "expires_at": now + 30,
+                    "operation": "agent.ping",
+                    "args": {},
+                }
+            ).encode()
+            first = await exchange(server, port, request_payload)
+            replay = await exchange(server, port, request_payload)
+            return first, replay
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    first_response, replay_response = asyncio.run(exercise())
+
+    assert first_response["operation"] == "agent.ping"
+    assert first_response["result"]["status"] == "ok"
+    assert replay_response["status"] == "rejected"
+    assert replay_response["error"] == "request_rejected"
+
+
+def test_agent_listener_rejects_hostname_bind_and_non_mtls_context(tmp_path):
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    keys = generate_agent_keypair()
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+
+    async def run_invalid_host() -> None:
+        with pytest.raises(ValueError, match="IP address"):
+            await start_agent_listener(
+                state_directory,
+                listen_host="manager.example.test",
+                listen_port=12345,
+                tls_context=server_context,
+            )
+
+    asyncio.run(run_invalid_host())
+
+    client_context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+    async def run_invalid_context() -> None:
+        with pytest.raises(ValueError, match="mTLS"):
+            await start_agent_listener(
+                state_directory,
+                listen_host="127.0.0.1",
+                listen_port=12345,
+                tls_context=client_context,
+            )
+
+    asyncio.run(run_invalid_context())
