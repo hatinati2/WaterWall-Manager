@@ -58,10 +58,13 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Return on-demand, version-bound node-type evidence for submitted graphs
   that reach the isolated startup marker; this is not an exhaustive or
   per-node capability inventory.
-- [ ] Generate, stage and register a Manager-owned Core config, then connect
-  the guarded Start/Restart actions to the tunnel deployment flow.
-- [ ] Add precise port ownership/conflict detection for Manager-generated
-  listeners only, plus safe config rollback.
+- [x] Generate each local endpoint graph from the Manager Tunnel Builder,
+  isolated-test both endpoint graphs against the exact locally owned Core build,
+  and register only the explicitly selected role with config UUID, provenance
+  and hashes for both staged files. Registration never starts Core or deploys
+  to a remote host.
+- [ ] Add precise, read-only conflict diagnostics for only the selected
+  Manager-generated listeners, plus config-history-aware rollback.
 - [ ] Perform the isolated runtime acceptance procedure on a separate
   staging host with the exact installed WaterWall build; record only the
   tested node types and version.

@@ -1286,7 +1286,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [topologyDraft, setTopologyDraft] = useState<TopologyDraft>(topologyInitial);
   const [topologyBuilding, setTopologyBuilding] = useState(false);
   const [topologyBuildResult, setTopologyBuildResult] = useState<TopologyBuildResult | null>(null);
+  const [topologyBuildRequest, setTopologyBuildRequest] = useState<Record<string, unknown> | null>(null);
   const [topologyBuildError, setTopologyBuildError] = useState("");
+  const [configRegisteringRole, setConfigRegisteringRole] = useState<"client" | "server" | "">("");
+  const [configRegistrationMessage, setConfigRegistrationMessage] = useState("");
+  const [configRegistrationError, setConfigRegistrationError] = useState("");
   const [runtimeValidation, setRuntimeValidation] = useState<RuntimePairValidation | null>(null);
   const [runtimeValidationError, setRuntimeValidationError] = useState("");
   const [runtimeValidating, setRuntimeValidating] = useState(false);
@@ -1668,6 +1672,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     setRuntimeValidation(null);
     setRuntimeValidationError("");
     setTopologyBuildResult(null);
+    setTopologyBuildRequest(null);
+    setConfigRegistrationMessage("");
+    setConfigRegistrationError("");
     setTopologyBuildError("");
     if (topologyDraft.template === "tcp-encrypted" && !topologyDraft.password) {
       setTopologyBuildError("Enter a shared password for the encrypted template.");
@@ -1706,6 +1713,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           }
         : {}),
     };
+    setTopologyBuildRequest(request);
     setTopologyBuilding(true);
     try {
       const response = await panelFetch("/api/build/topology", {
@@ -1743,6 +1751,49 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setRuntimeValidationError(error instanceof Error ? error.message : "Isolated runtime validation unavailable");
     } finally {
       setRuntimeValidating(false);
+    }
+  }
+
+
+  async function registerTopologyRole(role: "client" | "server") {
+    if (!topologyBuildResult?.built || !topologyBuildRequest) return;
+    const label = role === "client" ? "client-role" : "server-role";
+    if (!window.confirm(
+      "Register only the " + label + " config on this Manager? The server will regenerate and revalidate the blueprint. The Core service will not start, and no remote host or other WaterWall installation will be changed."
+    )) return;
+
+    setConfigRegisteringRole(role);
+    setConfigRegistrationMessage("");
+    setConfigRegistrationError("");
+    try {
+      const response = await panelFetch("/api/core/config/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, topology: topologyBuildRequest }),
+      });
+      const result = await response.json() as {
+        detail?: string;
+        registered?: boolean;
+        role?: string;
+        config_id?: string;
+        config_sha256?: string;
+        node_count?: number;
+        waterwall_version?: string | null;
+        message?: string;
+      };
+      if (!response.ok) throw new Error(result.detail ?? "Manager-owned config registration failed.");
+      if (result.registered !== true || !result.config_id || !result.config_sha256) {
+        throw new Error("The Manager returned an incomplete config registration result.");
+      }
+      setConfigRegistrationMessage(
+        "Registered " + label + " config locally. WaterWall " + (result.waterwall_version ?? "version unreported") +
+        "; " + (result.node_count ?? 0) + " nodes; ownership ID " + result.config_id +
+        ". Core remains stopped until you explicitly start it from WaterWall Core."
+      );
+    } catch (error) {
+      setConfigRegistrationError(error instanceof Error ? error.message : "Manager-owned config registration failed.");
+    } finally {
+      setConfigRegisteringRole("");
     }
   }
 
@@ -2964,6 +3015,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       <button className="secondary-button" onClick={() => {
                         setTopologyDraft(topologyInitial);
                         setTopologyBuildResult(null);
+                        setTopologyBuildRequest(null);
+                        setConfigRegistrationMessage("");
+                        setConfigRegistrationError("");
                         setTopologyBuildError("");
                         setRuntimeValidation(null);
                         setRuntimeValidationError("");
@@ -3119,6 +3173,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                 {runtimeValidation.limitations.map((item, index) => <li key={index}>{item}</li>)}
                               </ul>
                             )}
+                          </div>
+                        )}
+                        <div className="runtime-validation-actions">
+                          <div>
+                            <strong>Register one endpoint on this Manager</strong>
+                            <p>The Manager regenerates this saved blueprint, validates both endpoints in isolated sandboxes, and stores only the selected local graph. Repeat on the other host using that host's own Manager; this does not deploy remotely.</p>
+                          </div>
+                          <div className="core-editor-actions">
+                            <button
+                              className="primary-button"
+                              onClick={() => void registerTopologyRole("client")}
+                              disabled={!topologyBuildResult.built || !topologyBuildRequest || configRegisteringRole !== ""}
+                            >
+                              {configRegisteringRole === "client" ? "Registering client..." : "Register client endpoint here"}
+                            </button>
+                            <button
+                              className="secondary-button"
+                              onClick={() => void registerTopologyRole("server")}
+                              disabled={!topologyBuildResult.built || !topologyBuildRequest || configRegisteringRole !== ""}
+                            >
+                              {configRegisteringRole === "server" ? "Registering server..." : "Register server endpoint here"}
+                            </button>
+                          </div>
+                        </div>
+                        {configRegistrationError && (
+                          <div className="validation-error">
+                            <XCircle size={16} /><div><strong>Config was not registered</strong><p>{configRegistrationError}</p></div>
+                          </div>
+                        )}
+                        {configRegistrationMessage && (
+                          <div className="runtime-report-message" role="status">
+                            <strong>Manager-owned config registered</strong>
+                            <p>{configRegistrationMessage}</p>
                           </div>
                         )}
                         {topologyBuildResult.errors.length > 0 && (

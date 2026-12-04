@@ -14,6 +14,8 @@ type CoreStatus = {
     sub_state: string;
     enabled: boolean;
     config_ready: boolean;
+    config_id: string | null;
+    config_role: "client" | "server" | null;
     restart_required: boolean;
     main_pid_available: boolean;
   };
@@ -193,6 +195,11 @@ export default function CoreRuntimePanel() {
               </div>
               <span className={"core-runtime-state " + (serviceActive ? "active" : "inactive")}>{serviceActive ? "Running" : status.service.active_state}</span>
             </div>
+            {configReady && (
+              <p className="core-runtime-help">
+                Registered local endpoint: <strong>{status.service.config_role ?? "unknown role"}</strong>. Registration is bound to this Manager's ownership record.
+              </p>
+            )}
             {!configReady && (
               <div className="core-runtime-config-gate">
                 <AlertTriangle size={15} />

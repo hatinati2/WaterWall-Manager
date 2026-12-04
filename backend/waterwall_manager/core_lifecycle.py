@@ -32,23 +32,31 @@ def _sudo_path() -> str:
     raise CoreLifecycleError("The restricted Core management helper is not installed.", 503, "helper_missing")
 
 
-def _invoke(arguments: list[str], *, timeout: int = COMMAND_TIMEOUT_SECONDS) -> dict[str, Any]:
+def _invoke(
+    arguments: list[str],
+    *,
+    timeout: int = COMMAND_TIMEOUT_SECONDS,
+    input_text: str | None = None,
+) -> dict[str, Any]:
     command = [_sudo_path(), "-n", HELPER_PATH, *arguments]
+    run_options: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "shell": False,
+        "cwd": "/",
+        "env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+        "timeout": timeout,
+        "check": False,
+    }
+    if input_text is None:
+        run_options["stdin"] = subprocess.DEVNULL
+    else:
+        run_options["input"] = input_text
     try:
-        completed = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            shell=False,
-            cwd="/",
-            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
-            timeout=timeout,
-            check=False,
-        )
+        completed = subprocess.run(command, **run_options)
     except subprocess.TimeoutExpired:
         raise CoreLifecycleError("The Core management operation exceeded its time limit.") from None
     except OSError:
@@ -111,3 +119,41 @@ def run_core_service_action(action: str) -> dict[str, Any]:
     if not isinstance(status, dict):
         raise CoreLifecycleError("The Core service response is invalid.")
     return status
+
+
+
+def register_core_config(config: dict[str, Any], role: str) -> dict[str, Any]:
+    """Register one validated, Manager-generated endpoint graph for this host only."""
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(config, dict):
+        raise CoreLifecycleError("A generated endpoint config object is required.", 422, "invalid_config")
+    try:
+        payload = json.dumps(
+            config,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError):
+        raise CoreLifecycleError("The generated endpoint config is not valid JSON.", 422, "invalid_config") from None
+    if len(payload.encode("utf-8")) > 1024 * 1024:
+        raise CoreLifecycleError("The generated endpoint config exceeds the 1 MiB limit.", 422, "config_too_large")
+
+    result = _invoke(
+        ["register-config", "--role", role],
+        timeout=30,
+        input_text=payload,
+    )
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core config registration response is invalid.")
+    if (
+        not isinstance(result.get("config_id"), str)
+        or not isinstance(result.get("config_sha256"), str)
+        or not isinstance(result.get("nodes_sha256"), str)
+        or not isinstance(result.get("node_count"), int)
+    ):
+        raise CoreLifecycleError("The Core config registration response is incomplete.")
+    return result
