@@ -23,6 +23,8 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Architecture and safe deployment](docs/ARCHITECTURE.md)
 - [Security model and HTTP warning](docs/SECURITY.md)
 - [Ubuntu one-line installation](docs/INSTALLATION.md)
+- [Panel access recovery (username, URL and password reset)](docs/ACCESS-RECOVERY.md)
+- [Manager-only uninstall](docs/UNINSTALL.md)
 - [WaterWall core.json settings](docs/CORE-SETTINGS.md)
 - [WaterWall node catalog](docs/NODE-CATALOG.md)
 - [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
@@ -49,12 +51,48 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 After the installer change is merged into \`main\`, install on Ubuntu 24.04 or newer using an interactive terminal:
 
 ```
-bash curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 ```
 
 The installer asks for a TCP port, one admin username and one password (hidden input + confirmation), then generates the random URL path. The panel login remains HTTP-only and single-admin; no TOTP or HTTPS step is added. The panel is HTTP-only and is served at \`http://SERVER_IP:PORT/RANDOM_PATH\`. Read [Installation](docs/INSTALLATION.md) and [Security](docs/SECURITY.md) before exposing it.
 
 This installs the Manager panel service only; it does not install or alter WaterWall, existing tunnels, or ports 80/443. A live VPS acceptance test is still outstanding.
+
+## Access recovery and uninstall
+
+Show the saved panel URL and administrator username (the password is never stored in reversible form):
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh show
+```
+
+Set a new password if it was forgotten:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh reset-password
+```
+
+The password reset prompts securely, preserves the panel URL and username, and invalidates existing login sessions. It cannot reveal the old password.
+
+Preview Manager removal without changing anything:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run
+```
+
+Remove only the Manager application while preserving its account, panel settings and state:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --keep-state --confirm-manager-only
+```
+
+Remove the Manager application and its active state/settings too (the mandatory pre-uninstall backup is still retained):
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --remove-state --confirm-manager-only --confirm-remove-state
+```
+
+See [Access recovery](docs/ACCESS-RECOVERY.md) and [Uninstall](docs/UNINSTALL.md) before running these commands. Uninstall never removes WaterWall Core or its tunnel configurations.
 
 ## Local development
 
