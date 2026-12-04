@@ -21,6 +21,13 @@ command -v visudo >/dev/null 2>&1 || die "visudo is required to validate the res
 
 install -d -o root -g root -m 0755 /usr/local/libexec
 
+if [[ -e "$SUDOERS_PATH" || -L "$SUDOERS_PATH" ]]; then
+  [[ -f "$SUDOERS_PATH" && ! -L "$SUDOERS_PATH" ]] || die "An unexpected sudoers file already occupies $SUDOERS_PATH."
+  [[ "$(stat -c '%u:%a' "$SUDOERS_PATH")" == "0:440" ]] || die "The Core sudoers file ownership or mode is unexpected."
+  [[ "$(cat "$SUDOERS_PATH")" == "$SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
+  visudo -c -f "$SUDOERS_PATH" >/dev/null || die "The existing Core sudoers rule is invalid."
+fi
+
 if [[ -e "$HELPER_PATH" || -L "$HELPER_PATH" ]]; then
   [[ -f "$HELPER_PATH" && ! -L "$HELPER_PATH" ]] || die "An unexpected Core helper already occupies $HELPER_PATH."
   [[ -f "$STAMP_PATH" && ! -L "$STAMP_PATH" ]] || die "The existing Core helper has no trusted ownership stamp."
