@@ -38,6 +38,7 @@ from waterwall_manager.core_lifecycle import (
     get_core_status,
     install_core,
     run_core_service_action,
+    VERSION_PATTERN,
 )
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_validator import validate_core_config
@@ -530,8 +531,8 @@ def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
     if set(body) - {"version"}:
         raise HTTPException(status_code=422, detail="Only the version field is accepted.")
     version = body.get("version", "latest")
-    if not isinstance(version, str):
-        raise HTTPException(status_code=422, detail="Version must be 'latest' or a release version.")
+    if not isinstance(version, str) or (version != "latest" and not VERSION_PATTERN.fullmatch(version)):
+        raise HTTPException(status_code=422, detail="Version must be 'latest' or an exact release version.")
     return _core_api_call(install_core, version)
 
 
