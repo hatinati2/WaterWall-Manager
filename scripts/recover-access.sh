@@ -32,14 +32,15 @@ It does not change WaterWall services, tunnel configs, firewall rules or ports.
 EOF
 }
 
-[[ "$(id -u)" -eq 0 ]] || die "Run this command as root (sudo)."
 [[ "$#" -eq 1 ]] || { usage >&2; exit 2; }
 
 case "$1" in
   show|reset-password) ACTION="$1" ;;
   --help|-h) usage; exit 0 ;;
-  *) usage >&2; die "Choose show or reset-password." ;;
+  *) usage >&2; exit 2 ;;
 esac
+
+[[ "$(id -u)" -eq 0 ]] || die "Run this command as root (sudo)."
 
 for name in python3 systemctl stat getent flock mktemp cp chmod chown mv hostname install rm cat; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
