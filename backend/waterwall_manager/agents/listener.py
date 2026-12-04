@@ -9,6 +9,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import os
 import ssl
 import stat
 import struct
@@ -54,7 +55,7 @@ def _validated_state_directory(state_directory: str | Path) -> Path:
         not path.is_absolute()
         or resolved != path
         or not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != __import__("os").geteuid()
+        or info.st_uid != os.geteuid()
         or info.st_mode & 0o077
     ):
         raise AgentListenerError("Manager state directory is not private and service-owned.")
@@ -190,7 +191,7 @@ async def _handle_connection(
         try:
             if not writer.is_closing():
                 await _write_rejection(writer)
-        except (asyncio.TimeoutError, OSError, ssl.SSLError, AgentListenerError):
+        except (asyncio.TimeoutError, OSError, ssl.SSLError, AgentListenerError, RuntimeError):
             pass
     finally:
         if acquired:
