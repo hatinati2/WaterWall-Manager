@@ -9,9 +9,20 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agents.deployment_coordinator import (
+    AgentDeploymentCoordinatorError,
+    cancel_two_host_deployment,
+    get_two_host_deployment,
+    prepare_two_host_deployment,
+)
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
     topology_blueprint_sha256,
+)
+from waterwall_manager.agents.peer_profiles import (
+    AgentPeerProfileError,
+    list_outbound_agent_peer_profiles,
+    public_outbound_agent_peer_profile,
 )
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
@@ -244,6 +255,18 @@ def revoke_agent_peer(agent_id: str) -> dict[str, Any]:
     except AgentRegistryError:
         raise HTTPException(status_code=404, detail="Agent was not found.") from None
     return {"agent": _agent_peer_payload(peer)}
+
+
+@app.get("/api/agents/outbound-peers", tags=["agents"])
+def agents_outbound_peers() -> dict[str, Any]:
+    """List only locally provisioned fixed-destination outbound peer profiles."""
+    try:
+        profiles = list_outbound_agent_peer_profiles(_manager_state_directory())
+    except AgentPeerProfileError:
+        raise HTTPException(status_code=503, detail="Outbound Agent peer profiles are unavailable.") from None
+    return {
+        "profiles": [public_outbound_agent_peer_profile(profile) for profile in profiles]
+    }
 
 
 @app.get("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
@@ -818,6 +841,63 @@ def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
     candidate_id = body.get("candidate_id")
     prepare_token = body.get("prepare_token")
     return _core_api_call(discard_prepared_core_config, candidate_id, prepare_token)
+
+
+
+
+@app.post("/api/core/config/deployment/prepare", tags=["core"], response_model=None)
+async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
+    """Prepare this Manager's local endpoint and one explicitly configured remote endpoint."""
+    if set(body) != {"deployment_id", "topology", "local_role", "remote_profile_id"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, topology, local_role and remote_profile_id are accepted.",
+        )
+    if (
+        not isinstance(body.get("deployment_id"), str)
+        or not isinstance(body.get("remote_profile_id"), str)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+        or not isinstance(body.get("topology"), dict)
+    ):
+        raise HTTPException(status_code=422, detail="Deployment identifiers, role and topology have invalid types.")
+    try:
+        result = await prepare_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id=body["deployment_id"],
+            topology=body["topology"],
+            local_role=body["local_role"],
+            remote_profile_id=body["remote_profile_id"],
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host preparation was rejected by local validation or peer configuration.",
+        ) from None
+    if result.get("state") != "prepared":
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.get("/api/core/config/deployments/{deployment_id}", tags=["core"])
+def manager_core_deployment_status(deployment_id: str) -> dict[str, Any]:
+    """Return non-secret status for one encrypted two-host deployment record."""
+    try:
+        return get_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=404, detail="Deployment coordinator record was not found or is invalid.") from None
+
+
+@app.post("/api/core/config/deployments/{deployment_id}/cancel", tags=["core"], response_model=None)
+async def manager_core_deployment_cancel(deployment_id: str) -> Any:
+    """Cancel only candidates recorded for this deployment using their encrypted one-time tokens."""
+    try:
+        result = await cancel_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=409, detail="Deployment cancellation could not be completed safely.") from None
+    if result.get("cleanup_required"):
+        return JSONResponse(status_code=502, content=result)
+    return result
 
 
 @app.post("/api/core/config/rollback", tags=["core"])

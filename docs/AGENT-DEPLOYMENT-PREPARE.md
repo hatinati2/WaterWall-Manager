@@ -1,48 +1,96 @@
-# Two-host deployment: prepare protocol contract
+# Two-host deployment: prepare protocol
 
-## Scope of this step
+## Scope
 
-This document and backend/waterwall_manager/agents/deployment_protocol.py define a separate, strict data contract for two-host deployment preparation. A local authenticated panel API and the root helper implement prepare-only candidate staging. The existing Agent protocol v1 parser and dispatcher remain read-only. The TLS 1.3 mTLS listener now accepts this separate deployment contract only after an administrator grants the specific peer the deployment-prepare permission; the inbound receiver can prepare one local endpoint or cancel that exact candidate with its one-time token. The outbound Manager identity/connector and two-host coordinator are not implemented.
+Deployment protocol v1 prepares one tunnel endpoint on each of exactly two Managers. The panel that initiates the deployment is one endpoint itself; it stages its own local Core candidate, then asks one explicitly configured remote Manager to stage the opposite endpoint over TLS 1.3 mTLS. No third Manager, remote self-pairing, or autonomous Agent daemon is required.
 
-The purpose of this contract is to agree on the same high-level Tunnel Builder blueprint while each Manager independently generates and validates only its own endpoint graph. The request contains no generated Core config, nodes file, path, shell command, service name, PID, firewall instruction, or arbitrary Core action.
+The initiating Manager and receiving Manager each rebuild and validate both graphs from the same high-level Tunnel Builder blueprint. Each stages only its own explicit role through its own Manager-owned Core lifecycle boundary. Neither side scans, discovers, adopts, imports or modifies unrelated tunnels or services on the host.
 
-## Prepare request
+## Roles and request
 
-A request is UTF-8 JSON, bounded to 32 KiB, and uses deployment_protocol_version 1. It contains:
-- A fresh request UUID and a deployment UUID shared by both Managers.
-- A 60-second request validity window, with at most 30 seconds of future clock skew.
-- Operation waterwall.config.prepare and one explicit local_role (client or server).
-- A strict high-level topology blueprint: endpoint IDs/labels, local listener and connector addresses/ports, and optional supported AEAD settings.
+The initiating panel submits one local_role, either client or server. Its selected outbound peer profile must be assigned the opposite remote_role. For example:
 
-All nested models reject unknown fields and coercive types. Only tcp-forward and tcp-encrypted templates are accepted. Endpoint IDs must differ; client connector port must match the server listener port; plain mode rejects encryption fields; encrypted mode requires a password and supported algorithm. The receiver still must run the existing topology builder and pair validator; successful parsing is not proof that the graph is valid or supported by its installed Core.
+- Initiating panel local_role=client requires the peer profile remote_role=server.
+- Initiating panel local_role=server requires the peer profile remote_role=client.
 
-An approved mTLS peer identity and durable request replay check are prerequisites for network use. This parser does not perform those checks itself. The receiving Manager must also have a local administrator grant for this exact peer and exact local_role (client or server); ordinary peer approval is not deployment permission. The grant can be revoked independently and a grant for one role does not authorize the other role.
+The outbound profile's stored local_role field is interpreted by the receiving Manager as its own local endpoint role. The operator-facing CLI/API calls it remote_role to avoid confusing it with the initiating panel's local_role.
 
-## Prepared receipt
+The remote request is UTF-8 JSON, bounded to 32 KiB, and uses deployment_protocol_version 1. It contains a fresh request UUID, the shared deployment UUID, a 30-second validity window, the explicit remote local_role, and a strict high-level topology blueprint. Unknown fields and coercive types are rejected. Only tcp-forward and tcp-encrypted templates are accepted.
 
-The local panel prepare API returns a waterwall.config.prepared receipt only after the root helper stages the candidate in a root-owned, Manager-specific location. The receipt binds the request and deployment UUIDs to a fresh candidate UUID, the explicit local role, a canonical topology SHA-256, the generated Core-wrapper and node-graph SHA-256 values, and the installed Manager-owned Core version.
+The blueprint contains endpoint IDs/labels, local listener and connector addresses/ports, and optional supported AEAD settings. Endpoint IDs must differ, client connector port must match server listener port, plain mode rejects encryption fields, and encrypted mode requires a password and supported algorithm. Parsing alone is not proof of graph validity: both Managers independently rebuild the two graphs, validate the pair, run their local port preflight for only their selected role, and run isolated startup validation against their own Manager-owned Core.
 
-The prepare_token is a 32-byte URL-safe random capability (43 unpadded characters). It must be returned once over the authenticated channel and stored only as a verifier/hash on the receiving Manager. The candidate must have a short expiry (no more than 10 minutes). A token is not a service command, config path, or general-purpose authorization credential.
+## Outbound peer profile prerequisites
 
-The topology digest is canonical JSON over the validated high-level blueprint, including its secret settings. This allows the coordinator to verify that both hosts prepared the same blueprint without sending the password back in a receipt. The digest does not replace TLS authentication, peer authorization, per-host config hashes, or local ownership checks.
+The initiating panel selects exactly one existing profile ID. It cannot submit a host, URL, port, TLS hostname, certificate path, private key, or trust bundle through the panel API.
 
-## Local prepare implementation and remaining coordination
+The profile is installed locally with:
 
-1. A future coordinator must send the same deployment UUID and topology blueprint to two explicitly configured Manager peers, selecting one role for each peer.
-2. Each receiving Manager authenticates the mTLS identity, verifies the peer-specific deployment grant and replay window, rebuilds both graphs locally, validates the pair, selects only its assigned local graph, checks only that graph's listener ports, and runs isolated startup validation against its own Manager-owned Core.
-3. Each Manager stages one short-lived candidate bound to its own install ID, candidate UUID, role and hashes. The remote peer can cancel only that candidate using the one-time token. Neither operation changes active config/history, starts/stops/restarts Core, or accesses resources outside the receiving Manager's ownership marker.
-4. A future coordinator must verify both receipts against the intended peer identities, deployment UUID and topology digest, require opposite roles and distinct candidate IDs, and check candidate expiry before reporting the pair prepared.
-5. A later commit phase must require both accepted prepare receipts and separate explicit commit authorization. It is not part of this protocol step.
+    waterwall-manager-agent-peer configure \
+      --remote-manager-id <REMOTE_MANAGER_UUID> \
+      --remote-agent-id <AGENT_UUID_REGISTERED_ON_REMOTE_MANAGER> \
+      --remote-role server \
+      --host 203.0.113.10 \
+      --port 24786 \
+      --server-name manager.example.test \
+      --client-certificate-file /secure/manager-agent-client.pem \
+      --client-private-key-file /secure/manager-agent-client-key.pem \
+      --server-ca-file /secure/remote-manager-server-ca.pem
 
-The local staging API is implemented at POST /api/core/config/prepare, and its matching cancellation API is POST /api/core/config/prepare/cancel. Agent deployment permission is administered separately at POST /api/agents/{agent_id}/deployment-permission with exactly {"enabled": true|false, "local_role": "client"|"server"}; the read endpoint reports the two role grants independently. The root helper holds one candidate in /var/lib/waterwall-manager-core/staged-candidate/, verifies both file hashes and its own installation identity, and stores only the prepare-token hash. A candidate expires within 30–600 seconds and is never copied into the active config paths. The current Core service must already be stopped; preparation does not stop or start it.
+Use --remote-role client when the receiving Manager is the client endpoint. The certificate/key pair must be an already-issued Agent client identity registered and approved by the remote Manager. Its URI SAN must identify exactly the remote registry's Agent UUID, and its Ed25519 public key must match the enrolled key. The corresponding private key remains on the initiating Manager in its owner-only profile directory.
 
-The inbound Agent dispatch for prepare/cancel is implemented, but no outbound connector, Manager-to-Manager client identity provisioning, two-host coordinator, remote pair-verification workflow, commit API, or cross-host rollback is introduced here. Those remain separate implementation and test steps.
+--server-ca-file is the remote Manager's server TLS trust CA, not necessarily the CA that issued the Agent client certificate. It can be omitted for a publicly trusted server certificate; TLS hostname verification remains mandatory. The profile records the CA fingerprint and client certificate hashes so a later file substitution fails closed.
 
-## Ownership and failure rules
+waterwall-manager-agent-peer list shows safe profile metadata only. The profile ID is immutable. The private key, certificate path and PEM contents are never returned by the panel API.
 
-- Missing or invalid local Core ownership is a hard deny.
-- A Manager may only stage its own generated endpoint graph; it may not enumerate, adopt, inspect for ownership, or manage unrelated tunnels on the host.
-- A remote Manager may request only the approved peer's explicitly scoped endpoint role; it cannot choose paths, binaries, units, processes, ports other than those present in the blueprint, or system configuration.
-- Port-check conflict or uncertainty, sandbox failure, stale request, replay, revoked/unapproved peer, missing peer-specific deployment grant, or local ownership mismatch must stop preparation with no staged candidate.
-- At most one unexpired candidate may be stored per local Manager. A corrupt staged path or hash mismatch is a hard deny, not a cleanup/adoption opportunity.
-- Preparation is not activation. Core remains in its existing state and the active registered config remains unchanged.
+On the receiving Manager, the peer must already be enrolled and approved, the Agent mTLS listener must be explicitly running, and an administrator must grant that peer the exact remote endpoint role through POST /api/agents/{agent_id}/deployment-permission:
+
+    {
+      "enabled": true,
+      "local_role": "server"
+    }
+
+This grant is managed separately from pairing approval, is revocable, and authorizes only Prepare plus token-bound Cancel for that role. A server-role permission cannot prepare the client endpoint. The listener is not automatically started and no firewall rule is changed.
+
+## Prepare and receipt verification
+
+The initiating panel's endpoint is staged first using the same local /api/core/config/prepare validation path and root helper that enforce local ownership, existing stopped-service policy, port checks, graph/pair validation, sandbox checks and bounded staging. The active config/history and Core service state remain unchanged.
+
+It then sends one Prepare request to the selected remote profile. The receiving Manager runs the same local validation/staging path and replies with:
+
+- its Manager UUID and echoed request UUID;
+- the deployment UUID, fresh candidate UUID, and explicit local role;
+- canonical topology SHA-256, generated config/nodes hashes and installed Core version;
+- prepared/expiry timestamps and a one-time prepare token.
+
+The initiating panel accepts a pair only when both receipts match the deployment UUID and canonical topology digest, identify opposite roles and distinct candidate IDs, and report the same Core version. A response from a different Manager UUID, wrong role, stale/expired candidate, malformed receipt, mismatched digest or incompatible Core version is rejected.
+
+The one-time token is 32 bytes of URL-safe randomness (43 unpadded characters). The receiver stores only its token verifier. The initiating Manager retains each token only inside its owner-only AES-GCM encrypted coordinator record. Status and API responses never reveal the token.
+
+## Failure and recovery semantics
+
+The deployment UUID is reserved locally before any candidate is staged. Reusing the same UUID cannot trigger a second Prepare.
+
+- If local preparation fails, the remote Manager is never contacted.
+- If remote preparation succeeds but the pair is incompatible, the coordinator attempts to cancel both known candidates using their exact candidate IDs and tokens.
+- If remote connection or receipt identity fails, remote outcome is marked outcome_unknown. The coordinator cancels its known local candidate; it never claims remote cancellation without a verified cancellation response.
+- An unknown remote candidate is bounded by the receiver's automatic candidate expiry (up to 10 minutes from staging). The coordinator reports the unknown peer and its expiry bound.
+- If a known cancellation fails, the one-time token remains encrypted locally so cleanup can be retried. Cleanup-pending state is not reported as cancelled.
+- Status processing never treats a timeout as proof that no candidate was created. Candidate expiry is reported separately from confirmed cancellation.
+
+The coordinator stores only the two exact peers belonging to this deployment. Cancellation loads the local candidate from this Manager's encrypted record and loads the remote profile by its exact immutable profile ID; it does not enumerate host resources or remote profiles.
+
+## API
+
+All endpoints remain protected by the panel's administrator session and CSRF controls:
+
+- GET /api/agents/outbound-peers: list safe metadata for configured profiles.
+- POST /api/core/config/deployment/prepare: exact JSON fields deployment_id, topology, local_role, remote_profile_id.
+- GET /api/core/config/deployments/{deployment_id}: non-secret status for one deployment.
+- POST /api/core/config/deployments/{deployment_id}/cancel: cancel the recorded local and remote candidates.
+
+## Hard ownership boundary
+
+- Each Manager stages only its own locally generated graph and its own registered Core candidate.
+- Missing/invalid ownership marker, service state uncertainty, port conflict/inconclusive check, sandbox failure, peer identity mismatch, missing per-role grant or invalid receipt is a hard deny.
+- No active config, history, service state, firewall rule, unrelated service, manual tunnel, process or file is changed.
+- No Commit, activation, Core start/stop/restart, cross-host rollback, shell, arbitrary path or generic command is part of this phase.

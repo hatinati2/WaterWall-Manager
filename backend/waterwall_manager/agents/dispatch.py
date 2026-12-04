@@ -150,9 +150,13 @@ def dispatch_authenticated_agent_deployment_request(
     if authenticated.peer.status != "approved":
         raise AgentDispatchError("The Agent peer is not approved.")
 
-    from waterwall_manager.agents.registry import has_agent_deployment_permission
+    from waterwall_manager.agents.registry import (
+        get_or_create_manager_id,
+        has_agent_deployment_permission,
+    )
 
     try:
+        manager_id = get_or_create_manager_id(database_path)
         if isinstance(authenticated.request, PrepareDeploymentRequest):
             permitted = has_agent_deployment_permission(
                 database_path,
@@ -207,6 +211,7 @@ def dispatch_authenticated_agent_deployment_request(
             raise AgentDispatchError("The local prepared candidate receipt failed validation.") from None
         response = {
             "deployment_protocol_version": 1,
+            "manager_id": manager_id,
             "request_id": request.request_id,
             "operation": "waterwall.config.prepared",
             "receipt": receipt.model_dump(mode="json"),
@@ -225,6 +230,7 @@ def dispatch_authenticated_agent_deployment_request(
             raise AgentDispatchError("The local Manager returned an invalid cancellation receipt.")
         response = {
             "deployment_protocol_version": 1,
+            "manager_id": manager_id,
             "request_id": request.request_id,
             "operation": "waterwall.config.prepare.cancelled",
             "deployment_id": request.deployment_id,
