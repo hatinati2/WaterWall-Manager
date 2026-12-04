@@ -99,6 +99,26 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --remove-st
 
 See [Access recovery](docs/ACCESS-RECOVERY.md) and [Uninstall](docs/UNINSTALL.md) before running these commands. Uninstall never removes WaterWall Core or its tunnel configurations.
 
+## Check the installed panel
+
+Run these commands on the server to verify the Manager API and identify the source revision currently installed.
+
+Check the local API health endpoint. The command reads the configured port and base path from `manager.env`; it does not print the secret path:
+
+```bash
+sudo bash -c 'source /etc/waterwall-manager/manager.env; curl --max-time 5 -sS -w "\nHTTP %{http_code}\n" "http://127.0.0.1:${WATERWALL_MANAGER_PORT}${WATERWALL_MANAGER_BASE_PATH}/api/health"'
+```
+
+A healthy response includes `"status":"ok"` and `HTTP 200`.
+
+Show the Git revision checked out in the installed source directory:
+
+```bash
+sudo git -C /opt/waterwall-manager/source log -1 --format='%H %s'
+```
+
+The revision identifies the source checkout; it does not by itself prove that the running service is healthy. Use the health check above as a separate runtime check.
+
 ## Local development
 
 Backend:
