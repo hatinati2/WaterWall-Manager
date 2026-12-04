@@ -215,3 +215,32 @@ def test_receipt_validation_rejects_bad_token_hashes_expiry_and_extra_fields(cha
 
     with pytest.raises(DeploymentProtocolError):
         validate_prepared_deployment_receipt(payload)
+
+
+
+def test_cancel_request_is_strict_and_token_bound() -> None:
+    from waterwall_manager.agents.deployment_protocol import (
+        CancelPreparedDeploymentRequest,
+        parse_prepare_deployment_request,
+    )
+
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare.cancel",
+        "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "prepare_token": "A" * 43,
+    }
+    request = parse_prepare_deployment_request(
+        json.dumps(payload).encode(),
+        now_epoch=NOW,
+    )
+    assert isinstance(request, CancelPreparedDeploymentRequest)
+    assert request.candidate_id == payload["candidate_id"]
+
+    payload["candidate_id"] = "../candidate"
+    with pytest.raises(DeploymentProtocolError):
+        parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)

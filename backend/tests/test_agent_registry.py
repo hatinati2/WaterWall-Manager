@@ -302,3 +302,49 @@ def test_proof_message_is_bound_to_manager_token_and_public_key(tmp_path) -> Non
     assert base64.urlsafe_b64decode(
         keys.public_key + "=" * (-len(keys.public_key) % 4)
     ) in message
+
+
+
+def test_deployment_permission_requires_approval_and_is_revocable(tmp_path) -> None:
+    from waterwall_manager.agents.registry import (
+        has_agent_deployment_permission,
+        set_agent_deployment_permission,
+    )
+
+    database = database_path(tmp_path)
+    _, _, peer = enrol_one(database)
+    assert has_agent_deployment_permission(database, peer.agent_id, "server") is False
+
+    with pytest.raises(AgentRegistryError, match="approved"):
+        set_agent_deployment_permission(database, peer.agent_id, enabled=True, local_role="server", now_epoch=NOW + 2)
+
+    approve_agent(database, peer.agent_id, now_epoch=NOW + 3)
+    assert set_agent_deployment_permission(
+        database, peer.agent_id, enabled=True, local_role="server", now_epoch=NOW + 4
+    ) is True
+    assert has_agent_deployment_permission(database, peer.agent_id, "server") is True
+
+    revoke_agent(database, peer.agent_id, now_epoch=NOW + 5)
+    assert has_agent_deployment_permission(database, peer.agent_id, "server") is False
+    assert set_agent_deployment_permission(
+        database, peer.agent_id, enabled=False, local_role="server", now_epoch=NOW + 6
+    ) is False
+
+
+def test_deployment_permission_is_peer_scoped_and_invalid_ids_fail_closed(tmp_path) -> None:
+    from waterwall_manager.agents.registry import (
+        has_agent_deployment_permission,
+        set_agent_deployment_permission,
+    )
+
+    database = database_path(tmp_path)
+    _, _, first = enrol_one(database, name="first")
+    _, _, second = enrol_one(database, name="second", now=NOW + 10)
+    approve_agent(database, first.agent_id, now_epoch=NOW + 20)
+    approve_agent(database, second.agent_id, now_epoch=NOW + 21)
+    set_agent_deployment_permission(database, first.agent_id, enabled=True, local_role="client", now_epoch=NOW + 22)
+
+    assert has_agent_deployment_permission(database, first.agent_id, "client") is True
+    assert has_agent_deployment_permission(database, first.agent_id, "server") is False
+    assert has_agent_deployment_permission(database, second.agent_id, "client") is False
+    assert has_agent_deployment_permission(database, "not-a-uuid", "client") is False

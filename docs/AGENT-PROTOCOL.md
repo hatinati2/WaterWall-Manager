@@ -8,7 +8,7 @@ The dispatcher is a local read-only boundary, and an optional standalone TCP lis
 
 The listener is an inbound server component only. There is still no remote enrollment endpoint, Agent outbound connector/daemon, automated trust or certificate distribution, or complete multi-server connection lifecycle. The Manager TLS contexts, Agent CA and server identity are local provisioning primitives; no port or firewall rule is changed automatically.
 
-No request in this protocol can start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command.
+Agent protocol v1 requests remain read-only and cannot start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command. A separate deployment protocol v1 is described below; it can only stage or cancel a hash-bound, Manager-owned configuration candidate after an independent per-peer administrator grant. It cannot activate Core.
 
 ## Request envelope
 
@@ -70,7 +70,7 @@ The listener requires TLS 1.3 and a client certificate. It authenticates the cer
 
 The local dispatcher accepts only an `AuthenticatedAgentRequest` produced by the transport authentication/replay-check path, and rejects peers that are not in approved state. It returns a response envelope containing protocol version, request ID, operation name and result. Encoded responses are capped at 256 KiB; oversized or non-JSON-safe results fail closed rather than being truncated.
 
-The request ID is not, by itself, replay protection. The transport library now authenticates the TLS-verified Ed25519 certificate against an approved registry peer before parsing, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. These checks are not yet wired to a listener or Agent daemon.
+The request ID is not, by itself, replay protection. The inbound listener authenticates the TLS-verified Ed25519 certificate against an approved registry peer before dispatch, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. An outbound Agent daemon/connector is still not implemented.
 
 ## Remaining transport and enrollment work
 
@@ -86,7 +86,7 @@ The HTTP-only panel requirement applies to browser access. It does not permit pl
 
 ## Future write operations
 
-Remote configuration deployment and remote service lifecycle actions through Agents remain absent from v1. A separate prepare request/receipt contract is documented in [Two-host deployment prepare protocol](AGENT-DEPLOYMENT-PREPARE.md), and a local administrator-only panel endpoint can stage one owner-bound candidate without activation. The Agent v1 listener and dispatcher are not connected to this operation, and its read-only allowlist remains unchanged. The local panel now has a dedicated lifecycle surface for its own Core only. Any future Agent write operation requires a separate versioned operation contract, per-operation authorization, immutable prepare/commit/verify plans, host identity checks, Manager-owned path confinement, backups, idempotency, explicit rollback behavior and failure-injection tests. Never add a generic `exec`, `run_command` or caller-selected path field. Agent-side service discovery and probing are also limited to the remote Manager's ownership-verified Core.
+Remote configuration deployment and remote service lifecycle actions remain absent from Agent protocol v1. The separate deployment prepare contract in [Two-host deployment prepare protocol](AGENT-DEPLOYMENT-PREPARE.md) is accepted by the mTLS listener as a distinct operation family. It exposes only prepare and token-bound cancel, and only for a peer with an explicit local administrator grant for the exact local endpoint role; ordinary Agent approval is not enough. Each receiving Manager rebuilds and validates the topology and stages only its own endpoint through the same local panel boundary. No remote commit, Core service action, arbitrary path, shell or generic command is exposed. Outbound Manager identity/transport and the two-host coordinator remain unimplemented. Never add a generic `exec`, `run_command` or caller-selected path field. Agent-side service discovery and probing are also limited to the remote Manager's ownership-verified Core.
 
 
 ## Pairing and persistent identity

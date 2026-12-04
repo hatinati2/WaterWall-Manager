@@ -16,9 +16,11 @@ from waterwall_manager.agents.deployment_protocol import (
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
+    has_agent_deployment_permission,
     issue_pairing_invitation,
     list_agents,
     revoke_agent,
+    set_agent_deployment_permission,
 )
 from waterwall_manager.backup_cli import BackupError
 from waterwall_manager.backup_service import (
@@ -242,6 +244,50 @@ def revoke_agent_peer(agent_id: str) -> dict[str, Any]:
     except AgentRegistryError:
         raise HTTPException(status_code=404, detail="Agent was not found.") from None
     return {"agent": _agent_peer_payload(peer)}
+
+
+@app.get("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
+def agent_deployment_permission(agent_id: str) -> dict[str, Any]:
+    """Report the narrow prepare-only permission for one explicitly approved Agent."""
+    try:
+        client_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "client")
+        server_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "server")
+    except AgentRegistryError:
+        raise HTTPException(status_code=503, detail="Agent deployment authorization is unavailable.") from None
+    return {
+        "agent_id": agent_id,
+        "client_role_authorized": client_authorized,
+        "server_role_authorized": server_authorized,
+        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+    }
+
+
+@app.post("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
+def agent_set_deployment_permission(agent_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Explicitly grant/revoke prepare and token-bound cancel for one Agent/local role."""
+    if (
+        set(body) != {"enabled", "local_role"}
+        or not isinstance(body.get("enabled"), bool)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+    ):
+        raise HTTPException(status_code=422, detail="Only boolean enabled and local_role client/server fields are accepted.")
+    try:
+        authorized = set_agent_deployment_permission(
+            _agent_registry_path(),
+            agent_id,
+            enabled=body["enabled"],
+            local_role=body["local_role"],
+        )
+    except AgentRegistryError as exc:
+        status_code = 404 if "not found" in str(exc).lower() else 409
+        raise HTTPException(status_code=status_code, detail="Agent deployment permission could not be changed.") from None
+    return {
+        "agent_id": agent_id,
+        "deployment_prepare_authorized": authorized,
+        "local_role": body["local_role"],
+        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+    }
 
 
 @app.get("/api/auth/status", tags=["authentication"])
