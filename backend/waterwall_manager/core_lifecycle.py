@@ -49,14 +49,13 @@ def _invoke(
         "cwd": "/",
         "env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
         "timeout": timeout,
-        "check": False,
     }
     if input_text is None:
         run_options["stdin"] = subprocess.DEVNULL
     else:
         run_options["input"] = input_text
     try:
-        completed = subprocess.run(command, **run_options)
+        completed = subprocess.run(command, check=False, **run_options)
     except subprocess.TimeoutExpired:
         raise CoreLifecycleError("The Core management operation exceeded its time limit.") from None
     except OSError:
