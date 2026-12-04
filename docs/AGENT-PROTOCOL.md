@@ -2,7 +2,9 @@
 
 ## Status
 
-This document and the accompanying request parser define the first protocol contract only. They do **not** implement an Agent daemon, network listener, remote enrollment endpoint, certificate issuance/rotation, command dispatch, or multi-server deployment. TLS 1.3 context builders, a Manager mTLS server-context assembler supporting private-CA and imported public-domain server identities, Ed25519 certificate-to-peer binding and persistent request-ID replay checks now exist as library primitives only. The existing Manager continues to perform its current bounded local read-only inspections itself.
+This document, the strict request parser and the local typed dispatcher define a bounded read-only Agent operation contract. `agents/dispatch.py` maps each parsed operation to an existing local inspection function. It accepts no shell commands, filesystem paths, environment variables, arbitrary systemd properties or lifecycle actions. Unit-scoped requests resolve the unit again through local WaterWall service discovery and use only the discovered metadata.
+
+The dispatcher is a local library boundary, not a network service. It does **not** implement an Agent daemon, network listener, remote enrollment endpoint, certificate issuance/rotation, live TLS connection, or multi-server deployment. TLS 1.3 context builders, peer certificate binding and persistent request-ID replay checks remain transport primitives and are not yet wired to a live listener.
 
 No request in this protocol can start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command.
 
