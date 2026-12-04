@@ -106,7 +106,7 @@ Run these commands on the server to verify the Manager API and identify the sour
 Check the local API health endpoint. The command reads the configured port and base path from `manager.env`; it does not print the secret path:
 
 ```bash
-sudo bash -c 'source /etc/waterwall-manager/manager.env; curl --max-time 5 -sS -w "\\nHTTP %{http_code}\\n" "http://127.0.0.1:${WATERWALL_MANAGER_PORT}${WATERWALL_MANAGER_BASE_PATH}/api/health"'
+sudo bash -c 'source /etc/waterwall-manager/manager.env; curl --max-time 5 -sS -w "\nHTTP %{http_code}\n" "http://127.0.0.1:${WATERWALL_MANAGER_PORT}${WATERWALL_MANAGER_BASE_PATH}/api/health"'
 ```
 
 A healthy response includes `"status":"ok"` and `HTTP 200`.
