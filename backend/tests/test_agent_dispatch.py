@@ -98,7 +98,7 @@ def test_dispatches_service_config_inspection_only_after_discovery(monkeypatch) 
         lambda service: inspected.append(service) or {"available": True, "secrets_redacted": True},
     )
 
-    response = dispatch_agent_request(
+    response = dispatch_request(
         make_request("waterwall.service.config.inspect", {"unit": UNIT})
     )
 
@@ -119,7 +119,7 @@ def test_dispatches_service_metrics_using_discovered_cgroup_only(monkeypatch) ->
         lambda control_group: seen.append(control_group) or {"status": "complete"},
     )
 
-    response = dispatch_agent_request(
+    response = dispatch_request(
         make_request("waterwall.service.metrics.read", {"unit": UNIT})
     )
 
@@ -142,7 +142,7 @@ def test_dispatches_service_port_observation_from_redacted_config(monkeypatch) -
         lambda report: observed.append(report) or {"status": "complete", "listeners": []},
     )
 
-    response = dispatch_agent_request(
+    response = dispatch_request(
         make_request("waterwall.service.ports.observe", {"unit": UNIT})
     )
 
@@ -168,7 +168,7 @@ def test_unit_scoped_operations_fail_closed_when_service_is_not_discovered(
     )
 
     with pytest.raises(AgentDispatchError, match="not discovered"):
-        dispatch_agent_request(
+        dispatch_request(
             make_request("waterwall.service.metrics.read", {"unit": UNIT})
         )
 
@@ -181,7 +181,7 @@ def test_rejects_unavailable_discovery_response(monkeypatch) -> None:
     )
 
     with pytest.raises(AgentDispatchError, match="discovery is unavailable"):
-        dispatch_agent_request(
+        dispatch_request(
             make_request("waterwall.service.config.inspect", {"unit": UNIT})
         )
 
@@ -194,7 +194,7 @@ def test_rejects_oversized_operation_result(monkeypatch) -> None:
     )
 
     with pytest.raises(AgentDispatchError, match="exceeds the protocol limit"):
-        dispatch_agent_request(make_request("host.metrics.read"))
+        dispatch_request(make_request("host.metrics.read"))
 
 
 def test_does_not_expose_raw_paths_or_commands_in_dispatch_inputs() -> None:
