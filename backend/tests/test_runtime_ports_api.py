@@ -13,7 +13,7 @@ def test_port_observation_api_uses_only_discovered_service_metadata(monkeypatch)
         "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
         "config_path": "/etc/waterwall-manager-core/core.json",
-        "working_directory": "/opt/waterwall-manager-core",
+        "working_directory": "/opt/waterwall-manager-core-manager-core",
     }
     config_report = {"unit": "waterwall-manager-core.service", "available": True, "files": []}
     expected = {
