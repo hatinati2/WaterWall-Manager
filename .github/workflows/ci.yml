@@ -17,11 +17,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate Bash syntax
         run: |
-          for script in scripts/install.sh scripts/upgrade.sh scripts/uninstall.sh scripts/lib/*.sh; do
+          for script in scripts/install.sh scripts/upgrade.sh scripts/uninstall.sh scripts/recover-access.sh scripts/lib/*.sh; do
             bash -n "$script"
           done
       - name: Test interactive installer prompts
-        run: python3 scripts/tests/test_install_prompts.py
+        run: |
+          python3 scripts/tests/test_install_prompts.py
+          python3 scripts/tests/test_access_recovery.py
 
   backend:
     runs-on: ubuntu-latest

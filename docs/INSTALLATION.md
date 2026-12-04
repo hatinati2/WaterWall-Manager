@@ -12,7 +12,7 @@
 After the installer change is merged into \`main\`, run:
 
 ```
-bash curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 ```
 
 The installer reads sensitive answers directly from the controlling terminal, not from the curl pipe.
@@ -30,7 +30,7 @@ The panel is served over HTTP on all IPv4 interfaces, on the selected port and g
 
 \`http://SERVER_IP:PORT/RANDOM_PATH\`
 
-The installer prints the address template and admin username at the end. Replace \`SERVER_IP\` with the server's public or VPN-reachable address.
+The installer prints the address template and admin username at the end. Replace \`SERVER_IP\` with the server's public or VPN-reachable address. The password itself is not printed or stored in reversible form.
 
 The installer:
 - Creates a dedicated unprivileged \`waterwall-manager\` Linux account.
@@ -59,6 +59,24 @@ journalctl -u waterwall-manager.service -f
 ```
 systemctl restart waterwall-manager.service
 ```
+
+## Forgotten panel URL, username or password
+
+To display the current panel URL and administrator username:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh show
+```
+
+To set a new password securely if it was forgotten:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh reset-password
+```
+
+The old password cannot be recovered because only a scrypt hash is stored. The reset command preserves the username, panel port and secret URL path, rotates the session-signing secret, and restarts the Manager only if it was already active. On existing installations, run the Manager upgrade first if the recovery script is not present.
+
+See [Access recovery](ACCESS-RECOVERY.md) for details and [Uninstall](UNINSTALL.md) for the Manager-only removal commands.
 
 ## HTTP warning
 
