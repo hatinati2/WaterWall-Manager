@@ -1269,3 +1269,63 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .graph-connection-check.compatible { background:#172a2a; border-left:2px solid #5b9e8b; }
 .graph-connection-check.compatible code { color:#92d8c6; }
 .graph-connection-check .graph-bridge-suggestion { display:block; margin-top:3px; color:#f0d093; font-weight:600; }
+
+
+/* Manager-owned WaterWall Core lifecycle */
+.core-runtime-view { display:flex; flex-direction:column; gap:15px; }
+.core-runtime-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.core-runtime-heading h2 { margin:5px 0 7px; color:#e4edf7; font-size:17px; font-weight:650; }
+.core-runtime-heading p { max-width:700px; margin:0; color:#8798ae; font-size:10px; line-height:1.65; }
+.core-runtime-heading .secondary-button { display:inline-flex; align-items:center; gap:7px; flex:0 0 auto; cursor:pointer; }
+.core-runtime-boundary { display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border:1px solid #31574f; border-left:3px solid #62cbb2; border-radius:8px; background:#142722; color:#8fe0c8; }
+.core-runtime-boundary > svg { flex:0 0 auto; margin-top:1px; }
+.core-runtime-boundary strong { color:#b8f1df; font-size:10px; }
+.core-runtime-boundary p { margin:4px 0 0; color:#a0b7ad; font-size:9px; line-height:1.6; }
+.core-runtime-boundary code,.core-runtime-help code { color:#b8ddd1; }
+.core-runtime-install-card,.core-runtime-service-card,.core-runtime-logs-card { display:flex; flex-direction:column; gap:12px; min-width:0; padding:15px; border:1px solid #2b3a4f; border-radius:9px; background:linear-gradient(145deg,rgba(24,35,51,.9),rgba(15,23,35,.95)); }
+.core-runtime-card-heading { display:flex; align-items:center; gap:10px; min-width:0; }
+.core-runtime-icon { display:grid; place-items:center; width:35px; height:35px; flex:0 0 35px; border:1px solid #33564f; border-radius:8px; background:#18302d; color:#8fe0c8; }
+.core-runtime-card-heading > div:nth-child(2) { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.core-runtime-card-heading strong { color:#dce7f3; font-size:11px; }
+.core-runtime-card-heading span { color:#8798ae; font-size:9px; overflow-wrap:anywhere; }
+.core-runtime-card-heading code { color:#b6d6d1; }
+.core-runtime-install-controls { display:grid; grid-template-columns:auto minmax(150px,1fr) auto; align-items:center; gap:9px; }
+.core-runtime-install-controls label { color:#aab8ca; font-size:9px; }
+.core-runtime-install-controls input { min-width:0; padding:9px 10px; border:1px solid #324258; border-radius:7px; background:#101a27; color:#dce5f2; font:inherit; font-size:10px; }
+.core-runtime-install-controls button { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.core-runtime-install-controls button:disabled,.core-runtime-actions button:disabled { opacity:.48; cursor:not-allowed; }
+.core-runtime-help { margin:0; color:#8191a8; font-size:9px; line-height:1.6; }
+.core-runtime-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+.core-runtime-summary > div { display:flex; min-width:0; flex-direction:column; gap:5px; padding:11px 12px; border:1px solid #29394e; border-radius:8px; background:#141e2c; }
+.core-runtime-summary span { color:#8798ae; font-size:8px; }
+.core-runtime-summary strong { color:#dce7f3; font-size:12px; overflow-wrap:anywhere; }
+.core-runtime-summary strong.is-active { color:#8fe0c8; }
+.core-runtime-summary strong.is-inactive { color:#d7b87f; }
+.core-runtime-state { margin-left:auto; padding:5px 8px; border:1px solid #3b4b60; border-radius:5px; background:#202d3e; color:#a9bbce !important; font-size:8px !important; text-transform:uppercase; }
+.core-runtime-state.active { border-color:#397666; background:#17342f; color:#8fe0c8 !important; }
+.core-runtime-config-gate { display:flex; align-items:flex-start; gap:8px; padding:10px 11px; border:1px solid #66502f; border-left:3px solid #d5a35b; border-radius:7px; background:#211d18; color:#e4bd80; font-size:9px; line-height:1.55; }
+.core-runtime-config-gate > svg { flex:0 0 auto; margin-top:1px; }
+.core-runtime-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.core-runtime-actions button { display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.core-runtime-logs-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.core-runtime-logs-heading > div { display:flex; flex-direction:column; gap:4px; }
+.core-runtime-logs-heading strong { color:#dce7f3; font-size:10px; }
+.core-runtime-logs-heading span { color:#8798ae; font-size:8px; }
+.core-runtime-logs-heading button { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; cursor:pointer; }
+.core-runtime-logs { max-height:330px; min-height:110px; margin:0; padding:12px; overflow:auto; border:1px solid #26384b; border-radius:7px; background:#0b141f; color:#b9c9d9; font:9px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+.core-runtime-empty { display:flex; min-height:145px; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:22px; border:1px dashed #35445a; border-radius:9px; color:#8191a8; text-align:center; }
+.core-runtime-empty > svg { color:#76d5bd; }
+.core-runtime-empty strong { color:#c8d6e5; font-size:11px; }
+.core-runtime-empty p { max-width:540px; margin:0; color:#8293a9; font-size:9px; line-height:1.6; }
+@media (max-width:750px) {
+  .core-runtime-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .core-runtime-install-controls { grid-template-columns:1fr; }
+  .core-runtime-install-controls button { justify-content:center; }
+}
+@media (max-width:560px) {
+  .core-runtime-heading { flex-direction:column; }
+  .core-runtime-heading > button { width:100%; justify-content:center; }
+  .core-runtime-summary { grid-template-columns:1fr; }
+  .core-runtime-logs-heading { align-items:flex-start; flex-direction:column; }
+  .core-runtime-logs-heading button { width:100%; justify-content:center; }
+}

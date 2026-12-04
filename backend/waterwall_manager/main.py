@@ -499,6 +499,44 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
 
 
 
+def _core_api_call(operation, *args):
+    try:
+        return operation(*args)
+    except CoreLifecycleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+
+
+@app.get("/api/core/status", tags=["core"])
+def manager_core_status() -> dict[str, Any]:
+    """Return status for the single, explicitly Manager-owned Core instance."""
+    return _core_api_call(get_core_status)
+
+
+@app.get("/api/core/logs", tags=["core"])
+def manager_core_logs(lines: int = Query(default=100, ge=1, le=200)) -> dict[str, Any]:
+    """Return bounded, secret-redacted logs for the dedicated Manager Core unit."""
+    return _core_api_call(get_core_logs, lines)
+
+
+@app.post("/api/core/install", tags=["core"])
+def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
+    """Install or update only the official Core in the dedicated Manager-owned path."""
+    if set(body) - {"version"}:
+        raise HTTPException(status_code=422, detail="Only the version field is accepted.")
+    version = body.get("version", "latest")
+    if not isinstance(version, str):
+        raise HTTPException(status_code=422, detail="Version must be 'latest' or a release version.")
+    return _core_api_call(install_core, version)
+
+
+@app.post("/api/core/service/{action}", tags=["core"])
+def manager_core_service_action(action: str) -> dict[str, Any]:
+    """Control only waterwall-manager-core.service after ownership verification."""
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(status_code=422, detail="Unsupported Core service action.")
+    return _core_api_call(run_core_service_action, action)
+
+
 @app.post("/api/runtime/probe", tags=["runtime"])
 def runtime_probe() -> dict[str, Any]:
     """Probe the local WaterWall executable using only its documented --version option."""

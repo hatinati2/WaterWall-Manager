@@ -24,6 +24,11 @@ def test_process_metrics_api_uses_only_server_resolved_main_pid(monkeypatch) -> 
 
     monkeypatch.setattr(
         manager_main,
+        "discover_manager_core_service",
+        lambda: {"services": [{"unit": "waterwall-manager-core.service", "inspection_status": "read"}]},
+    )
+    monkeypatch.setattr(
+        manager_main,
         "resolve_waterwall_service_main_pid",
         lambda unit: resolved.append(unit) or (4321, None, True),
     )
@@ -40,12 +45,12 @@ def test_process_metrics_api_uses_only_server_resolved_main_pid(monkeypatch) -> 
 
     response = client.get(
         "/api/runtime/services/process-metrics",
-        params={"unit": "waterwall.service", "pid": "9999"},
+        params={"unit": "waterwall-manager-core.service", "pid": "9999"},
     )
 
     assert response.status_code == 200
     assert response.json() == expected
-    assert resolved == ["waterwall.service"]
+    assert resolved == ["waterwall-manager-core.service"]
     assert collected == [(4321, None)]
     assert "pid" not in response.json()
     assert "4321" not in response.text
@@ -121,7 +126,7 @@ def test_process_metrics_api_returns_unavailable_for_verified_service_without_ma
 
     response = client.get(
         "/api/runtime/services/process-metrics",
-        params={"unit": "waterwall.service"},
+        params={"unit": "waterwall-manager-core.service"},
     )
 
     assert response.status_code == 200

@@ -49,7 +49,7 @@ fi
 [[ "$#" -eq 0 ]] || die "Unexpected argument. Use --help for usage."
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser; do
+for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser visudo; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -303,6 +303,9 @@ if (( WAS_ACTIVE == 1 )); then
 else
   log "The Manager was inactive before the upgrade and remains inactive."
 fi
+
+log "Refreshing the root-owned, restricted Core lifecycle helper."
+bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
 SWAP_STARTED=0
 log "Upgrade succeeded: ${CURRENT_COMMIT} -> ${TARGET_COMMIT}."
