@@ -39,8 +39,8 @@ from waterwall_manager.core_lifecycle import (
     get_core_logs,
     get_core_status,
     install_core,
-    run_core_service_action,
     register_core_config,
+    run_core_service_action,
 )
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
