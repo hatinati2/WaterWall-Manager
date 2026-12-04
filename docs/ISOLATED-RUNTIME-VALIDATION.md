@@ -37,7 +37,11 @@ temporary core.json. It waits for the official startup marker
 configured graphs), then checks that WaterWall remains alive briefly while
 WaterWall stays alive for the observation window. The CLI does not expose a distinct positive socket-manager readiness signal. The sandbox process is then stopped and
 all temporary files are deleted. Output is bounded and not returned to the
-caller, so passwords or parser context are not echoed through the API.
+caller, so passwords or parser context are not echoed through the API. The API
+also returns version-bound node-type evidence: only sanitized `type` labels
+from each submitted graph are listed, and an endpoint is marked as observed
+only when that combined graph passes the startup window. Config names, node
+names, settings and credentials are never included in this evidence.
 
 ## Result meanings
 
@@ -54,9 +58,10 @@ caller, so passwords or parser context are not echoed through the API.
 
 A passed result verifies parsing, graph construction, node-manager startup and
 the initial socket-manager startup window for the detected WaterWall version.
-It does not prove peer reachability, DNS success, external address binding,
-firewall access, host port availability, end-to-end data transfer, throughput
-or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
+It does not independently prove that each node type works in isolation, does
+not establish exhaustive node or cipher support, and does not prove peer
+reachability, DNS success, external address binding, firewall access, host
+port availability, end-to-end data transfer, throughput or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
 connectors must not be interpreted as connection-tested.
 
 ## API

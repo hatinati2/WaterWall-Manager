@@ -62,9 +62,15 @@ and is protected by the single-admin session middleware. Because it uses POST,
 it also requires the session's CSRF token in x-csrf-token. The same protection
 applies to /api/runtime/validate-pair and all lifecycle POST endpoints.
 
+The isolated pair validator returns on-demand, version-bound evidence for the
+sanitized node type labels present in each submitted graph. An endpoint is
+marked as observed only when its combined graph reaches the startup marker and
+passes the observation window. This is not a per-node isolation test and does
+not infer support for node types absent from the submitted graphs.
+
 ## Not implemented yet
 
-- Exact node/cipher capability inventory for custom builds.
+- Exhaustive per-node and cipher capability inventory for custom builds.
 - Detection of the current service unit and its actual `ExecStart`/working directory.
 - Config-root generation/registration for Manager-owned tunnel deployment.
 - A staging acceptance run against the exact installed WaterWall binary and kernel namespace configuration.

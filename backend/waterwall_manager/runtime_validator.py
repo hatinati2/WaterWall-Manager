@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import selectors
 import signal
 import stat
@@ -23,6 +24,8 @@ from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 BWRAP_CANDIDATES = (Path("/usr/bin/bwrap"), Path("/bin/bwrap"))
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_OUTPUT_BYTES = 64 * 1024
+MAX_REPORTED_NODE_TYPES = 256
+NODE_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}\Z")
 SANDBOX_CHECK_TIMEOUT = 3.0
 STARTUP_TIMEOUT = 8.0
 POST_STARTUP_GRACE = 1.0
@@ -361,6 +364,21 @@ def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[s
         return _monitor_startup(command)
 
 
+def _safe_node_type_labels(config: dict[str, Any]) -> tuple[list[str], bool]:
+    """Return bounded, non-sensitive node type labels from one validated graph."""
+    types: set[str] = set()
+    nodes = config.get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            node_type = node.get("type")
+            if isinstance(node_type, str) and NODE_TYPE_PATTERN.fullmatch(node_type):
+                types.add(node_type)
+    ordered = sorted(types)
+    return ordered[:MAX_REPORTED_NODE_TYPES], len(ordered) > MAX_REPORTED_NODE_TYPES
+
+
 def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Validate two already-compiled graphs in independent, networkless sandboxes."""
     if sys.platform != "linux":
@@ -416,6 +434,11 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             }
         configs[role] = value
 
+    node_type_labels = {
+        role: _safe_node_type_labels(configs[role])
+        for role in ("client", "server")
+    }
+
     runtime = probe_manager_owned_waterwall_binary()
     if runtime.get("status") != "ready" or not runtime.get("binary", {}).get("path"):
         return {
@@ -454,6 +477,26 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
         for role in ("client", "server")
     }
     passed = all(result["status"] == "startup_window_passed" for result in results.values())
+    capability_probe = {
+        "status": "graph_startup_observed" if passed else "not_confirmed",
+        "method": "isolated_graph_startup",
+        "waterwall_version": runtime["probe"]["version"],
+        "endpoints": {
+            role: {
+                "startup_status": results[role]["status"],
+                "graph_startup_observed": results[role]["status"] == "startup_window_passed",
+                "node_types_in_graph": node_type_labels[role][0],
+                "node_types_truncated": node_type_labels[role][1],
+            }
+            for role in ("client", "server")
+        },
+        "scope": (
+            "Lists only type labels present in the exact submitted endpoint graphs. "
+            "A passed endpoint means its combined graph reached the startup marker "
+            "and survived the isolated observation window. This does not independently "
+            "prove each node type, protocol connectivity, or any untested node type."
+        ),
+    }
     inconclusive = any(
         result["status"] in {"startup_not_confirmed", "sandbox_execution_failed"}
         for result in results.values()
@@ -470,6 +513,7 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "host_sysctls": "read-only",
         },
         "waterwall_version": runtime["probe"]["version"],
+        "capability_probe": capability_probe,
         "client": results["client"],
         "server": results["server"],
         "message": (
@@ -482,5 +526,6 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "The config is stopped automatically after the startup window; it is not deployed or left running.",
             "This is startup/runtime validation, not a production end-to-end tunnel test.",
             "Capabilities are dropped and /dev/net/tun is not exposed; privileged listeners and TUN/device nodes are not validated by this profile.",
+            "Node-type evidence is limited to the combined graphs that reached the startup marker; it is not an exhaustive or per-node capability guarantee.",
         ],
     }
