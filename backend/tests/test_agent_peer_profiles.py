@@ -305,8 +305,8 @@ def test_profile_ids_are_immutable_and_symlink_directories_are_rejected(tmp_path
         )
 
     root = state / "agent-outbound-peers"
-    (state / "agent-outbound-peers").rename(state / "saved-profiles")
-    (state / "agent-outbound-peers").symlink_to(state / "saved-profiles", target_is_directory=True)
+    root.rename(state / "saved-profiles")
+    root.symlink_to(state / "saved-profiles", target_is_directory=True)
     with pytest.raises(AgentPeerProfileError):
         list_outbound_agent_peer_profiles(state)
 

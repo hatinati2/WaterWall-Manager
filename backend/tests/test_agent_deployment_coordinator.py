@@ -557,7 +557,7 @@ def test_wrong_remote_role_and_self_manager_profiles_are_denied_before_local_pre
 ):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
-    local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
     _make_remote_profile(local_state, remote_state, local_role="client", profile_role="client")
     prepare_calls = _local_prepare_stub(monkeypatch)
 
@@ -608,6 +608,7 @@ def test_local_prepare_failure_does_not_contact_remote_or_leave_active_candidate
     tmp_path, monkeypatch
 ):
     from fastapi import HTTPException
+
     from waterwall_manager import main
 
     local_state = _state_directory(tmp_path, "local-manager-state")
@@ -648,7 +649,6 @@ def test_repeated_deployment_id_is_reserved_before_any_second_prepare(tmp_path, 
 
 
 def test_real_mtls_outbound_prepare_and_token_bound_remote_cancel(tmp_path, monkeypatch):
-    from waterwall_manager import main
     from waterwall_manager.agents.listener import start_agent_listener
     from waterwall_manager.agents.transport import build_server_tls_context
 
