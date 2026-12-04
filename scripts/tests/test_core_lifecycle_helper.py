@@ -4,10 +4,12 @@ import importlib.machinery
 import importlib.util
 import io
 import struct
+import subprocess
+import tempfile
+import unittest
 import zipfile
 from pathlib import Path
-
-import pytest
+from unittest.mock import patch
 
 HELPER_PATH = Path(__file__).parents[1] / "libexec" / "waterwall-manager-core"
 loader = importlib.machinery.SourceFileLoader("waterwall_manager_core_helper", str(HELPER_PATH))
@@ -15,41 +17,6 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 assert spec is not None
 helper = importlib.util.module_from_spec(spec)
 loader.exec_module(helper)
-
-
-@pytest.mark.parametrize(
-    ("machine", "expected"),
-    [
-        ("x86_64", "amd64"),
-        ("amd64", "amd64"),
-        ("aarch64", "arm64"),
-        ("arm64", "arm64"),
-    ],
-)
-def test_supported_machine_aliases(monkeypatch, machine: str, expected: str) -> None:
-    monkeypatch.setattr(helper.platform, "machine", lambda: machine)
-    assert helper._arch() == expected
-
-
-def test_unsupported_machine_is_rejected(monkeypatch) -> None:
-    monkeypatch.setattr(helper.platform, "machine", lambda: "riscv64")
-    with pytest.raises(helper.HelperError) as error:
-        helper._arch()
-    assert error.value.code == "unsupported_architecture"
-
-
-@pytest.mark.parametrize(
-    ("version", "expected"),
-    [("1.6.2", "v1.6.2"), ("v1.6.2", "v1.6.2"), ("v2.0.0-rc.1", "v2.0.0-rc.1")],
-)
-def test_release_version_normalization(version: str, expected: str) -> None:
-    assert helper._normalise_version(version) == expected
-
-
-@pytest.mark.parametrize("version", ["latest", "../v1.6.2", "v1", "v1.6.2/Waterwall", ""])
-def test_invalid_release_version_is_rejected(version: str) -> None:
-    with pytest.raises(helper.HelperError):
-        helper._normalise_version(version)
 
 
 def make_elf(machine: int) -> bytes:
@@ -69,74 +36,105 @@ def make_archive(entries: dict[str, bytes]) -> bytes:
     return stream.getvalue()
 
 
-@pytest.mark.parametrize(("arch", "machine"), [("amd64", 62), ("arm64", 183)])
-def test_extracts_only_the_expected_elf_binary(arch: str, machine: int) -> None:
-    result = helper._extract_binary(make_archive({"Waterwall": make_elf(machine)}), arch)
-    assert result == make_elf(machine)
+class CoreLifecycleHelperTests(unittest.TestCase):
+    def test_supported_machine_aliases(self) -> None:
+        for machine, expected in (
+            ("x86_64", "amd64"),
+            ("amd64", "amd64"),
+            ("aarch64", "arm64"),
+            ("arm64", "arm64"),
+        ):
+            with self.subTest(machine=machine), patch.object(helper.platform, "machine", return_value=machine):
+                self.assertEqual(helper._arch(), expected)
 
+    def test_unsupported_machine_is_rejected(self) -> None:
+        with patch.object(helper.platform, "machine", return_value="riscv64"):
+            with self.assertRaises(helper.HelperError) as raised:
+                helper._arch()
+        self.assertEqual(raised.exception.code, "unsupported_architecture")
 
-def test_archive_with_extra_files_is_rejected() -> None:
-    archive = make_archive({"Waterwall": make_elf(62), "readme.txt": b"unexpected"})
-    with pytest.raises(helper.HelperError) as error:
-        helper._extract_binary(archive, "amd64")
-    assert error.value.code == "unexpected_archive_contents"
+    def test_release_version_normalization(self) -> None:
+        self.assertEqual(helper._normalise_version("1.6.2"), "v1.6.2")
+        self.assertEqual(helper._normalise_version("v1.6.2"), "v1.6.2")
+        self.assertEqual(helper._normalise_version("v2.0.0-rc.1"), "v2.0.0-rc.1")
 
+    def test_invalid_release_versions_are_rejected(self) -> None:
+        for version in ("latest", "../v1.6.2", "v1", "v1.6.2/Waterwall", ""):
+            with self.subTest(version=version), self.assertRaises(helper.HelperError):
+                helper._normalise_version(version)
 
-def test_archive_with_wrong_architecture_is_rejected() -> None:
-    with pytest.raises(helper.HelperError) as error:
-        helper._extract_binary(make_archive({"Waterwall": make_elf(183)}), "amd64")
-    assert error.value.code == "architecture_mismatch"
+    def test_extracts_only_expected_elf_binary(self) -> None:
+        for arch, machine in (("amd64", 62), ("arm64", 183)):
+            with self.subTest(arch=arch):
+                binary = make_elf(machine)
+                self.assertEqual(helper._extract_binary(make_archive({"Waterwall": binary}), arch), binary)
 
+    def test_archive_with_extra_files_is_rejected(self) -> None:
+        archive = make_archive({"Waterwall": make_elf(62), "readme.txt": b"unexpected"})
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._extract_binary(archive, "amd64")
+        self.assertEqual(raised.exception.code, "unexpected_archive_contents")
 
-def test_manager_preflight_refuses_preexisting_unowned_paths(tmp_path, monkeypatch) -> None:
-    occupied = tmp_path / "existing-waterwall"
-    occupied.mkdir()
-    monkeypatch.setattr(helper, "CORE_ROOT", occupied)
-    monkeypatch.setattr(helper, "CONFIG_ROOT", tmp_path / "config")
-    monkeypatch.setattr(helper, "RUNTIME_ROOT", tmp_path / "runtime")
-    monkeypatch.setattr(helper, "STATE_ROOT", tmp_path / "state")
-    monkeypatch.setattr(helper, "LOG_ROOT", tmp_path / "logs")
-    monkeypatch.setattr(helper, "UNIT_FILE", tmp_path / "waterwall-manager-core.service")
+    def test_archive_with_wrong_architecture_is_rejected(self) -> None:
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._extract_binary(make_archive({"Waterwall": make_elf(183)}), "amd64")
+        self.assertEqual(raised.exception.code, "architecture_mismatch")
 
-    with pytest.raises(helper.HelperError) as error:
-        helper._preflight_new_install()
+    def test_manager_preflight_refuses_preexisting_unowned_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            occupied = root / "existing-waterwall"
+            occupied.mkdir()
+            with (
+                patch.object(helper, "CORE_ROOT", occupied),
+                patch.object(helper, "CONFIG_ROOT", root / "config"),
+                patch.object(helper, "RUNTIME_ROOT", root / "runtime"),
+                patch.object(helper, "STATE_ROOT", root / "state"),
+                patch.object(helper, "LOG_ROOT", root / "logs"),
+                patch.object(helper, "UNIT_FILE", root / "waterwall-manager-core.service"),
+                self.assertRaises(helper.HelperError) as raised,
+            ):
+                helper._preflight_new_install()
+            self.assertEqual(raised.exception.code, "ownership_conflict")
+            self.assertTrue(occupied.is_dir())
 
-    assert error.value.code == "ownership_conflict"
-    assert occupied.is_dir()
+    def test_log_redaction_hides_credentials(self) -> None:
+        line = 'WARN password=example-secret token: bearer-value private_key="hidden-key"'
+        redacted = helper._redact_log_line(line)
+        self.assertNotIn("example-secret", redacted)
+        self.assertNotIn("bearer-value", redacted)
+        self.assertNotIn("hidden-key", redacted)
+        self.assertEqual(redacted.count("[REDACTED]"), 3)
 
+    def test_systemd_status_queries_only_fixed_manager_unit(self) -> None:
+        calls: list[list[str]] = []
 
-def test_log_redaction_hides_credentials() -> None:
-    line = "WARN password=example-secret token: bearer-value private_key=\"hidden-key\""
-    redacted = helper._redact_log_line(line)
-    assert "example-secret" not in redacted
-    assert "bearer-value" not in redacted
-    assert "hidden-key" not in redacted
-    assert redacted.count("[REDACTED]") == 3
+        def fake_systemctl(arguments, timeout=12):
+            calls.append(arguments)
+            return subprocess.CompletedProcess(
+                ["systemctl", *arguments],
+                0,
+                "LoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\nMainPID=0\n",
+                "",
+            )
 
+        with patch.object(helper, "_systemctl", side_effect=fake_systemctl):
+            result = helper._systemd_properties()
 
-def test_systemd_status_queries_only_the_fixed_manager_owned_unit(monkeypatch) -> None:
-    calls: list[list[str]] = []
+        self.assertEqual(result["LoadState"], "loaded")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0:2], ["show", helper.UNIT_NAME])
+        self.assertNotIn("list-units", calls[0])
+        self.assertNotIn("list-unit-files", calls[0])
 
-    def fake_systemctl(arguments, timeout=12):
-        calls.append(arguments)
-        return helper.subprocess.CompletedProcess(
-            ["systemctl", *arguments],
-            0,
-            "LoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\nMainPID=0\n",
-            "",
+    def test_systemd_unit_checks_config_ownership_before_core_start(self) -> None:
+        self.assertIn(
+            "ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config",
+            helper.UNIT_CONTENT,
         )
-
-    monkeypatch.setattr(helper, "_systemctl", fake_systemctl)
-    result = helper._systemd_properties()
-
-    assert result["LoadState"] == "loaded"
-    assert len(calls) == 1
-    assert calls[0][0:2] == ["show", helper.UNIT_NAME]
-    assert "list-units" not in calls[0]
-    assert "list-unit-files" not in calls[0]
+        self.assertIn('action == "verify-config"', HELPER_PATH.read_text(encoding="utf-8"))
+        self.assertIn("manager_config_required", HELPER_PATH.read_text(encoding="utf-8"))
 
 
-
-def test_systemd_unit_checks_config_ownership_before_core_start() -> None:
-    assert "ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config" in helper.UNIT_CONTENT
-    assert "manager_config_required" in HELPER_PATH.read_text(encoding="utf-8")
+if __name__ == "__main__":
+    unittest.main()
