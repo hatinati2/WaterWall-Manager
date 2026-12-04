@@ -179,19 +179,14 @@ if [[ -e "$CORE_HELPER" || -L "$CORE_HELPER" ]]; then
   IFS= read -r stamp_hash < "$CORE_HELPER_STAMP"
   [[ "$helper_hash" == "$stamp_hash" ]] || die "The Core helper differs from its ownership stamp."
 elif [[ -e "$CORE_HELPER_STAMP" || -L "$CORE_HELPER_STAMP" ]]; then
-  die "A Core helper ownership stamp exists without its helper binary."
-fi
-if (( CORE_RUNTIME_PRESENT == 1 )); then
-  [[ -f "$CORE_RUNTIME_MARKER" && ! -L "$CORE_RUNTIME_MARKER" ]] || die "A Manager Core runtime path exists without a trusted ownership marker."
-  [[ -f "$CORE_RUNTIME_UNIT" && ! -L "$CORE_RUNTIME_UNIT" ]] || die "A Manager Core ownership marker exists without its service unit."
-  [[ -f "$CORE_HELPER" && -f "$CORE_HELPER_STAMP" ]] || die "The Manager Core runtime depends on its root helper, which is missing."
+  [[ -f "$CORE_HELPER_STAMP" && ! -L "$CORE_HELPER_STAMP" ]] || die "The Core helper stamp path is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_STAMP")" == "0:644" ]] || die "The Core helper stamp ownership or mode is unexpected."
 fi
 
 if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
   [[ -f "$CORE_SUDOERS" && ! -L "$CORE_SUDOERS" ]] || die "The Core sudoers path is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_SUDOERS")" == "0:440" ]] || die "The Core sudoers ownership or mode is unexpected."
   [[ "$(cat "$CORE_SUDOERS")" == "$CORE_SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
-  [[ -f "$CORE_HELPER" ]] || die "The Core sudoers rule exists without its managed helper."
 fi
 
 if [[ "$MODE" == "remove" ]]; then
