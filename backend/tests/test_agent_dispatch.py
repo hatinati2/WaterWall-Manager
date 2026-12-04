@@ -10,7 +10,7 @@ from waterwall_manager.agents.dispatch import (
     AgentDispatchError,
     dispatch_agent_request,
 )
-from waterwall_manager.agents.protocol import parse_agent_request
+from waterwall_manager.agents.protocol import AgentProtocolError, parse_agent_request
 
 NOW = 1_800_000_000
 REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
@@ -181,7 +181,7 @@ def test_rejects_oversized_operation_result(monkeypatch) -> None:
 
 
 def test_does_not_expose_raw_paths_or_commands_in_dispatch_inputs() -> None:
-    with pytest.raises(Exception):
+    with pytest.raises(AgentProtocolError):
         make_request(
             "waterwall.service.metrics.read",
             {"unit": UNIT, "control_group": "/system.slice/other.service"},
