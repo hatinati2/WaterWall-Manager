@@ -2,7 +2,7 @@
 
 A per-server, self-hosted management panel for the [WaterWall networking core](https://github.com/radkesvat/WaterWall).
 
-> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Ninety-six per-node schemas are documentation-extracted (not runtime-verified) from a 96-entry official public-node inventory; the deprecated UDP shared-socket node is retained only for compatibility. The single-admin HTTP login, random panel path, persistent failed-login throttling, privacy-preserving login audit view, Ubuntu one-line installer, and dedicated HTTP systemd service are implemented in code. The installer still needs a controlled live-host acceptance test. Agent identity, administrator pairing APIs, the peer-management page, TLS 1.3 mutual-authentication contexts, short-lived CA-signed Agent client-certificate issuance for approved peers, strict Ed25519/SAN identity binding and durable request replay checks are implemented as library primitives. A first-use Manager CA provisioning/store primitive now creates and privately persists a self-signed Ed25519 root for Agent certificates, and a Manager server-certificate provisioning primitive stores a CA-signed identity for explicit operator-supplied DNS/IP names. The Manager can assemble a TLS 1.3 mTLS server context with either its private self-signed CA or an imported externally issued domain certificate; its CA trust and Agent identity checks remain separate. This remains a local library primitive. CA backup/rotation, server-certificate renewal, trust distribution to Agents, remote enrollment, a live Agent listener/connector and the Agent daemon are not enabled. These Manager/Agent certificates do not alter WaterWall tunnel node configuration. Full protocol-specific pair checks, exact per-node capability inventory and remote deployment remain outstanding. Isolated startup-window runtime validation is implemented, but still requires acceptance on a disposable staging host. See [the roadmap](docs/ROADMAP.md).
+> **Status: foundation / active development.** The read-only reference-catalog API, documented `core.json` validator, Node Catalog workbench, single-node/full-graph/pair validators, and generic two-endpoint config compiler are implemented. Ninety-six per-node schemas are documentation-extracted (not runtime-verified) from a 96-entry official public-node inventory; the deprecated UDP shared-socket node is retained only for compatibility. The single-admin HTTP login, random panel path, persistent failed-login throttling, privacy-preserving login audit view, Ubuntu one-line installer, and dedicated HTTP systemd service are implemented in code. The installer still needs a controlled live-host acceptance test. Agent identity, administrator pairing APIs, the peer-management page, TLS 1.3 mutual-authentication contexts, short-lived CA-signed Agent client-certificate issuance for approved peers, strict Ed25519/SAN identity binding and durable request replay checks are implemented as library primitives. A first-use Manager CA provisioning/store primitive now creates and privately persists a self-signed Ed25519 root for Agent certificates, and a Manager server-certificate provisioning primitive stores a CA-signed identity for explicit operator-supplied DNS/IP names. The Manager can assemble a TLS 1.3 mTLS server context with either its private self-signed CA or an imported externally issued domain certificate; its CA trust and Agent identity checks remain separate. The CA and server-identity features remain local library primitives. An optional inbound TLS 1.3 Agent listener is available as an explicit standalone command; it is not started by installation or upgrade. CA backup/rotation, server-certificate renewal, trust distribution to Agents, remote enrollment, an outbound Agent connector and the Agent daemon are not implemented. These Manager/Agent certificates do not alter WaterWall tunnel node configuration. Full protocol-specific pair checks, exact per-node capability inventory and remote deployment remain outstanding. Isolated startup-window runtime validation is implemented, but still requires acceptance on a disposable staging host. See [the roadmap](docs/ROADMAP.md).
 
 ## Product goals
 
@@ -23,6 +23,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Architecture and safe deployment](docs/ARCHITECTURE.md)
 - [Security model and HTTP warning](docs/SECURITY.md)
 - [Ubuntu one-line installation](docs/INSTALLATION.md)
+- [Panel access recovery (username, URL and password reset)](docs/ACCESS-RECOVERY.md)
 - [WaterWall core.json settings](docs/CORE-SETTINGS.md)
 - [WaterWall node catalog](docs/NODE-CATALOG.md)
 - [Two-endpoint pair validation](docs/DUAL-ENDPOINT-VALIDATION.md)
@@ -46,15 +47,57 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 
 ## Ubuntu installation
 
-After the installer change is merged into \`main\`, install on Ubuntu 24.04 or newer using an interactive terminal:
+Install on Ubuntu 24.04 or newer using an interactive terminal:
 
 ```
-bash curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 ```
 
 The installer asks for a TCP port, one admin username and one password (hidden input + confirmation), then generates the random URL path. The panel login remains HTTP-only and single-admin; no TOTP or HTTPS step is added. The panel is HTTP-only and is served at \`http://SERVER_IP:PORT/RANDOM_PATH\`. Read [Installation](docs/INSTALLATION.md) and [Security](docs/SECURITY.md) before exposing it.
 
 This installs the Manager panel service only; it does not install or alter WaterWall, existing tunnels, or ports 80/443. A live VPS acceptance test is still outstanding.
+
+## Access recovery and uninstall
+
+On an existing server, upgrade the Manager first if it predates the recovery command:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
+```
+
+Show the saved panel URL and administrator username (the password is never stored in reversible form):
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh show
+```
+
+Set a new password if it was forgotten:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh reset-password
+```
+
+The password reset prompts securely, preserves the panel URL and username, and invalidates existing login sessions. It cannot reveal the old password.
+
+Preview Manager removal without changing anything:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run
+```
+
+Remove only the Manager application while preserving its account, panel settings and state:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --keep-state --confirm-manager-only
+```
+
+Remove the Manager application and its active state/settings too (the mandatory pre-uninstall backup is still retained):
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --remove-state --confirm-manager-only --confirm-remove-state
+```
+
+See [Access recovery](docs/ACCESS-RECOVERY.md) and [Uninstall](docs/UNINSTALL.md) before running these commands. Uninstall never removes WaterWall Core or its tunnel configurations.
 
 ## Local development
 
