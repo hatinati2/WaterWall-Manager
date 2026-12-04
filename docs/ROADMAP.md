@@ -39,23 +39,29 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a root-only Manager-only uninstall command with dry-run, explicit state retention/removal, verified pre-uninstall backup and service-account safeguards.
 
 ## Phase 2 — host/runtime management
-- [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
-- [x] Discover matching systemd services and inspect unit state, executable path, config argument and working directory without executing `ExecStart`.
-- [x] Scan a bounded set of additional system service units and detect custom-named services from WaterWall executable/config metadata without exposing command arguments.
-- [x] Add 64-unit continuation pages for custom-named service discovery and expose systemd template/instance metadata, retaining escaped instance names.
-- Capability probing for installed/custom builds (version probe alone does not establish node support).
-- [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
-- [x] Protect runtime probe and isolated runtime validation endpoints with the single-admin secret path, session authentication and CSRF checks.
-- [ ] Perform the isolated runtime acceptance procedure on a separate staging host with the exact installed WaterWall build; record only the tested node types and version.
-- [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
-- [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
-- [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
-- [x] Compare configured TcpListener/UdpListener ports with read-only procfs socket tables; report observed/not-observed/partial without binding sockets or attributing owners.
-- [x] Read cgroup-v2 resource counters for the exact systemd-discovered WaterWall service ControlGroup (CPU quota/usage/throttling, memory current/peak/events, task count/limit); no process enumeration.
-- [x] Show allowlisted systemd sandbox/isolation properties for discovered WaterWall units (NoNewPrivileges, ProtectSystem/Home, PrivateTmp/Devices, kernel protections and related controls) without assigning a security score.
-- [x] Add point-in-time metrics for the exact systemd MainPID of a verified WaterWall service from fixed procfs stat/status/io files; no process enumeration, PID/command exposure or privilege escalation.
-- Safe service lifecycle, live redacted logs, and precise port ownership/conflict detection.
-- Preserve unmanaged services/configs.
+
+- [x] Scope public WaterWall binary probing, service discovery, config
+  inspection, service metrics and listener-port observation to the Core
+  ownership marker of the local Manager. Broad host-wide discovery is not
+  exposed through Manager APIs.
+- [x] Install/update official WaterWall Core releases for amd64 and arm64 with
+  GitHub-published SHA-256 verification, ZIP/ELF validation and side-by-side
+  version storage.
+- [x] Create the dedicated waterwall-manager-core.service unit and restricted
+  root helper; expose Start/Stop/Restart controls, bounded status and
+  secret-redacted journal logs in the panel.
+- [x] Enforce exclusive tunnel ownership: never discover, adopt, change or
+  stop WaterWall binaries, services, configs, ports or firewall rules that
+  were not created and registered by this Manager.
+- [x] Retain isolated networkless startup-window validation without invoking
+  a config against the live host or using an unsandboxed fallback.
+- [ ] Generate, stage and register a Manager-owned Core config, then connect
+  the guarded Start/Restart actions to the tunnel deployment flow.
+- [ ] Add precise port ownership/conflict detection for Manager-generated
+  listeners only, plus safe config rollback.
+- [ ] Perform the isolated runtime acceptance procedure on a separate
+  staging host with the exact installed WaterWall build; record only the
+  tested node types and version.
 
 ## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
