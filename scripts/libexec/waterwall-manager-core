@@ -45,9 +45,14 @@ MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
 MAX_BINARY_BYTES = 20 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$")
 VERSION_OUTPUT_PATTERN = re.compile(r"\b([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)\b")
-ARCH_ASSETS = {
-    "amd64": "Waterwall-linux-clang-x64.zip",
-    "arm64": "Waterwall-linux-gcc-arm64.zip",
+ARCH_ASSET_PREFERENCES = {
+    "amd64": ("Waterwall-linux-clang-x64.zip", "Waterwall-linux-gcc-x64.zip"),
+    "arm64": (
+        "Waterwall-linux-clang-arm64.zip",
+        "Waterwall-linux-gcc-arm64.zip",
+        "Waterwall-linux-clang-aarch64.zip",
+        "Waterwall-linux-gcc-aarch64.zip",
+    ),
 }
 MACHINE_ALIASES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 ELF_MACHINES = {"amd64": 62, "arm64": 183}
@@ -138,6 +143,33 @@ def _read_url(url: str, *, accept: str, limit: int) -> bytes:
     return data
 
 
+def _select_arch_asset(assets: list[dict[str, Any]], arch: str) -> str | None:
+    available = {
+        item.get("name")
+        for item in assets
+        if isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and item["name"].startswith("Waterwall-linux-")
+        and item["name"].endswith(".zip")
+        and "avx" not in item["name"].lower()
+        and "avx512" not in item["name"].lower()
+    }
+    for preferred in ARCH_ASSET_PREFERENCES[arch]:
+        if preferred in available:
+            return preferred
+
+    marker = "x64" if arch == "amd64" else ("arm64", "aarch64")
+    fallback = [
+        name for name in available
+        if (marker in name if isinstance(marker, str) else any(part in name.lower() for part in marker))
+    ]
+    if not fallback:
+        return None
+    # Prefer the generic Clang build, then GCC, then a deterministic name.
+    fallback.sort(key=lambda name: (0 if "clang" in name.lower() else 1 if "gcc" in name.lower() else 2, name))
+    return fallback[0]
+
+
 def _release_metadata(version: str) -> tuple[str, str, str, str, int]:
     if version == "latest":
         url = RELEASE_API + "/releases/latest"
@@ -159,13 +191,15 @@ def _release_metadata(version: str) -> tuple[str, str, str, str, int]:
         raise HelperError("GitHub returned a different version than the one requested.", 409, "version_mismatch")
 
     arch = _arch()
-    asset_name = ARCH_ASSETS[arch]
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise HelperError("The official release does not contain a valid asset list.")
+    asset_name = _select_arch_asset(assets, arch)
+    if asset_name is None:
+        raise HelperError("The official release does not provide a generic Linux binary for this server architecture.", 422, "asset_unavailable")
     asset = next((item for item in assets if isinstance(item, dict) and item.get("name") == asset_name), None)
     if asset is None:
-        raise HelperError("The official release does not provide a binary for this server architecture.", 422, "asset_unavailable")
+        raise HelperError("The official release asset could not be selected safely.", 422, "asset_unavailable")
 
     digest = asset.get("digest")
     if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
