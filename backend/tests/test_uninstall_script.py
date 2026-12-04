@@ -66,6 +66,6 @@ def test_uninstall_removes_only_the_core_helper_permission_and_preserves_core_ru
     # The helper is removed only when no Manager-owned Core runtime remains.
     assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
     assert "Core binary and service remain untouched" in script
-    assert "Manager-owned Core binary, service, config and runtime will be preserved" in script
+    assert "its binary, dedicated systemd unit, config and running state are preserved" in script
     assert 'rm -rf -- "/opt/waterwall-manager-core"' not in script
     assert 'systemctl stop waterwall-manager-core.service' not in script
