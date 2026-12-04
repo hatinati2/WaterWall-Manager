@@ -1,0 +1,118 @@
+# Manager-owned WaterWall Core lifecycle
+
+This feature manages one isolated WaterWall Core installation created by the
+local WaterWall Manager. It does not discover, import, adopt, or control
+pre-existing WaterWall installations.
+
+## Ownership boundary
+
+Every Manager instance has its own local ownership record and reserved paths.
+The Core lifecycle helper accepts commands only for the fixed
+**waterwall-manager-core.service** unit and the following Manager-owned paths:
+
+| Resource | Path |
+|---|---|
+| Versioned binaries | /opt/waterwall-manager-core/versions/<release>/Waterwall |
+| Current binary pointer | /opt/waterwall-manager-core/current/Waterwall |
+| Core settings directory | /etc/waterwall-manager-core/ |
+| Future Manager-generated core.json | /etc/waterwall-manager-core/core.json |
+| Runtime working directory | /var/lib/waterwall-manager-core/runtime/ |
+| Service logs | systemd journal for waterwall-manager-core.service |
+| Root ownership record | /var/lib/waterwall-manager-core/ownership.json |
+| Dedicated systemd unit | /etc/systemd/system/waterwall-manager-core.service |
+| Restricted root helper | /usr/local/libexec/waterwall-manager-core |
+
+The ownership record is root-only. Status, logs and service commands fail
+closed if the record, binary pointer or unit file does not match the Manager's
+installation contract. An occupied reserved path without a valid ownership
+record is a conflict, not an installation to adopt.
+
+In particular, an existing installation such as /opt/waterwall-core,
+ /opt/waterwall-udp7589, waterwall-udp7589.service, or
+waterwall-webmux.service is outside the Manager's scope. It is not listed by
+the public runtime-discovery API and it is never stopped, changed, or imported.
+
+A Manager installed in Iran manages only its own Core installation on that
+host. A Manager installed on another host has a separate ownership record and
+separate Core instance. Pairing two Managers does not grant either one
+ownership of the other's local resources.
+
+## Official release selection and integrity
+
+The Core page accepts latest or an exact semantic release tag such as v1.6.2.
+The privileged helper queries the official radkesvat/WaterWall GitHub Releases
+API and selects only these Linux assets:
+
+| Host architecture | Official asset |
+|---|---|
+| amd64 | Waterwall-linux-clang-x64.zip |
+| arm64 | Waterwall-linux-gcc-arm64.zip |
+
+The installation fails closed if the release is a draft/prerelease, the
+architecture asset is missing, the published SHA-256 digest is absent, or the
+asset URL does not match the official GitHub release URL. The helper also
+checks the download size, ZIP CRC, exact archive contents, ELF64 architecture,
+and the executable's --version output before installing it.
+
+Versions are kept side by side. The current symlink is changed atomically
+only after the selected binary has passed validation. Installing/updating the
+binary does not restart an already running service automatically; the UI
+reports when a restart is required.
+
+## Installation and service behavior
+
+The one-line Manager installer and upgrade script provision the root-owned
+helper and a narrowly scoped sudoers entry for the waterwall-manager service
+account. They do not download WaterWall Core automatically.
+
+The administrator explicitly opens WaterWall Core in the panel and selects
+latest or a pinned version. The first install creates the dedicated paths,
+the private ownership marker and waterwall-manager-core.service. It enables
+the unit for boot, but it does not start it. The unit also has a
+ConditionPathExists guard for the Manager Core config file.
+
+Start and Restart are rejected until a Core configuration has been generated
+by this Manager and its exact SHA-256 is registered in the ownership record.
+This lifecycle step intentionally does not import an existing config or
+create a sample tunnel. The tunnel deployment/configuration step must register
+the Manager-generated config before Start becomes available. Stop applies only
+to the dedicated Manager-owned unit.
+
+The Core service currently runs as root. WaterWall protocols may require raw
+sockets, TUN devices, network capabilities, or host networking changes.
+Service startup is therefore an explicit administrator action and is blocked
+until a Manager-owned configuration is registered. Installation itself does
+not open firewall ports, change UFW, change sysctls, or start Core.
+
+## Panel/API surface
+
+- GET /api/core/status — ownership-verified install and fixed-unit state.
+- GET /api/core/logs?lines=100 — up to 200 lines from the dedicated unit
+  journal. Common credential fields are redacted before output.
+- POST /api/core/install — install/update the official release using
+  {"version":"latest"} or a pinned version.
+- POST /api/core/service/start, /stop, /restart — allowlisted actions on
+  the dedicated unit only.
+
+All routes are behind the normal single-admin session and CSRF protections.
+The root helper accepts only the fixed actions and validates all arguments;
+the backend never invokes a shell or accepts arbitrary paths, commands, unit
+names, URLs, or firewall operations.
+
+## Upgrade and uninstall
+
+Manager upgrades refresh the root helper and validate the sudoers entry.
+Manager uninstall removes the Manager web application, its service and the
+restricted helper permission. If a Manager-owned Core was installed, its
+binary, dedicated systemd unit, config directory and running state are
+preserved; it may continue running and must then be managed manually or by a
+reinstalled Manager. Unrelated WaterWall installations are never affected.
+
+## Current limitation
+
+This lifecycle feature installs and verifies the official binary and creates
+the dedicated service unit. It does not yet generate/deploy tunnel configs.
+Therefore Start and Restart remain blocked until the subsequent
+Manager-owned tunnel deployment feature creates and registers a config. This
+is deliberate: an installed Core binary is not evidence that a tunnel exists
+or is ready for production traffic.
