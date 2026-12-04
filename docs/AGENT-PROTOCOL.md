@@ -2,93 +2,78 @@
 
 ## Status
 
-This document, the strict request parser and the local typed dispatcher define a bounded read-only Agent operation contract. `agents/dispatch.py` maps each parsed operation to an existing local inspection function. It accepts no shell commands, filesystem paths, environment variables, arbitrary systemd properties or lifecycle actions. Unit-scoped requests resolve the unit again through local WaterWall service discovery and use only the discovered metadata.
+Agent protocol v1 defines a bounded, strict, read-only operation contract. Its request parser and local typed dispatcher do not accept shell commands, filesystem paths, environment variables, arbitrary systemd properties or lifecycle actions. Unit-scoped requests are limited to metadata from the local Manager's ownership-verified Core runtime.
 
-The dispatcher is a local read-only boundary, and an optional standalone TCP listener now wires it to an authenticated TLS 1.3 mTLS server. The listener accepts one length-prefixed protocol request per connection, checks the TLS-verified client certificate against an approved registry peer, persists replay protection, dispatches the operation, and returns a bounded response. It is started only by the explicit `waterwall-manager-agent-server` CLI; it is not started by the installer, Manager panel service, or upgrade. See [Agent mTLS listener](AGENT-LISTENER.md).
+An optional standalone TCP listener accepts protocol v1 over TLS 1.3 mutual authentication. It verifies the client certificate against an approved registry peer, validates the exact Agent URI SAN, durably records request IDs to reject replay, and dispatches only the typed read-only allowlist. It is started only by the explicit waterwall-manager-agent-server CLI; it is not started by the installer, panel service or upgrade. See AGENT-LISTENER.md.
 
-The listener is an inbound server component only. There is still no remote enrollment endpoint, Agent outbound connector/daemon, automated trust or certificate distribution, or complete multi-server connection lifecycle. The Manager TLS contexts, Agent CA and server identity are local provisioning primitives; no port or firewall rule is changed automatically.
+## Read-only request envelope
 
-Agent protocol v1 requests remain read-only and cannot start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command. A separate deployment protocol v1 is described below; it can only stage or cancel a hash-bound, Manager-owned configuration candidate after an independent per-peer administrator grant. It cannot activate Core.
+Every Agent v1 request is UTF-8 JSON with:
 
-## Request envelope
+- protocol_version: integer literal 1.
+- request_id: UUID-form request identifier.
+- issued_at and expires_at: Unix epoch seconds; positive lifetime no longer than 60 seconds and at most 30 seconds of future clock skew.
+- operation: one exact operation name from the allowlist below.
+- args: operation-specific object; unknown fields are rejected.
 
-Every request is a UTF-8 JSON object with these fields:
+The request is one 4-byte unsigned big-endian length followed by one JSON body, limited to 64 KiB. The response has the same framing and is limited to 256 KiB. One connection carries one request and is closed after the response.
 
-- `protocol_version`: integer literal `1`.
-- `request_id`: UUID-form request identifier.
-- `issued_at` and `expires_at`: Unix epoch seconds. The lifetime must be positive and no longer than 60 seconds; the parser permits at most 30 seconds of future clock skew.
-- `operation`: one exact operation name from the allowlist below.
-- `args`: an operation-specific object. Unknown fields are rejected.
-
-Example:
-
-```json
-{
-  "protocol_version": 1,
-  "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
-  "issued_at": 1800000000,
-  "expires_at": 1800000030,
-  "operation": "waterwall.service.metrics.read",
-  "args": {
-    "unit": "waterwall.service"
-  }
-}
-```
-
-## TCP transport framing
-
-The optional listener uses one request per TCP/TLS connection:
-- 4-byte unsigned big-endian body length;
-- exactly one UTF-8 JSON request body, limited to 64 KiB;
-- one 4-byte unsigned big-endian response length and JSON response, limited to 256 KiB;
-- the server closes the connection after the response.
-
-The listener requires TLS 1.3 and a client certificate. It authenticates the certificate against an approved registry peer and accepts the request ID durably before dispatch. Connections and operations have bounded concurrency and timeouts. Malformed or rejected requests receive only a generic error; the server does not echo the raw request or internal exception.
-
-## Initial operation allowlist
+## Initial read-only operation allowlist
 
 | Operation | Arguments | Intended behavior |
 | --- | --- | --- |
-| `agent.ping` | none | Report Agent liveness and protocol compatibility |
-| `host.metrics.read` | none | Return a bounded point-in-time host resource snapshot |
-| `waterwall.runtime.probe` | none | Read the local WaterWall binary version using the documented version probe only |
-| `waterwall.services.discover` | none | Discover WaterWall systemd units through read-only metadata |
-| `waterwall.service.config.inspect` | `unit` | Return only the existing redacted config-inspection projection |
-| `waterwall.service.metrics.read` | `unit` | Return existing bounded cgroup-v2 service counters |
-| `waterwall.service.ports.observe` | `unit` | Return existing port-number observations; no owner attribution |
+| agent.ping | none | Report Agent liveness and protocol compatibility |
+| host.metrics.read | none | Return a bounded point-in-time host resource snapshot |
+| waterwall.runtime.probe | none | Read the local Manager-owned WaterWall binary version using the documented version probe only |
+| waterwall.services.discover | none | Discover only the local Manager-owned Core service metadata |
+| waterwall.service.config.inspect | unit | Return the existing redacted config-inspection projection |
+| waterwall.service.metrics.read | unit | Return existing bounded cgroup-v2 service counters |
+| waterwall.service.ports.observe | unit | Return existing port-number observations; no owner attribution |
 
-`unit` must be a bounded, syntactically valid `.service` unit name. The request cannot supply a filesystem path, executable path, command, shell fragment, environment variable, PID, cgroup path, or arbitrary systemd property.
+unit must be a bounded, syntactically valid .service unit name. The request cannot supply a path, executable, command, shell fragment, environment variable, PID, cgroup path or arbitrary systemd property.
 
-## Parser limits and behavior
+## Separate deployment protocol v1
 
-- Maximum encoded message size: 64 KiB.
-- UTF-8 JSON only; duplicate object keys are rejected.
-- All models reject unknown fields and use strict types.
-- Dependency on an operation outside the allowlist is rejected; there is no generic command operation.
-- Invalid, expired, or excessively future-dated requests fail closed.
-- The parser returns a typed request object or a generic protocol error. It does not return Pydantic internals or echo caller-supplied secret-like values.
+Deployment protocol v1 is not an extension of the Agent v1 read-only allowlist. It is a second, strict operation family carried over the same authenticated TLS 1.3 mTLS listener:
 
-The local dispatcher accepts only an `AuthenticatedAgentRequest` produced by the transport authentication/replay-check path, and rejects peers that are not in approved state. It returns a response envelope containing protocol version, request ID, operation name and result. Encoded responses are capped at 256 KiB; oversized or non-JSON-safe results fail closed rather than being truncated.
+- waterwall.config.prepare: accepts a deployment UUID, request UUID, short validity window, one explicit local_role, and a strict high-level topology blueprint. It rebuilds and validates the topology locally and stages only the receiver's own Manager-owned endpoint candidate.
+- waterwall.config.prepare.cancel: cancels only the specified candidate using that candidate's one-time prepare token.
 
-The request ID is not, by itself, replay protection. The inbound listener authenticates the TLS-verified Ed25519 certificate against an approved registry peer before dispatch, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. An outbound Agent daemon/connector is still not implemented.
+The receiver requires the peer to be approved and to have an independent administrator grant for the exact requested local role. Ordinary pairing approval is not enough. A client-role grant does not authorize server preparation and vice versa.
 
-## Remaining transport and enrollment work
+A successful Prepare response includes the receiver's Manager UUID and a strict receipt: request/deployment/candidate UUIDs, local role, topology/config/nodes hashes, Core version, prepared/expiry timestamps, and one-time token. The token is returned only over the authenticated channel. The receiver stores only its token verifier; the initiating Manager stores the one-time token only inside its owner-only AES-GCM encrypted coordinator record.
 
-1. Each Agent generates its own unique private key locally. The private key never leaves that host.
-2. The Manager issues a cryptographically random, single-use enrollment token with a short expiry (target: 10 minutes). Store only a verifier/hash; bind the token to the intended Manager and consume it atomically.
-3. The administrator explicitly approves the new Agent identity and displayed host fingerprint. Enrollment must not create another web administrator.
-4. The Agent must initiate an outbound TLS 1.3 mutual-authenticated connection to the Manager. Client/server TLS context builders and the Manager's optional inbound mTLS listener now exist, but the outbound Agent connector is not implemented. The peer certificate's Ed25519 key must match an approved registry fingerprint. The Manager server identity can use a private self-signed CA or an imported externally issued domain certificate; domain certificate issuance/renewal is not automated. Trust distribution for private-CA mode, CA backup/rotation and a live outbound client are still required before cross-host connections can be enabled. These are control-channel certificates, not WaterWall tunnel TlsServer/TlsClient settings; see [certificate choices and WaterWall compatibility](AGENT-TLS-CERTIFICATES.md). Never downgrade to plaintext HTTP.
-5. Give each Agent a unique revocable identity. Rotation/revocation must invalidate future sessions and queued requests.
-6. Apply per-Agent operation allowlists, bounded message/response sizes, strict time windows, replay protection, connection limits and redacted audit events. The optional listener now enforces the protocol size limits, replay protection, approved-peer check, single-request framing and bounded concurrency for read-only v1 operations.
-7. Do not reuse the panel admin password, session cookie, CSRF token, secret URL path or session signing key for Agent authentication.
+The prepare operation cannot activate the candidate, replace active config/history, start/stop/restart Core, change firewall rules, execute a shell, or access an arbitrary path. It validates both generated graphs but stages only its own explicitly requested endpoint.
 
-The HTTP-only panel requirement applies to browser access. It does not permit plaintext Agent-to-Manager transport.
+## Manager-initiated two-host prepare
 
-## Future write operations
+The panel initiating a tunnel is itself one endpoint; it prepares its local Core through the existing local Manager lifecycle boundary. It then contacts exactly one opposite-role remote Manager using a fixed outbound peer profile installed by the local CLI. The profile pins the remote Manager ID, Agent ID, role, host, port, TLS hostname, local Agent client certificate and server trust material.
 
-Remote configuration deployment and remote service lifecycle actions remain absent from Agent protocol v1. The separate deployment prepare contract in [Two-host deployment prepare protocol](AGENT-DEPLOYMENT-PREPARE.md) is accepted by the mTLS listener as a distinct operation family. It exposes only prepare and token-bound cancel, and only for a peer with an explicit local administrator grant for the exact local endpoint role; ordinary Agent approval is not enough. Each receiving Manager rebuilds and validates the topology and stages only its own endpoint through the same local panel boundary. No remote commit, Core service action, arbitrary path, shell or generic command is exposed. Outbound Manager identity/transport and the two-host coordinator remain unimplemented. Never add a generic `exec`, `run_command` or caller-selected path field. Agent-side service discovery and probing are also limited to the remote Manager's ownership-verified Core.
+The coordinator verifies the remote Manager ID from the authenticated response, request ID, operation, deployment ID, opposite role, canonical topology digest, distinct candidate IDs and matching Core versions. It records both receipts and their tokens encrypted at rest. Status responses never expose tokens or private-key/certificate paths.
 
+The coordinator reports prepared only when both the local and remote candidates are verified. Known candidates are cancelled with their exact ID and one-time token when a pair cannot be accepted. A network timeout or identity mismatch is an unknown remote outcome, not proof that no candidate exists; unknown outcomes are exposed explicitly and bounded by the receiver's automatic candidate TTL. Cleanup failures can be retried using the encrypted record. There is no third Manager and no peer self-pairing.
 
-## Pairing and persistent identity
+API surfaces:
 
-The Manager-local invitation, Ed25519 proof-of-possession and peer approval primitives are documented separately in [Agent pairing and identity](AGENT-PAIRING.md). They remain local library functions only; this protocol is not reachable over a network.
+- GET /api/agents/outbound-peers
+- POST /api/core/config/deployment/prepare with exactly deployment_id, topology, local_role, and remote_profile_id
+- GET /api/core/config/deployments/{deployment_id}
+- POST /api/core/config/deployments/{deployment_id}/cancel
+
+All remain behind the panel's administrator session and CSRF controls.
+
+## Pairing, provisioning and remaining transport work
+
+Pairing invitations, Ed25519 proof-of-possession, explicit approval/revocation, Agent certificate issuance, the inbound mTLS listener, local outbound peer-profile provisioning and the one-local/one-remote coordinator exist as separate pieces.
+
+There is still no automatic remote enrollment endpoint, Agent daemon, background outbound connection, heartbeat, automatic trust distribution, CA backup/rotation or certificate renewal. Peer credentials must be provisioned securely out of band. The listener is started explicitly; no firewall rule or systemd unit is added automatically.
+
+Never reuse the panel admin password, session cookie, CSRF token, secret URL path or session signing key for Agent authentication. Never downgrade Agent transport to plaintext HTTP. These are control-channel identities, not WaterWall tunnel TlsServer/TlsClient configuration; see AGENT-TLS-CERTIFICATES.md.
+
+## Ownership and future operations
+
+Each Manager may stage, cancel or later activate only the Core resources it created and registered itself. Missing or invalid ownership is a hard deny. The deployment coordinator must never enumerate or adopt unrelated host tunnels or target a remote resource by a name/path supplied in a request.
+
+Commit, activation, cross-host rollback, Core service lifecycle operations, generic commands, arbitrary paths and firewall changes are not present in deployment protocol v1. They require a separate versioned contract and explicit authorization; they are not implied by Prepare.
+
+The Manager-local invitation, Ed25519 proof-of-possession and peer approval primitives are documented in AGENT-PAIRING.md.

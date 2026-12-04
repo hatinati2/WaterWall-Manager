@@ -1,4 +1,4 @@
-"""Explicit CLI entry point for the read-only Agent mTLS listener."""
+"""Explicit CLI entry point for the read-only and prepare-only Agent mTLS listener."""
 from __future__ import annotations
 
 import argparse
@@ -45,7 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-agent-server",
         description=(
-            "Start the read-only TLS 1.3 mutual-authenticated Agent listener. "
+            "Start the TLS 1.3 mutual-authenticated Agent listener (read-only v1 plus prepare-only deployment v1). "
             "This command does not enroll peers or change firewall rules."
         ),
     )
@@ -113,7 +113,8 @@ async def _serve(args: argparse.Namespace, state_directory: Path) -> None:
     print(f"Public Manager CA trust file: {identity.client_ca_path}")
     print("Only already-enrolled and approved Agents are accepted.")
     print("No firewall rules are changed. Restrict access to trusted peer addresses.")
-    print("No configuration or WaterWall service lifecycle operation is available.")
+    print("Deployment writes are limited to role-scoped prepare and token-bound cancellation.")
+    print("No commit, Core activation, service control, shell or arbitrary-path operation is available.")
     async with server:
         await server.serve_forever()
 

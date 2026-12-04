@@ -1,0 +1,1156 @@
+"""Two-host prepare coordinator using fixed, pre-provisioned mTLS peer profiles.
+
+This module can stage and cancel Manager-owned candidates on two explicitly
+configured remote Managers. It has no commit, activation, service-control,
+arbitrary-path, shell, or host-discovery operation.
+"""
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import json
+import os
+import secrets
+import ssl
+import stat
+import struct
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from waterwall_manager.agents.deployment_protocol import (
+    MAX_DEPLOYMENT_MESSAGE_BYTES,
+    MAX_PREPARED_CANDIDATE_TTL_SECONDS,
+    DeploymentProtocolError,
+    topology_blueprint_sha256,
+    validate_prepared_deployment_receipt,
+)
+from waterwall_manager.agents.peer_profiles import (
+    AgentPeerProfileError,
+    OutboundAgentPeerProfile,
+    _private_directory,
+    load_outbound_agent_peer_profile,
+)
+from waterwall_manager.agents.transport import (
+    AgentTransportError,
+    build_client_tls_context,
+)
+
+MAX_AGENT_RESPONSE_BYTES = 256 * 1024
+_MAX_TIMEOUT_SECONDS = 20.0
+_MIN_TIMEOUT_SECONDS = 2.0
+_COORDINATOR_KEY_NAME = "agent-deployment-coordinator.key"
+_COORDINATOR_ROOT_NAME = "agent-deployments"
+_RECORD_NAME = "record.bin"
+_RECORD_PREFIX = b"WWM-DEPLOYMENT-RECORD-V1\x00"
+_MAX_RECORD_BYTES = 256 * 1024
+
+
+class AgentDeploymentCoordinatorError(ValueError):
+    """Raised when a two-host deployment cannot be safely coordinated."""
+
+
+class AgentPeerConnectionError(ValueError):
+    """Raised when an authenticated, framed outbound Agent exchange fails."""
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _decode_json(raw: bytes) -> dict[str, Any]:
+    try:
+        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
+    except (RecursionError, ValueError):
+        raise AgentPeerConnectionError("Remote Manager response is not valid strict JSON") from None
+    if not isinstance(payload, dict):
+        raise AgentPeerConnectionError("Remote Manager response must be a JSON object")
+    return payload
+
+
+def _encode_frame(payload: dict[str, Any]) -> bytes:
+    try:
+        body = json.dumps(
+            payload,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        raise AgentPeerConnectionError("Deployment request could not be encoded safely") from None
+    if not body or len(body) > MAX_DEPLOYMENT_MESSAGE_BYTES:
+        raise AgentPeerConnectionError("Deployment request exceeds its size limit")
+    return struct.pack("!I", len(body)) + body
+
+
+async def exchange_deployment_request(
+    profile: OutboundAgentPeerProfile,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Exchange one bounded request over TLS 1.3 mTLS to a fixed profile endpoint."""
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentPeerConnectionError("Peer connection timeout is outside the permitted range")
+    frame = _encode_frame(payload)
+    try:
+        tls_context = build_client_tls_context(
+            certificate_path=profile.certificate_path,
+            private_key_path=profile.private_key_path,
+            server_ca_path=profile.server_ca_path,
+        )
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(
+                profile.host,
+                profile.port,
+                ssl=tls_context,
+                server_hostname=profile.server_hostname,
+                ssl_handshake_timeout=timeout_seconds,
+                limit=MAX_AGENT_RESPONSE_BYTES + 4,
+            ),
+            timeout=timeout_seconds,
+        )
+    except (AgentTransportError, OSError, ssl.SSLError, TimeoutError):
+        raise AgentPeerConnectionError("Outbound mTLS connection to the configured peer failed") from None
+
+    try:
+        writer.write(frame)
+        await asyncio.wait_for(writer.drain(), timeout=timeout_seconds)
+        header = await asyncio.wait_for(reader.readexactly(4), timeout=timeout_seconds)
+        response_size = struct.unpack("!I", header)[0]
+        if not 1 <= response_size <= MAX_AGENT_RESPONSE_BYTES:
+            raise AgentPeerConnectionError("Remote Manager response size is outside the protocol limit")
+        body = await asyncio.wait_for(reader.readexactly(response_size), timeout=timeout_seconds)
+        trailing = await asyncio.wait_for(reader.read(1), timeout=timeout_seconds)
+        if trailing:
+            raise AgentPeerConnectionError("Remote Manager sent data beyond its single response frame")
+        return _decode_json(body)
+    except asyncio.CancelledError:
+        raise
+    except (
+        AgentPeerConnectionError,
+        asyncio.IncompleteReadError,
+        OSError,
+        TimeoutError,
+        ValueError,
+    ):
+        raise AgentPeerConnectionError("Outbound Agent request or response framing failed") from None
+    finally:
+        writer.close()
+        try:
+            await asyncio.wait_for(writer.wait_closed(), timeout=2.0)
+        except (OSError, TimeoutError, RuntimeError):
+            pass
+
+
+def _state_root(state_directory: str | os.PathLike[str]) -> Path:
+    return _private_directory(state_directory)
+
+
+def _ensure_private_directory(path: Path) -> None:
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    except OSError:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator storage is unavailable") from None
+    try:
+        info = path.stat(follow_symlinks=False)
+        if (
+            path.resolve(strict=True) != path
+            or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator directory has unsafe metadata")
+    except (OSError, RuntimeError):
+        raise AgentDeploymentCoordinatorError("Deployment coordinator storage is unavailable") from None
+
+
+def _read_owner_file(path: Path, *, max_bytes: int) -> bytes:
+    try:
+        if path.resolve(strict=True) != path:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator file must not be a symlink")
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except AgentDeploymentCoordinatorError:
+        raise
+    except (OSError, RuntimeError):
+        raise AgentDeploymentCoordinatorError("Deployment coordinator file is unavailable") from None
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+            or info.st_size <= 0
+            or info.st_size > max_bytes
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator file has unsafe metadata")
+        chunks: list[bytes] = []
+        remaining = max_bytes + 1
+        while remaining:
+            chunk = os.read(descriptor, min(remaining, 8192))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) != info.st_size or len(data) > max_bytes:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator file has an invalid size")
+        return data
+    finally:
+        os.close(descriptor)
+
+
+def _write_owner_file(path: Path, data: bytes, *, exclusive: bool) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags |= os.O_EXCL if exclusive else os.O_TRUNC
+    try:
+        descriptor = os.open(path, flags, 0o600)
+    except OSError:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator file could not be created") from None
+    try:
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator file has unsafe metadata")
+        os.fchmod(descriptor, 0o600)
+        view = memoryview(data)
+        while view:
+            written = os.write(descriptor, view)
+            if written <= 0:
+                raise OSError("short write")
+            view = view[written:]
+        os.fsync(descriptor)
+    except (OSError, AgentDeploymentCoordinatorError):
+        os.close(descriptor)
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise AgentDeploymentCoordinatorError("Deployment coordinator file could not be stored safely") from None
+    else:
+        os.close(descriptor)
+
+
+def _load_or_create_encryption_key(state_root: Path) -> bytes:
+    lock_path = state_root / ".deployment-coordinator.lock"
+    try:
+        lock_descriptor = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+    except OSError:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator lock is unavailable") from None
+    try:
+        lock_info = os.fstat(lock_descriptor)
+        if (
+            not stat.S_ISREG(lock_info.st_mode)
+            or lock_info.st_uid != os.geteuid()
+            or stat.S_IMODE(lock_info.st_mode) != 0o600
+            or lock_info.st_nlink != 1
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator lock has unsafe metadata")
+        fcntl.flock(lock_descriptor, fcntl.LOCK_EX)
+        path = state_root / _COORDINATOR_KEY_NAME
+        try:
+            descriptor = os.open(
+                path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+        except FileExistsError:
+            value = _read_owner_file(path, max_bytes=32)
+            if len(value) != 32:
+                raise AgentDeploymentCoordinatorError("Deployment coordinator encryption key is invalid")
+            return value
+        except OSError:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator encryption key is unavailable") from None
+
+        key = secrets.token_bytes(32)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+                raise AgentDeploymentCoordinatorError("Deployment coordinator encryption key has unsafe metadata")
+            os.fchmod(descriptor, 0o600)
+            view = memoryview(key)
+            while view:
+                written = os.write(descriptor, view)
+                if written <= 0:
+                    raise OSError("short write")
+                view = view[written:]
+            os.fsync(descriptor)
+        except (OSError, AgentDeploymentCoordinatorError):
+            os.close(descriptor)
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise AgentDeploymentCoordinatorError("Deployment coordinator encryption key could not be stored") from None
+        else:
+            os.close(descriptor)
+        return key
+    except OSError:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator lock is unavailable") from None
+    finally:
+        try:
+            fcntl.flock(lock_descriptor, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(lock_descriptor)
+
+
+def _record_directory(state_root: Path, deployment_id: str, *, create: bool) -> Path:
+    root = state_root / _COORDINATOR_ROOT_NAME
+    if create:
+        _ensure_private_directory(root)
+    else:
+        try:
+            root_info = root.stat(follow_symlinks=False)
+        except OSError:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record was not found") from None
+        if (
+            not stat.S_ISDIR(root_info.st_mode)
+            or root_info.st_uid != os.geteuid()
+            or stat.S_IMODE(root_info.st_mode) != 0o700
+            or root.resolve(strict=True) != root
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator storage has unsafe metadata")
+    if create:
+        try:
+            entries = tuple(root.iterdir())
+        except OSError:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator inventory is unavailable") from None
+        if len(entries) >= 64:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record limit has been reached")
+        for entry in entries:
+            try:
+                entry_info = entry.stat(follow_symlinks=False)
+                resolved_entry = entry.resolve(strict=True)
+                canonical_entry_name = str(uuid.UUID(entry.name))
+            except (OSError, RuntimeError, ValueError):
+                raise AgentDeploymentCoordinatorError("Deployment coordinator inventory is invalid") from None
+            if (
+                canonical_entry_name != entry.name
+                or resolved_entry != entry
+                or not stat.S_ISDIR(entry_info.st_mode)
+                or entry_info.st_uid != os.geteuid()
+                or stat.S_IMODE(entry_info.st_mode) != 0o700
+            ):
+                raise AgentDeploymentCoordinatorError("Deployment coordinator inventory has unsafe entries")
+    directory = root / deployment_id
+    if create:
+        try:
+            os.mkdir(directory, 0o700)
+        except OSError:
+            raise AgentDeploymentCoordinatorError("This deployment ID already has a coordinator record") from None
+        _ensure_private_directory(directory)
+    else:
+        try:
+            info = directory.stat(follow_symlinks=False)
+            if (
+                directory.resolve(strict=True) != directory
+                or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o700
+            ):
+                raise AgentDeploymentCoordinatorError("Deployment coordinator record directory is unsafe")
+        except (OSError, RuntimeError):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record was not found") from None
+    return directory
+
+
+def _record_aad(deployment_id: str) -> bytes:
+    return b"waterwall-manager-agent-deployment-v1\x00" + deployment_id.encode("ascii")
+
+
+def _encode_record(state_root: Path, deployment_id: str, record: dict[str, Any]) -> bytes:
+    try:
+        plaintext = json.dumps(
+            record,
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record is not serializable") from None
+    if len(plaintext) > _MAX_RECORD_BYTES:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record exceeds its size limit")
+    key = _load_or_create_encryption_key(state_root)
+    nonce = secrets.token_bytes(12)
+    return _RECORD_PREFIX + nonce + AESGCM(key).encrypt(nonce, plaintext, _record_aad(deployment_id))
+
+
+def _decode_record(state_root: Path, deployment_id: str, encoded: bytes) -> dict[str, Any]:
+    if not encoded.startswith(_RECORD_PREFIX) or len(encoded) < len(_RECORD_PREFIX) + 12 + 16:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record is invalid")
+    key = _load_or_create_encryption_key(state_root)
+    offset = len(_RECORD_PREFIX)
+    nonce = encoded[offset : offset + 12]
+    try:
+        plaintext = AESGCM(key).decrypt(
+            nonce,
+            encoded[offset + 12 :],
+            _record_aad(deployment_id),
+        )
+        record = json.loads(plaintext.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
+    except (InvalidTag, ValueError):
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record could not be authenticated") from None
+    if (
+        not isinstance(record, dict)
+        or record.get("schema_version") != 1
+        or record.get("deployment_id") != deployment_id
+    ):
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record metadata is invalid")
+    return record
+
+
+def _persist_record(
+    state_root: Path,
+    deployment_id: str,
+    record: dict[str, Any],
+    *,
+    create: bool,
+) -> None:
+    encoded = _encode_record(state_root, deployment_id, record)
+    directory = _record_directory(state_root, deployment_id, create=create)
+    target = directory / _RECORD_NAME
+    if create:
+        try:
+            _write_owner_file(target, encoded, exclusive=True)
+            directory_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except (OSError, AgentDeploymentCoordinatorError):
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+            raise AgentDeploymentCoordinatorError("Deployment coordinator reservation could not be stored") from None
+    else:
+        try:
+            current = target.stat(follow_symlinks=False)
+        except OSError:
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record is unavailable") from None
+        if (
+            not stat.S_ISREG(current.st_mode)
+            or current.st_uid != os.geteuid()
+            or stat.S_IMODE(current.st_mode) != 0o600
+            or current.st_nlink != 1
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record has unsafe metadata")
+        temporary = directory / f".record-{secrets.token_hex(8)}.tmp"
+        try:
+            _write_owner_file(temporary, encoded, exclusive=True)
+            os.replace(temporary, target)
+            directory_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except (OSError, AgentDeploymentCoordinatorError):
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise AgentDeploymentCoordinatorError("Deployment coordinator record update failed") from None
+
+
+def _load_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
+    directory = _record_directory(state_root, deployment_id, create=False)
+    try:
+        inventory = {entry.name for entry in directory.iterdir()}
+    except OSError:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record is unavailable") from None
+    if inventory != {_RECORD_NAME}:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record inventory is invalid")
+    encoded = _read_owner_file(directory / _RECORD_NAME, max_bytes=_MAX_RECORD_BYTES + 1024)
+    return _decode_record(state_root, deployment_id, encoded)
+
+
+def _request_payload(
+    *,
+    deployment_id: str,
+    local_role: str,
+    topology: dict[str, object],
+    now: int,
+) -> dict[str, Any]:
+    return {
+        "deployment_protocol_version": 1,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.config.prepare",
+        "local_role": local_role,
+        "topology": topology,
+    }
+
+
+def _verified_receipt(
+    response: dict[str, Any],
+    *,
+    profile: OutboundAgentPeerProfile,
+    request_payload: dict[str, Any],
+    deployment_id: str,
+    topology_digest: str,
+    now: int,
+) -> dict[str, Any]:
+    if set(response) != {
+        "deployment_protocol_version",
+        "manager_id",
+        "request_id",
+        "operation",
+        "receipt",
+    }:
+        raise AgentDeploymentCoordinatorError("Remote Manager prepared response has unexpected fields")
+    if (
+        response.get("deployment_protocol_version") != 1
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != request_payload["request_id"]
+        or response.get("operation") != "waterwall.config.prepared"
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager prepared response identity did not match")
+    try:
+        receipt = validate_prepared_deployment_receipt(response["receipt"])
+    except (DeploymentProtocolError, KeyError):
+        raise AgentDeploymentCoordinatorError("Remote Manager prepared receipt is invalid") from None
+    if (
+        receipt.request_id != request_payload["request_id"]
+        or receipt.deployment_id != deployment_id
+        or receipt.local_role != profile.local_role
+        or receipt.topology_sha256 != topology_digest
+        or receipt.expires_at <= now
+        or receipt.prepared_at > now + 30
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager prepared receipt does not match this deployment")
+    return receipt.model_dump(mode="json")
+
+
+def _public_record(record: dict[str, Any]) -> dict[str, Any]:
+    peers: list[dict[str, Any]] = []
+    for item in record.get("peers", []):
+        receipt = item.get("receipt")
+        public_receipt = None
+        if isinstance(receipt, dict):
+            public_receipt = {
+                key: value
+                for key, value in receipt.items()
+                if key != "prepare_token"
+            }
+        peers.append({
+            "peer_type": item.get("peer_type"),
+            "profile_id": item.get("profile_id"),
+            "manager_id": item.get("manager_id"),
+            "remote_agent_id": item.get("remote_agent_id"),
+            "local_role": item.get("local_role"),
+            "state": item.get("state"),
+            "outcome_expires_at": item.get("outcome_expires_at"),
+            "receipt": public_receipt,
+            "error_code": item.get("error_code"),
+        })
+    unknown_peers = [
+        {
+            "peer_type": item.get("peer_type"),
+            "manager_id": item.get("manager_id"),
+            "local_role": item.get("local_role"),
+        }
+        for item in record.get("peers", [])
+        if item.get("state") == "outcome_unknown"
+    ]
+    unknown_remote = [
+        item.get("profile_id")
+        for item in record.get("peers", [])
+        if item.get("peer_type") == "remote"
+        and item.get("state") == "outcome_unknown"
+    ]
+    return {
+        "deployment_id": record.get("deployment_id"),
+        "local_manager_id": record.get("local_manager_id"),
+        "local_role": record.get("local_role"),
+        "state": record.get("state"),
+        "topology_sha256": record.get("topology_sha256"),
+        "created_at": record.get("created_at"),
+        "expires_at": record.get("expires_at"),
+        "peers": peers,
+        "unknown_peer_outcomes": unknown_peers,
+        "unknown_remote_outcomes": unknown_remote,
+        "pair_error": record.get("pair_error"),
+    }
+
+def _local_manager_id(state_root: Path) -> str:
+    from waterwall_manager.agents.registry import (
+        AgentRegistryError,
+        get_or_create_manager_id,
+    )
+
+    try:
+        return get_or_create_manager_id(state_root / "agents.sqlite3")
+    except AgentRegistryError:
+        raise AgentDeploymentCoordinatorError("Local Manager identity is unavailable") from None
+
+
+def _load_remote_profile(
+    state_root: Path,
+    remote_profile_id: str,
+    *,
+    local_role: str,
+    local_manager_id: str,
+) -> OutboundAgentPeerProfile:
+    if not isinstance(local_role, str) or local_role not in {"client", "server"}:
+        raise AgentDeploymentCoordinatorError("local_role must be client or server")
+    expected_remote_role = "server" if local_role == "client" else "client"
+    try:
+        profile = load_outbound_agent_peer_profile(state_root, remote_profile_id)
+    except AgentPeerProfileError:
+        raise AgentDeploymentCoordinatorError("The configured outbound peer profile is unavailable") from None
+    if profile.local_role != expected_remote_role:
+        raise AgentDeploymentCoordinatorError("Remote peer profile must be assigned the opposite local role")
+    if profile.remote_manager_id == local_manager_id:
+        raise AgentDeploymentCoordinatorError("The remote peer must be a different Manager")
+    return profile
+
+
+async def _prepare_local_candidate(
+    *,
+    deployment_id: str,
+    local_role: str,
+    topology: dict[str, object],
+    topology_digest: str,
+) -> dict[str, Any]:
+    from fastapi import HTTPException
+
+    from waterwall_manager.main import manager_core_prepare_config
+
+    try:
+        staged = await asyncio.to_thread(
+            manager_core_prepare_config,
+            {
+                "deployment_id": deployment_id,
+                "role": local_role,
+                "topology": topology,
+            },
+        )
+    except HTTPException:
+        raise AgentDeploymentCoordinatorError("Local Manager rejected candidate preparation") from None
+    if not isinstance(staged, dict) or staged.get("prepared") is not True:
+        raise AgentDeploymentCoordinatorError("Local Manager did not stage a candidate")
+
+    request_id = str(uuid.uuid4())
+    receipt_payload = {
+        "deployment_protocol_version": 1,
+        "request_id": request_id,
+        "deployment_id": deployment_id,
+        "candidate_id": staged.get("candidate_id"),
+        "operation": "waterwall.config.prepared",
+        "local_role": local_role,
+        "topology_sha256": staged.get("topology_sha256"),
+        "config_sha256": staged.get("config_sha256"),
+        "nodes_sha256": staged.get("nodes_sha256"),
+        "waterwall_version": staged.get("waterwall_version"),
+        "prepare_token": staged.get("prepare_token"),
+        "prepared_at": staged.get("prepared_at"),
+        "expires_at": staged.get("expires_at"),
+    }
+    try:
+        receipt = validate_prepared_deployment_receipt(receipt_payload)
+    except ValueError:
+        raise AgentDeploymentCoordinatorError("Local prepared candidate receipt is invalid") from None
+    if receipt.topology_sha256 != topology_digest:
+        raise AgentDeploymentCoordinatorError("Local prepared candidate topology digest did not match")
+    return receipt.model_dump(mode="json")
+
+
+async def _cancel_local_candidate(
+    receipt: dict[str, Any],
+) -> None:
+    from waterwall_manager.core_lifecycle import (
+        CoreLifecycleError,
+        discard_prepared_core_config,
+    )
+
+    try:
+        discarded = await asyncio.to_thread(
+            discard_prepared_core_config,
+            receipt["candidate_id"],
+            receipt["prepare_token"],
+        )
+    except CoreLifecycleError:
+        raise AgentDeploymentCoordinatorError("Local Manager rejected candidate cancellation") from None
+    if (
+        not isinstance(discarded, dict)
+        or discarded.get("discarded") is not True
+        or discarded.get("candidate_id") != receipt["candidate_id"]
+    ):
+        raise AgentDeploymentCoordinatorError("Local cancellation receipt did not match")
+
+async def _cancel_one(
+    profile: OutboundAgentPeerProfile,
+    receipt: dict[str, Any],
+    deployment_id: str,
+    *,
+    timeout_seconds: float,
+) -> None:
+    now = int(time.time())
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.config.prepare.cancel",
+        "candidate_id": receipt["candidate_id"],
+        "prepare_token": receipt["prepare_token"],
+    }
+    response = await exchange_deployment_request(
+        profile,
+        payload,
+        timeout_seconds=timeout_seconds,
+    )
+    if set(response) != {
+        "deployment_protocol_version",
+        "manager_id",
+        "request_id",
+        "operation",
+        "deployment_id",
+        "candidate_id",
+        "cancelled",
+    } or (
+        response.get("deployment_protocol_version") != 1
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != payload["request_id"]
+        or response.get("operation") != "waterwall.config.prepare.cancelled"
+        or response.get("deployment_id") != deployment_id
+        or response.get("candidate_id") != receipt["candidate_id"]
+        or response.get("cancelled") is not True
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager cancellation receipt did not match")
+
+
+async def prepare_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    topology: dict[str, object],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Prepare this Manager's local endpoint and one explicitly configured remote endpoint.
+
+    The local Manager owns one endpoint and uses its existing local Core lifecycle
+    boundary. Exactly one opposite-role remote Agent peer is contacted over mTLS.
+    All known one-time cancellation tokens are encrypted before cleanup. No
+    commit, activation or service lifecycle action is performed.
+    """
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    if not isinstance(topology, dict):
+        raise AgentDeploymentCoordinatorError("topology must be an object")
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    try:
+        topology_digest = topology_blueprint_sha256(topology)
+    except DeploymentProtocolError:
+        raise AgentDeploymentCoordinatorError("Topology blueprint does not match the strict deployment contract") from None
+
+    local_manager_id = _local_manager_id(state_root)
+    remote_profile = _load_remote_profile(
+        state_root,
+        remote_profile_id,
+        local_role=local_role,
+        local_manager_id=local_manager_id,
+    )
+    now = int(time.time())
+    remote_role = "server" if local_role == "client" else "client"
+    local_peer = {
+        "peer_type": "local",
+        "profile_id": None,
+        "manager_id": local_manager_id,
+        "remote_agent_id": None,
+        "local_role": local_role,
+        "state": "request_pending",
+        "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
+        "receipt": None,
+        "error_code": None,
+    }
+    remote_peer = {
+        "peer_type": "remote",
+        "profile_id": remote_profile.profile_id,
+        "manager_id": remote_profile.remote_manager_id,
+        "remote_agent_id": remote_profile.remote_agent_id,
+        "local_role": remote_role,
+        "state": "not_contacted",
+        "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
+        "receipt": None,
+        "error_code": None,
+    }
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "deployment_id": canonical_deployment_id,
+        "local_manager_id": local_manager_id,
+        "local_role": local_role,
+        "state": "preparing",
+        "topology_sha256": topology_digest,
+        "created_at": now,
+        "expires_at": now + 300,
+        "peers": [local_peer, remote_peer],
+        "pair_error": None,
+    }
+    # Reserve the UUID before any local or remote candidate can be created.
+    _persist_record(state_root, canonical_deployment_id, record, create=True)
+
+    try:
+        local_receipt = await _prepare_local_candidate(
+            deployment_id=canonical_deployment_id,
+            local_role=local_role,
+            topology=topology,
+            topology_digest=topology_digest,
+        )
+    except AgentDeploymentCoordinatorError:
+        local_peer["state"] = "failed"
+        local_peer["error_code"] = "local_prepare_rejected"
+        record["state"] = "prepare_failed"
+        record["peers"] = [local_peer, remote_peer]
+        record["pair_error"] = "local_prepare_rejected"
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+        return {
+            **_public_record(record),
+            "cleanup_required": False,
+            "commit_performed": False,
+        }
+
+    local_peer["state"] = "prepared"
+    local_peer["receipt"] = local_receipt
+    record["state"] = "remote_preparing"
+    record["expires_at"] = local_receipt["expires_at"]
+    record["peers"] = [local_peer, remote_peer]
+    _persist_record(state_root, canonical_deployment_id, record, create=False)
+
+    request = _request_payload(
+        deployment_id=canonical_deployment_id,
+        local_role=remote_role,
+        topology=topology,
+        now=int(time.time()),
+    )
+    # Persist the remote dispatch boundary before network I/O. A process crash
+    # after this point must be reported as an unknown outcome, never as failure.
+    remote_peer["state"] = "request_pending"
+    remote_peer["outcome_expires_at"] = (
+        request["expires_at"] + MAX_PREPARED_CANDIDATE_TTL_SECONDS
+    )
+    _persist_record(state_root, canonical_deployment_id, record, create=False)
+    remote_receipt: dict[str, Any] | None = None
+    try:
+        response = await exchange_deployment_request(
+            remote_profile,
+            request,
+            timeout_seconds=timeout_seconds,
+        )
+        remote_receipt = _verified_receipt(
+            response,
+            profile=remote_profile,
+            request_payload=request,
+            deployment_id=canonical_deployment_id,
+            topology_digest=topology_digest,
+            now=int(time.time()),
+        )
+        remote_peer["state"] = "prepared"
+        remote_peer["receipt"] = remote_receipt
+    except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
+        remote_peer["state"] = "outcome_unknown"
+        remote_peer["error_code"] = "prepare_failed_or_receipt_invalid"
+
+    pair_error = None
+    if remote_receipt is not None:
+        if local_receipt["candidate_id"] == remote_receipt["candidate_id"]:
+            pair_error = "duplicate_candidate_id"
+        elif local_receipt["waterwall_version"] != remote_receipt["waterwall_version"]:
+            pair_error = "core_version_mismatch"
+        elif local_receipt["topology_sha256"] != remote_receipt["topology_sha256"]:
+            pair_error = "topology_digest_mismatch"
+
+    record["peers"] = [local_peer, remote_peer]
+    record["pair_error"] = pair_error
+    record["expires_at"] = min(
+        local_receipt["expires_at"],
+        remote_receipt["expires_at"] if remote_receipt is not None else local_receipt["expires_at"],
+    )
+    if remote_receipt is not None and pair_error is None:
+        record["state"] = "prepared"
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+        return {
+            **_public_record(record),
+            "cleanup_required": False,
+            "commit_performed": False,
+        }
+
+    # Persist both known capabilities encrypted before attempting either cancellation.
+    record["state"] = "cleanup_pending"
+    _persist_record(state_root, canonical_deployment_id, record, create=False)
+    for item in record["peers"]:
+        receipt = item.get("receipt")
+        if not isinstance(receipt, dict) or not receipt.get("prepare_token"):
+            continue
+        try:
+            if item["peer_type"] == "local":
+                await _cancel_local_candidate(receipt)
+            else:
+                await _cancel_one(
+                    remote_profile,
+                    receipt,
+                    canonical_deployment_id,
+                    timeout_seconds=timeout_seconds,
+                )
+        except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
+            item["state"] = "cleanup_required"
+            item["error_code"] = "cancel_failed"
+        else:
+            receipt.pop("prepare_token", None)
+            item["state"] = "cancelled"
+            item["error_code"] = None
+        record["peers"] = [local_peer, remote_peer]
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+
+    known_cleanup_pending = any(
+        isinstance(item.get("receipt"), dict)
+        and bool(item["receipt"].get("prepare_token"))
+        for item in record["peers"]
+    )
+    unknown_outcome = any(
+        item.get("state") == "outcome_unknown"
+        for item in record["peers"]
+    )
+    record["state"] = (
+        "cleanup_required" if known_cleanup_pending
+        else "partial_outcome_unknown" if unknown_outcome
+        else "cancelled_after_partial_prepare"
+    )
+    _persist_record(state_root, canonical_deployment_id, record, create=False)
+    result = {
+        **_public_record(record),
+        "cleanup_required": record["state"] == "cleanup_required",
+        "commit_performed": False,
+    }
+    if record["state"] == "partial_outcome_unknown":
+        result["note"] = "The remote result is unknown; any unverified remote candidate expires automatically."
+    return result
+
+async def cancel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Cancel the local and remote candidates recorded for exactly one deployment."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    record = _load_record(state_root, canonical_deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Deployment record belongs to a different local Manager")
+    if record.get("state") in {
+        "prepare_failed",
+        "cancelled",
+        "cancelled_after_partial_prepare",
+        "expired",
+    }:
+        return {**_public_record(record), "cleanup_required": False}
+    now = int(time.time())
+    if record.get("state") in {"preparing", "remote_preparing"}:
+        if now - record.get("created_at", now) <= 180:
+            raise AgentDeploymentCoordinatorError("Deployment preparation is still in progress")
+        for pending_peer in record.get("peers", []):
+            if pending_peer.get("state") == "request_pending":
+                pending_peer["state"] = "outcome_unknown"
+                pending_peer["error_code"] = "coordinator_interrupted"
+        record["state"] = "partial_outcome_unknown"
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+    for item in record.get("peers", []):
+        if item.get("state") == "request_pending":
+            item["state"] = "outcome_unknown"
+            item["error_code"] = "coordinator_interrupted"
+        if (
+            item.get("state") == "outcome_unknown"
+            and isinstance(item.get("outcome_expires_at"), int)
+            and item["outcome_expires_at"] <= now
+        ):
+            item["state"] = "expired"
+            item["error_code"] = "candidate_ttl_elapsed"
+        receipt = item.get("receipt")
+        if not isinstance(receipt, dict) or not receipt.get("prepare_token"):
+            continue
+        if receipt.get("expires_at", 0) <= now:
+            receipt.pop("prepare_token", None)
+            item["state"] = "expired"
+            item["error_code"] = "candidate_expired"
+            continue
+
+        try:
+            if item.get("peer_type") == "local":
+                if item.get("manager_id") != record.get("local_manager_id"):
+                    raise AgentDeploymentCoordinatorError("Local Manager identity changed")
+                await _cancel_local_candidate(receipt)
+            elif item.get("peer_type") == "remote":
+                profile = load_outbound_agent_peer_profile(
+                    state_root,
+                    item.get("profile_id", ""),
+                )
+                if (
+                    profile.remote_manager_id != item.get("manager_id")
+                    or profile.remote_agent_id != item.get("remote_agent_id")
+                    or profile.local_role != item.get("local_role")
+                ):
+                    raise AgentDeploymentCoordinatorError("Remote peer profile identity changed")
+                await _cancel_one(
+                    profile,
+                    receipt,
+                    canonical_deployment_id,
+                    timeout_seconds=timeout_seconds,
+                )
+            else:
+                raise AgentDeploymentCoordinatorError("Deployment peer type is invalid")
+        except (AgentDeploymentCoordinatorError, AgentPeerProfileError, AgentPeerConnectionError):
+            item["state"] = "cleanup_required"
+            item["error_code"] = "cancel_failed"
+            continue
+        receipt.pop("prepare_token", None)
+        item["state"] = "cancelled"
+        item["error_code"] = None
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+
+    remaining = any(
+        isinstance(item.get("receipt"), dict)
+        and bool(item["receipt"].get("prepare_token"))
+        for item in record.get("peers", [])
+    )
+    unknown_outcome = any(
+        item.get("state") == "outcome_unknown"
+        for item in record.get("peers", [])
+    )
+    expired_outcome = any(
+        item.get("state") == "expired"
+        for item in record.get("peers", [])
+    )
+    record["state"] = (
+        "cleanup_required" if remaining
+        else "partial_outcome_unknown" if unknown_outcome
+        else "expired" if expired_outcome
+        else "cancelled"
+    )
+    _persist_record(state_root, canonical_deployment_id, record, create=False)
+    return {
+        **_public_record(record),
+        "cleanup_required": remaining,
+        "commit_performed": False,
+    }
+
+def get_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+) -> dict[str, Any]:
+    """Return non-secret status for one coordinator record."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    record = _load_record(state_root, canonical_deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Deployment record belongs to a different local Manager")
+    now = int(time.time())
+    changed = False
+    if record.get("state") in {"preparing", "remote_preparing"} and now - record.get("created_at", now) > 180:
+        for item in record.get("peers", []):
+            if item.get("state") == "request_pending":
+                item["state"] = "outcome_unknown"
+                item["error_code"] = "coordinator_interrupted"
+        record["state"] = "partial_outcome_unknown"
+        changed = True
+    for item in record.get("peers", []):
+        if (
+            item.get("state") == "outcome_unknown"
+            and isinstance(item.get("outcome_expires_at"), int)
+            and item["outcome_expires_at"] <= now
+        ):
+            item["state"] = "expired"
+            item["error_code"] = "candidate_ttl_elapsed"
+            changed = True
+        receipt = item.get("receipt")
+        if (
+            isinstance(receipt, dict)
+            and receipt.get("prepare_token")
+            and receipt.get("expires_at", 0) <= now
+        ):
+            receipt.pop("prepare_token", None)
+            item["state"] = "expired"
+            item["error_code"] = "candidate_expired"
+            changed = True
+    if changed:
+        has_live_tokens = any(
+            isinstance(item.get("receipt"), dict)
+            and bool(item["receipt"].get("prepare_token"))
+            for item in record.get("peers", [])
+        )
+        unknown_outcome = any(
+            item.get("state") == "outcome_unknown"
+            for item in record.get("peers", [])
+        )
+        expired_outcome = any(
+            item.get("state") == "expired"
+            for item in record.get("peers", [])
+        )
+        record["state"] = (
+            "expiry_cleanup_required" if has_live_tokens
+            else "partial_outcome_unknown" if unknown_outcome
+            else "expired" if expired_outcome
+            else record.get("state")
+        )
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+    return _public_record(record)

@@ -145,11 +145,15 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Stage a separate public-only Manager Agent CA trust certificate and assemble a TLS 1.3 mTLS server context requiring client certificates; no listener or Agent trust distribution.
 - [x] Add an alternative import path for externally issued Manager certificate chains and matching keys; validate DNS and IP SAN identities and verify chain signatures against the system trusted CA store. No ACME issuance or renewal automation.
 - [x] Add a local-only, one-time Manager-Agent certificate provisioning command for private-CA or externally issued public certificates, with DNS/IP SANs, strict file permissions and non-secret identity metadata. It does not start a listener.
-- Back up and rotate the Manager CA; renew/rotate the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
-- [x] Define a separate strict prepare-request and prepared-receipt contract for two-host deployment, including canonical topology digest and bounded one-time preparation token metadata; it is not wired to Agent dispatch or host mutations. See [Two-host deployment prepare contract](AGENT-DEPLOYMENT-PREPARE.md).
-- [x] Persist one owner-bound staged candidate per Manager with root-only files, hash/token verification, a bounded expiry, status and token-checked cancellation; prepare never alters active config, history or service state. Local panel prepare API is implemented; Agent dispatch and cross-host coordination remain separate.
-- Multi-host prepare/commit/verify deployment and rollback.
-- Cross-host connectivity tests and partial-failure recovery.
+- [x] Add local-only fixed-destination outbound peer profiles with immutable profile IDs, TLS hostname/trust pinning, enrolled Agent certificate identity binding, private key storage and a local provisioning/list CLI. The panel API accepts only profile IDs and exposes safe metadata. See [Outbound Manager peer profiles](AGENT-OUTBOUND-PEERS.md).
+- [x] Add an on-demand outbound TLS 1.3 mTLS client that connects to one explicitly configured remote Manager; there is no autonomous Agent daemon, generic transport target, or automatic firewall rule.
+- [x] Connect the inbound Agent listener to separate strict protocol families: read-only Agent v1 and role-scoped deployment v1 Prepare/Cancel. Deployment writes require a distinct per-peer administrator grant for the exact local endpoint role.
+- [x] Add the one-local/one-remote deployment coordinator: the initiating Manager stages its own endpoint through its local ownership boundary, then asks exactly one opposite-role remote Manager to stage its own endpoint over mTLS.
+- [x] Verify Manager identities, request IDs, deployment UUID, opposite roles, canonical topology digest, distinct candidate IDs, matching Core versions and candidate expiry before reporting the pair prepared.
+- [x] Store local and remote one-time prepare tokens only in a private AES-GCM encrypted coordinator record; support exact candidate cancellation, retryable cleanup, and explicit unknown remote outcomes bounded by remote candidate expiry.
+- [x] Add tests for mTLS Prepare/Cancel, role and peer authorization, identity mismatch, partial preparation, cancellation recovery, profile tampering, profile destination constraints and API secret redaction.
+- Back up and rotate the Manager CA; automate remote enrollment, trust distribution, certificate rotation/renewal and the long-running Agent connection lifecycle.
+- Multi-host Commit/verify/activation and cross-host rollback require a separate explicit authorization phase; they are not part of Prepare.
 - Multiple independent tunnels per host.
 
 ## Phase 6 — monitoring and operations
