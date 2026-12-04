@@ -200,13 +200,22 @@ def validate_prepared_deployment_receipt(payload: object) -> PreparedDeploymentR
         raise DeploymentProtocolError("Prepared deployment receipt is invalid") from None
 
 
-def topology_sha256(request: PrepareDeploymentRequest) -> str:
-    """Return a canonical digest shared by both endpoints without exposing secrets."""
+def topology_blueprint_sha256(blueprint: dict[str, object]) -> str:
+    """Validate and hash a canonical high-level topology blueprint."""
+    try:
+        topology = TopologyBlueprint.model_validate(blueprint, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Topology blueprint does not match the prepare contract") from None
     canonical = json.dumps(
-        request.topology.model_dump(mode="json"),
+        topology.model_dump(mode="json"),
         ensure_ascii=False,
         allow_nan=False,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+
+
+def topology_sha256(request: PrepareDeploymentRequest) -> str:
+    """Return a canonical digest shared by both endpoints without exposing secrets."""
+    return topology_blueprint_sha256(request.topology.model_dump(mode="json"))

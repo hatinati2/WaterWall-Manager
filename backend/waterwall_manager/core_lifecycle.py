@@ -179,6 +179,97 @@ def check_core_config_ports(config: dict[str, Any], role: str) -> dict[str, Any]
     return report
 
 
+
+def prepare_core_config_candidate(
+    config: dict[str, Any],
+    role: str,
+    deployment_id: str,
+    topology_sha256: str,
+    ttl_seconds: int = 300,
+) -> dict[str, Any]:
+    """Stage a hash-bound candidate under this Manager's root-owned Core state only."""
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(deployment_id, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        deployment_id,
+    ):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if not isinstance(topology_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", topology_sha256):
+        raise CoreLifecycleError("A canonical topology SHA-256 digest is required.", 422, "invalid_topology_digest")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise CoreLifecycleError("Candidate lifetime must be between 30 and 600 seconds.", 422, "invalid_candidate_ttl")
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        [
+            "prepare-config",
+            "--role",
+            role,
+            "--deployment-id",
+            deployment_id,
+            "--topology-sha256",
+            topology_sha256,
+            "--ttl-seconds",
+            str(ttl_seconds),
+        ],
+        timeout=30,
+        input_text=payload,
+    )
+    required_strings = (
+        "candidate_id",
+        "deployment_id",
+        "local_role",
+        "topology_sha256",
+        "config_sha256",
+        "nodes_sha256",
+        "waterwall_version",
+        "prepare_token",
+    )
+    if any(not isinstance(result.get(field), str) for field in required_strings):
+        raise CoreLifecycleError("The prepared candidate response is incomplete.")
+    if (
+        not re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+            result["candidate_id"],
+        )
+        or result["deployment_id"] != deployment_id
+        or result["local_role"] != role
+        or result["topology_sha256"] != topology_sha256
+        or not re.fullmatch(r"[0-9a-f]{64}", result["config_sha256"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["nodes_sha256"])
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
+        or isinstance(result.get("node_count"), bool)
+        or not isinstance(result.get("node_count"), int)
+        or result["node_count"] < 1
+        or isinstance(result.get("prepared_at"), bool)
+        or not isinstance(result.get("prepared_at"), int)
+        or isinstance(result.get("expires_at"), bool)
+        or not isinstance(result.get("expires_at"), int)
+        or not result["prepared_at"] + 30 <= result["expires_at"] <= result["prepared_at"] + 600
+    ):
+        raise CoreLifecycleError("The prepared candidate response failed its integrity checks.")
+    return result
+
+
+def discard_prepared_core_config(candidate_id: str, prepare_token: str) -> dict[str, Any]:
+    """Invalidate one staged candidate using its ID and one-time capability."""
+    if not isinstance(candidate_id, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        candidate_id,
+    ):
+        raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
+        raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    result = _invoke(
+        ["discard-prepared-config", "--candidate-id", candidate_id],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if result.get("candidate_id") != candidate_id or result.get("discarded") is not True:
+        raise CoreLifecycleError("The staged candidate discard response is invalid.")
+    return result
+
 def rollback_core_config() -> dict[str, Any]:
     """Restore only the immediately previous hash-verified config owned by this Manager."""
     result = _invoke(["rollback-config"], timeout=30)

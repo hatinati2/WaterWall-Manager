@@ -310,6 +310,195 @@ def test_register_config_fails_closed_when_listener_port_check_is_inconclusive(m
     assert response.json()["code"] == "port_check_inconclusive"
 
 
+
+def _prepare_request_body(role: str = "server") -> dict:
+    return {
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        **_topology_registration_body(role),
+    }
+
+
+def _generated_pair() -> dict:
+    client_graph = {
+        "name": "waterwall-topology-client",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [
+            {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+            {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "203.0.113.10", "port": 9443, "nodelay": True}},
+        ],
+    }
+    server_graph = {
+        "name": "waterwall-topology-server",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [
+            {"name": "remote-entry", "type": "TcpListener", "settings": {"address": "0.0.0.0", "port": 9443, "nodelay": True}, "next": "local-service"},
+            {"name": "local-service", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+        ],
+    }
+    return {
+        "built": True,
+        "artifacts": {
+            "client": {"config": client_graph},
+            "server": {"config": server_graph},
+        },
+        "pair_manifest": [],
+    }
+
+
+def test_prepare_config_validates_and_stages_only_selected_local_role(monkeypatch) -> None:
+    generated = _generated_pair()
+    calls: list[str] = []
+    staged: list[tuple[dict, str, str, str, int]] = []
+    monkeypatch.setattr(main, "build_topology", lambda topology: generated)
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(
+        main,
+        "check_core_config_ports",
+        lambda config, role: calls.append("ports") or {"status": "clear", "conflicts": []},
+    )
+    monkeypatch.setattr(
+        main,
+        "validate_runtime_pair",
+        lambda payload: calls.append("runtime") or {
+            "status": "startup_window_passed",
+            "waterwall_version": "1.6.96",
+        },
+    )
+    candidate = {
+        "candidate_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "local_role": "server",
+        "topology_sha256": "a" * 64,
+        "config_sha256": "b" * 64,
+        "nodes_sha256": "c" * 64,
+        "node_count": 2,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+    }
+
+    def stage(config, role, deployment_id, topology_digest, ttl):
+        calls.append("stage")
+        staged.append((config, role, deployment_id, topology_digest, ttl))
+        return candidate
+
+    monkeypatch.setattr(main, "prepare_core_config_candidate", stage)
+    monkeypatch.setattr(
+        main,
+        "register_core_config",
+        lambda *_: (_ for _ in ()).throw(AssertionError("prepare must not register active config")),
+    )
+
+    response = client.post("/api/core/config/prepare", json=_prepare_request_body("server"))
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["prepared"] is True
+    assert payload["operation"] == "waterwall.config.prepared"
+    assert payload["candidate_id"] == candidate["candidate_id"]
+    assert payload["prepare_token"] == "A" * 43
+    assert calls == ["ports", "runtime", "stage"]
+    assert staged[0][0] == generated["artifacts"]["server"]["config"]
+    assert staged[0][1] == "server"
+    assert staged[0][2] == "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    assert len(staged[0][3]) == 64
+    assert staged[0][4] == 300
+
+
+def test_prepare_config_port_conflict_stops_before_runtime_or_candidate_write(monkeypatch) -> None:
+    generated = _generated_pair()
+    monkeypatch.setattr(main, "build_topology", lambda topology: generated)
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(main, "check_core_config_ports", lambda *_: {
+        "status": "conflict",
+        "conflicts": [{"port": 9443, "bind_address": "0.0.0.0"}],
+    })
+    monkeypatch.setattr(
+        main,
+        "validate_runtime_pair",
+        lambda *_: (_ for _ in ()).throw(AssertionError("runtime validation must not run")),
+    )
+    monkeypatch.setattr(
+        main,
+        "prepare_core_config_candidate",
+        lambda *_: (_ for _ in ()).throw(AssertionError("candidate must not be staged")),
+    )
+
+    response = client.post("/api/core/config/prepare", json=_prepare_request_body("server"))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "listener_conflict"
+
+
+def test_prepare_config_runtime_failure_does_not_stage_candidate(monkeypatch) -> None:
+    generated = _generated_pair()
+    monkeypatch.setattr(main, "build_topology", lambda topology: generated)
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(main, "check_core_config_ports", lambda *_: {"status": "clear", "conflicts": []})
+    monkeypatch.setattr(main, "validate_runtime_pair", lambda *_: {"status": "sandbox_unavailable"})
+    monkeypatch.setattr(
+        main,
+        "prepare_core_config_candidate",
+        lambda *_: (_ for _ in ()).throw(AssertionError("candidate must not be staged")),
+    )
+
+    response = client.post("/api/core/config/prepare", json=_prepare_request_body("client"))
+
+    assert response.status_code == 409
+    assert "No candidate was staged" in response.json()["detail"]
+
+
+def test_prepare_config_rejects_noncanonical_deployment_ids_and_unknown_fields(monkeypatch) -> None:
+    monkeypatch.setattr(
+        main,
+        "build_topology",
+        lambda *_: (_ for _ in ()).throw(AssertionError("builder must not run")),
+    )
+    invalid_id = _prepare_request_body()
+    invalid_id["deployment_id"] = "not-a-uuid"
+    extra = _prepare_request_body()
+    extra["config_path"] = "/etc/shadow"
+    invalid_blueprint = _prepare_request_body()
+    invalid_blueprint["topology"]["extra"] = "not-allowed"
+
+    assert client.post("/api/core/config/prepare", json=invalid_id).status_code == 422
+    assert client.post("/api/core/config/prepare", json=extra).status_code == 422
+    assert client.post("/api/core/config/prepare", json=invalid_blueprint).status_code == 422
+
+
+def test_prepare_config_cancel_requires_exact_candidate_and_token_fields(monkeypatch) -> None:
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        main,
+        "discard_prepared_core_config",
+        lambda candidate_id, token: calls.append((candidate_id, token)) or {
+            "candidate_id": candidate_id,
+            "discarded": True,
+            "expired": False,
+        },
+    )
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    token = "A" * 43
+
+    valid = client.post(
+        "/api/core/config/prepare/cancel",
+        json={"candidate_id": candidate_id, "prepare_token": token},
+    )
+    invalid = client.post(
+        "/api/core/config/prepare/cancel",
+        json={"candidate_id": candidate_id, "prepare_token": token, "force": True},
+    )
+
+    assert valid.status_code == 200
+    assert valid.json()["discarded"] is True
+    assert invalid.status_code == 422
+    assert calls == [(candidate_id, token)]
+
 def test_core_config_rollback_api_delegates_to_owned_root_helper(monkeypatch) -> None:
     expected = {
         "config_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
