@@ -130,6 +130,14 @@ def _read_url(url: str, *, accept: str, limit: int) -> bytes:
         with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
             if response.status != 200:
                 raise HelperError("The official WaterWall release endpoint did not return HTTP 200.")
+            final_host = urllib.parse.urlsplit(response.geturl()).hostname
+            allowed_hosts = (
+                {"api.github.com"}
+                if url.startswith("https://api.github.com/")
+                else {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+            )
+            if final_host not in allowed_hosts:
+                raise HelperError("The official release download redirected outside the allowed GitHub hosts.")
             length = response.headers.get("Content-Length")
             if length and (not length.isdigit() or int(length) > limit):
                 raise HelperError("The official release file exceeds the download size limit.", 422, "asset_too_large")
