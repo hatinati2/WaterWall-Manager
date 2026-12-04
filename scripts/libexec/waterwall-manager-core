@@ -158,10 +158,10 @@ def _select_arch_asset(assets: list[dict[str, Any]], arch: str) -> str | None:
         if preferred in available:
             return preferred
 
-    marker = "x64" if arch == "amd64" else ("arm64", "aarch64")
+    marker = ("x64", "x86_64", "amd64") if arch == "amd64" else ("arm64", "aarch64", "armv8")
     fallback = [
         name for name in available
-        if (marker in name if isinstance(marker, str) else any(part in name.lower() for part in marker))
+        if any(part in name.lower() for part in marker)
     ]
     if not fallback:
         return None
