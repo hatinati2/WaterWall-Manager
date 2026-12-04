@@ -63,8 +63,8 @@ def _authenticated():
 
 
 def test_approved_peer_without_explicit_deployment_grant_is_denied(monkeypatch, tmp_path):
-    from waterwall_manager.agents import registry
     from waterwall_manager import main
+    from waterwall_manager.agents import registry
 
     monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: False)
     monkeypatch.setattr(
