@@ -24,9 +24,9 @@ from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.port_observer import observe_listener_ports
-from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
-from waterwall_manager.service_discovery import discover_waterwall_services
+from waterwall_manager.service_discovery import discover_manager_core_service
 
 MAX_AGENT_RESPONSE_BYTES = 256 * 1024
 
@@ -37,7 +37,7 @@ class AgentDispatchError(ValueError):
 
 def _discovered_service(unit: str) -> dict[str, Any]:
     """Resolve a caller-selected unit only from the bounded WaterWall discovery result."""
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     services = discovery.get("services") if isinstance(discovery, dict) else None
     if not isinstance(services, list):
         raise AgentDispatchError("WaterWall service discovery is unavailable.")
@@ -98,9 +98,9 @@ def dispatch_authenticated_agent_request(
     elif isinstance(request, HostMetricsReadRequest):
         result = collect_host_metrics()
     elif isinstance(request, WaterwallRuntimeProbeRequest):
-        result = probe_waterwall_binary()
+        result = probe_manager_owned_waterwall_binary()
     elif isinstance(request, WaterwallServicesDiscoverRequest):
-        result = discover_waterwall_services()
+        result = discover_manager_core_service()
     elif isinstance(request, WaterwallServiceConfigInspectRequest):
         service = _discovered_service(request.args.unit)
         result = inspect_service_config(service)
