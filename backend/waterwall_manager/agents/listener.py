@@ -138,7 +138,7 @@ async def _handle_connection(
         try:
             await asyncio.wait_for(semaphore.acquire(), timeout=0.1)
             acquired = True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return
 
         header = await asyncio.wait_for(
@@ -182,7 +182,7 @@ async def _handle_connection(
         AgentTransportError,
         AgentDispatchError,
         AgentListenerError,
-        asyncio.TimeoutError,
+        TimeoutError,
         asyncio.IncompleteReadError,
         ssl.SSLError,
         OSError,
@@ -191,7 +191,7 @@ async def _handle_connection(
         try:
             if not writer.is_closing():
                 await _write_rejection(writer)
-        except (asyncio.TimeoutError, OSError, ssl.SSLError, AgentListenerError, RuntimeError):
+        except (TimeoutError, OSError, ssl.SSLError, AgentListenerError, RuntimeError):
             pass
     finally:
         if acquired:
@@ -199,7 +199,7 @@ async def _handle_connection(
         writer.close()
         try:
             await asyncio.wait_for(writer.wait_closed(), timeout=_CLOSE_TIMEOUT_SECONDS)
-        except (asyncio.TimeoutError, OSError, ssl.SSLError):
+        except (TimeoutError, OSError, ssl.SSLError):
             pass
 
 
