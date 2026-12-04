@@ -29,9 +29,9 @@ The repository has implemented the local Manager panel, single-admin authenticat
 - explicit pending-peer approval and revocation;
 - Ed25519 CA/certificate and TLS 1.3 mutual-authentication context builders;
 - strict certificate-to-approved-peer binding and persistent request-ID replay protection;
-- a typed, bounded, read-only Agent protocol parser.
+- a typed, bounded, read-only Agent protocol parser and local dispatcher that maps authenticated parsed requests to existing inspectors, verifies unit names against local discovery, and caps response size.
 
-These are security and data-model foundations, not a working multi-host control plane. There is not yet a network enrollment endpoint, Agent daemon, live TLS listener/client connector, remote operation dispatcher, or end-to-end peer connection. The current Manager continues to perform its bounded read-only local inspections directly. No host is remotely enrolled or connected by installing or upgrading the current Manager.
+These are security and local-dispatch foundations, not a working multi-host control plane. There is not yet a network enrollment endpoint, Agent daemon, live TLS listener/client connector, remote operation dispatcher, or end-to-end peer connection. The current Manager continues to perform its bounded read-only local inspections directly. No host is remotely enrolled or connected by installing or upgrading the current Manager.
 
 ## Components and intended responsibilities
 
