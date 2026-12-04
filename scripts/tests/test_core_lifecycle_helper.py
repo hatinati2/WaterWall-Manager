@@ -134,3 +134,9 @@ def test_systemd_status_queries_only_the_fixed_manager_owned_unit(monkeypatch) -
     assert calls[0][0:2] == ["show", helper.UNIT_NAME]
     assert "list-units" not in calls[0]
     assert "list-unit-files" not in calls[0]
+
+
+
+def test_systemd_unit_checks_config_ownership_before_core_start() -> None:
+    assert "ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config" in helper.UNIT_CONTENT
+    assert "manager_config_required" in HELPER_PATH.read_text(encoding="utf-8")
