@@ -63,6 +63,7 @@ Type=simple
 User=root
 Group=root
 WorkingDirectory=/var/lib/waterwall-manager-core/runtime
+ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config
 ExecStart=/opt/waterwall-manager-core/current/Waterwall --config:/etc/waterwall-manager-core/core.json
 Restart=on-failure
 RestartSec=3
@@ -465,7 +466,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
     config_ready = _config_is_manager_owned(marker)
     active_state = properties.get("ActiveState", "unknown")
     running_version = marker.get("running_version")
-    restart_required = active_state == "active" and isinstance(running_version, str) and running_version != current_version
+    restart_required = active_state == "active" and running_version != current_version
     return {
         "installed": True,
         "ownership": "manager_owned",
@@ -668,6 +669,18 @@ def _run_cli(arguments: list[str]) -> None:
             _ok({"logs": _logs(int(arguments[2]))})
         elif action == "install" and len(arguments) == 3 and arguments[1] == "--version":
             _ok({"status": _install(arguments[2])})
+        elif action == "verify-config" and len(arguments) == 1:
+            marker = _load_owner()
+            if marker is None:
+                raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+            _verify_layout(marker)
+            if not _config_is_manager_owned(marker):
+                raise HelperError(
+                    "The Core config is not registered as Manager-owned; startup is blocked.",
+                    409,
+                    "manager_config_required",
+                )
+            _ok({"verified": True})
         elif action == "service" and len(arguments) == 2:
             _ok({"status": _service_action(arguments[1])})
         else:
