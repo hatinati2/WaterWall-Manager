@@ -29,9 +29,10 @@ The repository has implemented the local Manager panel, single-admin authenticat
 - explicit pending-peer approval and revocation;
 - Ed25519 CA/certificate and TLS 1.3 mutual-authentication context builders;
 - strict certificate-to-approved-peer binding and persistent request-ID replay protection;
-- a typed, bounded, read-only Agent protocol parser and local dispatcher that maps authenticated parsed requests to existing inspectors, verifies unit names against local discovery, and caps response size.
+- a typed, bounded, read-only Agent protocol parser and local dispatcher that maps authenticated requests to existing inspectors, verifies unit names against local discovery, and caps response size;
+- an optional standalone inbound TLS 1.3 mTLS listener that checks approved peer identity, enforces replay protection, dispatches one length-prefixed request per connection, and applies connection/response limits. It is started only through the explicit Agent server CLI; it is not started by panel installation or upgrade.
 
-These are security and local-dispatch foundations, not a working multi-host control plane. There is not yet a network enrollment endpoint, Agent daemon, live TLS listener/client connector, remote operation dispatcher, or end-to-end peer connection. The current Manager continues to perform its bounded read-only local inspections directly. No host is remotely enrolled or connected by installing or upgrading the current Manager.
+These are security and inbound read-only transport foundations, not a working multi-host control plane. There is not yet a remote enrollment endpoint, Agent outbound connector/daemon, automated trust/certificate distribution, or complete peer connection lifecycle. The current Manager continues to perform its bounded read-only local inspections directly. No host is remotely enrolled or connected by installing or upgrading the current Manager.
 
 ## Components and intended responsibilities
 
@@ -43,11 +44,11 @@ These are security and local-dispatch foundations, not a working multi-host cont
 
 ## Agent protocol and safety boundary
 
-The initial protocol is defined in [Agent protocol v1](AGENT-PROTOCOL.md). It permits only bounded read-only operations such as liveness, host metrics, WaterWall binary probe, service discovery, redacted config inspection, service metrics and port observations.
+The initial protocol is defined in [Agent protocol v1](AGENT-PROTOCOL.md), and its optional inbound listener is documented in [Agent mTLS listener](AGENT-LISTENER.md). It permits only bounded read-only operations such as liveness, host metrics, WaterWall binary probe, service discovery, redacted config inspection, service metrics and port observations.
 
 No v1 request can install software, write configuration, change a firewall, start/stop/restart a service or execute a command. Do not add a generic `exec`, `run_command` or caller-selected path operation.
 
-Before enabling a listener or shipping a daemon, implementation must include:
+Before enabling a peer for production use or shipping the outbound Agent daemon, implementation must include:
 1. one-time enrollment bound to the intended Manager and explicit administrator approval;
 2. TLS 1.3 mutual authentication with hostname/identity verification and no plaintext downgrade;
 3. private-key storage local to each host and revocation enforcement;
