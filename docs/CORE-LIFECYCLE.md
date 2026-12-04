@@ -21,6 +21,7 @@ The Core lifecycle helper accepts commands only for the fixed
 | Root ownership record | /var/lib/waterwall-manager-core/ownership.json |
 | Dedicated systemd unit | /etc/systemd/system/waterwall-manager-core.service |
 | Restricted root helper | /usr/local/libexec/waterwall-manager-core |
+| Helper integrity stamp | /usr/local/libexec/waterwall-manager-core.sha256 |
 
 The ownership record is root-only. Status, logs and service commands fail
 closed if the record, binary pointer or unit file does not match the Manager's
@@ -68,8 +69,10 @@ account. They do not download WaterWall Core automatically.
 The administrator explicitly opens WaterWall Core in the panel and selects
 latest or a pinned version. The first install creates the dedicated paths,
 the private ownership marker and waterwall-manager-core.service. It enables
-the unit for boot, but it does not start it. The unit also has a
-ConditionPathExists guard for the Manager Core config file.
+the unit for boot, but it does not start it. The unit has a
+ConditionPathExists guard and an ExecStartPre ownership/hash check. Even if a
+file is placed at the config path outside the panel, systemd startup fails
+unless its exact content hash is registered in the Manager ownership record.
 
 Start and Restart are rejected until a Core configuration has been generated
 by this Manager and its exact SHA-256 is registered in the ownership record.
@@ -103,10 +106,15 @@ names, URLs, or firewall operations.
 
 Manager upgrades refresh the root helper and validate the sudoers entry.
 Manager uninstall removes the Manager web application, its service and the
-restricted helper permission. If a Manager-owned Core was installed, its
+restricted sudoers permission. If a Manager-owned Core was installed, its
 binary, dedicated systemd unit, config directory and running state are
-preserved; it may continue running and must then be managed manually or by a
-reinstalled Manager. Unrelated WaterWall installations are never affected.
+preserved. The root helper and its integrity stamp are also retained when the
+Core runtime exists, because the unit uses the helper as its boot-time config
+ownership guard. Without the panel there is no sudoers access for the Manager
+account; the Core may continue running and must be managed manually or by a
+reinstalled Manager. If no Manager-owned Core runtime exists, uninstall also
+removes the unused helper and stamp. Unrelated WaterWall installations are
+never affected.
 
 ## Current limitation
 
