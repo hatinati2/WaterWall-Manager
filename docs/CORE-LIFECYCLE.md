@@ -15,7 +15,8 @@ The Core lifecycle helper accepts commands only for the fixed
 | Versioned binaries | /opt/waterwall-manager-core/versions/<release>/Waterwall |
 | Current binary pointer | /opt/waterwall-manager-core/current/Waterwall |
 | Core settings directory | /etc/waterwall-manager-core/ |
-| Future Manager-generated core.json | /etc/waterwall-manager-core/core.json |
+| Generated Core wrapper | /etc/waterwall-manager-core/core.json |
+| Selected endpoint graph | /var/lib/waterwall-manager-core/runtime/nodes.json |
 | Runtime working directory | /var/lib/waterwall-manager-core/runtime/ |
 | Service logs | systemd journal for waterwall-manager-core.service |
 | Root ownership record | /var/lib/waterwall-manager-core/ownership.json |
@@ -87,6 +88,36 @@ Service startup is therefore an explicit administrator action and is blocked
 until a Manager-owned configuration is registered. Installation itself does
 not open firewall ports, change UFW, change sysctls, or start Core.
 
+## Manager-generated endpoint config registration
+
+The Tunnel Builder submits its saved high-level topology blueprint, not an
+uploaded or imported Core config. The backend regenerates both endpoint graphs
+using the Manager topology builder, validates the graph and pair contracts,
+and runs both graphs against this Manager's ownership-verified Core binary in
+fresh networkless bubblewrap sandboxes. Registration is refused unless both
+graphs pass the isolated startup window for that exact installed build.
+
+The administrator explicitly selects whether this host represents the
+client-role or server-role endpoint. Only that selected graph is staged as
+`runtime/nodes.json`; the root helper creates the fixed `core.json` wrapper
+that references it. The root ownership record stores a config UUID, role,
+fixed provenance label, registration time, and SHA-256 hashes for both files.
+The helper writes only the reserved Manager-owned paths. An occupied config
+path without a matching ownership record is a conflict, not a file to import
+or overwrite.
+
+Registration is refused while the Manager-owned Core service is active.
+Writes are atomic and prior file contents and ownership metadata are restored
+if registration fails. Registration does not start or restart Core, open
+firewall ports, change network settings, deploy to another server, or inspect
+or adopt another WaterWall installation. Repeat the operation separately on
+each host using that host's own Manager and select that host's endpoint role.
+
+Start/Restart become available only after both registered files and their
+ownership hashes verify. Starting the service remains a separate explicit
+administrator action. Targeted listener-port conflict checks and coordinated
+cross-host deployment remain separate steps.
+
 ## Panel/API surface
 
 - GET /api/core/status — ownership-verified install and fixed-unit state.
@@ -94,6 +125,8 @@ not open firewall ports, change UFW, change sysctls, or start Core.
   journal. Common credential fields are redacted before output.
 - POST /api/core/install — install/update the official release using
   {"version":"latest"} or a pinned version.
+- POST /api/core/config/register — regenerate and validate a topology blueprint,
+  then register only its explicitly selected local endpoint role.
 - POST /api/core/service/start, /stop, /restart — allowlisted actions on
   the dedicated unit only.
 
@@ -116,11 +149,13 @@ reinstalled Manager. If no Manager-owned Core runtime exists, uninstall also
 removes the unused helper and stamp. Unrelated WaterWall installations are
 never affected.
 
-## Current limitation
+## Remaining limitations
 
-This lifecycle feature installs and verifies the official binary and creates
-the dedicated service unit. It does not yet generate/deploy tunnel configs.
-Therefore Start and Restart remain blocked until the subsequent
-Manager-owned tunnel deployment feature creates and registers a config. This
-is deliberate: an installed Core binary is not evidence that a tunnel exists
-or is ready for production traffic.
+This step registers one Manager-generated endpoint graph on the local host
+after isolated startup validation. It does not yet perform targeted listener
+port-conflict preflight, prove end-to-end peer connectivity, configure the peer
+Manager, or coordinate a cross-host deployment. Core remains stopped after
+registration. Do not treat isolated startup success as production
+connectivity; check the selected local listener ports before explicitly
+starting the service. No port scanning or changes to unmanaged listeners are
+part of this feature.

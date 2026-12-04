@@ -40,6 +40,7 @@ from waterwall_manager.core_lifecycle import (
     get_core_status,
     install_core,
     run_core_service_action,
+    register_core_config,
 )
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
@@ -535,6 +536,94 @@ def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Version must be 'latest' or an exact release version.")
     return _core_api_call(install_core, version)
 
+
+
+
+@app.post("/api/core/config/register", tags=["core"])
+def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
+    """Generate, test and register only one endpoint from a Manager topology blueprint."""
+    if set(body) != {"role", "topology"}:
+        raise HTTPException(status_code=422, detail="Only role and topology fields are accepted.")
+    role = body.get("role")
+    if role not in {"client", "server"}:
+        raise HTTPException(status_code=422, detail="Role must be client or server.")
+
+    topology = body.get("topology")
+    if not isinstance(topology, dict):
+        raise HTTPException(status_code=422, detail="A topology blueprint object is required.")
+    if set(topology) - {"template", "client_endpoint", "server_endpoint", "client", "server", "encryption"}:
+        raise HTTPException(status_code=422, detail="The topology blueprint contains unsupported fields.")
+
+    shapes = {
+        "client_endpoint": ({"id", "label"}, {"id"}),
+        "server_endpoint": ({"id", "label"}, {"id"}),
+        "client": ({"listen_address", "listen_port", "remote_address", "remote_port"}, {"listen_address", "listen_port", "remote_address", "remote_port"}),
+        "server": ({"listen_address", "listen_port", "destination_address", "destination_port"}, {"listen_address", "listen_port", "destination_address", "destination_port"}),
+        "encryption": ({"password", "salt", "kdf_iterations", "algorithm"}, {"password"}),
+    }
+    for field in ("client_endpoint", "server_endpoint", "client", "server"):
+        value = topology.get(field)
+        allowed, required = shapes[field]
+        if not isinstance(value, dict) or set(value) - allowed or not required.issubset(value):
+            raise HTTPException(status_code=422, detail=f"The {field} blueprint fields are invalid.")
+    if "encryption" in topology:
+        value = topology["encryption"]
+        allowed, required = shapes["encryption"]
+        if not isinstance(value, dict) or set(value) - allowed or not required.issubset(value):
+            raise HTTPException(status_code=422, detail="The encryption blueprint fields are invalid.")
+
+    try:
+        generated = build_topology(topology)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="The topology compiler is unavailable.") from None
+    artifacts = generated.get("artifacts")
+    if generated.get("built") is not True or not isinstance(artifacts, dict):
+        raise HTTPException(status_code=422, detail="The topology blueprint did not produce two valid Manager-generated configs.")
+
+    client_artifact = artifacts.get("client")
+    server_artifact = artifacts.get("server")
+    client_config = client_artifact.get("config") if isinstance(client_artifact, dict) else None
+    server_config = server_artifact.get("config") if isinstance(server_artifact, dict) else None
+    pair_manifest = generated.get("pair_manifest")
+    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pair_manifest, list):
+        raise HTTPException(status_code=422, detail="The generated topology artifacts are incomplete.")
+
+    try:
+        pair_validation = validate_config_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": pair_manifest,
+        })
+    except PairValidationError:
+        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
+    if pair_validation.get("valid") is not True:
+        raise HTTPException(status_code=422, detail="Both generated endpoint graphs and their declared pairs must pass validation.")
+
+    runtime = validate_runtime_pair({
+        "client_config": client_config,
+        "server_config": server_config,
+    })
+    if runtime.get("status") != "startup_window_passed":
+        raise HTTPException(
+            status_code=409,
+            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
+        )
+
+    selected_config = client_config if role == "client" else server_config
+    registration = _core_api_call(register_core_config, selected_config, role)
+    service = registration.get("status", {}).get("service", {})
+    return {
+        "registered": True,
+        "role": role,
+        "config_id": registration["config_id"],
+        "config_sha256": registration["config_sha256"],
+        "nodes_sha256": registration["nodes_sha256"],
+        "node_count": registration["node_count"],
+        "waterwall_version": runtime.get("waterwall_version"),
+        "config_ready": service.get("config_ready") is True,
+        "service_active": service.get("active_state") == "active",
+        "message": "Only this Manager's selected endpoint config was registered. The Core service was not started and no remote host or unmanaged resource was changed.",
+    }
 
 @app.post("/api/core/service/{action}", tags=["core"])
 def manager_core_service_action(action: str) -> dict[str, Any]:

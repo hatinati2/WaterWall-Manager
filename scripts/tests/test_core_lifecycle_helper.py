@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import io
+import json
 import struct
 import subprocess
 import tempfile
@@ -151,3 +152,131 @@ class CoreLifecycleHelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_register_config_writes_only_fixed_manager_paths_and_records_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            logs_root = root / "logs"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            logs_root.mkdir()
+            core_path = config_root / "core.json"
+            nodes_path = runtime_root / "nodes.json"
+            marker = helper._new_installation_marker()
+            persisted: dict = {}
+
+            def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+                path.write_bytes(payload)
+                path.chmod(mode)
+
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+                patch.object(helper, "_save_owner", side_effect=lambda value: persisted.update(value)),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
+            ):
+                result = helper._register_config(
+                    {
+                        "name": "waterwall-topology-client",
+                        "author": "waterwall-manager",
+                        "config-version": 1,
+                        "nodes": [
+                            {"name": "entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080}},
+                            {"name": "exit", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443}},
+                        ],
+                    },
+                    "client",
+                )
+
+            core_doc = json.loads(core_path.read_text(encoding="utf-8"))
+            self.assertEqual(core_doc["configs"], ["nodes.json"])
+            self.assertEqual(core_doc["log"]["path"], str(logs_root) + "/")
+            self.assertEqual(json.loads(nodes_path.read_text(encoding="utf-8"))["name"], "waterwall-topology-client")
+            self.assertEqual(persisted["config_sha256"], helper._sha256(core_path.read_bytes()))
+            self.assertEqual(persisted["nodes_sha256"], helper._sha256(nodes_path.read_bytes()))
+            self.assertEqual(persisted["config_role"], "client")
+            self.assertEqual(persisted["config_source"], "manager_topology_builder")
+            self.assertEqual(result["config_id"], persisted["config_id"])
+            self.assertEqual(result["node_count"], 2)
+
+    def test_register_config_refuses_running_service_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            marker = helper._new_installation_marker()
+            with (
+                patch.object(helper, "CONFIG_FILE", config_root / "core.json"),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._register_config(
+                        {
+                            "name": "waterwall-topology-client",
+                            "author": "waterwall-manager",
+                            "config-version": 1,
+                            "nodes": [{"name": "entry", "type": "TcpListener", "settings": {}}],
+                        },
+                        "client",
+                    )
+            self.assertEqual(raised.exception.code, "core_running")
+            self.assertFalse((config_root / "core.json").exists())
+            self.assertFalse((runtime_root / "nodes.json").exists())
+
+    def test_register_config_never_adopts_an_existing_unowned_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            core_path = config_root / "core.json"
+            core_path.write_text("existing", encoding="utf-8")
+            marker = helper._new_installation_marker()
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._register_config(
+                        {
+                            "name": "waterwall-topology-client",
+                            "author": "waterwall-manager",
+                            "config-version": 1,
+                            "nodes": [{"name": "entry", "type": "TcpListener", "settings": {}}],
+                        },
+                        "client",
+                    )
+            self.assertEqual(raised.exception.code, "ownership_conflict")
+            self.assertEqual(core_path.read_text(encoding="utf-8"), "existing")
+
+    def test_register_config_rejects_graph_not_created_by_manager_topology_builder(self) -> None:
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._validate_manager_generated_graph(
+                {
+                    "name": "manual-import",
+                    "author": "other-tool",
+                    "config-version": 1,
+                    "nodes": [{"name": "entry", "type": "TcpListener", "settings": {}}],
+                },
+                "client",
+            )
+        self.assertEqual(raised.exception.code, "config_provenance_required")

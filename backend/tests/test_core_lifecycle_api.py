@@ -82,3 +82,101 @@ def test_manager_core_logs_have_a_bounded_query(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.json()["lines"] == ["safe log"]
     assert invalid.status_code == 422
+
+
+
+def _topology_registration_body(role: str = "server") -> dict:
+    return {
+        "role": role,
+        "topology": {
+            "template": "tcp-forward",
+            "client_endpoint": {"id": "endpoint-a", "label": "Endpoint A"},
+            "server_endpoint": {"id": "endpoint-b", "label": "Endpoint B"},
+            "client": {
+                "listen_address": "127.0.0.1",
+                "listen_port": 1080,
+                "remote_address": "203.0.113.10",
+                "remote_port": 9443,
+            },
+            "server": {
+                "listen_address": "0.0.0.0",
+                "listen_port": 9443,
+                "destination_address": "127.0.0.1",
+                "destination_port": 443,
+            },
+        },
+    }
+
+
+def test_register_config_regenerates_and_saves_only_selected_local_role(monkeypatch) -> None:
+    client_graph = {"name": "waterwall-topology-client", "author": "waterwall-manager", "config-version": 1, "nodes": [{"name": "client-node", "type": "TcpListener", "settings": {}}]}
+    server_graph = {"name": "waterwall-topology-server", "author": "waterwall-manager", "config-version": 1, "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}]}
+    generated = {
+        "built": True,
+        "artifacts": {
+            "client": {"config": client_graph},
+            "server": {"config": server_graph},
+        },
+        "pair_manifest": [],
+    }
+    calls: list[tuple[dict, str]] = []
+    monkeypatch.setattr(main, "build_topology", lambda topology: generated)
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(main, "validate_runtime_pair", lambda payload: {
+        "status": "startup_window_passed",
+        "waterwall_version": "1.6.96",
+        "capability_probe": {"status": "graph_startup_observed"},
+    })
+    monkeypatch.setattr(main, "register_core_config", lambda config, role: (
+        calls.append((config, role)) or {
+            "config_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+            "config_sha256": "a" * 64,
+            "nodes_sha256": "b" * 64,
+            "node_count": 1,
+            "status": {"service": {"config_ready": True, "active_state": "inactive"}},
+        }
+    ))
+
+    response = client.post("/api/core/config/register", json=_topology_registration_body("server"))
+
+    assert response.status_code == 200
+    assert response.json()["registered"] is True
+    assert response.json()["role"] == "server"
+    assert response.json()["waterwall_version"] == "1.6.96"
+    assert calls == [(server_graph, "server")]
+
+
+def test_register_config_does_not_write_when_isolated_runtime_validation_fails(monkeypatch) -> None:
+    graph = {"name": "waterwall-topology-client", "author": "waterwall-manager", "config-version": 1, "nodes": [{"name": "node", "type": "TcpListener", "settings": {}}]}
+    monkeypatch.setattr(main, "build_topology", lambda topology: {
+        "built": True,
+        "artifacts": {"client": {"config": graph}, "server": {"config": {**graph, "name": "waterwall-topology-server"}}},
+        "pair_manifest": [],
+    })
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(main, "validate_runtime_pair", lambda payload: {"status": "sandbox_unavailable"})
+    monkeypatch.setattr(
+        main,
+        "register_core_config",
+        lambda *_: (_ for _ in ()).throw(AssertionError("config must not be written")),
+    )
+
+    response = client.post("/api/core/config/register", json=_topology_registration_body("client"))
+
+    assert response.status_code == 409
+    assert "No config was registered" in response.json()["detail"]
+
+
+def test_register_config_rejects_non_builder_inputs_and_extra_fields(monkeypatch) -> None:
+    monkeypatch.setattr(
+        main,
+        "build_topology",
+        lambda *_: (_ for _ in ()).throw(AssertionError("builder must not run")),
+    )
+    invalid_role = client.post("/api/core/config/register", json=_topology_registration_body("host"))
+    extra_field = _topology_registration_body()
+    extra_field["config_path"] = "/etc/shadow"
+    invalid_request = client.post("/api/core/config/register", json=extra_field)
+
+    assert invalid_role.status_code == 422
+    assert invalid_request.status_code == 422
