@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Upgrade only the WaterWall Manager application. Never operate WaterWall itself.
-# Usage: sudo bash scripts/upgrade.sh
+# Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
 
 set -Eeuo pipefail
 set +x
@@ -25,12 +25,13 @@ usage() {
 Upgrade WaterWall Manager from the latest main branch.
 
 Usage:
-  sudo bash scripts/upgrade.sh
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
 
-The command creates and verifies a private Manager-state backup before
-replacing the Manager source and Python environment. If installation or the
-local health check fails, it attempts to restore the previous source and
-Python environment.
+Fetch the current upgrader from main, especially when upgrading an installation
+that predates a previous upgrade-script fix. The command creates and verifies
+a private Manager-state backup before replacing the Manager source and Python
+environment. If installation or the local health check fails, it attempts to
+restore the previous source and Python environment.
 
 Only waterwall-manager.service is stopped/restarted, and only when it was
 active before the upgrade. WaterWall services, configs, binaries, ports and
@@ -48,7 +49,7 @@ fi
 [[ "$#" -eq 0 ]] || die "Unexpected argument. Use --help for usage."
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for command_name in git python3 npm node systemctl curl flock install stat getent grep; do
+for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -232,6 +233,11 @@ log "Building the staged frontend without touching the running installation."
 [[ -s "$STAGE_SOURCE/frontend/dist/index.html" ]] || die "The staged frontend build did not produce index.html."
 chown -R root:root "$STAGE_SOURCE"
 chmod -R go-w "$STAGE_SOURCE"
+# The frontend is served by the unprivileged Manager account. npm ran under
+# the private umask, so explicitly normalize only the static production assets.
+chown -R root:root "$STAGE_SOURCE/frontend/dist"
+find "$STAGE_SOURCE/frontend/dist" -type d -exec chmod 0755 {} +
+find "$STAGE_SOURCE/frontend/dist" -type f -exec chmod 0644 {} +
 
 readonly TARGET_COMMIT_SHORT="${TARGET_COMMIT:0:12}"
 readonly CURRENT_COMMIT_SHORT="${CURRENT_COMMIT:0:12}"
@@ -274,10 +280,21 @@ mv "$STAGE_SOURCE" "$SOURCE_DIR"
 mv "$VENV_DIR" "$VENV_ROLLBACK"
 
 log "Installing the new backend dependencies into a fresh Manager virtual environment."
-python3 -m venv "$VENV_DIR"
-"$VENV_DIR/bin/python" -m pip install --no-cache-dir "$SOURCE_DIR/backend"
+(
+  # Keep the outer maintenance process private, but make the root-owned
+  # runtime readable/traversable by the unprivileged systemd service account.
+  umask 022
+  python3 -m venv "$VENV_DIR"
+  "$VENV_DIR/bin/python" -m pip install --no-cache-dir "$SOURCE_DIR/backend"
+)
 [[ -x "$VENV_DIR/bin/python" ]] || die "The upgraded Manager Python environment is incomplete."
 [[ -s "$SOURCE_DIR/frontend/dist/index.html" ]] || die "The upgraded frontend build is missing."
+runuser -u waterwall-manager -- test -x "$SOURCE_DIR/backend" \
+  || die "The upgraded backend directory is not accessible to the Manager service account."
+runuser -u waterwall-manager -- test -r "$SOURCE_DIR/frontend/dist/index.html" \
+  || die "The upgraded frontend assets are not readable by the Manager service account."
+runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c 'import waterwall_manager.server' \
+  || die "The upgraded Python environment is not usable by the Manager service account."
 
 if (( WAS_ACTIVE == 1 )); then
   log "Starting the upgraded Manager and checking its local health endpoint."
