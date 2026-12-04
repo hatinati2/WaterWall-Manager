@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Regression test for upgrade checkout permissions under the private staging umask."""
+"""Regression tests for staged upgrade permissions under the private maintenance umask."""
 
 from __future__ import annotations
 
-import os
 import stat
 import subprocess
 import tempfile
@@ -19,11 +18,27 @@ EXPECTED_CLONE_BLOCK = """(
   git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"
 )"""
 
+EXPECTED_VENV_BLOCK = """(
+  # Keep the outer maintenance process private, but make the root-owned
+  # runtime readable/traversable by the unprivileged systemd service account.
+  umask 022
+  python3 -m venv "$VENV_DIR"
+  "$VENV_DIR/bin/python" -m pip install --no-cache-dir "$SOURCE_DIR/backend"
+)"""
 
-def test_upgrade_clone_restores_runtime_read_and_traverse_permissions() -> None:
+EXPECTED_FRONTEND_PERMISSIONS = """find "$STAGE_SOURCE/frontend/dist" -type d -exec chmod 0755 {} +
+find "$STAGE_SOURCE/frontend/dist" -type f -exec chmod 0644 {} +"""
+
+
+def test_upgrade_script_normalizes_all_service_runtime_permissions() -> None:
     script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
     assert EXPECTED_CLONE_BLOCK in script
+    assert EXPECTED_VENV_BLOCK in script
+    assert EXPECTED_FRONTEND_PERMISSIONS in script
+    assert 'runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c' in script
 
+
+def test_upgrade_clone_restores_runtime_read_and_traverse_permissions() -> None:
     with tempfile.TemporaryDirectory(prefix="wm-upgrade-permissions-") as temporary:
         root = Path(temporary)
         repository = root / "repository"
@@ -86,6 +101,73 @@ mv "$2" "$3"
         assert stat.S_IMODE((installed_source / "scripts" / "run.sh").stat().st_mode) == 0o755
 
 
+def test_upgrade_virtualenv_is_readable_after_private_outer_umask() -> None:
+    with tempfile.TemporaryDirectory(prefix="wm-upgrade-venv-") as temporary:
+        root = Path(temporary)
+        venv_path = root / "venv"
+        create_venv = r"""
+set -eu
+umask 077
+(
+  umask 022
+  python3 -m venv "$1"
+)
+"""
+        subprocess.run(
+            ["bash", "-c", create_venv, "upgrade-venv-permission-test", str(venv_path)],
+            check=True,
+            timeout=45,
+        )
+
+        directories = [venv_path, *(path for path in venv_path.rglob("*") if path.is_dir())]
+        for directory in directories:
+            mode = stat.S_IMODE(directory.stat().st_mode)
+            assert mode & 0o055 == 0o055, f"{directory} is not readable/traversable: {mode:o}"
+            assert mode & 0o022 == 0, f"{directory} is group/world writable: {mode:o}"
+
+        interpreter = venv_path / "bin" / "python"
+        assert interpreter.exists()
+        assert interpreter.stat().st_mode & 0o111 == 0o111
+        subprocess.run(
+            [str(interpreter), "-c", "import sys; assert sys.prefix != sys.base_prefix"],
+            check=True,
+            timeout=10,
+        )
+
+
+def test_frontend_assets_are_normalized_for_the_manager_service_user() -> None:
+    with tempfile.TemporaryDirectory(prefix="wm-upgrade-frontend-") as temporary:
+        dist = Path(temporary) / "dist"
+        nested = dist / "assets"
+        nested.mkdir(parents=True, mode=0o700)
+        index = dist / "index.html"
+        asset = nested / "index.js"
+        index.write_text("<html></html>\n", encoding="utf-8")
+        asset.write_text("export {};\n", encoding="utf-8")
+        dist.chmod(0o700)
+        nested.chmod(0o700)
+        index.chmod(0o600)
+        asset.chmod(0o600)
+
+        normalize = r"""
+set -eu
+find "$1" -type d -exec chmod 0755 {} +
+find "$1" -type f -exec chmod 0644 {} +
+"""
+        subprocess.run(
+            ["bash", "-c", normalize, "upgrade-frontend-permission-test", str(dist)],
+            check=True,
+            timeout=10,
+        )
+        assert stat.S_IMODE(dist.stat().st_mode) == 0o755
+        assert stat.S_IMODE(nested.stat().st_mode) == 0o755
+        assert stat.S_IMODE(index.stat().st_mode) == 0o644
+        assert stat.S_IMODE(asset.stat().st_mode) == 0o644
+
+
 if __name__ == "__main__":
+    test_upgrade_script_normalizes_all_service_runtime_permissions()
     test_upgrade_clone_restores_runtime_read_and_traverse_permissions()
-    print("Upgrade source permission regression test passed.")
+    test_upgrade_virtualenv_is_readable_after_private_outer_umask()
+    test_frontend_assets_are_normalized_for_the_manager_service_user()
+    print("Upgrade permission regression tests passed.")
