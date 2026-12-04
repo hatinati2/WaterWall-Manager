@@ -1,5 +1,13 @@
 # Safe WaterWall runtime discovery
 
+> **Ownership boundary:** Public runtime APIs are scoped to this Manager's
+> root-verified Core ownership marker. They do not inspect conventional
+> executable paths, enumerate systemd units, or adopt existing WaterWall
+> services/configs. The only eligible binary is
+> /opt/waterwall-manager-core/current/Waterwall and the only eligible unit is
+> waterwall-manager-core.service. See [Core lifecycle](CORE-LIFECYCLE.md).
+
+
 This phase discovers a **local** WaterWall executable and reads its version using
 only the documented `--version` CLI option. It does not connect to another
 host. Each installed Manager instance probes only the WaterWall binary on that
@@ -7,16 +15,17 @@ same host; remote inventory belongs to the future authenticated Agent layer.
 
 ## Binary selection
 
-Set `WATERWALL_BINARY` in the Manager service environment to an absolute executable
-path when WaterWall is installed outside the conventional locations. Otherwise,
-the probe checks a small, fixed list under `/usr/local/bin`, `/usr/bin` and `/opt/waterwall`.
-It does not scan the disk and does not search the ambient `PATH`.
+The public Manager runtime probe does not accept a WATERWALL_BINARY override
+and does not probe conventional install locations. It first asks the
+root-owned lifecycle helper to verify this Manager's private ownership record,
+then probes only /opt/waterwall-manager-core/current/Waterwall. If no valid
+Manager-owned Core is installed, the result is not-found and no other binary
+is considered.
 
-Before execution, the probe resolves symlinks, requires a regular executable
-file, rejects group/world-writable binaries, and accepts only root-owned or
-Manager-service-account-owned binaries. It invokes the canonical absolute path
-with exactly one argument, `--version`, using a short timeout,
-a minimal environment, no shell and no stdin.
+The executable is resolved, required to be a regular ELF executable, and
+checked for ownership and writable bits. The probe invokes only the canonical
+absolute path with --version, using a short timeout, a minimal environment,
+no shell and no stdin.
 
 ## Verified CLI surface
 
@@ -42,22 +51,22 @@ not a WaterWall CLI dry-run and not an end-to-end connectivity test. See
 
 ## API
 
-`POST /api/runtime/probe` has no caller-supplied path or command fields. It uses only
-the environment setting and the fixed candidate list. The response includes
-platform information, canonical binary path and file metadata, raw version-probe
-result, and explicit capability states.
+POST /api/runtime/probe has no caller-supplied path or command fields. It uses
+only the ownership-verified Manager Core path. GET /api/runtime/services
+returns only the fixed Manager-owned unit and never calls list-units or
+list-unit-files. Config inspection, service metrics and listener-port
+observation are similarly restricted to that one owned unit.
 
 The endpoint is available only below the installer-generated secret panel path
 and is protected by the single-admin session middleware. Because it uses POST,
-it also requires the session's CSRF token in `x-csrf-token`. The same protection
-applies to `/api/runtime/validate-pair`. Keep the HTTP-only panel on loopback or a
-trusted VPN; the random path and login do not encrypt credentials or responses.
+it also requires the session's CSRF token in x-csrf-token. The same protection
+applies to /api/runtime/validate-pair and all lifecycle POST endpoints.
 
 ## Not implemented yet
 
 - Exact node/cipher capability inventory for custom builds.
 - Detection of the current service unit and its actual `ExecStart`/working directory.
-- Config-root ownership and safe staging.
+- Config-root generation/registration for Manager-owned tunnel deployment.
 - A staging acceptance run against the exact installed WaterWall binary and kernel namespace configuration.
 - Remote probing through authenticated Agents.
 
