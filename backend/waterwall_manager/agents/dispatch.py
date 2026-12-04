@@ -25,10 +25,7 @@ from waterwall_manager.agents.protocol import (
     WaterwallServicePortsObserveRequest,
     WaterwallServicesDiscoverRequest,
 )
-from waterwall_manager.agents.registry import (
-    AgentRegistryError,
-    has_agent_deployment_permission,
-)
+from waterwall_manager.agents.registry import AgentRegistryError
 from waterwall_manager.agents.transport import (
     AuthenticatedAgentDeploymentRequest,
     AuthenticatedAgentRequest,
@@ -152,6 +149,8 @@ def dispatch_authenticated_agent_deployment_request(
         raise AgentDispatchError("An authenticated Agent deployment request is required.")
     if authenticated.peer.status != "approved":
         raise AgentDispatchError("The Agent peer is not approved.")
+
+    from waterwall_manager.agents.registry import has_agent_deployment_permission
 
     try:
         if isinstance(authenticated.request, PrepareDeploymentRequest):
