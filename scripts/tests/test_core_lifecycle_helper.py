@@ -63,6 +63,19 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(helper.HelperError):
                 helper._normalise_version(version)
 
+    def test_arch_asset_selection_avoids_optimized_x86_builds(self) -> None:
+        assets = [
+            {"name": "Waterwall-linux-clang-avx512f-x64.zip"},
+            {"name": "Waterwall-linux-clang-x64.zip"},
+            {"name": "Waterwall-linux-gcc-arm64.zip"},
+        ]
+        self.assertEqual(helper._select_arch_asset(assets, "amd64"), "Waterwall-linux-clang-x64.zip")
+        self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-gcc-arm64.zip")
+
+    def test_arm_asset_selection_accepts_aarch64_alias(self) -> None:
+        assets = [{"name": "Waterwall-linux-clang-aarch64.zip"}]
+        self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-clang-aarch64.zip")
+
     def test_extracts_only_expected_elf_binary(self) -> None:
         for arch, machine in (("amd64", 62), ("arm64", 183)):
             with self.subTest(arch=arch):
