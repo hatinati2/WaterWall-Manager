@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 from waterwall_manager.agents.protocol import (
     PROTOCOL_VERSION,
     AgentPingRequest,
@@ -72,14 +73,21 @@ def _check_response_size(response: dict[str, Any]) -> None:
         raise AgentDispatchError("The read-only operation response exceeds the protocol limit.")
 
 
-def dispatch_agent_request(request: AgentRequest) -> dict[str, Any]:
-    """Run one already-authenticated, parsed protocol-v1 operation on this host.
+def dispatch_authenticated_agent_request(
+    authenticated: AuthenticatedAgentRequest,
+) -> dict[str, Any]:
+    """Dispatch one request returned by the certificate/replay-checking transport.
 
-    Callers are responsible for authenticating the TLS peer and durably accepting
-    its request ID through the Agent transport layer before calling this function.
+    Requiring the transport result keeps raw parsed requests out of this boundary.
     All unit-scoped operations resolve the unit through local WaterWall service
     discovery; request data is never interpreted as a path or command.
     """
+    if not isinstance(authenticated, AuthenticatedAgentRequest):
+        raise AgentDispatchError("An authenticated Agent request is required.")
+    if authenticated.peer.status != "approved":
+        raise AgentDispatchError("The Agent peer is not approved.")
+
+    request: AgentRequest = authenticated.request
     if isinstance(request, AgentPingRequest):
         result: dict[str, Any] = {
             "status": "ok",
