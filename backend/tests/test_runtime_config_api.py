@@ -15,7 +15,7 @@ def test_config_inspection_api_uses_only_freshly_discovered_service_metadata(
         "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
         "config_path": "/etc/waterwall-manager-core/core.json",
-        "working_directory": "/opt/waterwall-manager-core",
+        "working_directory": "/opt/waterwall-manager-core-manager-core",
     }
     received: list[dict] = []
     expected = {
