@@ -134,10 +134,8 @@ def test_two_host_status_and_cancel_routes_never_return_prepare_tokens(monkeypat
             "peers": [{"receipt": {"candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"}}],
         },
     )
-    monkeypatch.setattr(
-        main,
-        "cancel_two_host_deployment",
-        lambda *_args: {
+    async def fake_cancel(*_args):
+        return {
             "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
             "state": "cancelled",
             "topology_sha256": "a" * 64,
@@ -146,8 +144,9 @@ def test_two_host_status_and_cancel_routes_never_return_prepare_tokens(monkeypat
             "peers": [],
             "cleanup_required": False,
             "commit_performed": False,
-        },
-    )
+        }
+
+    monkeypatch.setattr(main, "cancel_two_host_deployment", fake_cancel)
     deployment_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
     status = client.get(f"/api/core/config/deployments/{deployment_id}")
     cancelled = client.post(f"/api/core/config/deployments/{deployment_id}/cancel")

@@ -561,7 +561,7 @@ def test_wrong_remote_role_and_self_manager_profiles_are_denied_before_local_pre
     _make_remote_profile(local_state, remote_state, local_role="client", profile_role="client")
     prepare_calls = _local_prepare_stub(monkeypatch)
 
-    with pytest.raises(AgentDeploymentCoordinatorError, match="opposite role"):
+    with pytest.raises(AgentDeploymentCoordinatorError, match="opposite local role"):
         _run_prepare(local_state, local_role="client")
     assert prepare_calls == []
 
