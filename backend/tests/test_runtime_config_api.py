@@ -12,14 +12,14 @@ def test_config_inspection_api_uses_only_freshly_discovered_service_metadata(
     monkeypatch,
 ) -> None:
     discovered_service = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
-        "config_path": "/etc/waterwall/core.json",
-        "working_directory": "/opt/waterwall",
+        "config_path": "/etc/waterwall-manager-core/core.json",
+        "working_directory": "/opt/waterwall-manager-core",
     }
     received: list[dict] = []
     expected = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "status": "inspected",
         "read_only": True,
         "secrets_redacted": True,
@@ -27,7 +27,7 @@ def test_config_inspection_api_uses_only_freshly_discovered_service_metadata(
 
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"status": "found", "services": [discovered_service]},
     )
 
@@ -39,7 +39,7 @@ def test_config_inspection_api_uses_only_freshly_discovered_service_metadata(
 
     response = client.get(
         "/api/runtime/services/config",
-        params={"unit": "waterwall.service", "config_path": "/etc/shadow"},
+        params={"unit": "waterwall-manager-core.service", "config_path": "/etc/shadow"},
     )
 
     assert response.status_code == 200
@@ -52,7 +52,7 @@ def test_config_inspection_api_rejects_path_like_unit_before_discovery(
 ) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: (_ for _ in ()).throw(AssertionError("discovery must not run")),
     )
 
@@ -69,12 +69,12 @@ def test_config_inspection_api_does_not_inspect_unknown_or_unreadable_units(
 ) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {
             "status": "found",
             "services": [
                 {
-                    "unit": "waterwall.service",
+                    "unit": "waterwall-manager-core.service",
                     "inspection_status": "unavailable",
                     "config_path": "/etc/shadow",
                 }
@@ -89,7 +89,7 @@ def test_config_inspection_api_does_not_inspect_unknown_or_unreadable_units(
 
     response = client.get(
         "/api/runtime/services/config",
-        params={"unit": "waterwall.service"},
+        params={"unit": "waterwall-manager-core.service"},
     )
 
     assert response.status_code == 404

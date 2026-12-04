@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import CoreRuntimePanel from "./CoreRuntimePanel";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
@@ -942,6 +943,7 @@ type ManagerBackupList = {
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
+  { icon: Network, title: "WaterWall Core", detail: "Install and manage the Manager-owned Core" },
   { icon: GitBranch, title: "Tunnel Builder", detail: "Visual chains and expert JSON" },
   { icon: Blocks, title: "Node Catalog", detail: "Documented WaterWall nodes" },
   { icon: SlidersHorizontal, title: "Core Settings", detail: "Workers, memory, DNS and logs" },
@@ -1973,7 +1975,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             <LockKeyhole size={18} />
             <div>
               <strong>Read-only host inspection</strong>
-              <p>Panel authentication is enabled. Existing WaterWall services can be inspected without running their commands or changing their state. Tunnel deployment and service lifecycle controls remain disabled.</p>
+              <p>Existing WaterWall installations remain outside Manager ownership and are never adopted or controlled. The WaterWall Core page manages only a separate Core installation created by this Manager.</p>
             </div>
           </div>
 
@@ -3404,6 +3406,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
           {activePage === "Servers" && <AgentManagement />}
 
+          {activePage === "WaterWall Core" && <CoreRuntimePanel />}
+
           {activePage === "Monitoring & Logs" && (
             <section className="audit-view">
               <div className="audit-view-heading">
@@ -3575,7 +3579,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             </section>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "Monitoring & Logs" && activePage !== "Backups" && (
+          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "WaterWall Core" && activePage !== "Monitoring & Logs" && activePage !== "Backups" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>

@@ -13,6 +13,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from waterwall_manager.core_lifecycle import CoreLifecycleError, get_core_status
+
 SYSTEMCTL_CANDIDATES = (Path("/usr/bin/systemctl"), Path("/bin/systemctl"))
 COMMAND_TIMEOUT_SECONDS = 4.0
 MAX_COMMAND_OUTPUT = 512 * 1024
@@ -477,6 +479,129 @@ def _service_summary(
         "config_root": str(Path(config_path).parent) if config_path else None,
         "match_reason": match_reason,
         "inspection_status": "read",
+    }
+
+
+def discover_manager_core_service() -> dict[str, Any]:
+    """Inspect only the Core instance proven to be owned by this Manager.
+
+    The root helper verifies the private ownership marker and exact unit file
+    before this function asks systemd for metadata. No unit listing or host-wide
+    WaterWall discovery is performed by this public Manager-scoped path.
+    """
+    try:
+        owned = get_core_status()
+    except CoreLifecycleError:
+        return {
+            "status": "unavailable",
+            "available": False,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "The Manager-owned Core ownership record could not be verified.",
+            "services": [],
+            "total": 0,
+            "limitations": ["Unmanaged WaterWall services and configs are intentionally not discovered."],
+        }
+
+    if owned.get("installed") is not True or owned.get("ownership") != "manager_owned":
+        return {
+            "status": "available",
+            "available": True,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "No WaterWall Core installation is registered as owned by this Manager.",
+            "services": [],
+            "total": 0,
+            "limitations": ["Unmanaged WaterWall binaries, services and configs are intentionally out of scope."],
+        }
+
+    service_state = owned.get("service")
+    unit = service_state.get("unit") if isinstance(service_state, dict) else None
+    if unit != "waterwall-manager-core.service":
+        return {
+            "status": "unavailable",
+            "available": False,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "The Manager Core ownership record named an unexpected service unit.",
+            "services": [],
+            "total": 0,
+            "limitations": ["Only the fixed waterwall-manager-core.service unit is eligible."],
+        }
+
+    systemctl = _find_systemctl()
+    if systemctl is None:
+        return {
+            "status": "unavailable",
+            "available": False,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "A trusted systemctl executable was not found in /usr/bin or /bin.",
+            "services": [],
+            "total": 0,
+            "limitations": ["No privilege escalation or fallback command is attempted."],
+        }
+
+    try:
+        result = _run_systemctl(
+            systemctl,
+            [
+                "show", "--no-pager",
+                "--property=" + ",".join(PROPERTY_NAMES),
+                unit,
+            ],
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {
+            "status": "unavailable",
+            "available": False,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "systemctl could not read the dedicated Manager Core unit.",
+            "services": [],
+            "total": 0,
+            "limitations": ["Only the single Manager-owned unit is queried."],
+        }
+
+    properties_by_unit = _parse_multi_properties(result.stdout) if result.returncode == 0 else {}
+    properties = properties_by_unit.get(unit)
+    expected_binary = "/opt/waterwall-manager-core/current/Waterwall"
+    expected_config = "/etc/waterwall-manager-core/core.json"
+    if (
+        properties is None
+        or properties.get("Id") != unit
+        or properties.get("FragmentPath") != "/etc/systemd/system/" + unit
+        or _extract_execstart_paths(properties.get("ExecStart", "")) != (expected_binary, expected_config)
+    ):
+        return {
+            "status": "unavailable",
+            "available": False,
+            "read_only": True,
+            "scope": "manager_owned_only",
+            "reason": "The dedicated Core unit metadata did not match the Manager-owned service contract.",
+            "services": [],
+            "total": 0,
+            "limitations": ["Unexpected or replaced units are not adopted."],
+        }
+
+    summary = _service_summary(
+        unit,
+        {"description": "WaterWall Core managed by WaterWall Manager"},
+        properties,
+        "manager_ownership_marker",
+    )
+    return {
+        "status": "found",
+        "available": True,
+        "read_only": True,
+        "scope": "manager_owned_only",
+        "services": [summary],
+        "total": 1,
+        "offset": 0,
+        "returned": 1,
+        "next_offset": None,
+        "truncated": False,
+        "limitations": ["Unmanaged WaterWall binaries, services, ports and configs are intentionally not discovered or adopted."],
     }
 
 

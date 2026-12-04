@@ -10,9 +10,9 @@ client = TestClient(app)
 
 def test_service_metrics_api_uses_freshly_discovered_control_group(monkeypatch) -> None:
     service = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
-        "control_group": "/system.slice/waterwall.service",
+        "control_group": "/system.slice/waterwall-manager-core.service",
     }
     received: list[str | None] = []
     expected = {
@@ -27,7 +27,7 @@ def test_service_metrics_api_uses_freshly_discovered_control_group(monkeypatch) 
 
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [service]},
     )
 
@@ -40,20 +40,20 @@ def test_service_metrics_api_uses_freshly_discovered_control_group(monkeypatch) 
     response = client.get(
         "/api/runtime/services/metrics",
         params={
-            "unit": "waterwall.service",
+            "unit": "waterwall-manager-core.service",
             "control_group": "/../../etc",
         },
     )
 
     assert response.status_code == 200
     assert response.json() == expected
-    assert received == ["/system.slice/waterwall.service"]
+    assert received == ["/system.slice/waterwall-manager-core.service"]
 
 
 def test_service_metrics_api_rejects_path_like_unit_before_discovery(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: (_ for _ in ()).throw(AssertionError("discovery must not run")),
     )
 
@@ -68,13 +68,13 @@ def test_service_metrics_api_rejects_path_like_unit_before_discovery(monkeypatch
 def test_service_metrics_api_refuses_undiscovered_services(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {
             "services": [
                 {
-                    "unit": "waterwall.service",
+                    "unit": "waterwall-manager-core.service",
                     "inspection_status": "unavailable",
-                    "control_group": "/system.slice/waterwall.service",
+                    "control_group": "/system.slice/waterwall-manager-core.service",
                 }
             ]
         },
@@ -87,7 +87,7 @@ def test_service_metrics_api_refuses_undiscovered_services(monkeypatch) -> None:
 
     response = client.get(
         "/api/runtime/services/metrics",
-        params={"unit": "waterwall.service"},
+        params={"unit": "waterwall-manager-core.service"},
     )
 
     assert response.status_code == 404
@@ -97,13 +97,13 @@ def test_service_metrics_api_returns_unavailable_if_discovered_unit_has_no_cgrou
     monkeypatch,
 ) -> None:
     service = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
         "control_group": None,
     }
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [service]},
     )
     monkeypatch.setattr(
@@ -121,7 +121,7 @@ def test_service_metrics_api_returns_unavailable_if_discovered_unit_has_no_cgrou
 
     response = client.get(
         "/api/runtime/services/metrics",
-        params={"unit": "waterwall.service"},
+        params={"unit": "waterwall-manager-core.service"},
     )
 
     assert response.status_code == 200
@@ -130,12 +130,12 @@ def test_service_metrics_api_returns_unavailable_if_discovered_unit_has_no_cgrou
 
 def test_service_metrics_api_does_not_accept_control_group_from_browser(monkeypatch) -> None:
     service = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
-        "control_group": "/system.slice/waterwall.service",
+        "control_group": "/system.slice/waterwall-manager-core.service",
     }
     received: list[str | None] = []
-    monkeypatch.setattr(manager_main, "discover_waterwall_services", lambda: {"services": [service]})
+    monkeypatch.setattr(manager_main, "discover_manager_core_service", lambda: {"services": [service]})
     monkeypatch.setattr(
         manager_main,
         "collect_service_cgroup_metrics",
@@ -144,8 +144,8 @@ def test_service_metrics_api_does_not_accept_control_group_from_browser(monkeypa
 
     response = client.get(
         "/api/runtime/services/metrics",
-        params={"unit": "waterwall.service", "control_group": "/"},
+        params={"unit": "waterwall-manager-core.service", "control_group": "/"},
     )
 
     assert response.status_code == 200
-    assert received == ["/system.slice/waterwall.service"]
+    assert received == ["/system.slice/waterwall-manager-core.service"]
