@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from waterwall_manager.graph_validator import validate_config_graph
-from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 
 BWRAP_CANDIDATES = (Path("/usr/bin/bwrap"), Path("/bin/bwrap"))
 MAX_CONFIG_BYTES = 1024 * 1024
@@ -416,12 +416,12 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             }
         configs[role] = value
 
-    runtime = probe_waterwall_binary()
+    runtime = probe_manager_owned_waterwall_binary()
     if runtime.get("status") != "ready" or not runtime.get("binary", {}).get("path"):
         return {
             "status": "runtime_unavailable",
             "available": False,
-            "reason": "A verified local WaterWall executable was not found. Run the runtime probe and configure WATERWALL_BINARY if needed.",
+            "reason": "A Manager-owned WaterWall Core binary is not installed or its ownership could not be verified. Install it through this Manager first.",
             "binary_probe_status": runtime.get("status"),
             "client": None,
             "server": None,

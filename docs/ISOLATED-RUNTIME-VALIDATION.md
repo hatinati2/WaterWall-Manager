@@ -6,8 +6,10 @@ Linux bubblewrap. It is not a deployment operation.
 ## Requirements
 
 - Linux.
-- A trusted local WaterWall executable which passes the existing read-only
-  version probe.
+- A WaterWall Core binary installed and registered by this Manager. The root
+  ownership helper must verify it at the fixed path
+  `/opt/waterwall-manager-core/current/Waterwall`; conventional host paths and
+  `WATERWALL_BINARY` overrides are not considered.
 - bubblewrap installed at /usr/bin/bwrap or /bin/bwrap.
 - Kernel/user-namespace support sufficient for bubblewrap's user, PID, mount
   and network namespaces. If the namespace smoke test fails, no WaterWall
@@ -61,8 +63,10 @@ connectors must not be interpreted as connection-tested.
 
 POST /api/runtime/validate-pair accepts a JSON object with client_config and
 server_config objects. It does not accept a command, binary path, working
-directory, timeout or host filesystem path. The service chooses the executable
-from its own WATERWALL_BINARY configuration and fixed system paths.
+directory, timeout or host filesystem path. The service first verifies this Manager's root-owned Core ownership record
+and then uses only `/opt/waterwall-manager-core/current/Waterwall`. It does
+not search conventional paths, accept an environment override, or execute
+binaries belonging to other WaterWall installations.
 
 ## Authentication and transport
 

@@ -56,6 +56,11 @@ def test_sandbox_prefix_has_no_host_network_or_host_root_bind(tmp_path) -> None:
     assert str(tmp_path) in command
 
 
+def test_validator_uses_only_manager_owned_runtime_probe() -> None:
+    assert hasattr(runtime_validator, "probe_manager_owned_waterwall_binary")
+    assert not hasattr(runtime_validator, "probe_waterwall_binary")
+
+
 def test_sandbox_does_not_run_on_non_linux(monkeypatch) -> None:
     monkeypatch.setattr(runtime_validator.sys, "platform", "win32")
 
@@ -70,7 +75,7 @@ def test_invalid_graph_is_rejected_before_probe_or_sandbox(monkeypatch) -> None:
     body["client_config"]["nodes"][0]["next"] = "missing"
     monkeypatch.setattr(
         runtime_validator,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: (_ for _ in ()).throw(AssertionError("binary probe must not run")),
     )
 
@@ -81,8 +86,8 @@ def test_invalid_graph_is_rejected_before_probe_or_sandbox(monkeypatch) -> None:
     assert result["errors"]
 
 
-def test_missing_waterwall_binary_is_reported_without_sandbox(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_validator, "probe_waterwall_binary", lambda: {"status": "not_found"})
+def test_missing_manager_owned_core_is_reported_without_sandbox(monkeypatch) -> None:
+    monkeypatch.setattr(runtime_validator, "probe_manager_owned_waterwall_binary", lambda: {"status": "not_found"})
 
     result = runtime_validator.validate_runtime_pair(pair_body())
 
@@ -93,7 +98,7 @@ def test_missing_waterwall_binary_is_reported_without_sandbox(monkeypatch) -> No
 def test_missing_bubblewrap_has_no_unsandboxed_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
             "binary": {"path": "/usr/bin/Waterwall"},
@@ -112,7 +117,7 @@ def test_missing_bubblewrap_has_no_unsandboxed_fallback(monkeypatch) -> None:
 def test_failed_namespace_smoke_test_stops_before_running_waterwall(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
             "binary": {"path": "/usr/bin/Waterwall"},
@@ -136,7 +141,7 @@ def test_failed_namespace_smoke_test_stops_before_running_waterwall(monkeypatch)
 def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
             "binary": {"path": "/usr/bin/Waterwall"},
@@ -181,10 +186,10 @@ def test_stage_writes_only_private_temp_files(tmp_path) -> None:
     assert (etc / "resolv.conf").read_text() == "nameserver 127.0.0.1\n"
 
 
-def test_api_accepts_only_config_objects_and_returns_unavailable_without_host_binary(monkeypatch) -> None:
+def test_api_accepts_only_config_objects_and_returns_unavailable_without_manager_owned_core(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: {"status": "not_found"},
     )
 
