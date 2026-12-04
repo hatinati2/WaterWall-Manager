@@ -2,7 +2,9 @@
 
 ## Status
 
-This document and the accompanying request parser define the first protocol contract only. They do **not** implement an Agent daemon, network listener, remote enrollment endpoint, certificate issuance/rotation, command dispatch, or multi-server deployment. TLS 1.3 context builders, a Manager mTLS server-context assembler supporting private-CA and imported public-domain server identities, Ed25519 certificate-to-peer binding and persistent request-ID replay checks now exist as library primitives only. The existing Manager continues to perform its current bounded local read-only inspections itself.
+This document, the strict request parser and the local typed dispatcher define a bounded read-only Agent operation contract. `agents/dispatch.py` maps each parsed operation to an existing local inspection function. It accepts no shell commands, filesystem paths, environment variables, arbitrary systemd properties or lifecycle actions. Unit-scoped requests resolve the unit again through local WaterWall service discovery and use only the discovered metadata.
+
+The dispatcher is a local library boundary, not a network service. It does **not** implement an Agent daemon, network listener, remote enrollment endpoint, certificate issuance/rotation, live TLS connection, or multi-server deployment. TLS 1.3 context builders, peer certificate binding and persistent request-ID replay checks remain transport primitives and are not yet wired to a live listener.
 
 No request in this protocol can start, stop, restart, reload, install, write a config, change a firewall, or execute a shell command.
 
@@ -53,6 +55,8 @@ Example:
 - Dependency on an operation outside the allowlist is rejected; there is no generic command operation.
 - Invalid, expired, or excessively future-dated requests fail closed.
 - The parser returns a typed request object or a generic protocol error. It does not return Pydantic internals or echo caller-supplied secret-like values.
+
+The local dispatcher accepts only an `AuthenticatedAgentRequest` produced by the transport authentication/replay-check path, and rejects peers that are not in approved state. It returns a response envelope containing protocol version, request ID, operation name and result. Encoded responses are capped at 256 KiB; oversized or non-JSON-safe results fail closed rather than being truncated.
 
 The request ID is not, by itself, replay protection. The transport library now authenticates the TLS-verified Ed25519 certificate against an approved registry peer before parsing, then atomically persists the request ID per Agent until expiry and rejects duplicates (including concurrent duplicates). It allows at most 4,096 unexpired request IDs per Agent. These checks are not yet wired to a listener or Agent daemon.
 
