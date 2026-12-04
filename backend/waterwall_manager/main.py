@@ -36,10 +36,12 @@ from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_lifecycle import (
     VERSION_PATTERN,
     CoreLifecycleError,
+    check_core_config_ports,
     get_core_logs,
     get_core_status,
     install_core,
     register_core_config,
+    rollback_core_config,
     run_core_service_action,
 )
 from waterwall_manager.core_validator import validate_core_config
@@ -610,6 +612,32 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         )
 
     selected_config = client_config if role == "client" else server_config
+    port_report = _core_api_call(check_core_config_ports, selected_config, role)
+    if port_report.get("status") != "clear":
+        conflict = port_report.get("status") == "conflict"
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "listener_conflict" if conflict else "port_check_inconclusive",
+                "message": (
+                    "One or more selected Manager-owned listener ports overlap an existing TCP listener. No config was registered."
+                    if conflict else
+                    "The selected listener ports could not be checked safely. No config was registered."
+                ),
+                "port_check": port_report,
+            },
+        )
+
+    runtime = validate_runtime_pair({
+        "client_config": client_config,
+        "server_config": server_config,
+    })
+    if runtime.get("status") != "startup_window_passed":
+        raise HTTPException(
+            status_code=409,
+            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
+        )
+
     registration = _core_api_call(register_core_config, selected_config, role)
     service = registration.get("status", {}).get("service", {})
     return {
@@ -624,6 +652,12 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         "service_active": service.get("active_state") == "active",
         "message": "Only this Manager's selected endpoint config was registered. The Core service was not started and no remote host or unmanaged resource was changed.",
     }
+
+@app.post("/api/core/config/rollback", tags=["core"])
+def manager_core_config_rollback() -> dict[str, Any]:
+    """Restore the immediately previous config generation owned by this Manager."""
+    return _core_api_call(rollback_core_config)
+
 
 @app.post("/api/core/service/{action}", tags=["core"])
 def manager_core_service_action(action: str) -> dict[str, Any]:

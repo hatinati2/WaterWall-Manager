@@ -16,6 +16,8 @@ type CoreStatus = {
     config_ready: boolean;
     config_id: string | null;
     config_role: "client" | "server" | null;
+    previous_config_available: boolean;
+    previous_config_role: "client" | "server" | null;
     restart_required: boolean;
     main_pid_available: boolean;
   };
@@ -43,8 +45,14 @@ function corePanelFetch(path: string, init: RequestInit = {}): Promise<Response>
 }
 
 async function responseError(response: Response, fallback: string): Promise<Error> {
-  const payload = await response.json().catch(() => null) as { detail?: string } | null;
-  return new Error(typeof payload?.detail === "string" ? payload.detail : fallback);
+  const payload = await response.json().catch(() => null) as { detail?: string; message?: string } | null;
+  return new Error(
+    typeof payload?.message === "string"
+      ? payload.message
+      : typeof payload?.detail === "string"
+        ? payload.detail
+        : fallback,
+  );
 }
 
 export default function CoreRuntimePanel() {
@@ -119,6 +127,32 @@ export default function CoreRuntimePanel() {
       await refresh(true);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Core " + action + " failed.");
+      await refresh(true);
+    } finally {
+      setWorking("");
+    }
+  }
+
+
+  async function rollbackConfig() {
+    const previousRole = status?.service.previous_config_role ?? "unknown";
+    if (!status?.service.previous_config_available || serviceActive) return;
+    if (!window.confirm(
+      "Restore the immediately previous Manager-owned " + previousRole +
+      " config on this host? The current local config will become the new rollback point. Core will remain stopped."
+    )) return;
+
+    setWorking("rollback");
+    setError("");
+    setNotice("");
+    try {
+      const response = await corePanelFetch("/api/core/config/rollback", { method: "POST" });
+      if (!response.ok) throw await responseError(response, "Config rollback failed.");
+      const result = await response.json() as { message?: string };
+      setNotice(result.message ?? "Previous Manager-owned config generation restored. Core remains stopped.");
+      await refresh(true);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Config rollback failed.");
       await refresh(true);
     } finally {
       setWorking("");
@@ -204,6 +238,22 @@ export default function CoreRuntimePanel() {
               <div className="core-runtime-config-gate">
                 <AlertTriangle size={15} />
                 <span>No Manager-created Core configuration is registered yet. Start and Restart stay disabled until a tunnel configuration created by this panel is deployed. Existing host configs are never imported.</span>
+              </div>
+            )}
+            {status.service.previous_config_available && (
+              <div className="core-runtime-config-gate">
+                <AlertTriangle size={15} />
+                <span>
+                  A previous hash-verified Manager-owned {status.service.previous_config_role ?? "endpoint"} config is available.
+                  Rollback is local to this Manager and requires Core to be stopped.
+                </span>
+                <button
+                  className="secondary-button"
+                  onClick={() => void rollbackConfig()}
+                  disabled={working !== "" || serviceActive}
+                >
+                  {working === "rollback" ? "Restoring…" : "Restore previous config"}
+                </button>
               </div>
             )}
             {status.service.restart_required && (
