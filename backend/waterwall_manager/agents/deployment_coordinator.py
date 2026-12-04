@@ -48,6 +48,8 @@ _COORDINATOR_ROOT_NAME = "agent-deployments"
 _RECORD_NAME = "record.bin"
 _RECORD_PREFIX = b"WWM-DEPLOYMENT-RECORD-V1\x00"
 _MAX_RECORD_BYTES = 256 * 1024
+_DEPLOYMENT_LOCK_WAIT_SECONDS = 90.0
+_DEPLOYMENT_LOCK_PREFIX = ".deployment-"
 
 
 class AgentDeploymentCoordinatorError(ValueError):
@@ -56,6 +58,80 @@ class AgentDeploymentCoordinatorError(ValueError):
 
 class AgentPeerConnectionError(ValueError):
     """Raised when an authenticated, framed outbound Agent exchange fails."""
+
+
+def _open_deployment_lock(state_root: Path, deployment_id: str) -> int:
+    """Open one owner-only lock file for a single deployment UUID."""
+    path = state_root / f"{_DEPLOYMENT_LOCK_PREFIX}{deployment_id}.lock"
+    try:
+        descriptor = os.open(
+            path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+            or path.resolve(strict=True) != path
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment operation lock has unsafe metadata")
+        return descriptor
+    except AgentDeploymentCoordinatorError:
+        try:
+            os.close(descriptor)
+        except (OSError, UnboundLocalError):
+            pass
+        raise
+    except (OSError, RuntimeError):
+        try:
+            os.close(descriptor)
+        except (OSError, UnboundLocalError):
+            pass
+        raise AgentDeploymentCoordinatorError("Deployment operation lock is unavailable") from None
+
+
+def _acquire_deployment_lock(state_root: Path, deployment_id: str) -> int:
+    """Acquire an exclusive deployment lock for synchronous status operations."""
+    descriptor = _open_deployment_lock(state_root, deployment_id)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        return descriptor
+    except OSError:
+        os.close(descriptor)
+        raise AgentDeploymentCoordinatorError("Deployment operation lock could not be acquired") from None
+
+
+async def _acquire_deployment_lock_async(state_root: Path, deployment_id: str) -> int:
+    """Acquire an exclusive deployment lock without blocking the event loop."""
+    descriptor = _open_deployment_lock(state_root, deployment_id)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _DEPLOYMENT_LOCK_WAIT_SECONDS
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return descriptor
+            except BlockingIOError:
+                if loop.time() >= deadline:
+                    raise AgentDeploymentCoordinatorError(
+                        "Another operation for this deployment is still in progress"
+                    ) from None
+                await asyncio.sleep(0.05)
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def _release_deployment_lock(descriptor: int) -> None:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -752,7 +828,7 @@ async def _cancel_one(
         raise AgentDeploymentCoordinatorError("Remote Manager cancellation receipt did not match")
 
 
-async def prepare_two_host_deployment(
+async def _prepare_two_host_deployment_locked(
     state_directory: str | os.PathLike[str],
     *,
     deployment_id: str,
@@ -970,7 +1046,39 @@ async def prepare_two_host_deployment(
         result["note"] = "The remote result is unknown; any unverified remote candidate expires automatically."
     return result
 
-async def cancel_two_host_deployment(
+
+async def prepare_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    topology: dict[str, object],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Serialize all work for one deployment ID across Manager processes."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = await _acquire_deployment_lock_async(state_root, canonical_deployment_id)
+    try:
+        return await _prepare_two_host_deployment_locked(
+            state_directory,
+            deployment_id=canonical_deployment_id,
+            topology=topology,
+            local_role=local_role,
+            remote_profile_id=remote_profile_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+async def _cancel_two_host_deployment_locked(
     state_directory: str | os.PathLike[str],
     deployment_id: str,
     *,
@@ -1089,7 +1197,33 @@ async def cancel_two_host_deployment(
         "commit_performed": False,
     }
 
-def get_two_host_deployment(
+
+async def cancel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Serialize candidate cancellation with prepare and other cancellation attempts."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = await _acquire_deployment_lock_async(state_root, canonical_deployment_id)
+    try:
+        return await _cancel_two_host_deployment_locked(
+            state_directory,
+            canonical_deployment_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+def _get_two_host_deployment_locked(
     state_directory: str | os.PathLike[str],
     deployment_id: str,
 ) -> dict[str, Any]:
@@ -1154,3 +1288,22 @@ def get_two_host_deployment(
         )
         _persist_record(state_root, canonical_deployment_id, record, create=False)
     return _public_record(record)
+
+
+def get_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+) -> dict[str, Any]:
+    """Read or expire one record under the same lock used by prepare and cancel."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = _acquire_deployment_lock(state_root, canonical_deployment_id)
+    try:
+        return _get_two_host_deployment_locked(state_directory, canonical_deployment_id)
+    finally:
+        _release_deployment_lock(lock_fd)
