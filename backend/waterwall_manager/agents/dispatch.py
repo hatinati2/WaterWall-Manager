@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 from waterwall_manager.agents.protocol import (
     PROTOCOL_VERSION,
     AgentPingRequest,
@@ -21,6 +20,7 @@ from waterwall_manager.agents.protocol import (
     WaterwallServicePortsObserveRequest,
     WaterwallServicesDiscoverRequest,
 )
+from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.port_observer import observe_listener_ports
