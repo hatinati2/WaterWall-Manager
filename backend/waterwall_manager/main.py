@@ -32,6 +32,13 @@ from waterwall_manager.catalog_service import (
     list_catalog_nodes,
 )
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
+from waterwall_manager.core_lifecycle import (
+    CoreLifecycleError,
+    get_core_logs,
+    get_core_status,
+    install_core,
+    run_core_service_action,
+)
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
@@ -50,7 +57,7 @@ from waterwall_manager.request_security import (
     RequestSecurityConfigurationError,
     validate_panel_request,
 )
-from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
@@ -62,9 +69,8 @@ from waterwall_manager.security_store import (
 )
 from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
 from waterwall_manager.service_discovery import (
-    MAX_CUSTOM_SCAN_OFFSET,
     UNIT_NAME_PATTERN,
-    discover_waterwall_services,
+    discover_manager_core_service,
     resolve_waterwall_service_main_pid,
 )
 from waterwall_manager.service_process_metrics import collect_service_process_metrics
@@ -539,8 +545,8 @@ def manager_core_service_action(action: str) -> dict[str, Any]:
 
 @app.post("/api/runtime/probe", tags=["runtime"])
 def runtime_probe() -> dict[str, Any]:
-    """Probe the local WaterWall executable using only its documented --version option."""
-    return probe_waterwall_binary()
+    """Probe only the binary registered to this Manager; unmanaged installs are out of scope."""
+    return probe_manager_owned_waterwall_binary()
 
 
 
@@ -557,11 +563,9 @@ def runtime_host_metrics() -> dict[str, Any]:
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
-def runtime_services(
-    custom_offset: int = Query(0, ge=0, le=MAX_CUSTOM_SCAN_OFFSET),
-) -> dict[str, Any]:
-    """Discover WaterWall systemd units using bounded, read-only metadata pages."""
-    return discover_waterwall_services(custom_offset=custom_offset)
+def runtime_services() -> dict[str, Any]:
+    """Expose only the systemd service proven to be owned by this Manager."""
+    return discover_manager_core_service()
 
 
 @app.get("/api/runtime/services/metrics", tags=["runtime"])
@@ -570,7 +574,7 @@ def runtime_service_metrics(unit: str = Query(..., min_length=1, max_length=255)
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item
@@ -593,11 +597,22 @@ def runtime_service_process_metrics(
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
+    discovery = discover_manager_core_service()
+    service = next(
+        (
+            item for item in discovery.get("services", [])
+            if item.get("unit") == unit and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="The requested service is not owned by this Manager.")
+
     pid, reason, verified = resolve_waterwall_service_main_pid(unit)
     if not verified:
         raise HTTPException(
             status_code=404,
-            detail="The requested service could not be verified as WaterWall.",
+            detail="The requested Manager-owned service could not be verified.",
         )
     return collect_service_process_metrics(pid, unavailable_reason=reason)
 
@@ -608,7 +623,7 @@ def runtime_service_config(unit: str = Query(..., min_length=1, max_length=255))
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item
@@ -629,7 +644,7 @@ def runtime_service_ports(unit: str = Query(..., min_length=1, max_length=255)) 
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item
