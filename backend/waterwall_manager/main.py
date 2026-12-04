@@ -32,15 +32,15 @@ from waterwall_manager.catalog_service import (
     list_catalog_nodes,
 )
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
+from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_lifecycle import (
+    VERSION_PATTERN,
     CoreLifecycleError,
     get_core_logs,
     get_core_status,
     install_core,
     run_core_service_action,
-    VERSION_PATTERN,
 )
-from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
