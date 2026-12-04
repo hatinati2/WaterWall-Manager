@@ -29,6 +29,11 @@ def test_process_metrics_api_uses_only_server_resolved_main_pid(monkeypatch) -> 
     )
     monkeypatch.setattr(
         manager_main,
+        "discover_manager_core_service",
+        lambda: {"services": [{"unit": "waterwall-manager-core.service", "inspection_status": "read"}]},
+    )
+    monkeypatch.setattr(
+        manager_main,
         "resolve_waterwall_service_main_pid",
         lambda unit: resolved.append(unit) or (4321, None, True),
     )
@@ -59,6 +64,11 @@ def test_process_metrics_api_uses_only_server_resolved_main_pid(monkeypatch) -> 
 def test_process_metrics_api_rejects_invalid_unit_before_systemd(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
+        "discover_manager_core_service",
+        lambda: {"services": [{"unit": "waterwall-manager-core.service", "inspection_status": "read"}]},
+    )
+    monkeypatch.setattr(
+        manager_main,
         "resolve_waterwall_service_main_pid",
         lambda *_: (_ for _ in ()).throw(AssertionError("systemd must not run")),
     )
@@ -72,6 +82,11 @@ def test_process_metrics_api_rejects_invalid_unit_before_systemd(monkeypatch) ->
 
 
 def test_process_metrics_api_refuses_unverified_non_waterwall_services(monkeypatch) -> None:
+    monkeypatch.setattr(
+        manager_main,
+        "discover_manager_core_service",
+        lambda: {"services": [{"unit": "waterwall-manager-core.service", "inspection_status": "read"}]},
+    )
     monkeypatch.setattr(
         manager_main,
         "resolve_waterwall_service_main_pid",
@@ -104,6 +119,11 @@ def test_process_metrics_api_returns_unavailable_for_verified_service_without_ma
         "read_only": True,
         "reason": "The WaterWall service has no active main process.",
     }
+    monkeypatch.setattr(
+        manager_main,
+        "discover_manager_core_service",
+        lambda: {"services": [{"unit": "waterwall-manager-core.service", "inspection_status": "read"}]},
+    )
     monkeypatch.setattr(
         manager_main,
         "resolve_waterwall_service_main_pid",
