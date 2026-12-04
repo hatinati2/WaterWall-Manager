@@ -60,7 +60,10 @@ def test_uninstall_removes_only_the_core_helper_permission_and_preserves_core_ru
 
     assert 'readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"' in script
     assert 'readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"' in script
-    assert 'rm -f -- "$CORE_HELPER" "$CORE_SUDOERS" "$CORE_HELPER_STAMP"' in script
+    assert 'rm -f -- "$CORE_SUDOERS"' in script
+    assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
+    assert 'rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"' in script
+    assert 'if (( CORE_RUNTIME_PRESENT == 1 )); then' in script
     assert "Core binary and service remain untouched" in script
     assert "Manager-owned Core binary, service, config and runtime will be preserved" in script
     assert 'rm -rf -- "/opt/waterwall-manager-core"' not in script
