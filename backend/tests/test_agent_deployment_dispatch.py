@@ -81,8 +81,8 @@ def test_approved_peer_without_explicit_deployment_grant_is_denied(monkeypatch, 
 def test_dispatch_uses_local_prepare_boundary_and_returns_validated_minimal_receipt(
     monkeypatch, tmp_path
 ):
-    from waterwall_manager.agents import registry
     from waterwall_manager import main
+    from waterwall_manager.agents import registry
 
     monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
     captured = []
@@ -176,8 +176,8 @@ def test_cancel_dispatch_uses_only_candidate_id_and_one_time_token(monkeypatch, 
 
 
 def test_peer_permission_is_bound_to_the_requested_local_role(monkeypatch, tmp_path):
-    from waterwall_manager.agents import registry
     from waterwall_manager import main
+    from waterwall_manager.agents import registry
 
     calls = []
     monkeypatch.setattr(
