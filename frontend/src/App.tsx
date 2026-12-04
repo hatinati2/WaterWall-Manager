@@ -1773,15 +1773,24 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       });
       const result = await response.json() as {
         detail?: string;
+        message?: string;
+        port_check?: {
+          conflicts?: Array<{ port?: number; bind_address?: string; conflict_type?: string }>;
+        };
         registered?: boolean;
         role?: string;
         config_id?: string;
         config_sha256?: string;
         node_count?: number;
         waterwall_version?: string | null;
-        message?: string;
       };
-      if (!response.ok) throw new Error(result.detail ?? "Manager-owned config registration failed.");
+      if (!response.ok) {
+        const ports = result.port_check?.conflicts
+          ?.map((item) => [item.bind_address, item.port].filter(Boolean).join(":"))
+          .filter(Boolean);
+        const portSummary = ports?.length ? " Conflicting selected listener(s): " + ports.join(", ") + "." : "";
+        throw new Error((result.message ?? result.detail ?? "Manager-owned config registration failed.") + portSummary);
+      }
       if (result.registered !== true || !result.config_id || !result.config_sha256) {
         throw new Error("The Manager returned an incomplete config registration result.");
       }

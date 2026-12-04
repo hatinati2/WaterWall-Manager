@@ -123,6 +123,27 @@ def run_core_service_action(action: str) -> dict[str, Any]:
 
 def register_core_config(config: dict[str, Any], role: str) -> dict[str, Any]:
     """Register one validated, Manager-generated endpoint graph for this host only."""
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        ["register-config", "--role", role],
+        timeout=30,
+        input_text=payload,
+    )
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core config registration response is invalid.")
+    if (
+        not isinstance(result.get("config_id"), str)
+        or not isinstance(result.get("config_sha256"), str)
+        or not isinstance(result.get("nodes_sha256"), str)
+        or not isinstance(result.get("node_count"), int)
+    ):
+        raise CoreLifecycleError("The Core config registration response is incomplete.")
+    return result
+
+
+
+def _encode_generated_config(config: dict[str, Any], role: str) -> str:
     if role not in {"client", "server"}:
         raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
     if not isinstance(config, dict):
@@ -139,20 +160,31 @@ def register_core_config(config: dict[str, Any], role: str) -> dict[str, Any]:
         raise CoreLifecycleError("The generated endpoint config is not valid JSON.", 422, "invalid_config") from None
     if len(payload.encode("utf-8")) > 1024 * 1024:
         raise CoreLifecycleError("The generated endpoint config exceeds the 1 MiB limit.", 422, "config_too_large")
+    return payload
 
+
+def check_core_config_ports(config: dict[str, Any], role: str) -> dict[str, Any]:
+    """Read only the selected Manager-generated listener endpoints for conflicts."""
+    payload = _encode_generated_config(config, role)
     result = _invoke(
-        ["register-config", "--role", role],
+        ["check-config-ports", "--role", role],
         timeout=30,
         input_text=payload,
     )
+    report = result.get("port_check")
+    if not isinstance(report, dict) or report.get("status") not in {"clear", "conflict", "inconclusive"}:
+        raise CoreLifecycleError("The Core port-preflight response is invalid.")
+    if not isinstance(report.get("conflicts"), list):
+        raise CoreLifecycleError("The Core port-preflight conflict list is invalid.")
+    return report
+
+
+def rollback_core_config() -> dict[str, Any]:
+    """Restore only the immediately previous hash-verified config owned by this Manager."""
+    result = _invoke(["rollback-config"], timeout=30)
     status = result.get("status")
     if not isinstance(status, dict):
-        raise CoreLifecycleError("The Core config registration response is invalid.")
-    if (
-        not isinstance(result.get("config_id"), str)
-        or not isinstance(result.get("config_sha256"), str)
-        or not isinstance(result.get("nodes_sha256"), str)
-        or not isinstance(result.get("node_count"), int)
-    ):
-        raise CoreLifecycleError("The Core config registration response is incomplete.")
+        raise CoreLifecycleError("The Core config rollback response is invalid.")
+    if not isinstance(result.get("config_id"), str):
+        raise CoreLifecycleError("The Core config rollback response is incomplete.")
     return result

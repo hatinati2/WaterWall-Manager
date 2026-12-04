@@ -63,8 +63,13 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
   and register only the explicitly selected role with config UUID, provenance
   and hashes for both staged files. Registration never starts Core or deploys
   to a remote host.
-- [ ] Add precise, read-only conflict diagnostics for only the selected
-  Manager-generated listeners, plus config-history-aware rollback.
+- [x] Add read-only TCP listener conflict diagnostics scoped to only the
+  selected Manager-generated bind addresses/ports; fail closed when the
+  listener tables or bind addresses cannot be verified. Recheck in the
+  systemd ExecStartPre guard.
+- [x] Retain the immediately previous hash-verified Manager-owned config
+  generation and provide stopped-service rollback/toggle; reject corrupt or
+  unowned history and re-check ports before restoring.
 - [ ] Perform the isolated runtime acceptance procedure on a separate
   staging host with the exact installed WaterWall build; record only the
   tested node types and version.
