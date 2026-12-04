@@ -46,8 +46,8 @@ API and selects only these Linux assets:
 
 | Host architecture | Official asset |
 |---|---|
-| amd64 | Waterwall-linux-clang-x64.zip |
-| arm64 | Waterwall-linux-gcc-arm64.zip |
+| amd64 | Generic x64 ZIP (Clang preferred, GCC fallback) |
+| arm64 | Generic arm64/aarch64 ZIP published in that release (Clang preferred, GCC fallback) |
 
 The installation fails closed if the release is a draft/prerelease, the
 architecture asset is missing, the published SHA-256 digest is absent, or the
