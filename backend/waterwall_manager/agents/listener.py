@@ -1,0 +1,245 @@
+"""Bounded TLS 1.3 mTLS listener for read-only Agent protocol v1 requests.
+
+The listener handles one length-prefixed request per connection. It has no
+shell, file-write, firewall, or systemd lifecycle operation.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+import ssl
+import stat
+import struct
+from pathlib import Path
+from typing import Any
+
+from waterwall_manager.agents.dispatch import (
+    MAX_AGENT_RESPONSE_BYTES,
+    AgentDispatchError,
+    dispatch_authenticated_agent_request,
+)
+from waterwall_manager.agents.protocol import (
+    MAX_AGENT_MESSAGE_BYTES,
+    PROTOCOL_VERSION,
+)
+from waterwall_manager.agents.transport import (
+    AgentTransportError,
+    authenticate_agent_request,
+)
+
+LOGGER = logging.getLogger(__name__)
+
+_HEADER_BYTES = 4
+_MAX_CONCURRENT_CONNECTIONS = 16
+_CONNECTION_READ_TIMEOUT_SECONDS = 5.0
+_OPERATION_TIMEOUT_SECONDS = 20.0
+_WRITE_TIMEOUT_SECONDS = 3.0
+_CLOSE_TIMEOUT_SECONDS = 2.0
+
+
+class AgentListenerError(ValueError):
+    """Raised when the Agent listener cannot be safely configured."""
+
+
+def _validated_state_directory(state_directory: str | Path) -> Path:
+    path = Path(state_directory)
+    try:
+        resolved = path.resolve(strict=True)
+        info = resolved.stat()
+    except (OSError, RuntimeError):
+        raise AgentListenerError("Manager state directory is unavailable.") from None
+    if (
+        not path.is_absolute()
+        or resolved != path
+        or not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != __import__("os").geteuid()
+        or info.st_mode & 0o077
+    ):
+        raise AgentListenerError("Manager state directory is not private and service-owned.")
+    return path
+
+
+def _validate_listener_options(
+    listen_host: str,
+    listen_port: int,
+    tls_context: ssl.SSLContext,
+    max_connections: int,
+) -> None:
+    try:
+        ipaddress.ip_address(listen_host)
+    except ValueError:
+        raise AgentListenerError("Agent listener host must be an explicit IP address.") from None
+
+    if (
+        isinstance(listen_port, bool)
+        or not isinstance(listen_port, int)
+        or not 0 <= listen_port <= 65535
+    ):
+        raise AgentListenerError("Agent listener port must be between 0 and 65535.")
+
+    if (
+        isinstance(max_connections, bool)
+        or not isinstance(max_connections, int)
+        or not 1 <= max_connections <= _MAX_CONCURRENT_CONNECTIONS
+    ):
+        raise AgentListenerError(
+            f"Agent listener concurrency must be between 1 and {_MAX_CONCURRENT_CONNECTIONS}."
+        )
+
+    if (
+        tls_context.minimum_version != ssl.TLSVersion.TLSv1_3
+        or tls_context.maximum_version != ssl.TLSVersion.TLSv1_3
+        or tls_context.verify_mode != ssl.CERT_REQUIRED
+    ):
+        raise AgentListenerError("Agent listener requires a TLS 1.3 mTLS server context.")
+
+
+def _encode_frame(payload: dict[str, Any], *, max_bytes: int) -> bytes:
+    try:
+        body = json.dumps(
+            payload,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        raise AgentListenerError("Agent response could not be encoded safely.") from None
+
+    if not body or len(body) > max_bytes:
+        raise AgentListenerError("Agent frame exceeds the configured size limit.")
+    return struct.pack("!I", len(body)) + body
+
+
+async def _write_rejection(writer: asyncio.StreamWriter) -> None:
+    frame = _encode_frame(
+        {
+            "protocol_version": PROTOCOL_VERSION,
+            "status": "rejected",
+            "error": "request_rejected",
+        },
+        max_bytes=MAX_AGENT_RESPONSE_BYTES,
+    )
+    writer.write(frame)
+    await asyncio.wait_for(writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
+
+
+async def _handle_connection(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    *,
+    database_path: Path,
+    semaphore: asyncio.Semaphore,
+) -> None:
+    acquired = False
+    try:
+        try:
+            await asyncio.wait_for(semaphore.acquire(), timeout=0.1)
+            acquired = True
+        except asyncio.TimeoutError:
+            return
+
+        header = await asyncio.wait_for(
+            reader.readexactly(_HEADER_BYTES),
+            timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+        )
+        request_size = struct.unpack("!I", header)[0]
+        if not 1 <= request_size <= MAX_AGENT_MESSAGE_BYTES:
+            await _write_rejection(writer)
+            return
+
+        raw_message = await asyncio.wait_for(
+            reader.readexactly(request_size),
+            timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+        )
+        ssl_object = writer.get_extra_info("ssl_object")
+        if ssl_object is None:
+            await _write_rejection(writer)
+            return
+        peer_certificate_der = ssl_object.getpeercert(binary_form=True)
+        if not peer_certificate_der:
+            await _write_rejection(writer)
+            return
+
+        authenticated = await asyncio.to_thread(
+            authenticate_agent_request,
+            database_path,
+            peer_certificate_der=peer_certificate_der,
+            raw_message=raw_message,
+        )
+        response = await asyncio.wait_for(
+            asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
+            timeout=_OPERATION_TIMEOUT_SECONDS,
+        )
+        frame = _encode_frame(response, max_bytes=MAX_AGENT_RESPONSE_BYTES)
+        writer.write(frame)
+        await asyncio.wait_for(writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
+    except asyncio.CancelledError:
+        raise
+    except (
+        AgentTransportError,
+        AgentDispatchError,
+        AgentListenerError,
+        asyncio.TimeoutError,
+        asyncio.IncompleteReadError,
+        ssl.SSLError,
+        OSError,
+        ValueError,
+    ):
+        try:
+            if not writer.is_closing():
+                await _write_rejection(writer)
+        except (asyncio.TimeoutError, OSError, ssl.SSLError, AgentListenerError):
+            pass
+    finally:
+        if acquired:
+            semaphore.release()
+        writer.close()
+        try:
+            await asyncio.wait_for(writer.wait_closed(), timeout=_CLOSE_TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, OSError, ssl.SSLError):
+            pass
+
+
+async def start_agent_listener(
+    state_directory: str | Path,
+    *,
+    listen_host: str,
+    listen_port: int,
+    tls_context: ssl.SSLContext,
+    max_connections: int = _MAX_CONCURRENT_CONNECTIONS,
+) -> asyncio.AbstractServer:
+    """Start an explicitly configured TLS 1.3 mTLS listener.
+
+    Port zero is permitted for isolated tests; production CLI usage requires an
+    explicit non-privileged port. The function never alters firewall settings.
+    """
+    state_path = _validated_state_directory(state_directory)
+    _validate_listener_options(listen_host, listen_port, tls_context, max_connections)
+    database_path = state_path / "agents.sqlite3"
+    semaphore = asyncio.Semaphore(max_connections)
+
+    async def client_connected(
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        await _handle_connection(
+            reader,
+            writer,
+            database_path=database_path,
+            semaphore=semaphore,
+        )
+
+    try:
+        return await asyncio.start_server(
+            client_connected,
+            host=listen_host,
+            port=listen_port,
+            ssl=tls_context,
+            limit=MAX_AGENT_MESSAGE_BYTES + _HEADER_BYTES,
+            ssl_handshake_timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+            ssl_shutdown_timeout=_CLOSE_TIMEOUT_SECONDS,
+        )
+    except (OSError, ssl.SSLError, ValueError):
+        raise AgentListenerError("Agent listener could not bind the requested address.") from None
