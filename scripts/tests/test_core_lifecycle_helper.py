@@ -546,5 +546,179 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertEqual(systemctl_calls, [])
 
 
+
+    @staticmethod
+    def _prepare_graph(role: str = "client") -> dict:
+        if role == "client":
+            nodes = [
+                {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+                {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "203.0.113.10", "port": 9443, "nodelay": True}},
+            ]
+            name = "waterwall-topology-client"
+        else:
+            nodes = [
+                {"name": "remote-entry", "type": "TcpListener", "settings": {"address": "0.0.0.0", "port": 9443, "nodelay": True}, "next": "local-service"},
+                {"name": "local-service", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+            ]
+            name = "waterwall-topology-server"
+        return {
+            "name": name,
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": nodes,
+        }
+
+    def _stage_candidate_fixture(self, root: Path, marker: dict):
+        staged_root = root / "state" / "staged-candidate"
+        staged_root.parent.mkdir()
+        active_config = root / "etc" / "core.json"
+        active_nodes = root / "runtime" / "nodes.json"
+        active_config.parent.mkdir()
+        active_nodes.parent.mkdir()
+        active_config.write_text("active-core-unchanged", encoding="utf-8")
+        active_nodes.write_text("active-nodes-unchanged", encoding="utf-8")
+
+        def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+            path.write_bytes(payload)
+            path.chmod(mode)
+
+        patches = (
+            patch.object(helper, "STAGED_ROOT", staged_root),
+            patch.object(helper, "STAGED_CORE_FILE", staged_root / "candidate-core.json"),
+            patch.object(helper, "STAGED_NODES_FILE", staged_root / "candidate-nodes.json"),
+            patch.object(helper, "CONFIG_FILE", active_config),
+            patch.object(helper, "NODES_FILE", active_nodes),
+            patch.object(helper, "LOG_ROOT", root / "logs"),
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(helper, "_verify_layout"),
+            patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+            patch.object(helper, "_assert_listener_ports_clear"),
+            patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+            patch.object(helper, "_save_owner"),
+            patch.object(helper, "_candidate_directory_secure", return_value=True),
+            patch.object(helper, "_candidate_file_secure", return_value=True),
+            patch.object(helper.os, "chown", return_value=None),
+        )
+        return patches, staged_root, active_config, active_nodes
+
+    def test_prepare_config_candidate_stages_only_fixed_files_without_changing_active_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+                result = helper._prepare_config_candidate(
+                    self._prepare_graph("client"),
+                    "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+                    "a" * 64,
+                    300,
+                    now_epoch=1800000000,
+                )
+                descriptor = helper._verify_staged_candidate(marker, candidate_id=result["candidate_id"], now_epoch=1800000001)
+                self.assertEqual(descriptor["local_role"], "client")
+                self.assertEqual(descriptor["waterwall_version"], "v1.6.96")
+                self.assertEqual(len(result["prepare_token"]), 43)
+                self.assertNotIn("prepare_token", descriptor)
+                self.assertEqual(
+                    {item.name for item in staged_root.iterdir()},
+                    {"candidate-core.json", "candidate-nodes.json"},
+                )
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+                self.assertEqual(helper._sha256((staged_root / "candidate-nodes.json").read_bytes()), descriptor["nodes_sha256"])
+
+    def test_prepare_config_candidate_rejects_second_live_candidate_and_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_config_candidate(
+                        self._prepare_graph(), "client",
+                        "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(raised.exception.code, "staged_candidate_exists")
+                nodes_file = staged_root / "candidate-nodes.json"
+                nodes_file.write_text("tampered", encoding="utf-8")
+                with self.assertRaises(helper.HelperError) as corrupt:
+                    helper._verify_staged_candidate(marker, candidate_id=first["candidate_id"])
+                self.assertEqual(corrupt.exception.code, "staged_candidate_unavailable")
+
+    def test_discard_prepared_candidate_requires_one_time_token_and_removes_only_stage_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+                result = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as invalid:
+                    helper._discard_prepared_config(result["candidate_id"], "B" * 43)
+                self.assertEqual(invalid.exception.code, "invalid_prepare_token")
+                discarded = helper._discard_prepared_config(result["candidate_id"], result["prepare_token"])
+                self.assertTrue(discarded["discarded"])
+                self.assertIsNone(marker["staged_candidate"])
+                self.assertFalse(staged_root.exists())
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+
+    def test_expired_prepared_candidate_is_hash_verified_then_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13]:
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 30,
+                    now_epoch=1800000000,
+                )
+                second = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 30,
+                    now_epoch=1800000030,
+                )
+                self.assertNotEqual(first["candidate_id"], second["candidate_id"])
+                self.assertEqual(marker["staged_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_prepare_candidate_refuses_active_core_or_listener_conflict_without_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staged_root = root / "staged-candidate"
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            with (
+                patch.object(helper, "STAGED_ROOT", staged_root),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_config_candidate(
+                        self._prepare_graph(), "client",
+                        "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                        now_epoch=1800000000,
+                    )
+            self.assertEqual(raised.exception.code, "core_running")
+            self.assertFalse(staged_root.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

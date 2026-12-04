@@ -9,6 +9,7 @@ from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
     PreparedDeploymentReceipt,
     parse_prepare_deployment_request,
+    topology_blueprint_sha256,
     topology_sha256,
     validate_prepared_deployment_receipt,
 )
@@ -177,6 +178,16 @@ def test_topology_digest_is_canonical_and_changes_with_secret() -> None:
     changed["topology"]["encryption"]["password"] = "another-secret"
     assert topology_sha256(first) != topology_sha256(parse(changed))
 
+
+
+def test_blueprint_digest_uses_strict_validated_topology_and_rejects_unknown_fields() -> None:
+    valid = blueprint()
+    digest = topology_blueprint_sha256(valid)
+    assert len(digest) == 64
+    invalid = dict(valid)
+    invalid["filesystem_path"] = "/etc/passwd"
+    with pytest.raises(DeploymentProtocolError):
+        topology_blueprint_sha256(invalid)
 
 def test_valid_prepared_receipt_is_typed_and_contains_no_config_path() -> None:
     receipt = validate_prepared_deployment_receipt(receipt_payload())

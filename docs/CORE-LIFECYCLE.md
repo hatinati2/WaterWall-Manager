@@ -18,6 +18,7 @@ The Core lifecycle helper accepts commands only for the fixed
 | Generated Core wrapper | /etc/waterwall-manager-core/core.json |
 | Selected endpoint graph | /var/lib/waterwall-manager-core/runtime/nodes.json |
 | Previous config generation | /var/lib/waterwall-manager-core/config-history/ |
+| Prepared local candidate | /var/lib/waterwall-manager-core/staged-candidate/ |
 | Runtime working directory | /var/lib/waterwall-manager-core/runtime/ |
 | Service logs | systemd journal for waterwall-manager-core.service |
 | Root ownership record | /var/lib/waterwall-manager-core/ownership.json |
@@ -144,6 +145,50 @@ inspects or adopts another WaterWall installation. Repeat registration
 separately on each host using that host's own Manager and select that host's
 endpoint role.
 
+## Prepared local deployment candidate
+
+The authenticated panel also exposes a separate prepare-only operation. It
+accepts one deployment UUID, an explicit local endpoint role, a strict
+high-level Tunnel Builder blueprint and an optional candidate lifetime. The
+backend regenerates both graphs, validates their pair, checks only the selected
+local graph's listener ports and runs both graphs through the isolated
+networkless startup validator against this Manager's installed Core build.
+
+The root helper repeats the selected graph's provenance and listener checks,
+requires the Manager-owned Core service to already be stopped, then stores
+exactly two fixed files under the Manager-owned
+/var/lib/waterwall-manager-core/staged-candidate/ directory. The directory is
+root-owned mode 0700; the generated Core wrapper and node graph are root-owned
+mode 0600. The root ownership marker binds the candidate UUID and shared
+deployment UUID to this Manager's installation ID, installed Core version,
+local role, canonical topology digest, both file hashes, node count, creation
+time, expiry and a SHA-256 verifier for a random 32-byte one-time prepare
+token. The plaintext token is returned only once by the prepare API; it is
+never stored in the ownership marker or candidate files.
+
+Only one unexpired candidate may exist for a Manager. The default lifetime is
+300 seconds and the allowed range is 30 to 600 seconds. Status reports only
+sanitised candidate metadata and never returns the token or its verifier.
+Cancellation requires the exact candidate UUID and the one-time token.
+An expired candidate can be automatically removed during a later prepare only
+after its ownership record, fixed file set, file modes, wrapper, graph shape
+and hashes all verify. A corrupt or unowned staging path blocks reuse; it is
+not recursively deleted or adopted.
+
+Preparing never writes /etc/waterwall-manager-core/core.json or
+runtime/nodes.json, never modifies config-history, never starts/stops/restarts
+the Core service, and never changes firewall or unrelated host resources.
+While a candidate exists, active config registration, rollback and Core
+binary update are blocked until the candidate is cancelled or expires. The
+existing Core service must already be stopped before prepare can proceed;
+the helper will not stop it on the administrator's behalf.
+
+This is a local panel operation behind the existing administrator session and
+CSRF protections. The Agent v1 dispatcher remains read-only and does not
+dispatch prepare requests. Outbound Agent coordination, remote prepare
+dispatch, two-host receipt comparison, commit, verify and partial-failure
+rollback are still separate implementation steps.
+
 Start/Restart become available only after both registered files and their
 ownership hashes verify. Starting the service remains a separate explicit
 administrator action. Coordinated cross-host deployment remains a separate
@@ -158,6 +203,11 @@ step.
   {"version":"latest"} or a pinned version.
 - POST /api/core/config/register — regenerate, port-check and validate a topology
   blueprint, then register only its explicitly selected local endpoint role.
+- POST /api/core/config/prepare — validate both graphs and stage one short-lived,
+  hash-bound candidate for this Manager's selected local role without changing
+  the active configuration or Core service state.
+- POST /api/core/config/prepare/cancel — discard only the matching staged
+  candidate after checking its UUID and one-time prepare token.
 - POST /api/core/config/rollback — restore the immediately previous
   hash-verified config generation for this Manager only.
 - POST /api/core/service/start, /stop, /restart — allowlisted actions on
@@ -184,10 +234,12 @@ never affected.
 
 ## Remaining limitations
 
-The local registration flow now performs targeted TCP listener conflict
-checks and retains one previous hash-verified config generation with a
-stopped-service rollback action. It still does not prove end-to-end peer
-connectivity, configure the peer Manager, coordinate a cross-host deployment,
-or reserve a port permanently after the read-only preflight. Core remains
+The local registration flow performs targeted TCP listener conflict checks
+and retains one previous hash-verified config generation with a stopped-service
+rollback action. The local prepare-only API now stores one short-lived,
+owner-bound candidate without touching the active config or service. It still
+does not prove end-to-end peer connectivity, configure the peer Manager,
+coordinate a cross-host deployment, or reserve a port permanently after the
+read-only preflight. Core remains
 stopped after registration and rollback. No process/service discovery or
 changes to unmanaged listeners are part of this feature.

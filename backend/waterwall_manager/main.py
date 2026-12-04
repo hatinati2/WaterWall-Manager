@@ -1,5 +1,6 @@
 import os
 import stat
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError, topology_blueprint_sha256
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
@@ -37,9 +39,11 @@ from waterwall_manager.core_lifecycle import (
     VERSION_PATTERN,
     CoreLifecycleError,
     check_core_config_ports,
+    discard_prepared_core_config,
     get_core_logs,
     get_core_status,
     install_core,
+    prepare_core_config_candidate,
     register_core_config,
     rollback_core_config,
     run_core_service_action,
@@ -642,6 +646,130 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         "service_active": service.get("active_state") == "active",
         "message": "Only this Manager's selected endpoint config was registered. The Core service was not started and no remote host or unmanaged resource was changed.",
     }
+
+
+@app.post("/api/core/config/prepare", tags=["core"])
+def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate both generated graphs and stage only this Manager's selected endpoint."""
+    if set(body) != {"deployment_id", "role", "topology", "ttl_seconds"} and set(body) != {
+        "deployment_id", "role", "topology"
+    }:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, role, topology and optional ttl_seconds fields are accepted.",
+        )
+    role = body.get("role")
+    if role not in {"client", "server"}:
+        raise HTTPException(status_code=422, detail="Role must be client or server.")
+    raw_deployment_id = body.get("deployment_id")
+    try:
+        deployment_id = str(uuid.UUID(raw_deployment_id))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=422, detail="A canonical deployment UUID is required.") from None
+    if deployment_id != raw_deployment_id:
+        raise HTTPException(status_code=422, detail="A canonical lowercase deployment UUID is required.")
+    ttl_seconds = body.get("ttl_seconds", 300)
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise HTTPException(status_code=422, detail="ttl_seconds must be an integer from 30 to 600.")
+
+    topology = body.get("topology")
+    if not isinstance(topology, dict):
+        raise HTTPException(status_code=422, detail="A topology blueprint object is required.")
+    try:
+        topology_digest = topology_blueprint_sha256(topology)
+    except DeploymentProtocolError:
+        raise HTTPException(
+            status_code=422,
+            detail="The topology blueprint does not match the strict two-host prepare contract.",
+        ) from None
+
+    try:
+        generated = build_topology(topology)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="The topology compiler is unavailable.") from None
+    artifacts = generated.get("artifacts")
+    if generated.get("built") is not True or not isinstance(artifacts, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="The topology blueprint did not produce two valid Manager-generated configs.",
+        )
+    client_artifact = artifacts.get("client")
+    server_artifact = artifacts.get("server")
+    client_config = client_artifact.get("config") if isinstance(client_artifact, dict) else None
+    server_config = server_artifact.get("config") if isinstance(server_artifact, dict) else None
+    pair_manifest = generated.get("pair_manifest")
+    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pair_manifest, list):
+        raise HTTPException(status_code=422, detail="The generated topology artifacts are incomplete.")
+
+    try:
+        pair_validation = validate_config_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": pair_manifest,
+        })
+    except PairValidationError:
+        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
+    if pair_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="Both generated endpoint graphs and their declared pairs must pass validation.",
+        )
+
+    selected_config = client_config if role == "client" else server_config
+    port_report = _core_api_call(check_core_config_ports, selected_config, role)
+    if port_report.get("status") != "clear":
+        conflict = port_report.get("status") == "conflict"
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "listener_conflict" if conflict else "port_check_inconclusive",
+                "message": (
+                    "The selected endpoint listener ports overlap an existing TCP listener. No candidate was staged."
+                    if conflict else
+                    "The selected listener ports could not be checked safely. No candidate was staged."
+                ),
+                "port_check": port_report,
+            },
+        )
+
+    runtime = validate_runtime_pair({
+        "client_config": client_config,
+        "server_config": server_config,
+    })
+    if runtime.get("status") != "startup_window_passed":
+        raise HTTPException(
+            status_code=409,
+            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
+        )
+
+    candidate = _core_api_call(
+        prepare_core_config_candidate,
+        selected_config,
+        role,
+        deployment_id,
+        topology_digest,
+        ttl_seconds,
+    )
+    return {
+        "prepared": True,
+        "operation": "waterwall.config.prepared",
+        **candidate,
+        "message": "Only this Manager's local endpoint candidate was staged and hash-bound. The active config, Core service state and unmanaged host resources were not changed.",
+    }
+
+
+@app.post("/api/core/config/prepare/cancel", tags=["core"])
+def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
+    """Discard exactly one candidate using its ID and one-time prepare capability."""
+    if set(body) != {"candidate_id", "prepare_token"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only candidate_id and prepare_token fields are accepted.",
+        )
+    candidate_id = body.get("candidate_id")
+    prepare_token = body.get("prepare_token")
+    return _core_api_call(discard_prepared_core_config, candidate_id, prepare_token)
+
 
 @app.post("/api/core/config/rollback", tags=["core"])
 def manager_core_config_rollback() -> dict[str, Any]:
