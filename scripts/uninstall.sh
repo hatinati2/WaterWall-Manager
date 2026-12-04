@@ -11,9 +11,17 @@ readonly VENV_DIR="$INSTALL_ROOT/venv"
 readonly ENV_DIR="/etc/waterwall-manager"
 readonly ENV_FILE="$ENV_DIR/manager.env"
 readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"
-readonly CORE_HELPER_STAMP="$ENV_DIR/core-helper.sha256"
+readonly CORE_HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
 readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
 readonly CORE_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
+readonly CORE_RUNTIME_ROOT="/var/lib/waterwall-manager-core"
+readonly CORE_RUNTIME_MARKER="$CORE_RUNTIME_ROOT/ownership.json"
+readonly CORE_RUNTIME_UNIT="/etc/systemd/system/waterwall-manager-core.service"
+readonly CORE_INSTALL_ROOT="/opt/waterwall-manager-core"
+CORE_RUNTIME_PRESENT=0
+if [[ -e "$CORE_RUNTIME_ROOT" || -e "$CORE_RUNTIME_UNIT" || -e "$CORE_INSTALL_ROOT" ]]; then
+  CORE_RUNTIME_PRESENT=1
+fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
@@ -173,6 +181,11 @@ if [[ -e "$CORE_HELPER" || -L "$CORE_HELPER" ]]; then
 elif [[ -e "$CORE_HELPER_STAMP" || -L "$CORE_HELPER_STAMP" ]]; then
   die "A Core helper ownership stamp exists without its helper binary."
 fi
+if (( CORE_RUNTIME_PRESENT == 1 )); then
+  [[ -f "$CORE_RUNTIME_MARKER" && ! -L "$CORE_RUNTIME_MARKER" ]] || die "A Manager Core runtime path exists without a trusted ownership marker."
+  [[ -f "$CORE_RUNTIME_UNIT" && ! -L "$CORE_RUNTIME_UNIT" ]] || die "A Manager Core ownership marker exists without its service unit."
+  [[ -f "$CORE_HELPER" && -f "$CORE_HELPER_STAMP" ]] || die "The Manager Core runtime depends on its root helper, which is missing."
+fi
 
 if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
   [[ -f "$CORE_SUDOERS" && ! -L "$CORE_SUDOERS" ]] || die "The Core sudoers path is unexpected."
@@ -186,7 +199,7 @@ if [[ "$MODE" == "remove" ]]; then
   [[ -z "$other_group_users" ]] || die "Other accounts use the Manager group; refusing to remove state/account."
   shopt -s nullglob dotglob
   for entry in "$ENV_DIR"/*; do
-    [[ "$entry" == "$ENV_FILE" || "$entry" == "$CORE_HELPER_STAMP" ]] || die "The Manager settings directory contains unexpected files."
+    [[ "$entry" == "$ENV_FILE" ]] || die "The Manager settings directory contains unexpected files."
   done
   shopt -u nullglob dotglob
 fi
@@ -371,7 +384,10 @@ CHANGES_STARTED=0
 
 # Remove only the Manager integration. A separately installed Manager-owned
 # WaterWall Core binary and service remain untouched and may continue running.
-rm -f -- "$CORE_HELPER" "$CORE_SUDOERS" "$CORE_HELPER_STAMP"
+rm -f -- "$CORE_SUDOERS"
+if (( CORE_RUNTIME_PRESENT == 0 )); then
+  rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"
+fi
 
 log "WaterWall Manager application removal completed."
 log "Verified pre-uninstall backup retained at: $BACKUP_FILE"
