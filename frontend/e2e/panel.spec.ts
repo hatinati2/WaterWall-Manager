@@ -315,7 +315,7 @@ test("WaterWall Core installs only the Manager-owned binary and gates service st
   await page.getByLabel("Release version").fill("v1.6.2");
   await page.getByRole("button", { name: "Install Core" }).click();
   await expect(page.getByRole("status")).toContainText("installed");
-  await expect(page.getByText("v1.6.2", { exact: true })).toBeVisible();
+  await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
   await expect(page.getByText("No Manager-created Core configuration is registered yet.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Restart" })).toBeDisabled();
