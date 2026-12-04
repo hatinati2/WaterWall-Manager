@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from waterwall_manager import runtime_probe
 from waterwall_manager.main import app
-from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
+from waterwall_manager.runtime_probe import probe_waterwall_binary
 
 client = TestClient(app)
 def write_fake_binary(
@@ -25,7 +25,7 @@ printf 'Waterwall version 1.46.96\\n'
 """,
     )
 
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
     )
@@ -39,7 +39,7 @@ printf 'Waterwall version 1.46.96\\n'
 
 def test_probe_finds_a_conventional_candidate_without_path_search(tmp_path) -> None:
     binary = write_fake_binary(tmp_path)
-    result = probe_manager_owned_waterwall_binary(environ={}, candidates=(binary,))
+    result = probe_waterwall_binary(environ={}, candidates=(binary,))
 
     assert result["status"] == "ready"
     assert result["binary"]["path"] == str(binary.resolve())
@@ -47,7 +47,7 @@ def test_probe_finds_a_conventional_candidate_without_path_search(tmp_path) -> N
 
 def test_probe_does_not_fall_back_when_explicit_binary_path_is_invalid(tmp_path) -> None:
     fallback = write_fake_binary(tmp_path)
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": "relative/Waterwall"},
         candidates=(fallback,),
     )
@@ -59,7 +59,7 @@ def test_probe_does_not_fall_back_when_explicit_binary_path_is_invalid(tmp_path)
 
 def test_probe_refuses_non_executable_binary(tmp_path) -> None:
     binary = write_fake_binary(tmp_path, mode=0o644)
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
     )
@@ -71,7 +71,7 @@ def test_probe_refuses_non_executable_binary(tmp_path) -> None:
 
 def test_probe_refuses_group_or_world_writable_binary(tmp_path) -> None:
     binary = write_fake_binary(tmp_path, mode=0o775)
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
     )
@@ -83,7 +83,7 @@ def test_probe_refuses_group_or_world_writable_binary(tmp_path) -> None:
 
 def test_probe_reports_missing_executable_without_running_anything(tmp_path) -> None:
     missing = tmp_path / "missing"
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(missing)},
         candidates=(),
     )
@@ -95,7 +95,7 @@ def test_probe_reports_missing_executable_without_running_anything(tmp_path) -> 
 
 def test_probe_reports_unrecognized_version_output(tmp_path) -> None:
     binary = write_fake_binary(tmp_path, "printf 'not a WaterWall build\\n'\n")
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
     )
@@ -109,7 +109,7 @@ def test_probe_times_out_and_kills_the_probe_process_group(tmp_path, monkeypatch
     binary = write_fake_binary(tmp_path, "sleep 5\n")
     monkeypatch.setattr(runtime_probe, "VERSION_TIMEOUT_SECONDS", 0.05)
 
-    result = probe_manager_owned_waterwall_binary(
+    result = probe_waterwall_binary(
         environ={"WATERWALL_BINARY": str(binary)},
         candidates=(),
     )
