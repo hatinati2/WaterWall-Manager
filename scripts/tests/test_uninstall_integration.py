@@ -24,6 +24,9 @@ ENV_DIR = Path("/etc/waterwall-manager")
 ENV_FILE = ENV_DIR / "manager.env"
 STATE_DIR = Path("/var/lib/waterwall-manager")
 SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager.service")
+AGENT_SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager-agent.service")
+AGENT_SERVICE_STAMP = Path("/usr/local/libexec/waterwall-manager-agent.service.sha256")
+AGENT_UNIT_CONTENT = (ROOT / "deploy/systemd/waterwall-manager-agent.service").read_bytes()
 BACKUP_ROOT = Path("/var/backups/waterwall-manager")
 CORE_HELPER = Path("/usr/local/libexec/waterwall-manager-core")
 CORE_HELPER_STAMP = Path("/usr/local/libexec/waterwall-manager-core.sha256")
@@ -78,8 +81,9 @@ def group_exists() -> bool:
 
 
 class HostFixture:
-    def __init__(self, *, with_core_runtime: bool) -> None:
+    def __init__(self, *, with_core_runtime: bool, with_agent_listener: bool = False) -> None:
         self.with_core_runtime = with_core_runtime
+        self.with_agent_listener = with_agent_listener
         self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/tmp"))
         self.mock_bin = self.temp_root / "bin"
         self.test_state = self.temp_root / "state"
@@ -124,6 +128,7 @@ class HostFixture:
 
         targets = [
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
@@ -144,25 +149,66 @@ set -Eeuo pipefail
 printf '%s\n' "$*" >> "$WM_SYSTEMCTL_LOG"
 case "$1" in
   show)
-    [[ "$5" == waterwall-manager.service ]] || exit 94
-    case "$3" in
-      FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
-      DropInPaths) printf '\n';;
-      *) exit 91;;
+    case "$5" in
+      waterwall-manager.service)
+        case "$3" in
+          FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
+          DropInPaths) printf '\n';;
+          *) exit 91;;
+        esac
+        ;;
+      waterwall-manager-agent.service)
+        case "$3" in
+          FragmentPath) printf '%s\n' "$WM_AGENT_UNIT";;
+          DropInPaths) printf '\n';;
+          *) exit 91;;
+        esac
+        ;;
+      *) exit 94;;
     esac
     ;;
-  is-active) [[ "$3" == waterwall-manager.service ]] || exit 95
-              [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
-  is-enabled) [[ "$3" == waterwall-manager.service ]] || exit 96
-               [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
-  stop) [[ "$2" == waterwall-manager.service ]] || exit 97
-        printf inactive > "$WM_ACTIVE_FILE";;
-  start) [[ "$2" == waterwall-manager.service ]] || exit 98
-         printf active > "$WM_ACTIVE_FILE";;
-  disable) [[ "$2" == waterwall-manager.service ]] || exit 99
-           printf disabled > "$WM_ENABLED_FILE";;
-  enable) [[ "$2" == waterwall-manager.service ]] || exit 100
-          printf enabled > "$WM_ENABLED_FILE";;
+  is-active)
+    case "$3" in
+      waterwall-manager.service) [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
+      waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ACTIVE_FILE")" == active ]];;
+      *) exit 95;;
+    esac
+    ;;
+  is-enabled)
+    case "$3" in
+      waterwall-manager.service) [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
+      waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ENABLED_FILE")" == enabled ]];;
+      *) exit 96;;
+    esac
+    ;;
+  stop)
+    case "$2" in
+      waterwall-manager.service) printf inactive > "$WM_ACTIVE_FILE";;
+      waterwall-manager-agent.service) printf inactive > "$WM_AGENT_ACTIVE_FILE";;
+      *) exit 97;;
+    esac
+    ;;
+  start)
+    case "$2" in
+      waterwall-manager.service) printf active > "$WM_ACTIVE_FILE";;
+      waterwall-manager-agent.service) printf active > "$WM_AGENT_ACTIVE_FILE";;
+      *) exit 98;;
+    esac
+    ;;
+  disable)
+    case "$2" in
+      waterwall-manager.service) printf disabled > "$WM_ENABLED_FILE";;
+      waterwall-manager-agent.service) printf disabled > "$WM_AGENT_ENABLED_FILE";;
+      *) exit 99;;
+    esac
+    ;;
+  enable)
+    case "$2" in
+      waterwall-manager.service) printf enabled > "$WM_ENABLED_FILE";;
+      waterwall-manager-agent.service) printf enabled > "$WM_AGENT_ENABLED_FILE";;
+      *) exit 100;;
+    esac
+    ;;
   daemon-reload)
     if [[ -n "$WM_FAIL_RELOAD_ONCE" && -f "$WM_FAIL_RELOAD_ONCE" ]]; then
       rm -f -- "$WM_FAIL_RELOAD_ONCE"
@@ -175,6 +221,14 @@ esac
         self._write(mock, script.encode(), 0o755)
         self._write(self.test_state / "active", b"active")
         self._write(self.test_state / "enabled", b"enabled")
+        self._write(
+            self.test_state / "agent-active",
+            b"active" if self.with_agent_listener else b"inactive",
+        )
+        self._write(
+            self.test_state / "agent-enabled",
+            b"enabled" if self.with_agent_listener else b"disabled",
+        )
         self._write(self.test_state / "systemctl.log", b"")
         self._write(self.temp_root / "bash-env",
                     b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }; export -f systemctl')
@@ -197,6 +251,10 @@ esac
         self._mkdir(STATE_DIR, 0o700)
 
         self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
+        self._write(
+            SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager-agent.service",
+            AGENT_UNIT_CONTENT,
+        )
         self._write(SOURCE_DIR / "backend" / "fixture.py", b"# disposable fixture\n")
         self._write(VENV_DIR / "bin" / "python", b"#!/bin/sh\nexit 0\n", 0o755)
         backup_cli = r"""#!/usr/bin/env bash
@@ -228,6 +286,10 @@ fi
         self._write(VENV_DIR / "bin" / "waterwall-manager-backup", backup_cli.encode(), 0o755)
         self._write(ENV_FILE, b"WATERWALL_MANAGER_FIXTURE=true\n", 0o640)
         self._write(SERVICE_FILE, MANAGER_UNIT)
+        if self.with_agent_listener:
+            self._write(AGENT_SERVICE_FILE, AGENT_UNIT_CONTENT)
+            agent_digest = hashlib.sha256(AGENT_UNIT_CONTENT).hexdigest().encode() + b"\n"
+            self._write(AGENT_SERVICE_STAMP, agent_digest, 0o644)
 
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
@@ -306,6 +368,9 @@ esac
         result["WM_ACTIVE_FILE"] = str(self.test_state / "active")
         result["WM_ENABLED_FILE"] = str(self.test_state / "enabled")
         result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
+        result["WM_AGENT_UNIT"] = str(AGENT_SERVICE_FILE)
+        result["WM_AGENT_ACTIVE_FILE"] = str(self.test_state / "agent-active")
+        result["WM_AGENT_ENABLED_FILE"] = str(self.test_state / "agent-enabled")
         result["WM_BACKUP_FAIL_CREATE"] = "0"
         result["WM_BACKUP_FAIL_VERIFY"] = "0"
         result["WM_BACKUP_TAR_OUTPUT"] = "0"
@@ -361,6 +426,7 @@ esac
 
         for path in (
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
