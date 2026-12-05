@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Upgrade only the WaterWall Manager application. Never operate WaterWall itself.
+# Upgrade WaterWall Manager and ensure its own official Core exists when missing.
+# Never update or operate an already-installed Core or any unmanaged WaterWall.
 # Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
 
 set -Eeuo pipefail
@@ -34,8 +35,11 @@ environment. If installation or the local health check fails, it attempts to
 restore the previous source and Python environment.
 
 Only waterwall-manager.service is stopped/restarted, and only when it was
-active before the upgrade. WaterWall services, configs, binaries, ports and
-firewall rules are not changed. The panel remains HTTP-only and single-admin.
+active before the upgrade. If this Manager has no valid Core ownership record,
+the upgrader installs the official Core into its dedicated Manager-owned paths.
+An existing Manager-owned Core version and service state are left unchanged.
+Unmanaged WaterWall services, configs, binaries, ports and firewall rules are
+never changed. The panel remains HTTP-only and single-admin.
 
 The backup archive is not encrypted. It contains Manager credentials and
 private keys; keep /var/backups/waterwall-manager protected.
@@ -84,13 +88,38 @@ git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || die "The installed source is not a Git checkout."
 [[ "$(git -C "$SOURCE_DIR" remote get-url origin)" == "$REPOSITORY_URL" ]] \
   || die "The installed source has an unexpected Git remote."
+PRESERVE_BACKEND_BUILD=0
 local_changes="$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=normal)"
 if [[ -n "$local_changes" ]]; then
+  local_changes_to_review=()
   while IFS= read -r change; do
-    # npm install in earlier installer releases generated this untracked file.
-    [[ "$change" == "?? frontend/package-lock.json" ]] \
-      || die "The installed source contains local changes; preserve or review them before upgrading."
+    # These are generated artifacts, not application source. Preserve the build
+    # directory in the staged checkout; the new .gitignore prevents repeat blocks.
+    case "$change" in
+      "?? frontend/package-lock.json") ;;
+      "?? backend/build/") PRESERVE_BACKEND_BUILD=1 ;;
+      *) local_changes_to_review+=("$change") ;;
+    esac
   done <<<"$local_changes"
+  if (( ${#local_changes_to_review[@]} > 0 )); then
+    log "Local changes detected; no files have been modified. Review these paths first:"
+    printf '  %s\n' "${local_changes_to_review[@]}" >&2
+    die "The installed source contains local changes; preserve or review them before upgrading."
+  fi
+fi
+if (( PRESERVE_BACKEND_BUILD == 1 )); then
+  BACKEND_BUILD_DIR="$SOURCE_DIR/backend/build"
+  [[ -d "$BACKEND_BUILD_DIR" && ! -L "$BACKEND_BUILD_DIR" ]] \
+    || die "The generated backend build path is not a real directory."
+  [[ "$(stat -c '%u' "$BACKEND_BUILD_DIR")" == "0" ]] \
+    || die "The generated backend build directory is not root-owned; review it before upgrading."
+  unsafe_build_entry="$(find "$BACKEND_BUILD_DIR" -mindepth 1 \
+    \( -type l -o ! -type d -a ! -type f \) -print -quit)"
+  [[ -z "$unsafe_build_entry" ]] \
+    || die "The generated backend build directory contains a symlink or special file; review it manually."
+  unowned_build_entry="$(find "$BACKEND_BUILD_DIR" ! -user root -print -quit)"
+  [[ -z "$unowned_build_entry" ]] \
+    || die "The generated backend build directory contains non-root-owned files; review it manually."
 fi
 if [[ -e "$SOURCE_DIR/frontend/package-lock.json" ]]; then
   [[ -f "$SOURCE_DIR/frontend/package-lock.json" && ! -L "$SOURCE_DIR/frontend/package-lock.json" ]] \
@@ -208,6 +237,12 @@ log "Fetching the latest Manager source from ${REPOSITORY_BRANCH}."
   umask 022
   git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"
 )
+if (( PRESERVE_BACKEND_BUILD == 1 )); then
+  log "Preserving the generated backend/build directory in the upgraded checkout."
+  [[ ! -e "$STAGE_SOURCE/backend/build" && ! -L "$STAGE_SOURCE/backend/build" ]] \
+    || die "The staged checkout already contains backend/build; refusing to overwrite it."
+  cp -a -- "$SOURCE_DIR/backend/build" "$STAGE_SOURCE/backend/build"
+fi
 readonly TARGET_COMMIT="$(git -C "$STAGE_SOURCE" rev-parse HEAD)"
 if [[ "$TARGET_COMMIT" == "$CURRENT_COMMIT" ]]; then
   log "Manager is already at ${CURRENT_COMMIT}; no upgrade is needed."
@@ -307,10 +342,17 @@ fi
 log "Refreshing the root-owned, restricted Core lifecycle helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
+# Install Core only when this Manager has no valid Core ownership record.
+# Existing Core versions/services and all unmanaged WaterWall resources remain untouched.
+# shellcheck source=lib/ensure-core.sh
+source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
+wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager upgrade" || true
+
 SWAP_STARTED=0
 log "Upgrade succeeded: ${CURRENT_COMMIT} -> ${TARGET_COMMIT}."
 log "Verified pre-upgrade backup: ${BACKUP_FILE}"
 log "The panel's manager.env, state, HTTP-only access model, and firewall rules were not changed."
+log "An existing Manager-owned Core version/service and all unmanaged WaterWall resources were left unchanged."
 
 # Keep the verified state archive; remove only the rollback source and venv.
 rm -rf -- "$SOURCE_ROLLBACK" "$VENV_ROLLBACK" || \
