@@ -21,6 +21,7 @@ dependencies = [
 waterwall-manager-agent-cert = "waterwall_manager.agent_cert_cli:main"
 waterwall-manager-agent-server = "waterwall_manager.agent_server_cli:main"
 waterwall-manager-agent-peer = "waterwall_manager.agent_peer_cli:main"
+waterwall-manager-agent-enroll = "waterwall_manager.agent_enroll_cli:main"
 waterwall-manager-backup = "waterwall_manager.backup_cli:main"
 
 [project.optional-dependencies]
