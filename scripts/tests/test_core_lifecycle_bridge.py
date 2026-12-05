@@ -79,13 +79,13 @@ def test_bridge_rejects_oversized_and_malformed_requests() -> None:
 
 
 
-def test_bridge_reads_peer_uid_from_unix_socket_credentials(monkeypatch) -> None:
+def test_bridge_reads_peer_uid_from_unix_socket_credentials() -> None:
     if not hasattr(socket, "SO_PEERCRED"):
         raise AssertionError("Linux SO_PEERCRED support is required")
     client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        monkeypatch.setattr(bridge.sys, "stdin", SimpleNamespace(fileno=lambda: server.fileno()))
-        assert bridge._peer_uid() == os.getuid()
+        with patch.object(bridge.sys, "stdin", SimpleNamespace(fileno=lambda: server.fileno())):
+            assert bridge._peer_uid() == os.getuid()
     finally:
         client.close()
         server.close()
