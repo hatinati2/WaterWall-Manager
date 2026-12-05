@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -167,6 +168,61 @@ def _identity(state_directory: Path) -> tuple[Ed25519PrivateKey, str]:
         except AgentEnrollmentCLIError as exc:
             raise AgentPairingError(str(exc)) from None
     return private_key, _public_key_text(private_key)
+
+
+def _pairing_bundle_signature_payload(
+    *,
+    exchange_id: str,
+    origin_manager_id: str,
+    request: dict[str, Any],
+    listener: dict[str, Any],
+    endpoint_role: str,
+) -> bytes:
+    payload = {
+        "format": REQUEST_FORMAT,
+        "version": BUNDLE_VERSION,
+        "exchange_id": exchange_id,
+        "origin_manager_id": origin_manager_id,
+        "request": request,
+        "listener": listener,
+        "endpoint_role": endpoint_role,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return b"WaterWall-Manager-Agent-Pairing-Request-v1\\0" + encoded
+
+
+def _verify_pairing_bundle_signature(
+    *,
+    bundle: dict[str, Any],
+    request: dict[str, Any],
+) -> None:
+    public_key_text = request.get("public_key")
+    signature_text = bundle.get("bundle_signature")
+    if (
+        not isinstance(public_key_text, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43}", public_key_text)
+        or not isinstance(signature_text, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{86}", signature_text)
+    ):
+        raise AgentPairingError("The signed pairing request has an invalid public identity or signature.")
+    try:
+        public_key_raw = base64.urlsafe_b64decode(public_key_text + "=" * (-len(public_key_text) % 4))
+        signature = base64.urlsafe_b64decode(signature_text + "=" * (-len(signature_text) % 4))
+        if len(public_key_raw) != 32 or len(signature) != 64:
+            raise ValueError
+        public_key = Ed25519PublicKey.from_public_bytes(public_key_raw)
+        signed_payload = _pairing_bundle_signature_payload(
+            exchange_id=bundle["exchange_id"],
+            origin_manager_id=bundle["origin_manager_id"],
+            request=request,
+            listener=bundle["listener"],
+            endpoint_role=bundle["endpoint_role"],
+        )
+        public_key.verify(signature, signed_payload)
+    except (InvalidSignature, ValueError, TypeError, KeyError):
+        raise AgentPairingError(
+            "The pairing request signature is invalid or its connection details were modified."
+        ) from None
 
 
 def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
@@ -398,22 +454,34 @@ def create_pairing_request(
             "local_agent_fingerprint": "sha256:" + hashlib.sha256(local_public_key_raw).hexdigest(),
         },
     )
-    return {
+    request = {
+        "version": 1,
+        "manager_id": manager_id,
+        "display_name": display_name.strip(),
+        "token": token,
+        "public_key": public_key,
+        "proof_signature": signature,
+    }
+    bundle = {
         "format": REQUEST_FORMAT,
         "version": BUNDLE_VERSION,
         "exchange_id": exchange_id,
         "origin_manager_id": local_manager_id,
-        "request": {
-            "version": 1,
-            "manager_id": manager_id,
-            "display_name": display_name.strip(),
-            "token": token,
-            "public_key": public_key,
-            "proof_signature": signature,
-        },
+        "request": request,
         "listener": endpoint,
         "endpoint_role": role,
     }
+    signed_payload = _pairing_bundle_signature_payload(
+        exchange_id=exchange_id,
+        origin_manager_id=local_manager_id,
+        request=request,
+        listener=endpoint,
+        endpoint_role=role,
+    )
+    bundle["bundle_signature"] = base64.urlsafe_b64encode(
+        private_key.sign(signed_payload)
+    ).decode("ascii").rstrip("=")
+    return bundle
 
 
 def accept_pairing_request(
@@ -424,6 +492,7 @@ def accept_pairing_request(
     bundle = _parse_bundle(request_bundle_text, REQUEST_FORMAT)
     if set(bundle) != {
         "format", "version", "exchange_id", "origin_manager_id", "request", "listener", "endpoint_role",
+        "bundle_signature",
     }:
         raise AgentPairingError("The pairing request contains unsupported fields.")
     exchange_id = _canonical_manager_id(bundle.get("exchange_id"))
@@ -438,6 +507,7 @@ def accept_pairing_request(
     expected_manager_id = get_or_create_manager_id(state_directory / "agents.sqlite3")
     if _canonical_manager_id(request.get("manager_id")) != expected_manager_id:
         raise AgentPairingError("This invitation was created by a different Manager.")
+    _verify_pairing_bundle_signature(bundle=bundle, request=request)
     try:
         peer = complete_pairing(
             state_directory / "agents.sqlite3",

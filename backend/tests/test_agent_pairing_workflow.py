@@ -56,6 +56,24 @@ def test_two_panel_pairing_round_trip_keeps_private_key_local(tmp_path, monkeypa
     assert stat.S_IMODE(local_key_path.stat().st_mode) == 0o600
     assert "PRIVATE KEY" not in json.dumps(request_bundle)
 
+    # The outer signature also covers the deployment role and listener
+    # address, so editing either field must fail before consuming the invite.
+    for field, altered in (
+        ("endpoint_role", "client"),
+        ("listener", {"host": "192.0.2.91", "port": 24786, "server_name": "192.0.2.91"}),
+    ):
+        altered_bundle = dict(request_bundle)
+        altered_bundle[field] = altered
+        try:
+            accept_pairing_request(
+                receiving_state,
+                request_bundle_text=json.dumps(altered_bundle),
+            )
+        except ValueError as exc:
+            assert "modified" in str(exc).lower()
+        else:
+            raise AssertionError(f"Tampered {field} was accepted")
+
     accepted = accept_pairing_request(
         receiving_state,
         request_bundle_text=json.dumps(request_bundle),
@@ -168,6 +186,6 @@ def test_pairing_rejects_tampered_signature(tmp_path, monkeypatch):
     try:
         accept_pairing_request(receiving_state, request_bundle_text=json.dumps(request_bundle))
     except ValueError as exc:
-        assert "rejected" in str(exc).lower()
+        assert "signature" in str(exc).lower()
     else:
         raise AssertionError("A request with a tampered Ed25519 proof was accepted")
