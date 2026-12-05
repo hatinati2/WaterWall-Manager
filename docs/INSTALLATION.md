@@ -5,7 +5,7 @@
 - Ubuntu 24.04 LTS or newer.
 - Root access and an interactive terminal.
 - Public access to GitHub, Ubuntu package repositories and npm/Python package indexes.
-- The installer requires Python 3.11+, Node.js 18+, npm, systemd and bubblewrap. It installs these through Ubuntu packages, then verifies the required versions.
+- The installer requires Python 3.11+, Node.js 18+, npm, systemd and bubblewrap. It installs missing system prerequisites, but reuses an existing working Node.js/npm runtime without upgrading or replacing it. This is intentional on hosts that already run Hiddify or another panel using NodeSource. NodeSource's `nodejs` package already provides npm and conflicts with Ubuntu's separate `npm` package; the installer never requests both in the same apt transaction.
 
 ## One-line installation
 

@@ -89,22 +89,46 @@ if [[ -e /var/lib/waterwall-manager-backups || -L /var/lib/waterwall-manager-bac
     || die "The existing Manager backup directory ownership or permissions are unexpected."
 fi
 
-log "Installing required Ubuntu packages (this does not modify existing WaterWall services)."
+log "Installing required Ubuntu packages (this does not modify existing Hiddify or WaterWall services)."
 export DEBIAN_FRONTEND=noninteractive
+
+# Reuse a working Node.js/npm runtime when present. Hiddify and other panels
+# may depend on the host's NodeSource package; never upgrade or replace it
+# during Manager installation.
+NODE_RUNTIME_READY=0
+if command -v node >/dev/null 2>&1; then
+  node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' \
+    || die "An existing Node.js runtime is older than 18. Refusing to replace or upgrade it automatically; no Hiddify or WaterWall service has been changed."
+  NODE_RUNTIME_READY=1
+fi
 apt-get update
-apt-get install -y --no-install-recommends \
-  ca-certificates \
-  curl \
-  git \
-  python3 \
-  python3-venv \
-  python3-pip \
-  nodejs \
-  npm \
+required_packages=(
+  ca-certificates
+  curl
+  git
+  python3
+  python3-venv
+  python3-pip
   bubblewrap
+)
+if (( NODE_RUNTIME_READY == 0 )); then
+  required_packages+=(nodejs)
+fi
+apt-get install -y --no-upgrade --no-install-recommends "${required_packages[@]}"
+
+# Ubuntu packages Node.js and npm separately, while NodeSource's nodejs
+# package conflicts with Ubuntu's npm package and already provides npm.
+# Install the separate npm package only for a non-NodeSource Node.js runtime.
+if ! command -v npm >/dev/null 2>&1 || ! npm --version >/dev/null 2>&1; then
+  nodejs_package_version="$(dpkg-query -W -f='${Version}' nodejs 2>/dev/null || true)"
+  if [[ "$nodejs_package_version" == *nodesource* ]]; then
+    die "The existing NodeSource Node.js package does not expose npm on PATH. Refusing to install Ubuntu's conflicting npm package or alter the existing Node.js runtime."
+  fi
+  apt-get install -y --no-upgrade --no-install-recommends npm
+fi
 
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
-  || die "Python 3.11 or newer is required. No WaterWall service has been changed."
+  || die "Python 3.11 or newer is required. No Hiddify or WaterWall service has been changed."
 node --version >/dev/null 2>&1 || die "Node.js is required to build the panel frontend."
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' \
   || die "Node.js 18 or newer is required to build the frontend."
