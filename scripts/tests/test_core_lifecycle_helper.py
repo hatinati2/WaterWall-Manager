@@ -667,15 +667,90 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
                     now_epoch=1800000000,
                 )
+                deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
                 with self.assertRaises(helper.HelperError) as invalid:
-                    helper._discard_prepared_config(result["candidate_id"], "B" * 43)
+                    helper._discard_prepared_config(
+                        result["candidate_id"], deployment_id, "B" * 43, now_epoch=1800000001
+                    )
                 self.assertEqual(invalid.exception.code, "invalid_prepare_token")
-                discarded = helper._discard_prepared_config(result["candidate_id"], result["prepare_token"])
+                with self.assertRaises(helper.HelperError) as wrong_deployment:
+                    helper._discard_prepared_config(
+                        result["candidate_id"], "6a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+                        result["prepare_token"], now_epoch=1800000001
+                    )
+                self.assertEqual(wrong_deployment.exception.code, "deployment_mismatch")
+                discarded = helper._discard_prepared_config(
+                    result["candidate_id"], deployment_id, result["prepare_token"], now_epoch=1800000001
+                )
                 self.assertTrue(discarded["discarded"])
+                self.assertFalse(discarded["already_discarded"])
                 self.assertIsNone(marker["staged_candidate"])
                 self.assertFalse(staged_root.exists())
                 self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
                 self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+
+    def test_discard_prepared_candidate_is_idempotent_after_response_loss(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client", deployment_id, "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                original = helper._discard_prepared_config(
+                    first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000001
+                )
+                self.assertFalse(original["already_discarded"])
+                self.assertFalse(staged_root.exists())
+
+                second = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client", deployment_id, "b" * 64, 300,
+                    now_epoch=1800000002,
+                )
+                retry = helper._discard_prepared_config(
+                    first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000003
+                )
+
+                self.assertTrue(retry["discarded"])
+                self.assertTrue(retry["already_discarded"])
+                self.assertEqual(marker["staged_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
+                self.assertEqual(
+                    {item.name for item in staged_root.iterdir()},
+                    {"candidate-core.json", "candidate-nodes.json"},
+                )
+
+    def test_cancelled_candidate_retry_rejects_wrong_token_without_touching_new_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client", deployment_id, "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                helper._discard_prepared_config(
+                    first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000001
+                )
+                second = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client", deployment_id, "b" * 64, 300,
+                    now_epoch=1800000002,
+                )
+
+                with self.assertRaises(helper.HelperError) as invalid:
+                    helper._discard_prepared_config(
+                        first["candidate_id"], deployment_id, "B" * 43, now_epoch=1800000003
+                    )
+                self.assertEqual(invalid.exception.code, "invalid_prepare_token")
+                self.assertEqual(marker["staged_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
 
     def test_expired_prepared_candidate_is_hash_verified_then_replaced(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

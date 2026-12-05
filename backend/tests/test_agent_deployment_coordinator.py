@@ -353,9 +353,14 @@ def _install_local_cancel(monkeypatch):
 
     calls = []
 
-    def discard(candidate_id, token):
-        calls.append((candidate_id, token))
-        return {"candidate_id": candidate_id, "discarded": True}
+    def discard(candidate_id, deployment_id, token):
+        calls.append((candidate_id, deployment_id, token))
+        return {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "discarded": True,
+            "already_discarded": False,
+        }
 
     monkeypatch.setattr(core_lifecycle, "discard_prepared_core_config", discard)
     return calls
@@ -454,7 +459,7 @@ def test_remote_prepare_outage_cancels_only_local_candidate_and_marks_remote_unk
     assert result["state"] == "partial_outcome_unknown"
     assert result["cleanup_required"] is False
     assert result["unknown_remote_outcomes"] == [PROFILE_ID]
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     assert [operation for _, operation, _ in calls] == ["waterwall.config.prepare"]
     assert all("prepare_token" not in json.dumps(item) for item in result["peers"])
 
@@ -481,7 +486,7 @@ def test_incompatible_remote_receipt_cancels_both_candidates(
 
     assert result["state"] == "cancelled_after_partial_prepare"
     assert result["pair_error"] == pair_error
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     assert [operation for _, operation, _ in calls] == [
         "waterwall.config.prepare",
         "waterwall.config.prepare.cancel",
@@ -505,7 +510,7 @@ def test_wrong_remote_manager_identity_is_untrusted_and_local_candidate_is_cance
     assert result["state"] == "partial_outcome_unknown"
     assert result["unknown_remote_outcomes"] == [PROFILE_ID]
     assert result["peers"][1]["receipt"] is None
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     assert [operation for _, operation, _ in calls] == ["waterwall.config.prepare"]
 
 
@@ -530,7 +535,7 @@ def test_cancel_retries_remote_cleanup_without_repeating_local_cancel(tmp_path, 
     pending = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
     assert pending["state"] == "cleanup_required"
     assert pending["cleanup_required"] is True
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
 
     async def retry_cancel(profile, payload, *, timeout_seconds=8.0):
         assert payload["operation"] == "waterwall.config.prepare.cancel"
@@ -550,7 +555,7 @@ def test_cancel_retries_remote_cleanup_without_repeating_local_cancel(tmp_path, 
     cancelled = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
     assert cancelled["state"] == "cancelled"
     assert cancelled["cleanup_required"] is False
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     assert all("prepare_token" not in json.dumps(item) for item in cancelled["peers"])
     assert first_calls[0][1] == "waterwall.config.prepare"
 
@@ -757,8 +762,8 @@ def test_real_mtls_outbound_prepare_and_token_bound_remote_cancel(tmp_path, monk
     assert prepared["state"] == "prepared"
     assert cancelled["state"] == "cancelled"
     assert set(local_cancel_calls) == {
-        (LOCAL_CANDIDATE_ID, LOCAL_TOKEN),
-        (REMOTE_CANDIDATE_ID, REMOTE_TOKEN),
+        (LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN),
+        (REMOTE_CANDIDATE_ID, DEPLOYMENT_ID, REMOTE_TOKEN),
     }
     assert len(prepare_calls) == 2
     assert {call["role"] for call in prepare_calls} == {"client", "server"}
@@ -871,7 +876,7 @@ def test_concurrent_cancel_requests_only_dispatch_each_cleanup_once(tmp_path, mo
 
     first, second, remote_cancel_calls = asyncio.run(run())
     assert first["state"] == second["state"] == "cancelled"
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     assert remote_cancel_calls == [REMOTE_CANDIDATE_ID]
 
 
@@ -1012,7 +1017,7 @@ def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity
     cancelled = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
     assert cancelled["state"] == "cancelled"
     assert remote_cancel_profiles == [renewed_profile.profile_id]
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
 
 
 def test_recovery_rebind_rejects_unknown_remote_outcomes(tmp_path, monkeypatch):
@@ -1035,7 +1040,7 @@ def test_recovery_rebind_rejects_unknown_remote_outcomes(tmp_path, monkeypatch):
         remote_profile_id=PROFILE_ID,
     ))
     assert result["state"] == "partial_outcome_unknown"
-    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
     replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
     agent_private_key = identity_data["agent_private_key"]
     renewed_certificate = _signed_agent_certificate(

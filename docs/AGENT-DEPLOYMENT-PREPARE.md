@@ -75,6 +75,8 @@ The deployment UUID is reserved locally before any candidate is staged. Reusing 
 - If remote connection or receipt identity fails, remote outcome is marked outcome_unknown. The coordinator cancels its known local candidate; it never claims remote cancellation without a verified cancellation response.
 - An unknown remote candidate is bounded by the receiver's automatic candidate expiry (up to 10 minutes from staging). The coordinator reports the unknown peer and its expiry bound.
 - If a known cancellation fails, the one-time token remains encrypted locally so cleanup can be retried. Cleanup-pending state is not reported as cancelled.
+- Each Manager durably records a bounded, short-lived cancellation tombstone before removing the two fixed staged files. A retry with the exact deployment UUID, candidate UUID and token returns the same cancellation receipt, even when the first reply was lost.
+- A repeated Cancel for an older candidate never inspects or removes a newer staged candidate. A cleanup-incomplete tombstone can delete only the two fixed files whose hashes were captured from that Manager-owned candidate; unexpected files, changed hashes or unsafe ownership metadata fail closed.
 - Status processing never treats a timeout as proof that no candidate was created. Candidate expiry is reported separately from confirmed cancellation.
 
 The coordinator stores only the two exact peers belonging to this deployment. Cancellation loads the local candidate from this Manager's encrypted record and loads the remote profile by its exact immutable profile ID; it does not enumerate host resources or remote profiles.

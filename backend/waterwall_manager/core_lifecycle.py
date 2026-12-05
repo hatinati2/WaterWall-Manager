@@ -252,21 +252,34 @@ def prepare_core_config_candidate(
     return result
 
 
-def discard_prepared_core_config(candidate_id: str, prepare_token: str) -> dict[str, Any]:
-    """Invalidate one staged candidate using its ID and one-time capability."""
-    if not isinstance(candidate_id, str) or not re.fullmatch(
-        r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
-        candidate_id,
-    ):
+def discard_prepared_core_config(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Invalidate one staged candidate using its deployment, ID and one-time capability."""
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(candidate_id, str) or not re.fullmatch(uuid_pattern, candidate_id):
         raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
     if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
         raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
     result = _invoke(
-        ["discard-prepared-config", "--candidate-id", candidate_id],
+        [
+            "discard-prepared-config",
+            "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+        ],
         timeout=30,
         input_text=prepare_token,
     )
-    if result.get("candidate_id") != candidate_id or result.get("discarded") is not True:
+    if (
+        result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("discarded") is not True
+        or type(result.get("already_discarded")) is not bool
+    ):
         raise CoreLifecycleError("The staged candidate discard response is invalid.")
     return result
 
