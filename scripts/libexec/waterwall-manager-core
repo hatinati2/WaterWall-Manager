@@ -22,6 +22,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -485,7 +486,7 @@ def _systemd_properties() -> dict[str, str]:
     result = _systemctl(
         [
             "show", UNIT_NAME, "--no-pager",
-            "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID",
+            "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,FragmentPath,DropInPaths",
         ]
     )
     if result.returncode != 0:
@@ -2310,6 +2311,324 @@ def _service_action(action: str) -> dict[str, Any]:
     return _status_result(marker)
 
 
+
+def _require_owned_directory_entries(path: Path, expected: set[str]) -> None:
+    try:
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise HelperError("A Manager-owned Core directory has unsafe ownership or permissions.", 409, "ownership_conflict")
+        entries = {item.name for item in path.iterdir()}
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("A Manager-owned Core directory could not be inspected safely.", 409, "ownership_conflict") from None
+    if entries != expected:
+        raise HelperError("A Manager-owned Core directory contains unexpected or missing entries; nothing was removed.", 409, "ownership_conflict")
+
+
+def _require_owned_file(path: Path, *, digest: str | None = None, mode: int | None = None) -> None:
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or info.st_nlink != 1
+            or info.st_mode & 0o022
+            or (mode is not None and stat.S_IMODE(info.st_mode) != mode)
+            or (digest is not None and _sha256(path.read_bytes()) != digest)
+        ):
+            raise HelperError("A Manager-owned Core file differs from its ownership record; nothing was removed.", 409, "ownership_conflict")
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("A Manager-owned Core file could not be verified; nothing was removed.", 409, "ownership_conflict") from None
+
+
+def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
+    _verify_layout(marker)
+    versions = marker.get("versions")
+    current_version = marker.get("current_version")
+    if (
+        not isinstance(versions, dict)
+        or not versions
+        or not isinstance(current_version, str)
+        or current_version not in versions
+        or os.readlink(CURRENT_LINK) != f"versions/{current_version}/Waterwall"
+    ):
+        raise HelperError("The Manager Core version ownership record is incomplete; nothing was removed.", 409, "ownership_conflict")
+
+    _require_owned_directory_entries(CORE_ROOT, {"versions", "current"})
+    _require_owned_directory_entries(VERSIONS_ROOT, set(versions))
+    for version, descriptor in versions.items():
+        if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version) or not isinstance(descriptor, dict):
+            raise HelperError("A recorded Manager Core version is invalid; nothing was removed.", 409, "ownership_conflict")
+        if (
+            not isinstance(descriptor.get("binary_sha256"), str)
+            or not SHA256_PATTERN.fullmatch(descriptor["binary_sha256"])
+            or not isinstance(descriptor.get("archive_sha256"), str)
+            or not SHA256_PATTERN.fullmatch(descriptor["archive_sha256"])
+        ):
+            raise HelperError("A Manager Core binary hash is missing; nothing was removed.", 409, "ownership_conflict")
+        version_dir = VERSIONS_ROOT / version
+        _require_owned_directory_entries(version_dir, {"Waterwall"})
+        binary = version_dir / "Waterwall"
+        _require_owned_file(binary, digest=descriptor["binary_sha256"], mode=0o755)
+        directory_info = version_dir.lstat()
+        if stat.S_IMODE(directory_info.st_mode) != 0o755:
+            raise HelperError("A Manager Core version directory has unexpected permissions; nothing was removed.", 409, "ownership_conflict")
+
+    has_config = marker.get("config_sha256") is not None or marker.get("nodes_sha256") is not None
+    if has_config:
+        if not _config_is_manager_owned(marker):
+            raise HelperError("The Core config is not fully verified as Manager-owned; nothing was removed.", 409, "ownership_conflict")
+        _require_owned_file(CONFIG_FILE, digest=marker["config_sha256"], mode=0o600)
+        _require_owned_file(NODES_FILE, digest=marker["nodes_sha256"], mode=0o600)
+        _require_owned_directory_entries(CONFIG_ROOT, {"core.json"})
+        _require_owned_directory_entries(RUNTIME_ROOT, {"nodes.json"})
+    else:
+        if any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE)):
+            raise HelperError("A Core config exists without a matching Manager ownership record; nothing was removed.", 409, "ownership_conflict")
+        _require_owned_directory_entries(CONFIG_ROOT, set())
+        _require_owned_directory_entries(RUNTIME_ROOT, set())
+
+    previous = marker.get("previous_config")
+    if previous is None:
+        if _path_exists(HISTORY_ROOT):
+            raise HelperError("A Core history directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
+    else:
+        if not _history_available(marker):
+            raise HelperError("The previous Core config generation is not fully verified; nothing was removed.", 409, "ownership_conflict")
+        _require_owned_directory_entries(HISTORY_ROOT, {"previous-core.json", "previous-nodes.json"})
+        _require_owned_file(HISTORY_CORE_FILE, digest=previous["config_sha256"], mode=0o600)
+        _require_owned_file(HISTORY_NODES_FILE, digest=previous["nodes_sha256"], mode=0o600)
+
+    staged = marker.get("staged_candidate")
+    if staged is None:
+        if _path_exists(STAGED_ROOT):
+            _staged_candidate_status(marker)
+        if _path_exists(STAGED_ROOT):
+            raise HelperError("A staged Core directory exists without a live, verifiable ownership record; nothing was removed.", 409, "ownership_conflict")
+    else:
+        _verify_staged_candidate(marker)
+
+    expected_state = {"ownership.json"}
+    if previous is not None:
+        expected_state.add("config-history")
+    if staged is not None:
+        expected_state.add("staged-candidate")
+    _require_owned_directory_entries(STATE_ROOT, expected_state)
+    _require_owned_file(OWNER_FILE, mode=0o600)
+
+    allowed_logs = {"core.log", "network.log", "dns.log", "internal.log"}
+    try:
+        log_info = LOG_ROOT.lstat()
+        if not stat.S_ISDIR(log_info.st_mode) or log_info.st_uid != 0 or log_info.st_mode & 0o022:
+            raise HelperError("The Manager Core log directory is unsafe; nothing was removed.", 409, "ownership_conflict")
+        for item in LOG_ROOT.iterdir():
+            if item.name not in allowed_logs:
+                raise HelperError("The Manager Core log directory contains an unexpected entry; nothing was removed.", 409, "ownership_conflict")
+            _require_owned_file(item)
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("The Manager Core log directory could not be inspected; nothing was removed.", 409, "ownership_conflict") from None
+
+    _require_owned_file(UNIT_FILE, digest=marker["unit_sha256"], mode=0o644)
+    return {"install_id": marker["install_id"], "current_version": current_version}
+
+
+def _create_manager_core_removal_backup(backup_root: Path, install_id: str) -> Path:
+    try:
+        root_info = backup_root.lstat()
+        if (
+            not stat.S_ISDIR(root_info.st_mode)
+            or root_info.st_uid != 0
+            or stat.S_IMODE(root_info.st_mode) != 0o700
+        ):
+            raise HelperError("The private Manager backup directory is unsafe; Core was not removed.", 409, "backup_directory_unsafe")
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("The private Manager backup directory is unavailable; Core was not removed.", 409, "backup_directory_unsafe") from None
+
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    backup_path = backup_root / f"pre-uninstall-core-{stamp}-{install_id[:8]}.tar.gz"
+    if _path_exists(backup_path):
+        raise HelperError("The Manager Core backup archive path already exists; Core was not removed.", 409, "backup_collision")
+    fd, temporary_name = tempfile.mkstemp(prefix=".core-uninstall-", suffix=".tar.gz", dir=str(backup_root))
+    temporary_path = Path(temporary_name)
+    try:
+        os.fchmod(fd, 0o600)
+        os.close(fd)
+        fd = -1
+        with tarfile.open(temporary_path, mode="w:gz") as archive:
+            for path in (CORE_ROOT, CONFIG_ROOT, STATE_ROOT, LOG_ROOT, UNIT_FILE):
+                archive.add(path, arcname=path.as_posix().lstrip("/"), recursive=True)
+        os.chown(temporary_path, 0, 0)
+        os.chmod(temporary_path, 0o600)
+        with tarfile.open(temporary_path, mode="r:gz") as archive:
+            members = archive.getmembers()
+            if not members:
+                raise HelperError("The Manager Core backup archive is empty; Core was not removed.", 503, "backup_verification_failed")
+            for member in members:
+                name = Path(member.name)
+                if name.is_absolute() or ".." in name.parts:
+                    raise HelperError("The Manager Core backup archive contains an unsafe path; Core was not removed.", 503, "backup_verification_failed")
+                if member.issym():
+                    if member.name != "opt/waterwall-manager-core/current" or not member.linkname.startswith("versions/") or not member.linkname.endswith("/Waterwall"):
+                        raise HelperError("The Manager Core backup archive contains an unexpected symbolic link.", 503, "backup_verification_failed")
+                elif not (member.isdir() or member.isfile()):
+                    raise HelperError("The Manager Core backup archive contains an unsupported file type.", 503, "backup_verification_failed")
+        os.replace(temporary_path, backup_path)
+        return backup_path
+    except HelperError:
+        try:
+            if fd >= 0:
+                os.close(fd)
+        except OSError:
+            pass
+        try:
+            temporary_path.unlink()
+        except OSError:
+            pass
+        raise
+    except (OSError, tarfile.TarError, RuntimeError):
+        try:
+            if fd >= 0:
+                os.close(fd)
+        except OSError:
+            pass
+        try:
+            temporary_path.unlink()
+        except OSError:
+            pass
+        raise HelperError("The Manager Core backup could not be created and verified; Core was not removed.", 503, "backup_creation_failed") from None
+
+
+def _uninstall_manager_owned_core() -> dict[str, Any]:
+    marker = _load_owner()
+    reserved_paths = (CORE_ROOT, CONFIG_ROOT, STATE_ROOT, LOG_ROOT, UNIT_FILE)
+    if marker is None:
+        if any(_path_exists(path) for path in reserved_paths):
+            raise HelperError("A reserved Core path exists without a valid Manager ownership record; it was preserved.", 409, "ownership_conflict")
+        return {"removed": False, "reason": "not_installed", "backup": None}
+
+    verified = _verify_manager_core_removal(marker)
+    properties = _systemd_properties()
+    if (
+        properties.get("LoadState") != "loaded"
+        or properties.get("FragmentPath") != str(UNIT_FILE)
+        or properties.get("DropInPaths", "") not in {"", "(null)"}
+    ):
+        raise HelperError("The Core systemd unit is missing, redirected or has drop-ins; nothing was removed.", 409, "ownership_conflict")
+    active_state = properties.get("ActiveState")
+    enabled_state = properties.get("UnitFileState")
+    if active_state not in {"active", "inactive", "failed"} or enabled_state not in {"enabled", "disabled"}:
+        raise HelperError("The Core systemd state is unexpected; nothing was removed.", 409, "ownership_conflict")
+
+    backup_path = _create_manager_core_removal_backup(Path("/var/backups/waterwall-manager"), verified["install_id"])
+    was_active = active_state == "active"
+    was_enabled = enabled_state == "enabled"
+
+    if was_active:
+        stop_result = _systemctl(["stop", UNIT_NAME])
+        if stop_result.returncode != 0:
+            try:
+                backup_path.unlink()
+            except OSError:
+                pass
+            raise HelperError("The Manager-owned Core service could not be stopped; it was not removed.", 503, "core_stop_failed")
+
+    if was_active:
+        try:
+            backup_path.unlink()
+            backup_path = _create_manager_core_removal_backup(Path("/var/backups/waterwall-manager"), verified["install_id"])
+        except Exception:
+            restart_result = _systemctl(["start", UNIT_NAME])
+            if restart_result.returncode != 0:
+                raise HelperError("Core backup failed and the previously active service could not be restarted; no Core files were removed.", 503, "core_restore_failed") from None
+            raise
+
+    if was_enabled:
+        disable_result = _systemctl(["disable", UNIT_NAME])
+        if disable_result.returncode != 0:
+            restart_ok = not was_active or _systemctl(["start", UNIT_NAME]).returncode == 0
+            raise HelperError(
+                "The Manager-owned Core service could not be disabled; no Core files were removed."
+                if restart_ok else
+                "Core could not be disabled and its previous active state could not be restored.",
+                503,
+                "core_disable_failed" if restart_ok else "core_restore_failed",
+            )
+
+    suffix = f".waterwall-manager-core-uninstall-{os.getpid()}"
+    pairs = (
+        (CORE_ROOT, CORE_ROOT.parent / (suffix.lstrip(".") + "-binary")),
+        (CONFIG_ROOT, CONFIG_ROOT.parent / (suffix.lstrip(".") + "-config")),
+        (STATE_ROOT, STATE_ROOT.parent / (suffix.lstrip(".") + "-state")),
+        (LOG_ROOT, LOG_ROOT.parent / (suffix.lstrip(".") + "-logs")),
+        (UNIT_FILE, UNIT_FILE.parent / (suffix.lstrip(".") + "-unit")),
+    )
+    moved: list[tuple[Path, Path]] = []
+
+    def restore() -> bool:
+        restored = True
+        for original, staged_path in reversed(moved):
+            try:
+                if _path_exists(staged_path) and not _path_exists(original):
+                    os.replace(staged_path, original)
+            except OSError:
+                restored = False
+        reload_result = _systemctl(["daemon-reload"])
+        if reload_result.returncode != 0:
+            restored = False
+        if was_enabled and _systemctl(["enable", UNIT_NAME]).returncode != 0:
+            restored = False
+        if was_active and _systemctl(["start", UNIT_NAME]).returncode != 0:
+            restored = False
+        return restored
+
+    try:
+        for original, staged_path in pairs:
+            if _path_exists(staged_path):
+                raise HelperError("A prior Core uninstall staging path exists; it was preserved.", 409, "core_uninstall_staging_conflict")
+            os.replace(original, staged_path)
+            moved.append((original, staged_path))
+        reload_result = _systemctl(["daemon-reload"])
+        if reload_result.returncode != 0:
+            raise HelperError("systemd could not reload after staging Manager-owned Core removal.", 503, "core_uninstall_reload_failed")
+    except Exception as exc:
+        restored = restore()
+        if not restored:
+            raise HelperError("Core uninstall failed and automatic restoration was incomplete; preserve the hidden rollback paths.", 503, "core_restore_failed") from None
+        if isinstance(exc, HelperError):
+            raise
+        raise HelperError("Core uninstall failed; its previous files and service state were restored.", 503, "core_uninstall_failed") from None
+
+    cleanup_failures: list[str] = []
+    for _, staged_path in moved:
+        try:
+            if staged_path.is_dir() and not staged_path.is_symlink():
+                shutil.rmtree(staged_path)
+            else:
+                staged_path.unlink()
+        except OSError:
+            cleanup_failures.append(staged_path.name)
+    if cleanup_failures:
+        raise HelperError(
+            "Manager-owned Core was detached from systemd, but private staging data remains and needs manual cleanup: "
+            + ", ".join(cleanup_failures),
+            503,
+            "core_uninstall_cleanup_failed",
+        )
+
+    return {
+        "removed": True,
+        "service_was_active": was_active,
+        "service_was_enabled": was_enabled,
+        "backup": backup_path.name,
+    }
+
 def _redact_log_line(line: str) -> str:
     patterns = (
         re.compile(r"(?i)(\b(?:password|passwd|secret|token|private[_ -]?key|salt)\b\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"),
@@ -2463,6 +2782,8 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
             _ok({"verified": True})
         elif action == "service" and len(arguments) == 2:
             _ok({"status": _service_action(arguments[1])})
+        elif action == "uninstall" and len(arguments) == 1:
+            _ok({"uninstall": _uninstall_manager_owned_core()})
         else:
             _fail("Unsupported Core lifecycle command or arguments.", 422, "invalid_action")
     except HelperError as exc:
@@ -2528,6 +2849,7 @@ def _run_cli(arguments: list[str]) -> None:
         "rollback-deployment",
         "rollback-config",
         "service",
+        "uninstall",
     }
     if arguments and arguments[0] in mutating_actions:
         try:
