@@ -46,7 +46,7 @@ source /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
 dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git getent useradd install id stat flock; do
+for command_name in apt-get systemctl git getent useradd install id stat flock visudo; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -148,6 +148,9 @@ source "$SOURCE_DIR/scripts/lib/panel-port.sh"
 source "$SOURCE_DIR/scripts/lib/admin-setup.sh"
 wm_prompt_panel_install_settings || die "Panel setup was not completed."
 wm_write_admin_environment "$ENV_FILE"
+
+log "Installing the restricted Manager-owned Core helper."
+bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
 # The service account needs read access to the settings file but must not be
 # able to change the username, password hash, path or signing secret.

@@ -10,14 +10,14 @@ client = TestClient(app)
 
 def test_port_observation_api_uses_only_discovered_service_metadata(monkeypatch) -> None:
     service = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "inspection_status": "read",
-        "config_path": "/etc/waterwall/core.json",
-        "working_directory": "/opt/waterwall",
+        "config_path": "/etc/waterwall-manager-core/core.json",
+        "working_directory": "/opt/waterwall-manager-core-manager-core",
     }
-    config_report = {"unit": "waterwall.service", "available": True, "files": []}
+    config_report = {"unit": "waterwall-manager-core.service", "available": True, "files": []}
     expected = {
-        "unit": "waterwall.service",
+        "unit": "waterwall-manager-core.service",
         "status": "no_listener_ports",
         "available": True,
         "read_only": True,
@@ -28,7 +28,7 @@ def test_port_observation_api_uses_only_discovered_service_metadata(monkeypatch)
 
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [service]},
     )
 
@@ -41,7 +41,7 @@ def test_port_observation_api_uses_only_discovered_service_metadata(monkeypatch)
 
     response = client.get(
         "/api/runtime/services/ports",
-        params={"unit": "waterwall.service", "config_path": "/etc/shadow", "port": "22"},
+        params={"unit": "waterwall-manager-core.service", "config_path": "/etc/shadow", "port": "22"},
     )
 
     assert response.status_code == 200
@@ -52,7 +52,7 @@ def test_port_observation_api_uses_only_discovered_service_metadata(monkeypatch)
 def test_port_observation_api_rejects_path_like_unit_before_discovery(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: (_ for _ in ()).throw(AssertionError("discovery must not run")),
     )
 
@@ -67,11 +67,11 @@ def test_port_observation_api_rejects_path_like_unit_before_discovery(monkeypatc
 def test_port_observation_api_rejects_undiscovered_services(monkeypatch) -> None:
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {
             "services": [
                 {
-                    "unit": "waterwall.service",
+                    "unit": "waterwall-manager-core.service",
                     "inspection_status": "unavailable",
                     "config_path": "/etc/shadow",
                 }
@@ -91,7 +91,7 @@ def test_port_observation_api_rejects_undiscovered_services(monkeypatch) -> None
 
     response = client.get(
         "/api/runtime/services/ports",
-        params={"unit": "waterwall.service"},
+        params={"unit": "waterwall-manager-core.service"},
     )
 
     assert response.status_code == 404

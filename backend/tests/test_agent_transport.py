@@ -598,3 +598,115 @@ def test_agent_listener_rejects_hostname_bind_and_non_mtls_context(tmp_path):
             )
 
     asyncio.run(run_invalid_context())
+
+
+
+def test_mtls_listener_routes_explicitly_granted_prepare_to_local_manager_only(
+    tmp_path, monkeypatch
+):
+    from waterwall_manager import main
+    from waterwall_manager.agents.deployment_protocol import topology_blueprint_sha256
+    from waterwall_manager.agents.registry import set_agent_deployment_permission
+
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    database = state_directory / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    set_agent_deployment_permission(database, approved.agent_id, enabled=True, local_role="client")
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    now = int(time.time())
+    topology = {
+        "template": "tcp-forward",
+        "client_endpoint": {"id": "endpoint-a", "label": "Client"},
+        "server_endpoint": {"id": "endpoint-b", "label": "Server"},
+        "client": {
+            "listen_address": "127.0.0.1",
+            "listen_port": 1080,
+            "remote_address": "203.0.113.10",
+            "remote_port": 9443,
+        },
+        "server": {
+            "listen_address": "0.0.0.0",
+            "listen_port": 9443,
+            "destination_address": "127.0.0.1",
+            "destination_port": 443,
+        },
+    }
+    deployment_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    staged = {
+        "prepared": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "local_role": "client",
+        "topology_sha256": topology_blueprint_sha256(topology),
+        "config_sha256": "b" * 64,
+        "nodes_sha256": "c" * 64,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": now,
+        "expires_at": now + 300,
+    }
+    calls = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_prepare_config",
+        lambda body: calls.append(body) or staged,
+    )
+    raw = json.dumps({
+        "deployment_protocol_version": 1,
+        "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.config.prepare",
+        "local_role": "client",
+        "topology": topology,
+    }).encode()
+
+    async def exchange(server, port: int) -> dict:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=client_context,
+            server_hostname="localhost",
+        )
+        writer.write(struct.pack("!I", len(raw)) + raw)
+        await writer.drain()
+        header = await asyncio.wait_for(reader.readexactly(4), timeout=5)
+        response_size = struct.unpack("!I", header)[0]
+        body = await asyncio.wait_for(reader.readexactly(response_size), timeout=5)
+        writer.close()
+        await writer.wait_closed()
+        return json.loads(body)
+
+    async def exercise() -> dict:
+        server = await start_agent_listener(
+            state_directory,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            return await exchange(server, server.sockets[0].getsockname()[1])
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    response = asyncio.run(exercise())
+    assert response["operation"] == "waterwall.config.prepared"
+    assert response["receipt"]["candidate_id"] == candidate_id
+    assert response["receipt"]["prepare_token"] == "A" * 43
+    assert calls[0]["role"] == "client"
+    assert calls[0]["deployment_id"] == deployment_id

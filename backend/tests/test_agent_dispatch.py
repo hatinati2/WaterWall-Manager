@@ -16,7 +16,7 @@ from waterwall_manager.agents.transport import AuthenticatedAgentRequest
 
 NOW = 1_800_000_000
 REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
-UNIT = "waterwall@edge.service"
+UNIT = "waterwall-manager-core.service"
 PEER = AgentPeer(
     agent_id="6e92cc72-8398-4f29-80ad-0b448f3dc244",
     manager_id="2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
@@ -30,8 +30,8 @@ PEER = AgentPeer(
 SERVICE = {
     "unit": UNIT,
     "inspection_status": "read",
-    "control_group": "/system.slice/waterwall@edge.service",
-    "config_path": "/etc/waterwall/edge.json",
+    "control_group": "/system.slice/waterwall-manager-core.service",
+    "config_path": "/etc/waterwall-manager-core/core.json",
 }
 
 
@@ -72,8 +72,8 @@ def test_dispatch_agent_ping_returns_protocol_envelope() -> None:
     ("operation", "dependency", "expected"),
     [
         ("host.metrics.read", "collect_host_metrics", {"status": "partial"}),
-        ("waterwall.runtime.probe", "probe_waterwall_binary", {"status": "not_found"}),
-        ("waterwall.services.discover", "discover_waterwall_services", {"status": "not_found"}),
+        ("waterwall.runtime.probe", "probe_manager_owned_waterwall_binary", {"status": "not_found"}),
+        ("waterwall.services.discover", "discover_manager_core_service", {"status": "not_found"}),
     ],
 )
 def test_dispatches_host_read_only_operations(monkeypatch, operation, dependency, expected) -> None:
@@ -88,7 +88,7 @@ def test_dispatches_host_read_only_operations(monkeypatch, operation, dependency
 def test_dispatches_service_config_inspection_only_after_discovery(monkeypatch) -> None:
     monkeypatch.setattr(
         dispatch,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [SERVICE]},
     )
     inspected: list[dict] = []
@@ -109,7 +109,7 @@ def test_dispatches_service_config_inspection_only_after_discovery(monkeypatch) 
 def test_dispatches_service_metrics_using_discovered_cgroup_only(monkeypatch) -> None:
     monkeypatch.setattr(
         dispatch,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [SERVICE]},
     )
     seen: list[str | None] = []
@@ -130,7 +130,7 @@ def test_dispatches_service_metrics_using_discovered_cgroup_only(monkeypatch) ->
 def test_dispatches_service_port_observation_from_redacted_config(monkeypatch) -> None:
     monkeypatch.setattr(
         dispatch,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": [SERVICE]},
     )
     config_report = {"unit": UNIT, "available": True, "secrets_redacted": True}
@@ -163,7 +163,7 @@ def test_unit_scoped_operations_fail_closed_when_service_is_not_discovered(
 ) -> None:
     monkeypatch.setattr(
         dispatch,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"services": services},
     )
 
@@ -176,7 +176,7 @@ def test_unit_scoped_operations_fail_closed_when_service_is_not_discovered(
 def test_rejects_unavailable_discovery_response(monkeypatch) -> None:
     monkeypatch.setattr(
         dispatch,
-        "discover_waterwall_services",
+        "discover_manager_core_service",
         lambda: {"status": "unavailable"},
     )
 

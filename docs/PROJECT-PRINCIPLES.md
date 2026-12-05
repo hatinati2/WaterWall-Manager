@@ -76,6 +76,29 @@ Manager-only code may orchestrate the official core, but must not:
 
 Every Manager-only feature must be labelled and documented as such. It must not be mixed into the WaterWall node catalog.
 
+### Exclusive tunnel ownership — non-negotiable
+
+A Manager instance may identify and manage only the tunnels and Core resources
+created and registered by that same Manager instance. This applies equally to
+Managers installed in Iran or outside Iran.
+
+- Never discover or adopt an existing WaterWall binary, process, systemd unit,
+  config file, listener port, firewall rule or tunnel as a Manager-owned
+  resource.
+- Never expose unmanaged WaterWall instances in the Manager-owned runtime or
+  tunnel inventory APIs. Host-wide service listing is not a substitute for an
+  ownership record.
+- Each Manager-owned Core has dedicated paths, one fixed systemd unit and a
+  root-only ownership marker. If a reserved path is occupied without a valid
+  marker, fail closed and leave it untouched.
+- A tunnel configuration may be started or changed only after that Manager
+  has generated it and registered its exact content hash.
+- Pairing two Managers does not transfer ownership of the other host's local
+  resources. Each side manages only its own panel-created endpoint.
+
+This rule is a project-owner requirement and cannot be relaxed by a UI option,
+automatic discovery, an Agent request, an installer, or a later refactor.
+
 ## 6. Required review checklist for WaterWall-facing changes
 
 Before merging a WaterWall-facing change, verify:

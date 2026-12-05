@@ -1,0 +1,1106 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from waterwall_manager.agents import deployment_coordinator as coordinator
+from waterwall_manager.agents.deployment_coordinator import (
+    AgentDeploymentCoordinatorError,
+    AgentPeerConnectionError,
+    cancel_two_host_deployment,
+    get_two_host_deployment,
+    prepare_two_host_deployment,
+    rebind_two_host_deployment_profile,
+)
+from waterwall_manager.agents.deployment_protocol import topology_blueprint_sha256
+from waterwall_manager.agents.peer_profiles import configure_outbound_agent_peer_profile
+from waterwall_manager.agents.registry import (
+    approve_agent,
+    complete_pairing,
+    generate_agent_keypair,
+    get_or_create_manager_id,
+    issue_pairing_invitation,
+    set_agent_deployment_permission,
+    sign_enrollment_proof,
+)
+
+DEPLOYMENT_ID = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+PROFILE_ID = "c73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+LOCAL_CANDIDATE_ID = "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+REMOTE_CANDIDATE_ID = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+LOCAL_TOKEN = "L" * 43
+REMOTE_TOKEN = "R" * 43
+LOCAL_CONFIG_HASH = "1" * 64
+LOCAL_NODES_HASH = "2" * 64
+REMOTE_CONFIG_HASH = "3" * 64
+REMOTE_NODES_HASH = "4" * 64
+
+TOPOLOGY = {
+    "template": "tcp-forward",
+    "client_endpoint": {"id": "endpoint-a", "label": "Client"},
+    "server_endpoint": {"id": "endpoint-b", "label": "Server"},
+    "client": {
+        "listen_address": "127.0.0.1",
+        "listen_port": 1080,
+        "remote_address": "203.0.113.10",
+        "remote_port": 9443,
+    },
+    "server": {
+        "listen_address": "0.0.0.0",
+        "listen_port": 9443,
+        "destination_address": "127.0.0.1",
+        "destination_port": 443,
+    },
+}
+
+
+def _state_directory(parent: Path, name: str) -> Path:
+    state = parent / name
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    return state
+
+
+def _create_ca():
+    now = datetime.now(UTC)
+    ca_key = Ed25519PrivateKey.generate()
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Manager test CA")])
+    ca_certificate = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=3))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=None,
+                decipher_only=None,
+            ),
+            critical=True,
+        )
+        .sign(ca_key, algorithm=None)
+    )
+    return ca_key, ca_name, ca_certificate.public_bytes(serialization.Encoding.PEM)
+
+
+def _signed_agent_certificate(
+    *,
+    ca_key,
+    ca_name,
+    agent_id: str,
+    private_key: Ed25519PrivateKey,
+) -> bytes:
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Manager Agent")]))
+        .issuer_name(ca_name)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=2))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=None,
+                decipher_only=None,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .add_extension(
+            x509.SubjectAlternativeName([
+                x509.UniformResourceIdentifier(
+                    f"urn:waterwall-manager:agent:{agent_id}"
+                )
+            ]),
+            critical=False,
+        )
+        .sign(ca_key, algorithm=None)
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM)
+
+
+def _signed_server_certificate(*, ca_key, ca_name, private_key: Ed25519PrivateKey) -> bytes:
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")]))
+        .issuer_name(ca_name)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=2))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=None,
+                decipher_only=None,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(
+            x509.SubjectAlternativeName([x509.DNSName("localhost")]),
+            critical=False,
+        )
+        .sign(ca_key, algorithm=None)
+    )
+    return certificate.public_bytes(serialization.Encoding.PEM)
+
+
+def _enrol_remote_peer(remote_state: Path, *, remote_role: str):
+    database = remote_state / "agents.sqlite3"
+    invitation = issue_pairing_invitation(database)
+    keys = generate_agent_keypair()
+    proof = sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="local-manager-peer",
+        public_key=keys.public_key,
+        proof_signature=proof,
+    )
+    approved = approve_agent(database, pending.agent_id)
+    set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=True,
+        local_role=remote_role,
+    )
+    return invitation.manager_id, approved, keys
+
+
+def _make_remote_profile(
+    local_state: Path,
+    remote_state: Path,
+    *,
+    local_role: str,
+    profile_role: str | None = None,
+    remote_manager_id_override: str | None = None,
+):
+    remote_role = "server" if local_role == "client" else "client"
+    remote_manager_id, approved, agent_keys = _enrol_remote_peer(
+        remote_state,
+        remote_role=remote_role,
+    )
+    ca_key, ca_name, ca_pem = _create_ca()
+    agent_private_key = Ed25519PrivateKey.from_private_bytes(agent_keys.private_key_raw)
+    client_certificate_pem = _signed_agent_certificate(
+        ca_key=ca_key,
+        ca_name=ca_name,
+        agent_id=approved.agent_id,
+        private_key=agent_private_key,
+    )
+    profile = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id=PROFILE_ID,
+        remote_manager_id=remote_manager_id_override or remote_manager_id,
+        remote_agent_id=approved.agent_id,
+        local_role=profile_role or remote_role,
+        host="127.0.0.1",
+        port=24786,
+        server_hostname="localhost",
+        client_certificate_pem=client_certificate_pem,
+        client_private_key_pem=agent_private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=ca_pem,
+    )
+    return profile, {
+        "remote_manager_id": remote_manager_id,
+        "approved_agent": approved,
+        "agent_keys": agent_keys,
+        "ca_key": ca_key,
+        "ca_name": ca_name,
+        "ca_pem": ca_pem,
+        "client_certificate_pem": client_certificate_pem,
+        "agent_private_key": agent_private_key,
+    }
+
+
+def _local_prepare_stub(monkeypatch, *, version: str = "1.6.96"):
+    from waterwall_manager import main
+
+    calls = []
+
+    def prepare(body):
+        calls.append(body)
+        role = body["role"]
+        now = int(datetime.now(UTC).timestamp())
+        return {
+            "prepared": True,
+            "deployment_id": body["deployment_id"],
+            "local_role": role,
+            "candidate_id": LOCAL_CANDIDATE_ID if role == "client" else REMOTE_CANDIDATE_ID,
+            "topology_sha256": topology_blueprint_sha256(TOPOLOGY),
+            "config_sha256": LOCAL_CONFIG_HASH if role == "client" else REMOTE_CONFIG_HASH,
+            "nodes_sha256": LOCAL_NODES_HASH if role == "client" else REMOTE_NODES_HASH,
+            "waterwall_version": version,
+            "prepare_token": LOCAL_TOKEN if role == "client" else REMOTE_TOKEN,
+            "prepared_at": now,
+            "expires_at": now + 300,
+        }
+
+    monkeypatch.setattr(main, "manager_core_prepare_config", prepare)
+    return calls
+
+
+def _fake_transport(
+    monkeypatch,
+    *,
+    prepare_error: Exception | None = None,
+    cancel_error: Exception | None = None,
+    version: str = "1.6.96",
+    manager_id: str | None = None,
+    candidate_id: str | None = None,
+):
+    calls: list[tuple[str, str, str]] = []
+
+    async def exchange(profile, payload, *, timeout_seconds=8.0):
+        operation = payload["operation"]
+        calls.append((profile.profile_id, operation, payload["request_id"]))
+        if operation == "waterwall.config.prepare":
+            if prepare_error is not None:
+                raise prepare_error
+            now = int(datetime.now(UTC).timestamp())
+            return {
+                "deployment_protocol_version": 1,
+                "manager_id": manager_id or profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.config.prepared",
+                "receipt": {
+                    "deployment_protocol_version": 1,
+                    "request_id": payload["request_id"],
+                    "deployment_id": payload["deployment_id"],
+                    "candidate_id": candidate_id or (
+                        REMOTE_CANDIDATE_ID
+                        if profile.local_role == "server"
+                        else LOCAL_CANDIDATE_ID
+                    ),
+                    "operation": "waterwall.config.prepared",
+                    "local_role": profile.local_role,
+                    "topology_sha256": topology_blueprint_sha256(TOPOLOGY),
+                    "config_sha256": REMOTE_CONFIG_HASH,
+                    "nodes_sha256": REMOTE_NODES_HASH,
+                    "waterwall_version": version,
+                    "prepare_token": REMOTE_TOKEN,
+                    "prepared_at": now,
+                    "expires_at": now + 300,
+                },
+            }
+        if operation == "waterwall.config.prepare.cancel":
+            if cancel_error is not None:
+                raise cancel_error
+            return {
+                "deployment_protocol_version": 1,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.config.prepare.cancelled",
+                "deployment_id": payload["deployment_id"],
+                "candidate_id": payload["candidate_id"],
+                "cancelled": True,
+            }
+        raise AssertionError(f"unexpected operation {operation}")
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange)
+    return calls
+
+
+def _install_local_cancel(monkeypatch):
+    from waterwall_manager import core_lifecycle
+
+    calls = []
+
+    def discard(candidate_id, token):
+        calls.append((candidate_id, token))
+        return {"candidate_id": candidate_id, "discarded": True}
+
+    monkeypatch.setattr(core_lifecycle, "discard_prepared_core_config", discard)
+    return calls
+
+
+def _run_prepare(state: Path, *, local_role: str, profile_id: str = PROFILE_ID):
+    return asyncio.run(prepare_two_host_deployment(
+        state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role=local_role,
+        remote_profile_id=profile_id,
+    ))
+
+
+def test_local_and_remote_prepare_pair_persists_encrypted_tokens_and_sanitized_receipts(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, remote = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="client",
+    )
+    local_calls = _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    _install_local_cancel(monkeypatch)
+
+    result = _run_prepare(local_state, local_role="client")
+
+    assert result["state"] == "prepared"
+    assert result["local_manager_id"] != remote["remote_manager_id"]
+    assert result["local_role"] == "client"
+    assert result["commit_performed"] is False
+    assert {item["peer_type"] for item in result["peers"]} == {"local", "remote"}
+    assert {item["local_role"] for item in result["peers"]} == {"client", "server"}
+    assert {item["manager_id"] for item in result["peers"]} == {
+        result["local_manager_id"],
+        remote["remote_manager_id"],
+    }
+    assert local_calls == [{
+        "deployment_id": DEPLOYMENT_ID,
+        "role": "client",
+        "topology": TOPOLOGY,
+    }]
+    assert all("prepare_token" not in json.dumps(item) for item in result["peers"])
+
+    record_path = local_state / "agent-deployments" / DEPLOYMENT_ID / "record.bin"
+    assert record_path.exists()
+    encrypted = record_path.read_bytes()
+    assert LOCAL_TOKEN.encode() not in encrypted
+    assert REMOTE_TOKEN.encode() not in encrypted
+    assert get_two_host_deployment(local_state, DEPLOYMENT_ID)["state"] == "prepared"
+    assert profile.profile_id == PROFILE_ID
+
+
+def test_role_reversal_prepares_local_server_and_remote_client(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, _remote = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="server",
+    )
+    calls = _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+
+    result = _run_prepare(local_state, local_role="server")
+
+    assert result["state"] == "prepared"
+    assert calls[0]["role"] == "server"
+    remote_peer = next(item for item in result["peers"] if item["peer_type"] == "remote")
+    assert remote_peer["local_role"] == "client"
+    assert profile.local_role == "client"
+
+
+def test_remote_prepare_outage_cancels_only_local_candidate_and_marks_remote_unknown(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    calls = _fake_transport(
+        monkeypatch,
+        prepare_error=AgentPeerConnectionError("simulated peer outage"),
+    )
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    result = _run_prepare(local_state, local_role="client")
+
+    assert result["state"] == "partial_outcome_unknown"
+    assert result["cleanup_required"] is False
+    assert result["unknown_remote_outcomes"] == [PROFILE_ID]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert [operation for _, operation, _ in calls] == ["waterwall.config.prepare"]
+    assert all("prepare_token" not in json.dumps(item) for item in result["peers"])
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "pair_error"),
+    [
+        ({"version": "1.6.97"}, "core_version_mismatch"),
+        ({"candidate_id": LOCAL_CANDIDATE_ID}, "duplicate_candidate_id"),
+    ],
+)
+def test_incompatible_remote_receipt_cancels_both_candidates(
+    tmp_path, monkeypatch, kwargs, pair_error
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    calls = _fake_transport(monkeypatch, **kwargs)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    result = _run_prepare(local_state, local_role="client")
+
+    assert result["state"] == "cancelled_after_partial_prepare"
+    assert result["pair_error"] == pair_error
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert [operation for _, operation, _ in calls] == [
+        "waterwall.config.prepare",
+        "waterwall.config.prepare.cancel",
+    ]
+    assert all(item["state"] == "cancelled" for item in result["peers"])
+
+
+def test_wrong_remote_manager_identity_is_untrusted_and_local_candidate_is_cancelled(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    calls = _fake_transport(monkeypatch, manager_id=local_manager_id)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    result = _run_prepare(local_state, local_role="client")
+
+    assert result["state"] == "partial_outcome_unknown"
+    assert result["unknown_remote_outcomes"] == [PROFILE_ID]
+    assert result["peers"][1]["receipt"] is None
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert [operation for _, operation, _ in calls] == ["waterwall.config.prepare"]
+
+
+def test_cancel_retries_remote_cleanup_without_repeating_local_cancel(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    first_calls = _fake_transport(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    prepared = _run_prepare(local_state, local_role="client")
+    assert prepared["state"] == "prepared"
+
+    async def fail_cancel(profile, payload, *, timeout_seconds=8.0):
+        if payload["operation"] == "waterwall.config.prepare.cancel":
+            raise AgentPeerConnectionError("temporary cancellation outage")
+        raise AssertionError("prepare must not be repeated")
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", fail_cancel)
+    pending = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+    assert pending["state"] == "cleanup_required"
+    assert pending["cleanup_required"] is True
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+
+    async def retry_cancel(profile, payload, *, timeout_seconds=8.0):
+        assert payload["operation"] == "waterwall.config.prepare.cancel"
+        assert payload["candidate_id"] == REMOTE_CANDIDATE_ID
+        assert payload["prepare_token"] == REMOTE_TOKEN
+        return {
+            "deployment_protocol_version": 1,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": "waterwall.config.prepare.cancelled",
+            "deployment_id": payload["deployment_id"],
+            "candidate_id": payload["candidate_id"],
+            "cancelled": True,
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", retry_cancel)
+    cancelled = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+    assert cancelled["state"] == "cancelled"
+    assert cancelled["cleanup_required"] is False
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert all("prepare_token" not in json.dumps(item) for item in cancelled["peers"])
+    assert first_calls[0][1] == "waterwall.config.prepare"
+
+
+def test_wrong_remote_role_and_self_manager_profiles_are_denied_before_local_prepare(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client", profile_role="client")
+    prepare_calls = _local_prepare_stub(monkeypatch)
+
+    with pytest.raises(AgentDeploymentCoordinatorError, match="opposite local role"):
+        _run_prepare(local_state, local_role="client")
+    assert prepare_calls == []
+
+    # A configured profile for the local Manager identity is rejected as self-pairing.
+    self_state = _state_directory(tmp_path, "self-profile-state")
+    self_manager_id = get_or_create_manager_id(self_state / "agents.sqlite3")
+    remote_agent_id = "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    ca_key, ca_name, ca_pem = _create_ca()
+    fake_agent_key = Ed25519PrivateKey.generate()
+    fake_cert = _signed_agent_certificate(
+        ca_key=ca_key,
+        ca_name=ca_name,
+        agent_id=remote_agent_id,
+        private_key=fake_agent_key,
+    )
+    configure_outbound_agent_peer_profile(
+        self_state,
+        profile_id="a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=self_manager_id,
+        remote_agent_id=remote_agent_id,
+        local_role="server",
+        host="127.0.0.1",
+        port=24786,
+        server_hostname="localhost",
+        client_certificate_pem=fake_cert,
+        client_private_key_pem=fake_agent_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="different Manager"):
+        asyncio.run(prepare_two_host_deployment(
+            self_state,
+            deployment_id=DEPLOYMENT_ID,
+            topology=TOPOLOGY,
+            local_role="client",
+            remote_profile_id="a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        ))
+
+
+def test_local_prepare_failure_does_not_contact_remote_or_leave_active_candidate(
+    tmp_path, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from waterwall_manager import main
+
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    calls = []
+
+    def fail_local(body):
+        calls.append(body)
+        raise HTTPException(status_code=409, detail="local Core not ready")
+
+    monkeypatch.setattr(main, "manager_core_prepare_config", fail_local)
+    network_calls = _fake_transport(monkeypatch)
+    result = _run_prepare(local_state, local_role="client")
+
+    assert result["state"] == "prepare_failed"
+    assert result["peers"][0]["state"] == "failed"
+    assert result["peers"][1]["state"] == "not_contacted"
+    assert len(calls) == 1
+    assert network_calls == []
+
+
+def test_repeated_deployment_id_is_reserved_before_any_second_prepare(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    prepare_calls = _local_prepare_stub(monkeypatch)
+    network_calls = _fake_transport(monkeypatch)
+
+    first = _run_prepare(local_state, local_role="client")
+    assert first["state"] == "prepared"
+    with pytest.raises(AgentDeploymentCoordinatorError, match="already has"):
+        _run_prepare(local_state, local_role="client")
+    assert len(prepare_calls) == 1
+    assert len(network_calls) == 1
+
+
+def test_real_mtls_outbound_prepare_and_token_bound_remote_cancel(tmp_path, monkeypatch):
+    from waterwall_manager.agents.listener import start_agent_listener
+    from waterwall_manager.agents.transport import build_server_tls_context
+
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    remote_manager_id, approved, agent_keys = _enrol_remote_peer(
+        remote_state,
+        remote_role="server",
+    )
+    ca_key, ca_name, ca_pem = _create_ca()
+
+    agent_private_key = Ed25519PrivateKey.from_private_bytes(agent_keys.private_key_raw)
+    client_certificate_pem = _signed_agent_certificate(
+        ca_key=ca_key,
+        ca_name=ca_name,
+        agent_id=approved.agent_id,
+        private_key=agent_private_key,
+    )
+    server_private_key = Ed25519PrivateKey.generate()
+    server_certificate_pem = _signed_server_certificate(
+        ca_key=ca_key,
+        ca_name=ca_name,
+        private_key=server_private_key,
+    )
+    server_certificate_path = remote_state / "manager-server.pem"
+    server_private_key_path = remote_state / "manager-server-key.pem"
+    server_ca_path = remote_state / "manager-server-ca.pem"
+    server_certificate_path.write_bytes(server_certificate_pem)
+    server_private_key_path.write_bytes(server_private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ))
+    server_ca_path.write_bytes(ca_pem)
+    for path in (server_certificate_path, server_private_key_path, server_ca_path):
+        path.chmod(0o600)
+
+    server_context = build_server_tls_context(
+        certificate_path=server_certificate_path,
+        private_key_path=server_private_key_path,
+        client_ca_path=server_ca_path,
+    )
+    configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id=PROFILE_ID,
+        remote_manager_id=remote_manager_id,
+        remote_agent_id=approved.agent_id,
+        local_role="server",
+        host="127.0.0.1",
+        port=24786,
+        server_hostname="localhost",
+        client_certificate_pem=client_certificate_pem,
+        client_private_key_pem=agent_private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=ca_pem,
+    )
+    prepare_calls = _local_prepare_stub(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    async def run_with_listener():
+        listener = await start_agent_listener(
+            remote_state,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            profile = coordinator.load_outbound_agent_peer_profile(local_state, PROFILE_ID)
+            local_profile_port = listener.sockets[0].getsockname()[1]
+            from dataclasses import replace
+            profile = replace(profile, port=local_profile_port)
+
+            # The fixed profile used by the coordinator is stored before the listener
+            # starts; substitute only the ephemeral port in the controlled test.
+            monkeypatch.setattr(
+                coordinator,
+                "load_outbound_agent_peer_profile",
+                lambda *_args, **_kwargs: profile,
+            )
+            prepared = await prepare_two_host_deployment(
+                local_state,
+                deployment_id=DEPLOYMENT_ID,
+                topology=TOPOLOGY,
+                local_role="client",
+                remote_profile_id=PROFILE_ID,
+            )
+            assert prepared["state"] == "prepared"
+            assert prepared["local_manager_id"] != remote_manager_id
+
+            cancelled = await cancel_two_host_deployment(local_state, DEPLOYMENT_ID)
+            return prepared, cancelled
+        finally:
+            listener.close()
+            await listener.wait_closed()
+
+    # Remote dispatch needs a different staged candidate for the opposite role.
+    result = asyncio.run(run_with_listener())
+    prepared, cancelled = result
+    assert prepared["state"] == "prepared"
+    assert cancelled["state"] == "cancelled"
+    assert set(local_cancel_calls) == {
+        (LOCAL_CANDIDATE_ID, LOCAL_TOKEN),
+        (REMOTE_CANDIDATE_ID, REMOTE_TOKEN),
+    }
+    assert len(prepare_calls) == 2
+    assert {call["role"] for call in prepare_calls} == {"client", "server"}
+
+
+
+def test_same_deployment_id_concurrent_prepare_is_serialized_before_candidate_creation(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def blocking_prepare(body):
+        calls.append(body)
+        entered.set()
+        if not release.wait(timeout=5):
+            raise AssertionError("test did not release the first prepare operation")
+        now = int(datetime.now(UTC).timestamp())
+        return {
+            "prepared": True,
+            "deployment_id": body["deployment_id"],
+            "local_role": body["role"],
+            "candidate_id": LOCAL_CANDIDATE_ID,
+            "topology_sha256": topology_blueprint_sha256(TOPOLOGY),
+            "config_sha256": LOCAL_CONFIG_HASH,
+            "nodes_sha256": LOCAL_NODES_HASH,
+            "waterwall_version": "1.6.96",
+            "prepare_token": LOCAL_TOKEN,
+            "prepared_at": now,
+            "expires_at": now + 300,
+        }
+
+    from waterwall_manager import main
+
+    monkeypatch.setattr(main, "manager_core_prepare_config", blocking_prepare)
+    _fake_transport(monkeypatch)
+
+    async def run():
+        first = asyncio.create_task(prepare_two_host_deployment(
+            local_state,
+            deployment_id=DEPLOYMENT_ID,
+            topology=TOPOLOGY,
+            local_role="client",
+            remote_profile_id=PROFILE_ID,
+        ))
+        assert await asyncio.to_thread(entered.wait, 3)
+        second = asyncio.create_task(prepare_two_host_deployment(
+            local_state,
+            deployment_id=DEPLOYMENT_ID,
+            topology=TOPOLOGY,
+            local_role="client",
+            remote_profile_id=PROFILE_ID,
+        ))
+        await asyncio.sleep(0.1)
+        assert not second.done()
+        release.set()
+        first_result = await first
+        with pytest.raises(AgentDeploymentCoordinatorError, match="already has"):
+            await second
+        return first_result
+
+    result = asyncio.run(run())
+    assert result["state"] == "prepared"
+    assert len(calls) == 1
+
+
+def test_concurrent_cancel_requests_only_dispatch_each_cleanup_once(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+    assert _run_prepare(local_state, local_role="client")["state"] == "prepared"
+
+    async def run():
+        cancellation_started = asyncio.Event()
+        allow_cancellation = asyncio.Event()
+        remote_cancel_calls = []
+
+        async def controlled_exchange(profile, payload, *, timeout_seconds=20.0):
+            assert payload["operation"] == "waterwall.config.prepare.cancel"
+            remote_cancel_calls.append(payload["candidate_id"])
+            cancellation_started.set()
+            await allow_cancellation.wait()
+            return {
+                "deployment_protocol_version": 1,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.config.prepare.cancelled",
+                "deployment_id": payload["deployment_id"],
+                "candidate_id": payload["candidate_id"],
+                "cancelled": True,
+            }
+
+        monkeypatch.setattr(coordinator, "exchange_deployment_request", controlled_exchange)
+        first = asyncio.create_task(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+        await cancellation_started.wait()
+        second = asyncio.create_task(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+        await asyncio.sleep(0.1)
+        assert not second.done()
+        allow_cancellation.set()
+        return await first, await second, remote_cancel_calls
+
+    first, second, remote_cancel_calls = asyncio.run(run())
+    assert first["state"] == second["state"] == "cancelled"
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    assert remote_cancel_calls == [REMOTE_CANDIDATE_ID]
+
+
+
+def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    old_profile, identity = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="client",
+    )
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    prepared = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert prepared["state"] == "prepared"
+
+    replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
+    renewed_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=old_profile.remote_agent_id,
+        private_key=identity["agent_private_key"],
+    )
+    renewed_profile = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    assert renewed_profile.client_certificate_sha256 == old_profile.client_certificate_sha256
+    assert renewed_profile.server_ca_sha256 != old_profile.server_ca_sha256
+
+    # A certificate with the same Agent URI but a different enrolled key is not a renewal.
+    wrong_key = Ed25519PrivateKey.generate()
+    wrong_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=old_profile.remote_agent_id,
+        private_key=wrong_key,
+    )
+    wrong_profile = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=wrong_certificate,
+        client_private_key_pem=wrong_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_profile.profile_id,
+        )
+
+    # An altered fixed endpoint must not be accepted, even with the same identity key.
+    wrong_endpoint = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host="192.0.2.99",
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_endpoint.profile_id,
+        )
+
+    rebound = rebind_two_host_deployment_profile(
+        local_state,
+        DEPLOYMENT_ID,
+        renewed_profile.profile_id,
+    )
+    assert rebound["peers"][1]["profile_id"] == renewed_profile.profile_id
+    assert rebound["profile_rebindings"][-1]["from_profile_id"] == old_profile.profile_id
+    assert rebound["profile_rebindings"][-1]["to_profile_id"] == renewed_profile.profile_id
+
+    remote_cancel_profiles = []
+
+    async def cancel_exchange(profile, payload, *, timeout_seconds=20.0):
+        remote_cancel_profiles.append(profile.profile_id)
+        assert payload["operation"] == "waterwall.config.prepare.cancel"
+        return {
+            "deployment_protocol_version": 1,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": "waterwall.config.prepare.cancelled",
+            "deployment_id": payload["deployment_id"],
+            "candidate_id": payload["candidate_id"],
+            "cancelled": True,
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", cancel_exchange)
+    cancelled = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+    assert cancelled["state"] == "cancelled"
+    assert remote_cancel_profiles == [renewed_profile.profile_id]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+
+
+def test_recovery_rebind_rejects_unknown_remote_outcomes(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, identity_data = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="client",
+    )
+    _local_prepare_stub(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+    _fake_transport(monkeypatch, prepare_error=AgentPeerConnectionError("network timeout"))
+    result = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert result["state"] == "partial_outcome_unknown"
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+    replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
+    agent_private_key = identity_data["agent_private_key"]
+    renewed_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=profile.remote_agent_id,
+        private_key=agent_private_key,
+    )
+    replacement = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=profile.remote_manager_id,
+        remote_agent_id=profile.remote_agent_id,
+        local_role=profile.local_role,
+        host=profile.host,
+        port=profile.port,
+        server_hostname=profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=agent_private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
+        rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, replacement.profile_id)
+
+
+
+
+
+def test_recovery_rebind_rejects_expired_remote_tokens(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    prepared = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert prepared["state"] == "prepared"
+
+    monkeypatch.setattr(coordinator.time, "time", lambda: 4_000_000_000)
+    with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
+        rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, PROFILE_ID)
+
+
+def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+
+    for index in range(512):
+        deployment_id = str(uuid.UUID(int=index + 1))
+        with pytest.raises(
+            AgentDeploymentCoordinatorError,
+            match="Deployment coordinator record was not found",
+        ):
+            get_two_host_deployment(local_state, deployment_id)
+
+    lock_files = tuple(local_state.glob(".deployment-lock-*.lock"))
+    assert lock_files
+    assert len(lock_files) <= coordinator._DEPLOYMENT_LOCK_SLOTS
+    assert len({path.name for path in lock_files}) == len(lock_files)

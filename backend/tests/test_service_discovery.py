@@ -332,8 +332,8 @@ def test_runtime_service_discovery_api_is_read_only(monkeypatch) -> None:
     }
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
-        lambda custom_offset=0: payload,
+        "discover_manager_core_service",
+        lambda: payload,
     )
 
     response = client.get("/api/runtime/services")
@@ -596,24 +596,29 @@ def test_template_definition_is_reported_without_instance_name() -> None:
     }
 
 
-def test_service_discovery_api_passes_custom_offset_and_bounds_it(monkeypatch) -> None:
-    received: list[int] = []
+def test_service_discovery_api_ignores_legacy_pagination_and_stays_owner_scoped(
+    monkeypatch,
+) -> None:
+    calls: list[bool] = []
     payload = {
-        "status": "partial",
+        "status": "not_found",
         "available": True,
         "services": [],
         "read_only": True,
     }
     monkeypatch.setattr(
         manager_main,
-        "discover_waterwall_services",
-        lambda custom_offset=0: received.append(custom_offset) or payload,
+        "discover_manager_core_service",
+        lambda: calls.append(True) or payload,
     )
 
-    response = client.get("/api/runtime/services", params={"custom_offset": 64})
-    invalid_response = client.get("/api/runtime/services", params={"custom_offset": 100_001})
+    responses = [
+        client.get("/api/runtime/services"),
+        client.get("/api/runtime/services", params={"custom_offset": 64}),
+        client.get("/api/runtime/services", params={"custom_offset": 100_001}),
+    ]
 
-    assert response.status_code == 200
-    assert invalid_response.status_code == 422
-    assert received == [64]
+    assert all(response.status_code == 200 for response in responses)
+    assert all(response.json() == payload for response in responses)
+    assert calls == [True, True, True]
 

@@ -143,3 +143,58 @@ def test_agent_admin_routes_require_admin_session_and_csrf(tmp_path, monkeypatch
     )
     assert response.status_code == 200
     assert response.json()["token"].startswith("wwm1.")
+
+
+
+def test_agent_deployment_permission_requires_approved_peer_and_can_be_revoked(
+    tmp_path, monkeypatch
+):
+    state_dir = private_state_dir(tmp_path, monkeypatch)
+    invitation = client.post("/api/agents/pairing-invitations", json={}).json()
+    keypair = generate_agent_keypair()
+    signature = sign_enrollment_proof(
+        keypair.private_key_raw,
+        invitation["manager_id"],
+        invitation["token"],
+        keypair.public_key,
+    )
+    peer = complete_pairing(
+        state_dir / "agents.sqlite3",
+        token=invitation["token"],
+        display_name="prepare-only-peer",
+        public_key=keypair.public_key,
+        proof_signature=signature,
+    )
+
+    denied = client.post(
+        f"/api/agents/{peer.agent_id}/deployment-permission",
+        json={"enabled": True, "local_role": "server"},
+    )
+    assert denied.status_code == 409
+
+    assert client.post(f"/api/agents/{peer.agent_id}/approve").status_code == 200
+    granted = client.post(
+        f"/api/agents/{peer.agent_id}/deployment-permission",
+        json={"enabled": True, "local_role": "server"},
+    )
+    assert granted.status_code == 200
+    assert granted.json()["deployment_prepare_authorized"] is True
+    assert granted.json()["local_role"] == "server"
+    assert granted.json()["scope"] == [
+        "waterwall.config.prepare",
+        "waterwall.config.prepare.cancel",
+    ]
+    assert client.get(
+        f"/api/agents/{peer.agent_id}/deployment-permission"
+    ).json()["server_role_authorized"] is True
+    assert client.get(
+        f"/api/agents/{peer.agent_id}/deployment-permission"
+    ).json()["client_role_authorized"] is False
+
+    revoked = client.post(
+        f"/api/agents/{peer.agent_id}/deployment-permission",
+        json={"enabled": False, "local_role": "server"},
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["deployment_prepare_authorized"] is False
+    assert revoked.json()["local_role"] == "server"

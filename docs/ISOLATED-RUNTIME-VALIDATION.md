@@ -6,8 +6,10 @@ Linux bubblewrap. It is not a deployment operation.
 ## Requirements
 
 - Linux.
-- A trusted local WaterWall executable which passes the existing read-only
-  version probe.
+- A WaterWall Core binary installed and registered by this Manager. The root
+  ownership helper must verify it at the fixed path
+  `/opt/waterwall-manager-core/current/Waterwall`; conventional host paths and
+  `WATERWALL_BINARY` overrides are not considered.
 - bubblewrap installed at /usr/bin/bwrap or /bin/bwrap.
 - Kernel/user-namespace support sufficient for bubblewrap's user, PID, mount
   and network namespaces. If the namespace smoke test fails, no WaterWall
@@ -35,7 +37,11 @@ temporary core.json. It waits for the official startup marker
 configured graphs), then checks that WaterWall remains alive briefly while
 WaterWall stays alive for the observation window. The CLI does not expose a distinct positive socket-manager readiness signal. The sandbox process is then stopped and
 all temporary files are deleted. Output is bounded and not returned to the
-caller, so passwords or parser context are not echoed through the API.
+caller, so passwords or parser context are not echoed through the API. The API
+also returns version-bound node-type evidence: only sanitized `type` labels
+from each submitted graph are listed, and an endpoint is marked as observed
+only when that combined graph passes the startup window. Config names, node
+names, settings and credentials are never included in this evidence.
 
 ## Result meanings
 
@@ -52,17 +58,20 @@ caller, so passwords or parser context are not echoed through the API.
 
 A passed result verifies parsing, graph construction, node-manager startup and
 the initial socket-manager startup window for the detected WaterWall version.
-It does not prove peer reachability, DNS success, external address binding,
-firewall access, host port availability, end-to-end data transfer, throughput
-or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
+It does not independently prove that each node type works in isolation, does
+not establish exhaustive node or cipher support, and does not prove peer
+reachability, DNS success, external address binding, firewall access, host
+port availability, end-to-end data transfer, throughput or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
 connectors must not be interpreted as connection-tested.
 
 ## API
 
 POST /api/runtime/validate-pair accepts a JSON object with client_config and
 server_config objects. It does not accept a command, binary path, working
-directory, timeout or host filesystem path. The service chooses the executable
-from its own WATERWALL_BINARY configuration and fixed system paths.
+directory, timeout or host filesystem path. The service first verifies this Manager's root-owned Core ownership record
+and then uses only `/opt/waterwall-manager-core/current/Waterwall`. It does
+not search conventional paths, accept an environment override, or execute
+binaries belonging to other WaterWall installations.
 
 ## Authentication and transport
 

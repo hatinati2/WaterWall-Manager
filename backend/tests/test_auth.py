@@ -141,7 +141,7 @@ def test_runtime_probe_and_validation_require_session_and_csrf(monkeypatch):
     password = provision(monkeypatch)
     monkeypatch.setattr(
         manager_main,
-        "probe_waterwall_binary",
+        "probe_manager_owned_waterwall_binary",
         lambda: {"status": "ready", "probe": {"version": "1.46.96"}},
     )
     monkeypatch.setattr(

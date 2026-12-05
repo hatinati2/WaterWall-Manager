@@ -29,6 +29,11 @@ The full documented node inventory is stored in `catalog/waterwall-nodes.json`. 
 - Validate stream/datagram/packet compatibility, client/server pairs, settings and target ports.
 - Stage configuration, back up manager-owned files, atomically apply, restart the exact service, run health checks and roll back on failure.
 - Never overwrite unrelated services or existing WaterWall configurations without explicit ownership and confirmation.
+- Each tunnel is owned by the Manager instance that created it. No Manager or
+  Agent may discover, import, adopt, modify or stop tunnels/services/configs
+  owned by another Manager or installed manually.
+- Local runtime inspection and service controls are limited to the exact
+  root-registered Manager-owned Core paths and dedicated service unit.
 
 ## Security constraints
 

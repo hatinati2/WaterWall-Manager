@@ -1,0 +1,724 @@
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import io
+import json
+import struct
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+HELPER_PATH = Path(__file__).parents[1] / "libexec" / "waterwall-manager-core"
+loader = importlib.machinery.SourceFileLoader("waterwall_manager_core_helper", str(HELPER_PATH))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+assert spec is not None
+helper = importlib.util.module_from_spec(spec)
+loader.exec_module(helper)
+
+
+def make_elf(machine: int) -> bytes:
+    binary = bytearray(128)
+    binary[:4] = b"\x7fELF"
+    binary[4] = 2
+    binary[5] = 1
+    struct.pack_into("<H", binary, 18, machine)
+    return bytes(binary)
+
+
+def make_archive(entries: dict[str, bytes]) -> bytes:
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
+        for name, value in entries.items():
+            zipped.writestr(name, value)
+    return stream.getvalue()
+
+
+class CoreLifecycleHelperTests(unittest.TestCase):
+    def test_supported_machine_aliases(self) -> None:
+        for machine, expected in (
+            ("x86_64", "amd64"),
+            ("amd64", "amd64"),
+            ("aarch64", "arm64"),
+            ("arm64", "arm64"),
+        ):
+            with self.subTest(machine=machine), patch.object(helper.platform, "machine", return_value=machine):
+                self.assertEqual(helper._arch(), expected)
+
+    def test_unsupported_machine_is_rejected(self) -> None:
+        with patch.object(helper.platform, "machine", return_value="riscv64"):
+            with self.assertRaises(helper.HelperError) as raised:
+                helper._arch()
+        self.assertEqual(raised.exception.code, "unsupported_architecture")
+
+    def test_release_version_normalization(self) -> None:
+        self.assertEqual(helper._normalise_version("1.6.2"), "v1.6.2")
+        self.assertEqual(helper._normalise_version("v1.6.2"), "v1.6.2")
+        self.assertEqual(helper._normalise_version("v2.0.0-rc.1"), "v2.0.0-rc.1")
+
+    def test_invalid_release_versions_are_rejected(self) -> None:
+        for version in ("latest", "../v1.6.2", "v1", "v1.6.2/Waterwall", ""):
+            with self.subTest(version=version), self.assertRaises(helper.HelperError):
+                helper._normalise_version(version)
+
+    def test_arch_asset_selection_avoids_optimized_x86_builds(self) -> None:
+        assets = [
+            {"name": "Waterwall-linux-clang-avx512f-x64.zip"},
+            {"name": "Waterwall-linux-clang-x64.zip"},
+            {"name": "Waterwall-linux-gcc-arm64.zip"},
+        ]
+        self.assertEqual(helper._select_arch_asset(assets, "amd64"), "Waterwall-linux-clang-x64.zip")
+        self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-gcc-arm64.zip")
+
+    def test_arm_asset_selection_accepts_aarch64_alias(self) -> None:
+        assets = [{"name": "Waterwall-linux-clang-aarch64.zip"}]
+        self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-clang-aarch64.zip")
+
+    def test_extracts_only_expected_elf_binary(self) -> None:
+        for arch, machine in (("amd64", 62), ("arm64", 183)):
+            with self.subTest(arch=arch):
+                binary = make_elf(machine)
+                self.assertEqual(helper._extract_binary(make_archive({"Waterwall": binary}), arch), binary)
+
+    def test_archive_with_extra_files_is_rejected(self) -> None:
+        archive = make_archive({"Waterwall": make_elf(62), "readme.txt": b"unexpected"})
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._extract_binary(archive, "amd64")
+        self.assertEqual(raised.exception.code, "unexpected_archive_contents")
+
+    def test_archive_with_wrong_architecture_is_rejected(self) -> None:
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._extract_binary(make_archive({"Waterwall": make_elf(183)}), "amd64")
+        self.assertEqual(raised.exception.code, "architecture_mismatch")
+
+    def test_manager_preflight_refuses_preexisting_unowned_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            occupied = root / "existing-waterwall"
+            occupied.mkdir()
+            with (
+                patch.object(helper, "CORE_ROOT", occupied),
+                patch.object(helper, "CONFIG_ROOT", root / "config"),
+                patch.object(helper, "RUNTIME_ROOT", root / "runtime"),
+                patch.object(helper, "STATE_ROOT", root / "state"),
+                patch.object(helper, "LOG_ROOT", root / "logs"),
+                patch.object(helper, "UNIT_FILE", root / "waterwall-manager-core.service"),
+                self.assertRaises(helper.HelperError) as raised,
+            ):
+                helper._preflight_new_install()
+            self.assertEqual(raised.exception.code, "ownership_conflict")
+            self.assertTrue(occupied.is_dir())
+
+    def test_log_redaction_hides_credentials(self) -> None:
+        line = 'WARN password=example-secret token: bearer-value private_key="hidden-key"'
+        redacted = helper._redact_log_line(line)
+        self.assertNotIn("example-secret", redacted)
+        self.assertNotIn("bearer-value", redacted)
+        self.assertNotIn("hidden-key", redacted)
+        self.assertEqual(redacted.count("[REDACTED]"), 3)
+
+    def test_systemd_status_queries_only_fixed_manager_unit(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_systemctl(arguments, timeout=12):
+            calls.append(arguments)
+            return subprocess.CompletedProcess(
+                ["systemctl", *arguments],
+                0,
+                "LoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\nMainPID=0\n",
+                "",
+            )
+
+        with patch.object(helper, "_systemctl", side_effect=fake_systemctl):
+            result = helper._systemd_properties()
+
+        self.assertEqual(result["LoadState"], "loaded")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0:2], ["show", helper.UNIT_NAME])
+        self.assertNotIn("list-units", calls[0])
+        self.assertNotIn("list-unit-files", calls[0])
+
+    def test_systemd_unit_checks_config_ownership_before_core_start(self) -> None:
+        self.assertIn(
+            "ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config",
+            helper.UNIT_CONTENT,
+        )
+        self.assertIn('action == "verify-config"', HELPER_PATH.read_text(encoding="utf-8"))
+        self.assertIn("manager_config_required", HELPER_PATH.read_text(encoding="utf-8"))
+
+
+    def test_register_config_writes_only_fixed_manager_paths_and_records_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            logs_root = root / "logs"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            logs_root.mkdir()
+            core_path = config_root / "core.json"
+            nodes_path = runtime_root / "nodes.json"
+            marker = helper._new_installation_marker()
+            persisted: dict = {}
+
+            def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+                path.write_bytes(payload)
+                path.chmod(mode)
+
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+                patch.object(helper, "_check_listener_conflicts", return_value={"status": "clear", "conflicts": []}),
+                patch.object(helper, "HISTORY_ROOT", root / "history"),
+                patch.object(helper, "HISTORY_CORE_FILE", root / "history" / "previous-core.json"),
+                patch.object(helper, "HISTORY_NODES_FILE", root / "history" / "previous-nodes.json"),
+                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+                patch.object(helper, "_save_owner", side_effect=lambda value: persisted.update(value)),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
+            ):
+                result = helper._register_config(
+                    {
+                        "name": "waterwall-topology-client",
+                        "author": "waterwall-manager",
+                        "config-version": 1,
+                        "core-minimum-version": 0,
+                        "nodes": [
+                            {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+                            {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                        ],
+                    },
+                    "client",
+                )
+
+            core_doc = json.loads(core_path.read_text(encoding="utf-8"))
+            self.assertEqual(core_doc["configs"], ["nodes.json"])
+            self.assertEqual(core_doc["log"]["path"], str(logs_root) + "/")
+            self.assertEqual(json.loads(nodes_path.read_text(encoding="utf-8"))["name"], "waterwall-topology-client")
+            self.assertEqual(persisted["config_sha256"], helper._sha256(core_path.read_bytes()))
+            self.assertEqual(persisted["nodes_sha256"], helper._sha256(nodes_path.read_bytes()))
+            self.assertEqual(persisted["config_role"], "client")
+            self.assertEqual(persisted["config_source"], "manager_topology_builder")
+            self.assertEqual(result["config_id"], persisted["config_id"])
+            self.assertEqual(result["node_count"], 2)
+
+    def test_register_config_refuses_running_service_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            marker = helper._new_installation_marker()
+            with (
+                patch.object(helper, "CONFIG_FILE", config_root / "core.json"),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._register_config(
+                        {
+                            "name": "waterwall-topology-client",
+                            "author": "waterwall-manager",
+                            "config-version": 1,
+                            "nodes": [{"name": "entry", "type": "TcpListener", "settings": {}}],
+                        },
+                        "client",
+                    )
+            self.assertEqual(raised.exception.code, "core_running")
+            self.assertFalse((config_root / "core.json").exists())
+            self.assertFalse((runtime_root / "nodes.json").exists())
+
+    def test_register_config_never_adopts_an_existing_unowned_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root = root / "etc"
+            runtime_root = root / "runtime"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            core_path = config_root / "core.json"
+            core_path.write_text("existing", encoding="utf-8")
+            marker = helper._new_installation_marker()
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._register_config(
+                        {
+                            "name": "waterwall-topology-client",
+                            "author": "waterwall-manager",
+                            "config-version": 1,
+                            "core-minimum-version": 0,
+                            "nodes": [
+                                {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+                                {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                            ],
+                        },
+                        "client",
+                    )
+            self.assertEqual(raised.exception.code, "ownership_conflict")
+            self.assertEqual(core_path.read_text(encoding="utf-8"), "existing")
+
+    def test_register_config_rejects_graph_not_created_by_manager_topology_builder(self) -> None:
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._validate_manager_generated_graph(
+                {
+                    "name": "manual-import",
+                    "author": "other-tool",
+                    "config-version": 1,
+                    "nodes": [{"name": "entry", "type": "TcpListener", "settings": {}}],
+                },
+                "client",
+            )
+        self.assertEqual(raised.exception.code, "config_provenance_required")
+
+
+    def test_targeted_port_check_reports_only_matching_manager_listener_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            (proc / "tcp").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n"
+                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\n",
+                encoding="ascii",
+            )
+            (proc / "tcp6").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
+                encoding="ascii",
+            )
+            graph = {"nodes": [
+                {"name": "selected", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080}},
+            ]}
+            with patch.object(helper, "PROC_NET_ROOT", proc):
+                report = helper._check_listener_conflicts(graph)
+
+        self.assertEqual(report["status"], "conflict")
+        self.assertEqual(report["listeners_checked"], 1)
+        self.assertEqual(report["conflicts"], [{
+            "listener_index": 0,
+            "port": 18080,
+            "bind_address": "127.0.0.1",
+            "conflict_type": "existing_tcp_listener",
+            "overlap": "same_address_or_wildcard",
+        }])
+        self.assertNotIn("pid", str(report).lower())
+
+    def test_targeted_port_check_ignores_non_overlapping_address_and_other_ports(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            (proc / "tcp").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0200000A:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n"
+                "1: 0100007F:270F 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12\n",
+                encoding="ascii",
+            )
+            (proc / "tcp6").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
+                encoding="ascii",
+            )
+            graph = {"nodes": [
+                {"name": "selected", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080}},
+            ]}
+            with patch.object(helper, "PROC_NET_ROOT", proc):
+                report = helper._check_listener_conflicts(graph)
+        self.assertEqual(report["status"], "clear")
+        self.assertEqual(report["conflicts"], [])
+
+    def test_targeted_port_check_fails_closed_for_hostname_bind(self) -> None:
+        report = helper._check_listener_conflicts({"nodes": [
+            {"name": "selected", "type": "TcpListener", "settings": {"address": "localhost", "port": 18080}},
+        ]})
+        self.assertEqual(report["status"], "inconclusive")
+        self.assertEqual(report["conflicts"], [])
+
+    def test_targeted_port_check_detects_duplicate_graph_listeners(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            (proc / "tcp").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n", encoding="ascii")
+            (proc / "tcp6").write_text("sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n", encoding="ascii")
+            graph = {"nodes": [
+                {"name": "one", "type": "TcpListener", "settings": {"address": "0.0.0.0", "port": 18080}},
+                {"name": "two", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080}},
+            ]}
+            with patch.object(helper, "PROC_NET_ROOT", proc):
+                report = helper._check_listener_conflicts(graph)
+        self.assertEqual(report["status"], "conflict")
+        self.assertEqual(report["conflicts"][0]["conflict_type"], "duplicate_manager_listener")
+
+    def test_rollback_restores_previous_hash_bound_generation_and_keeps_current_for_toggle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root, runtime_root = root / "etc", root / "runtime"
+            history_root, state_root = root / "history", root / "state"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            history_root.mkdir()
+            state_root.mkdir()
+            core_path, nodes_path = config_root / "core.json", runtime_root / "nodes.json"
+            previous_core_path = history_root / "previous-core.json"
+            previous_nodes_path = history_root / "previous-nodes.json"
+            current_graph = {
+                "name": "waterwall-topology-server", "author": "waterwall-manager",
+                "config-version": 1, "core-minimum-version": 0,
+                "nodes": [
+                    {"name": "remote-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18081, "nodelay": True}, "next": "local-service"},
+                    {"name": "local-service", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                ],
+            }
+            previous_graph = {
+                "name": "waterwall-topology-client", "author": "waterwall-manager",
+                "config-version": 1, "core-minimum-version": 0,
+                "nodes": [
+                    {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18082, "nodelay": True}, "next": "remote-transport"},
+                    {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 9443, "nodelay": True}},
+                ],
+            }
+            wrapper = {"configs": ["nodes.json"], "log": {"path": "/var/log/waterwall-manager-core/"}}
+            current_core = json.dumps(wrapper, sort_keys=True).encode()
+            previous_core = json.dumps(wrapper, sort_keys=True).encode()
+            current_nodes = json.dumps(current_graph, sort_keys=True).encode()
+            previous_nodes = json.dumps(previous_graph, sort_keys=True).encode()
+            core_path.write_bytes(current_core)
+            nodes_path.write_bytes(current_nodes)
+            previous_core_path.write_bytes(previous_core)
+            previous_nodes_path.write_bytes(previous_nodes)
+
+            current_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+            previous_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            marker = helper._new_installation_marker()
+            marker.update({
+                "current_version": "v1.6.96",
+                "config_id": current_id, "config_role": "server",
+                "config_source": "manager_topology_builder", "config_registered_at": 200,
+                "config_sha256": helper._sha256(current_core), "nodes_sha256": helper._sha256(current_nodes),
+                "previous_config": {
+                    "config_id": previous_id, "config_role": "client",
+                    "config_source": "manager_topology_builder", "config_registered_at": 100,
+                    "config_sha256": helper._sha256(previous_core), "nodes_sha256": helper._sha256(previous_nodes),
+                },
+            })
+            saved: dict = {}
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "HISTORY_ROOT", history_root),
+                patch.object(helper, "HISTORY_CORE_FILE", previous_core_path),
+                patch.object(helper, "HISTORY_NODES_FILE", previous_nodes_path),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_config_is_manager_owned", return_value=True),
+                patch.object(helper, "_history_available", return_value=True),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_check_listener_conflicts", return_value={"status": "clear", "conflicts": []}),
+                patch.object(helper, "_save_owner", side_effect=lambda value: saved.update(value)),
+                patch.object(helper.os, "chown", return_value=None),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
+            ):
+                result = helper._rollback_config()
+
+            self.assertEqual(json.loads(nodes_path.read_text(encoding="utf-8"))["name"], "waterwall-topology-client")
+            self.assertEqual(json.loads(previous_nodes_path.read_text(encoding="utf-8"))["name"], "waterwall-topology-server")
+            self.assertEqual(result["config_id"], previous_id)
+            self.assertEqual(saved["config_id"], previous_id)
+            self.assertEqual(saved["previous_config"]["config_id"], current_id)
+
+    def test_rollback_is_blocked_while_manager_core_is_active(self) -> None:
+        marker = helper._new_installation_marker()
+        with (
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(helper, "_verify_layout"),
+            patch.object(helper, "_config_is_manager_owned", return_value=True),
+            patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+        ):
+            with self.assertRaises(helper.HelperError) as raised:
+                helper._rollback_config()
+        self.assertEqual(raised.exception.code, "core_running")
+
+
+
+    def test_ipv6_listener_address_decode_and_dual_stack_overlap_are_conservative(self) -> None:
+        self.assertEqual(
+            str(helper._decode_proc_address("00000000000000000000000001000000", 6)),
+            "::1",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            (proc / "tcp").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+                "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 11\n",
+                encoding="ascii",
+            )
+            (proc / "tcp6").write_text(
+                "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n",
+                encoding="ascii",
+            )
+            graph = {"nodes": [
+                {"name": "selected", "type": "TcpListener", "settings": {"address": "::", "port": 18080}},
+            ]}
+            with patch.object(helper, "PROC_NET_ROOT", proc):
+                report = helper._check_listener_conflicts(graph)
+        self.assertEqual(report["status"], "conflict")
+        self.assertEqual(report["conflicts"][0]["overlap"], "possible_ipv4_dual_stack_overlap")
+
+    def test_register_config_refuses_listener_conflict_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root, runtime_root = root / "etc", root / "runtime"
+            config_root.mkdir()
+            runtime_root.mkdir()
+            marker = helper._new_installation_marker()
+            graph = {
+                "name": "waterwall-topology-client",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [
+                    {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080, "nodelay": True}, "next": "remote-transport"},
+                    {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                ],
+            }
+            with (
+                patch.object(helper, "CONFIG_FILE", config_root / "core.json"),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(helper, "HISTORY_ROOT", root / "history"),
+                patch.object(helper, "HISTORY_CORE_FILE", root / "history" / "previous-core.json"),
+                patch.object(helper, "HISTORY_NODES_FILE", root / "history" / "previous-nodes.json"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+                patch.object(helper, "_check_listener_conflicts", return_value={
+                    "status": "conflict",
+                    "conflicts": [{"bind_address": "127.0.0.1", "port": 18080}],
+                }),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._register_config(graph, "client")
+            self.assertEqual(raised.exception.code, "listener_conflict")
+            self.assertFalse((config_root / "core.json").exists())
+            self.assertFalse((runtime_root / "nodes.json").exists())
+
+
+    def test_service_start_rechecks_listener_conflict_before_systemctl(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            nodes_path = Path(temporary) / "nodes.json"
+            nodes_path.write_text(json.dumps({
+                "name": "waterwall-topology-client",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [
+                    {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 18080, "nodelay": True}, "next": "remote-transport"},
+                    {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                ],
+            }), encoding="utf-8")
+            marker = helper._new_installation_marker()
+            systemctl_calls: list[list[str]] = []
+            with (
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_config_is_manager_owned", return_value=True),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_check_listener_conflicts", return_value={
+                    "status": "conflict",
+                    "conflicts": [{"bind_address": "127.0.0.1", "port": 18080}],
+                }),
+                patch.object(helper, "_systemctl", side_effect=lambda args, timeout=12: systemctl_calls.append(args)),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._service_action("start")
+            self.assertEqual(raised.exception.code, "listener_conflict")
+            self.assertEqual(systemctl_calls, [])
+
+
+
+    @staticmethod
+    def _prepare_graph(role: str = "client") -> dict:
+        if role == "client":
+            nodes = [
+                {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+                {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "203.0.113.10", "port": 9443, "nodelay": True}},
+            ]
+            name = "waterwall-topology-client"
+        else:
+            nodes = [
+                {"name": "remote-entry", "type": "TcpListener", "settings": {"address": "0.0.0.0", "port": 9443, "nodelay": True}, "next": "local-service"},
+                {"name": "local-service", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+            ]
+            name = "waterwall-topology-server"
+        return {
+            "name": name,
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": nodes,
+        }
+
+    def _stage_candidate_fixture(self, root: Path, marker: dict):
+        staged_root = root / "state" / "staged-candidate"
+        staged_root.parent.mkdir()
+        active_config = root / "etc" / "core.json"
+        active_nodes = root / "runtime" / "nodes.json"
+        active_config.parent.mkdir()
+        active_nodes.parent.mkdir()
+        active_config.write_text("active-core-unchanged", encoding="utf-8")
+        active_nodes.write_text("active-nodes-unchanged", encoding="utf-8")
+
+        def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+            path.write_bytes(payload)
+            path.chmod(mode)
+
+        patches = (
+            patch.object(helper, "STAGED_ROOT", staged_root),
+            patch.object(helper, "STAGED_CORE_FILE", staged_root / "candidate-core.json"),
+            patch.object(helper, "STAGED_NODES_FILE", staged_root / "candidate-nodes.json"),
+            patch.object(helper, "CONFIG_FILE", active_config),
+            patch.object(helper, "NODES_FILE", active_nodes),
+            patch.object(helper, "LOG_ROOT", root / "logs"),
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(helper, "_verify_layout"),
+            patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+            patch.object(helper, "_assert_listener_ports_clear"),
+            patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+            patch.object(helper, "_save_owner"),
+            patch.object(helper, "_candidate_directory_secure", return_value=True),
+            patch.object(helper, "_candidate_file_secure", return_value=True),
+            patch.object(helper.os, "chown", return_value=None),
+        )
+        return patches, staged_root, active_config, active_nodes
+
+    def test_prepare_config_candidate_stages_only_fixed_files_without_changing_active_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                result = helper._prepare_config_candidate(
+                    self._prepare_graph("client"),
+                    "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+                    "a" * 64,
+                    300,
+                    now_epoch=1800000000,
+                )
+                descriptor = helper._verify_staged_candidate(marker, candidate_id=result["candidate_id"], now_epoch=1800000001)
+                self.assertEqual(descriptor["local_role"], "client")
+                self.assertEqual(descriptor["waterwall_version"], "v1.6.96")
+                self.assertEqual(len(result["prepare_token"]), 43)
+                self.assertNotIn("prepare_token", descriptor)
+                self.assertEqual(
+                    {item.name for item in staged_root.iterdir()},
+                    {"candidate-core.json", "candidate-nodes.json"},
+                )
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+                self.assertEqual(helper._sha256((staged_root / "candidate-nodes.json").read_bytes()), descriptor["nodes_sha256"])
+
+    def test_prepare_config_candidate_rejects_second_live_candidate_and_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_config_candidate(
+                        self._prepare_graph(), "client",
+                        "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(raised.exception.code, "staged_candidate_exists")
+                nodes_file = staged_root / "candidate-nodes.json"
+                nodes_file.write_text("tampered", encoding="utf-8")
+                with self.assertRaises(helper.HelperError) as corrupt:
+                    helper._verify_staged_candidate(marker, candidate_id=first["candidate_id"])
+                self.assertEqual(corrupt.exception.code, "staged_candidate_unavailable")
+
+    def test_discard_prepared_candidate_requires_one_time_token_and_removes_only_stage_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                result = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as invalid:
+                    helper._discard_prepared_config(result["candidate_id"], "B" * 43)
+                self.assertEqual(invalid.exception.code, "invalid_prepare_token")
+                discarded = helper._discard_prepared_config(result["candidate_id"], result["prepare_token"])
+                self.assertTrue(discarded["discarded"])
+                self.assertIsNone(marker["staged_candidate"])
+                self.assertFalse(staged_root.exists())
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+
+    def test_expired_prepared_candidate_is_hash_verified_then_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_candidate_fixture(root, marker)
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10], patches[11], patches[12], patches[13], patches[14]:
+                first = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 30,
+                    now_epoch=1800000000,
+                )
+                second = helper._prepare_config_candidate(
+                    self._prepare_graph(), "client",
+                    "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 30,
+                    now_epoch=1800000030,
+                )
+                self.assertNotEqual(first["candidate_id"], second["candidate_id"])
+                self.assertEqual(marker["staged_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_prepare_candidate_refuses_active_core_or_listener_conflict_without_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staged_root = root / "staged-candidate"
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            with (
+                patch.object(helper, "STAGED_ROOT", staged_root),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_config_candidate(
+                        self._prepare_graph(), "client",
+                        "5a43a2e8-faf3-4312-9ee0-8d0986134e2b", "a" * 64, 300,
+                        now_epoch=1800000000,
+                    )
+            self.assertEqual(raised.exception.code, "core_running")
+            self.assertFalse(staged_root.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

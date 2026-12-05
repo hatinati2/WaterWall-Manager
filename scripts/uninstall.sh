@@ -10,6 +10,18 @@ readonly SOURCE_DIR="$INSTALL_ROOT/source"
 readonly VENV_DIR="$INSTALL_ROOT/venv"
 readonly ENV_DIR="/etc/waterwall-manager"
 readonly ENV_FILE="$ENV_DIR/manager.env"
+readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"
+readonly CORE_HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
+readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
+readonly CORE_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
+readonly CORE_RUNTIME_ROOT="/var/lib/waterwall-manager-core"
+readonly CORE_RUNTIME_MARKER="$CORE_RUNTIME_ROOT/ownership.json"
+readonly CORE_RUNTIME_UNIT="/etc/systemd/system/waterwall-manager-core.service"
+readonly CORE_INSTALL_ROOT="/opt/waterwall-manager-core"
+CORE_RUNTIME_PRESENT=0
+if [[ -e "$CORE_RUNTIME_ROOT" || -e "$CORE_RUNTIME_UNIT" || -e "$CORE_INSTALL_ROOT" ]]; then
+  CORE_RUNTIME_PRESENT=1
+fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
@@ -38,8 +50,9 @@ Every apply creates and verifies a private Manager-only backup first.
 Existing backup archives are always retained under /var/backups/waterwall-manager.
 Those archives are NOT encrypted and contain secrets/private keys.
 
-It stops, disables and removes only waterwall-manager.service.
-The command does not touch WaterWall binaries, services or configs, unrelated
+It stops, disables and removes only waterwall-manager.service and the restricted Core helper permission.
+If a Manager-owned Core runtime was installed, its binary, dedicated systemd unit, config and running state are preserved.
+The command does not touch unrelated WaterWall binaries, services or configs,
 systemd units, UFW/cloud firewall rules, ports 80/443, or operating-system
 packages. Review firewall rules manually after uninstall; no rule is deleted.
 EOF
@@ -88,7 +101,7 @@ else
 fi
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp; do
+for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp sha256sum; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
 done
 
@@ -154,6 +167,27 @@ IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
   || die "The Manager environment file ownership is unexpected."
 env_mode="$(stat -c '%a' "$ENV_FILE")"
 [[ "$env_mode" == "600" || "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
+
+# Validate only the helper integration installed by this Manager. The Core
+# runtime binary, unit, configuration and running state are preserved.
+if [[ -e "$CORE_HELPER" || -L "$CORE_HELPER" ]]; then
+  [[ -f "$CORE_HELPER" && ! -L "$CORE_HELPER" ]] || die "The restricted Core helper path is unexpected."
+  [[ -f "$CORE_HELPER_STAMP" && ! -L "$CORE_HELPER_STAMP" ]] || die "The Core helper ownership stamp is missing."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER")" == "0:750" ]] || die "The Core helper ownership or mode is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_STAMP")" == "0:644" ]] || die "The Core helper stamp ownership or mode is unexpected."
+  helper_hash="$(sha256sum "$CORE_HELPER" | awk '{print $1}')"
+  IFS= read -r stamp_hash < "$CORE_HELPER_STAMP"
+  [[ "$helper_hash" == "$stamp_hash" ]] || die "The Core helper differs from its ownership stamp."
+elif [[ -e "$CORE_HELPER_STAMP" || -L "$CORE_HELPER_STAMP" ]]; then
+  [[ -f "$CORE_HELPER_STAMP" && ! -L "$CORE_HELPER_STAMP" ]] || die "The Core helper stamp path is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_STAMP")" == "0:644" ]] || die "The Core helper stamp ownership or mode is unexpected."
+fi
+
+if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
+  [[ -f "$CORE_SUDOERS" && ! -L "$CORE_SUDOERS" ]] || die "The Core sudoers path is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_SUDOERS")" == "0:440" ]] || die "The Core sudoers ownership or mode is unexpected."
+  [[ "$(cat "$CORE_SUDOERS")" == "$CORE_SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
+fi
 
 if [[ "$MODE" == "remove" ]]; then
   other_group_users="$(getent passwd | awk -F: -v gid="$wm_gid" '$4 == gid && $1 != "waterwall-manager" { print $1 }')"
@@ -342,6 +376,13 @@ if [[ "$MODE" == "remove" ]]; then
   rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
 fi
 CHANGES_STARTED=0
+
+# Remove only the Manager integration. A separately installed Manager-owned
+# WaterWall Core binary and service remain untouched and may continue running.
+rm -f -- "$CORE_SUDOERS"
+if (( CORE_RUNTIME_PRESENT == 0 )); then
+  rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"
+fi
 
 log "WaterWall Manager application removal completed."
 log "Verified pre-uninstall backup retained at: $BACKUP_FILE"

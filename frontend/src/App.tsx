@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import CoreRuntimePanel from "./CoreRuntimePanel";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
@@ -541,11 +542,30 @@ type RuntimeEndpointResult = {
   message: string;
 };
 
+type RuntimeCapabilityEndpoint = {
+  startup_status: string;
+  graph_startup_observed: boolean;
+  node_types_in_graph: string[];
+  node_types_truncated: boolean;
+};
+
+type RuntimeCapabilityProbe = {
+  status: string;
+  method: string;
+  waterwall_version: string;
+  endpoints: {
+    client: RuntimeCapabilityEndpoint;
+    server: RuntimeCapabilityEndpoint;
+  };
+  scope: string;
+};
+
 type RuntimePairValidation = {
   status: string;
   available: boolean;
   reason?: string;
   waterwall_version?: string;
+  capability_probe?: RuntimeCapabilityProbe;
   isolation?: {
     backend: string;
     namespaces: string[];
@@ -942,6 +962,7 @@ type ManagerBackupList = {
 const sections = [
   { icon: Activity, title: "Dashboard", detail: "Host health and tunnel overview" },
   { icon: Server, title: "Servers", detail: "Local host and paired agents" },
+  { icon: Network, title: "WaterWall Core", detail: "Install and manage the Manager-owned Core" },
   { icon: GitBranch, title: "Tunnel Builder", detail: "Visual chains and expert JSON" },
   { icon: Blocks, title: "Node Catalog", detail: "Documented WaterWall nodes" },
   { icon: SlidersHorizontal, title: "Core Settings", detail: "Workers, memory, DNS and logs" },
@@ -1265,7 +1286,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [topologyDraft, setTopologyDraft] = useState<TopologyDraft>(topologyInitial);
   const [topologyBuilding, setTopologyBuilding] = useState(false);
   const [topologyBuildResult, setTopologyBuildResult] = useState<TopologyBuildResult | null>(null);
+  const [topologyBuildRequest, setTopologyBuildRequest] = useState<Record<string, unknown> | null>(null);
   const [topologyBuildError, setTopologyBuildError] = useState("");
+  const [configRegisteringRole, setConfigRegisteringRole] = useState<"client" | "server" | "">("");
+  const [configRegistrationMessage, setConfigRegistrationMessage] = useState("");
+  const [configRegistrationError, setConfigRegistrationError] = useState("");
   const [runtimeValidation, setRuntimeValidation] = useState<RuntimePairValidation | null>(null);
   const [runtimeValidationError, setRuntimeValidationError] = useState("");
   const [runtimeValidating, setRuntimeValidating] = useState(false);
@@ -1647,6 +1672,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     setRuntimeValidation(null);
     setRuntimeValidationError("");
     setTopologyBuildResult(null);
+    setTopologyBuildRequest(null);
+    setConfigRegistrationMessage("");
+    setConfigRegistrationError("");
     setTopologyBuildError("");
     if (topologyDraft.template === "tcp-encrypted" && !topologyDraft.password) {
       setTopologyBuildError("Enter a shared password for the encrypted template.");
@@ -1685,6 +1713,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           }
         : {}),
     };
+    setTopologyBuildRequest(request);
     setTopologyBuilding(true);
     try {
       const response = await panelFetch("/api/build/topology", {
@@ -1722,6 +1751,58 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setRuntimeValidationError(error instanceof Error ? error.message : "Isolated runtime validation unavailable");
     } finally {
       setRuntimeValidating(false);
+    }
+  }
+
+
+  async function registerTopologyRole(role: "client" | "server") {
+    if (!topologyBuildResult?.built || !topologyBuildRequest) return;
+    const label = role === "client" ? "client-role" : "server-role";
+    if (!window.confirm(
+      "Register only the " + label + " config on this Manager? The server will regenerate and revalidate the blueprint. The Core service will not start, and no remote host or other WaterWall installation will be changed."
+    )) return;
+
+    setConfigRegisteringRole(role);
+    setConfigRegistrationMessage("");
+    setConfigRegistrationError("");
+    try {
+      const response = await panelFetch("/api/core/config/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, topology: topologyBuildRequest }),
+      });
+      const result = await response.json() as {
+        detail?: string;
+        message?: string;
+        port_check?: {
+          conflicts?: Array<{ port?: number; bind_address?: string; conflict_type?: string }>;
+        };
+        registered?: boolean;
+        role?: string;
+        config_id?: string;
+        config_sha256?: string;
+        node_count?: number;
+        waterwall_version?: string | null;
+      };
+      if (!response.ok) {
+        const ports = result.port_check?.conflicts
+          ?.map((item) => [item.bind_address, item.port].filter(Boolean).join(":"))
+          .filter(Boolean);
+        const portSummary = ports?.length ? " Conflicting selected listener(s): " + ports.join(", ") + "." : "";
+        throw new Error((result.message ?? result.detail ?? "Manager-owned config registration failed.") + portSummary);
+      }
+      if (result.registered !== true || !result.config_id || !result.config_sha256) {
+        throw new Error("The Manager returned an incomplete config registration result.");
+      }
+      setConfigRegistrationMessage(
+        "Registered " + label + " config locally. WaterWall " + (result.waterwall_version ?? "version unreported") +
+        "; " + (result.node_count ?? 0) + " nodes; ownership ID " + result.config_id +
+        ". Core remains stopped until you explicitly start it from WaterWall Core."
+      );
+    } catch (error) {
+      setConfigRegistrationError(error instanceof Error ? error.message : "Manager-owned config registration failed.");
+    } finally {
+      setConfigRegisteringRole("");
     }
   }
 
@@ -1973,7 +2054,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             <LockKeyhole size={18} />
             <div>
               <strong>Read-only host inspection</strong>
-              <p>Panel authentication is enabled. Existing WaterWall services can be inspected without running their commands or changing their state. Tunnel deployment and service lifecycle controls remain disabled.</p>
+              <p>Existing WaterWall installations remain outside Manager ownership and are never adopted or controlled. The WaterWall Core page manages only a separate Core installation created by this Manager.</p>
             </div>
           </div>
 
@@ -2943,6 +3024,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       <button className="secondary-button" onClick={() => {
                         setTopologyDraft(topologyInitial);
                         setTopologyBuildResult(null);
+                        setTopologyBuildRequest(null);
+                        setConfigRegistrationMessage("");
+                        setConfigRegistrationError("");
                         setTopologyBuildError("");
                         setRuntimeValidation(null);
                         setRuntimeValidationError("");
@@ -3055,6 +3139,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                 </div>
                               );
                             })}
+                            {runtimeValidation.capability_probe && (
+                              <div className="runtime-report-message">
+                                <strong>Node-type evidence for this WaterWall build</strong>
+                                <p>
+                                  Version {runtimeValidation.capability_probe?.waterwall_version}; this is evidence
+                                  from the submitted graphs, not an exhaustive per-node capability list.
+                                </p>
+                                {(["client", "server"] as const).map((role) => {
+                                  const evidence = runtimeValidation.capability_probe?.endpoints[role];
+                                  if (!evidence) return null;
+                                  return (
+                                    <div className="runtime-endpoint-result" key={role}>
+                                      <div>
+                                        <strong>{role === "client" ? "Client node types" : "Server node types"}</strong>
+                                        <span>
+                                          {evidence.graph_startup_observed
+                                            ? "Combined graph reached the startup marker"
+                                            : "Graph startup was not confirmed"}
+                                        </span>
+                                        <small>
+                                          {evidence.node_types_in_graph.join(", ") || "No node type labels reported"}
+                                          {evidence.node_types_truncated ? " (list truncated)" : ""}
+                                        </small>
+                                      </div>
+                                      <div className={`runtime-result-status ${evidence.graph_startup_observed ? "passed" : "not-passed"}`}>
+                                        {evidence.graph_startup_observed ? "observed" : "not confirmed"}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                                <p>{runtimeValidation.capability_probe?.scope}</p>
+                              </div>
+                            )}
                             {runtimeValidation.errors?.map((item, index) => (
                               <div className="validation-item error" key={`${item.path}-${index}`}>
                                 <code>{item.path}</code><span>{item.message}</span>
@@ -3065,6 +3182,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                 {runtimeValidation.limitations.map((item, index) => <li key={index}>{item}</li>)}
                               </ul>
                             )}
+                          </div>
+                        )}
+                        <div className="runtime-validation-actions">
+                          <div>
+                            <strong>Register one endpoint on this Manager</strong>
+                            <p>The Manager regenerates this saved blueprint, validates both endpoints in isolated sandboxes, and stores only the selected local graph. Repeat on the other host using that host's own Manager; this does not deploy remotely.</p>
+                          </div>
+                          <div className="core-editor-actions">
+                            <button
+                              className="primary-button"
+                              onClick={() => void registerTopologyRole("client")}
+                              disabled={!topologyBuildResult.built || !topologyBuildRequest || configRegisteringRole !== ""}
+                            >
+                              {configRegisteringRole === "client" ? "Registering client..." : "Register client endpoint here"}
+                            </button>
+                            <button
+                              className="secondary-button"
+                              onClick={() => void registerTopologyRole("server")}
+                              disabled={!topologyBuildResult.built || !topologyBuildRequest || configRegisteringRole !== ""}
+                            >
+                              {configRegisteringRole === "server" ? "Registering server..." : "Register server endpoint here"}
+                            </button>
+                          </div>
+                        </div>
+                        {configRegistrationError && (
+                          <div className="validation-error">
+                            <XCircle size={16} /><div><strong>Config was not registered</strong><p>{configRegistrationError}</p></div>
+                          </div>
+                        )}
+                        {configRegistrationMessage && (
+                          <div className="runtime-report-message" role="status">
+                            <strong>Manager-owned config registered</strong>
+                            <p>{configRegistrationMessage}</p>
                           </div>
                         )}
                         {topologyBuildResult.errors.length > 0 && (
@@ -3404,6 +3554,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
           {activePage === "Servers" && <AgentManagement />}
 
+          {activePage === "WaterWall Core" && <CoreRuntimePanel />}
+
           {activePage === "Monitoring & Logs" && (
             <section className="audit-view">
               <div className="audit-view-heading">
@@ -3575,7 +3727,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             </section>
           )}
 
-          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "Monitoring & Logs" && activePage !== "Backups" && (
+          {activePage !== "Dashboard" && activePage !== "Servers" && activePage !== "Node Catalog" && activePage !== "Core Settings" && activePage !== "Tunnel Builder" && activePage !== "WaterWall Core" && activePage !== "Monitoring & Logs" && activePage !== "Backups" && (
             <div className="planned-page">
               <div className="planned-page-icon"><Blocks size={25} /></div>
               <h2>{activePage} module</h2>
