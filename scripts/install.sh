@@ -35,6 +35,7 @@ INSTALL_COMMITTED=0
 INSTALL_ROOT_CREATED=0
 INSTALL_ACCOUNT_CREATED=0
 INSTALL_ENV_DIR_PREEXISTED=0
+INSTALL_ENV_DIR_METADATA=""
 INSTALL_ENV_FILE_PREEXISTED=0
 INSTALL_ENV_BACKUP=""
 INSTALL_ROLLBACK_DIR=""
@@ -124,7 +125,9 @@ cleanup_on_error() {
         "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP" || status=1
       changed_systemd=1
     elif (( INSTALL_CORE_ASSETS_PREEXISTED == 1 && INSTALL_CORE_HELPER_SETUP_STARTED == 1 )) \
-      && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
+      && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]] \
+      && [[ -f "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" ]] \
+      && cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" "$CORE_SOCKET_UNIT"; then
       # Preserve the helper and restore only the socket state observed before
       # this install attempt. The socket belongs exclusively to this Manager.
       if (( INSTALL_CORE_SOCKET_WAS_ENABLED == 1 )); then
@@ -152,7 +155,11 @@ cleanup_on_error() {
       && [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
       rm -f -- "$ENV_FILE" || status=1
     fi
-    if (( INSTALL_ENV_DIR_PREEXISTED == 0 )) && [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]]; then
+    if (( INSTALL_ENV_DIR_PREEXISTED == 1 )) && [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]]; then
+      IFS=: read -r env_owner env_group env_mode <<<"$INSTALL_ENV_DIR_METADATA"
+      chown "$env_owner:$env_group" "$ENV_DIR" || status=1
+      chmod "$env_mode" "$ENV_DIR" || status=1
+    elif (( INSTALL_ENV_DIR_PREEXISTED == 0 )) && [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]]; then
       rmdir "$ENV_DIR" 2>/dev/null || true
     fi
 
@@ -271,7 +278,8 @@ fi
 if [[ -e "$ENV_DIR" || -L "$ENV_DIR" ]]; then
   INSTALL_ENV_DIR_PREEXISTED=1
   [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is not a real directory."
-  [[ "$(stat -c '%u' "$ENV_DIR")" == "0" ]] || die "The Manager settings directory is not root-owned."
+  INSTALL_ENV_DIR_METADATA="$(stat -c '%u:%g:%a' "$ENV_DIR")"
+  [[ "${INSTALL_ENV_DIR_METADATA%%:*}" == "0" ]] || die "The Manager settings directory is not root-owned."
 fi
 if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
   INSTALL_ENV_FILE_PREEXISTED=1
