@@ -81,7 +81,7 @@ def test_register_core_config_uses_local_privileged_socket_and_private_stdin_pay
 
     request = request_from(captured)
     assert captured["connection"].connected_to == core_lifecycle.HELPER_SOCKET_PATH
-    assert captured["connection"].timeout == core_lifecycle.COMMAND_TIMEOUT_SECONDS
+    assert captured["connection"].timeout == 30
     assert request["arguments"] == ["register-config", "--role", "client"]
     assert request["input"] == json.dumps(
         graph, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
