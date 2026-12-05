@@ -152,7 +152,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Verify Manager identities, request IDs, deployment UUID, opposite roles, canonical topology digest, distinct candidate IDs, matching Core versions and candidate expiry before reporting the pair prepared.
 - [x] Store local and remote one-time prepare tokens only in a private AES-GCM encrypted coordinator record; support exact candidate cancellation, retryable cleanup, and explicit unknown remote outcomes bounded by remote candidate expiry.
 - [x] Add tests for mTLS Prepare/Cancel, role and peer authorization, identity mismatch, partial preparation, cancellation recovery, profile tampering, profile destination constraints and API secret redaction.
-- Back up and rotate the Manager CA; automate remote enrollment, trust distribution, certificate rotation/renewal and the long-running Agent connection lifecycle.
+- [x] Add an explicit recovery-only profile rebind for known remote candidates after client-certificate renewal or operator-verified TLS server CA rotation; pin Manager/Agent identity, enrolled key, role and exact endpoint.
+- Back up and rotate the Manager Agent CA; automate remote enrollment, trust distribution and the long-running Agent connection lifecycle. Certificate renewal/recovery remains an explicit operator action, not an automatic trust update.
 - Multi-host Commit/verify/activation and cross-host rollback require a separate explicit authorization phase; they are not part of Prepare.
 - Multiple independent tunnels per host.
 

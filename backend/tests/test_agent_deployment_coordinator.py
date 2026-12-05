@@ -20,6 +20,7 @@ from waterwall_manager.agents.deployment_coordinator import (
     cancel_two_host_deployment,
     get_two_host_deployment,
     prepare_two_host_deployment,
+    rebind_two_host_deployment_profile,
 )
 from waterwall_manager.agents.deployment_protocol import topology_blueprint_sha256
 from waterwall_manager.agents.peer_profiles import configure_outbound_agent_peer_profile
@@ -873,6 +874,193 @@ def test_concurrent_cancel_requests_only_dispatch_each_cleanup_once(tmp_path, mo
     assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
     assert remote_cancel_calls == [REMOTE_CANDIDATE_ID]
 
+
+
+def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    old_profile, identity = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="client",
+    )
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
+
+    prepared = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert prepared["state"] == "prepared"
+
+    replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
+    renewed_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=old_profile.remote_agent_id,
+        private_key=identity["agent_private_key"],
+    )
+    renewed_profile = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    assert renewed_profile.client_certificate_sha256 == old_profile.client_certificate_sha256
+    assert renewed_profile.server_ca_sha256 != old_profile.server_ca_sha256
+
+    # A certificate with the same Agent URI but a different enrolled key is not a renewal.
+    wrong_key = Ed25519PrivateKey.generate()
+    wrong_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=old_profile.remote_agent_id,
+        private_key=wrong_key,
+    )
+    wrong_profile = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=wrong_certificate,
+        client_private_key_pem=wrong_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_profile.profile_id,
+        )
+
+    # An altered fixed endpoint must not be accepted, even with the same identity key.
+    wrong_endpoint = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host="192.0.2.99",
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_endpoint.profile_id,
+        )
+
+    rebound = rebind_two_host_deployment_profile(
+        local_state,
+        DEPLOYMENT_ID,
+        renewed_profile.profile_id,
+    )
+    assert rebound["peers"][1]["profile_id"] == renewed_profile.profile_id
+    assert rebound["profile_rebindings"][-1]["from_profile_id"] == old_profile.profile_id
+    assert rebound["profile_rebindings"][-1]["to_profile_id"] == renewed_profile.profile_id
+
+    remote_cancel_profiles = []
+
+    async def cancel_exchange(profile, payload, *, timeout_seconds=20.0):
+        remote_cancel_profiles.append(profile.profile_id)
+        assert payload["operation"] == "waterwall.config.prepare.cancel"
+        return {
+            "deployment_protocol_version": 1,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": "waterwall.config.prepare.cancelled",
+            "deployment_id": payload["deployment_id"],
+            "candidate_id": payload["candidate_id"],
+            "cancelled": True,
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", cancel_exchange)
+    cancelled = asyncio.run(cancel_two_host_deployment(local_state, DEPLOYMENT_ID))
+    assert cancelled["state"] == "cancelled"
+    assert remote_cancel_profiles == [renewed_profile.profile_id]
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
+
+
+def test_recovery_rebind_rejects_unknown_remote_outcomes_and_expired_tokens(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, identity_data = _make_remote_profile(
+        local_state,
+        remote_state,
+        local_role="client",
+    )
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch, prepare_error=AgentPeerConnectionError("network timeout"))
+    result = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert result["state"] == "partial_outcome_unknown"
+    replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
+    agent_private_key = identity_data["agent_private_key"]
+    renewed_certificate = _signed_agent_certificate(
+        ca_key=replacement_ca_key,
+        ca_name=replacement_ca_name,
+        agent_id=profile.remote_agent_id,
+        private_key=agent_private_key,
+    )
+    replacement = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=profile.remote_manager_id,
+        remote_agent_id=profile.remote_agent_id,
+        local_role=profile.local_role,
+        host=profile.host,
+        port=profile.port,
+        server_hostname=profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=agent_private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
+        rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, replacement.profile_id)
 
 
 def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):

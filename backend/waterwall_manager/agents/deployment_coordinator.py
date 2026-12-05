@@ -691,6 +691,15 @@ def _public_record(record: dict[str, Any]) -> dict[str, Any]:
         "unknown_peer_outcomes": unknown_peers,
         "unknown_remote_outcomes": unknown_remote,
         "pair_error": record.get("pair_error"),
+        "profile_rebindings": [
+            {
+                "from_profile_id": item.get("from_profile_id"),
+                "to_profile_id": item.get("to_profile_id"),
+                "at": item.get("at"),
+            }
+            for item in record.get("profile_rebindings", [])
+            if isinstance(item, dict)
+        ],
     }
 
 def _local_manager_id(state_root: Path) -> str:
@@ -703,6 +712,36 @@ def _local_manager_id(state_root: Path) -> str:
         return get_or_create_manager_id(state_root / "agents.sqlite3")
     except AgentRegistryError:
         raise AgentDeploymentCoordinatorError("Local Manager identity is unavailable") from None
+
+
+def _profile_binding(profile: OutboundAgentPeerProfile) -> dict[str, Any]:
+    """Capture immutable peer identity and destination data for recovery checks."""
+    return {
+        "remote_manager_id": profile.remote_manager_id,
+        "remote_agent_id": profile.remote_agent_id,
+        "local_role": profile.local_role,
+        "host": profile.host,
+        "port": profile.port,
+        "server_hostname": profile.server_hostname,
+        "client_certificate_sha256": profile.client_certificate_sha256,
+    }
+
+
+def _profile_matches_binding(
+    profile: OutboundAgentPeerProfile,
+    binding: object,
+) -> bool:
+    if not isinstance(binding, dict) or set(binding) != {
+        "remote_manager_id",
+        "remote_agent_id",
+        "local_role",
+        "host",
+        "port",
+        "server_hostname",
+        "client_certificate_sha256",
+    }:
+        return False
+    return binding == _profile_binding(profile)
 
 
 def _load_remote_profile(
@@ -901,6 +940,7 @@ async def _prepare_two_host_deployment_locked(
     remote_peer = {
         "peer_type": "remote",
         "profile_id": remote_profile.profile_id,
+        "profile_binding": _profile_binding(remote_profile),
         "manager_id": remote_profile.remote_manager_id,
         "remote_agent_id": remote_profile.remote_agent_id,
         "local_role": remote_role,
@@ -1166,8 +1206,12 @@ async def _cancel_two_host_deployment_locked(
                     profile.remote_manager_id != item.get("manager_id")
                     or profile.remote_agent_id != item.get("remote_agent_id")
                     or profile.local_role != item.get("local_role")
+                    or (
+                        item.get("profile_binding") is not None
+                        and not _profile_matches_binding(profile, item.get("profile_binding"))
+                    )
                 ):
-                    raise AgentDeploymentCoordinatorError("Remote peer profile identity changed")
+                    raise AgentDeploymentCoordinatorError("Remote peer profile identity or endpoint changed")
                 await _cancel_one(
                     profile,
                     receipt,
@@ -1233,6 +1277,98 @@ async def cancel_two_host_deployment(
             canonical_deployment_id,
             timeout_seconds=timeout_seconds,
         )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+def rebind_two_host_deployment_profile(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    replacement_profile_id: str,
+) -> dict[str, Any]:
+    """Bind a pending remote cleanup token to a renewed profile for the same peer.
+
+    Only the remote TLS trust bundle and certificate validity interval may
+    change. Manager/Agent identity, enrolled Ed25519 public key, Core role,
+    fixed host/port and TLS hostname remain pinned to the original deployment.
+    """
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = _acquire_deployment_lock(state_root, canonical_deployment_id)
+    try:
+        record = _load_record(state_root, canonical_deployment_id)
+        if _local_manager_id(state_root) != record.get("local_manager_id"):
+            raise AgentDeploymentCoordinatorError("Deployment record belongs to a different local Manager")
+        remote_peers = [
+            item for item in record.get("peers", [])
+            if isinstance(item, dict) and item.get("peer_type") == "remote"
+        ]
+        if len(remote_peers) != 1:
+            raise AgentDeploymentCoordinatorError("Deployment does not contain exactly one remote peer")
+        remote_peer = remote_peers[0]
+        receipt = remote_peer.get("receipt")
+        now = int(time.time())
+        if (
+            remote_peer.get("state") not in {"prepared", "cleanup_required"}
+            or not isinstance(receipt, dict)
+            or not isinstance(receipt.get("prepare_token"), str)
+            or not receipt.get("prepare_token")
+            or isinstance(receipt.get("expires_at"), bool)
+            or not isinstance(receipt.get("expires_at"), int)
+            or receipt["expires_at"] <= now
+        ):
+            raise AgentDeploymentCoordinatorError(
+                "A live, known remote candidate token is required for profile recovery"
+            )
+        binding = remote_peer.get("profile_binding")
+        if not isinstance(binding, dict) or set(binding) != {
+            "remote_manager_id",
+            "remote_agent_id",
+            "local_role",
+            "host",
+            "port",
+            "server_hostname",
+            "client_certificate_sha256",
+        }:
+            raise AgentDeploymentCoordinatorError(
+                "This deployment has no complete immutable peer binding; recovery is unavailable"
+            )
+        try:
+            replacement = load_outbound_agent_peer_profile(state_root, replacement_profile_id)
+        except AgentPeerProfileError:
+            raise AgentDeploymentCoordinatorError("Replacement outbound peer profile is unavailable") from None
+        if replacement.profile_id == remote_peer.get("profile_id"):
+            raise AgentDeploymentCoordinatorError("A different replacement profile ID is required")
+        if not _profile_matches_binding(replacement, binding):
+            raise AgentDeploymentCoordinatorError(
+                "Replacement profile must preserve the exact Manager, Agent key, role and endpoint"
+            )
+
+        history = record.get("profile_rebindings", [])
+        if not isinstance(history, list) or any(
+            not isinstance(item, dict)
+            or set(item) != {"from_profile_id", "to_profile_id", "at"}
+            or not isinstance(item.get("from_profile_id"), str)
+            or not isinstance(item.get("to_profile_id"), str)
+            or isinstance(item.get("at"), bool)
+            or not isinstance(item.get("at"), int)
+            for item in history
+        ):
+            raise AgentDeploymentCoordinatorError("Deployment profile recovery history is invalid")
+        history.append({
+            "from_profile_id": remote_peer["profile_id"],
+            "to_profile_id": replacement.profile_id,
+            "at": now,
+        })
+        record["profile_rebindings"] = history[-8:]
+        remote_peer["profile_id"] = replacement.profile_id
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+        return _public_record(record)
     finally:
         _release_deployment_lock(lock_fd)
 

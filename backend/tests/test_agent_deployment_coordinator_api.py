@@ -154,3 +154,41 @@ def test_two_host_status_and_cancel_routes_never_return_prepare_tokens(monkeypat
     assert cancelled.status_code == 200
     assert "prepare_token" not in status.text
     assert "prepare_token" not in cancelled.text
+
+
+def test_two_host_recovery_profile_endpoint_accepts_only_profile_id(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+    captured = []
+
+    def fake_rebind(state_directory, deployment_id, remote_profile_id):
+        captured.append((state_directory, deployment_id, remote_profile_id))
+        return {
+            "deployment_id": deployment_id,
+            "state": "cleanup_required",
+            "profile_rebindings": [{
+                "from_profile_id": "c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+                "to_profile_id": remote_profile_id,
+                "at": 1_800_000_000,
+            }],
+            "peers": [],
+        }
+
+    monkeypatch.setattr(main, "rebind_two_host_deployment_profile", fake_rebind)
+    deployment_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    profile_id = "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    response = client.post(
+        f"/api/core/config/deployments/{deployment_id}/recovery-peer",
+        json={"remote_profile_id": profile_id},
+    )
+    assert response.status_code == 200
+    assert captured == [(state, deployment_id, profile_id)]
+    assert "prepare_token" not in response.text
+
+    rejected = client.post(
+        f"/api/core/config/deployments/{deployment_id}/recovery-peer",
+        json={"remote_profile_id": profile_id, "host": "attacker.example.test"},
+    )
+    assert rejected.status_code == 422

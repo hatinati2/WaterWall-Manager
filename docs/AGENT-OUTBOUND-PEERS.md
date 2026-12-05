@@ -39,6 +39,26 @@ To list existing profiles:
 
 The list command returns safe connection metadata only. It never exposes private keys, PEM contents or credential paths.
 
+## Certificate renewal and cleanup recovery
+
+A peer profile is immutable. When the Agent client certificate is renewed, or the remote Manager's TLS server CA is intentionally rotated, provision a **new profile ID** from the new credential files. Do not edit the existing profile or its manifest.
+
+Before configuring the new profile, verify the replacement remote Manager server CA fingerprint through an independent trusted channel. The profile setup command itself does not prove that the CA belongs to the intended Manager.
+
+For a pending deployment whose remote candidate is already known and whose one-time cancellation token is still live, attach the replacement profile for cleanup retry:
+
+    POST /api/core/config/deployments/<DEPLOYMENT_UUID>/recovery-peer
+
+    {"remote_profile_id": "<NEW_PROFILE_UUID>"}
+
+The recovery operation accepts the replacement only when all of the following remain identical to the profile captured at Prepare time: remote Manager UUID, remote Agent UUID, enrolled Ed25519 public-key fingerprint, remote Core role, normalized destination host, destination port and TLS server hostname. A renewed leaf certificate using the same enrolled Agent key is allowed. A new explicitly provisioned server CA is allowed only after its fingerprint has been independently verified by the operator.
+
+The operation does not change the deployment topology, candidate IDs, one-time tokens, endpoint destination or Core state. It only updates the exact profile ID used for a later token-bound Cancel retry and records a bounded non-secret profile-rebind history. The old profile is retained; no credential is deleted or overwritten.
+
+A different Manager, Agent identity/key, role, host, port or TLS hostname is rejected. Agent key replacement requires a separately approved re-pairing process; this recovery route will not silently adopt a new key. Unknown remote outcomes without a known candidate receipt/token cannot be rebound: they remain bounded by the remote candidate TTL and expire automatically.
+
+Older deployment records created before the immutable peer-binding snapshot was added fail closed and cannot use this rebind path. Existing cancellation through their original profile remains available while that profile is valid.
+
 ## Coordinator API
 
 The initiating panel exposes:
