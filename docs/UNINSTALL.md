@@ -55,6 +55,39 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run --remove-
 
 Dry runs do not stop or disable services, create backups, remove files/accounts, change firewall rules or alter systemd settings. The full-mode preview verifies the Core ownership record and files but does not stop or change the Core service.
 
+## Recover an interrupted installation
+
+Use this mode only when the Manager installer stopped before creating
+`waterwall-manager.service`. It validates the Manager-owned source checkout,
+Python environment, dedicated account, settings/state directories and any
+stamped Core helper assets before previewing removal. A missing Manager service
+is not treated as an ordinary complete installation.
+
+Run the read-only preview first:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --dry-run --recover-partial-install
+```
+
+If the preview identifies only the interrupted Manager installation and its
+Manager-owned helper socket, remove that panel attempt and its active settings
+with explicit confirmations:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --apply --recover-partial-install --remove-state \
+  --confirm-manager-only --confirm-remove-state
+```
+
+This recovery mode never performs full Core removal. A valid existing
+Manager-owned Core runtime is preserved. It also never removes shared OS
+packages, global sudoers files, UFW/provider firewall rules, unrelated systemd
+units, or unmanaged WaterWall processes/tunnels. Unexpected files, symlinks,
+unit drift or invalid ownership stamps stop the operation without guessing.
+The verified Manager backup is retained under
+`/var/backups/waterwall-manager`.
+
 ## Remove only the panel application
 
 ```bash
