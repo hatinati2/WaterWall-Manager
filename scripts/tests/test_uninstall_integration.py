@@ -308,6 +308,21 @@ if [[ "$action" == create ]]; then
     printf 'fixture backup rejected unsafe state directory metadata: %s\\n' "$state_identity" >&2
     exit 34
   }
+  for name in .bash_logout .bashrc .cloud-locale-test.skip .profile; do
+    path="$state_dir/$name"
+    if [[ -e "$path" || -L "$path" ]]; then
+      [[ -f "$path" && ! -L "$path" ]] || {
+        printf 'fixture backup rejected unexpected home skeleton entry: %s\\n' "$path" >&2
+        exit 35
+      }
+      file_identity="$(stat -c '%u:%g:%a' "$path")"
+      expected_file_identity="$(id -u waterwall-manager):$(id -g waterwall-manager):644"
+      [[ "$file_identity" == "$expected_file_identity" ]] || {
+        printf 'fixture backup rejected unsafe home skeleton metadata: %s\\n' "$file_identity" >&2
+        exit 36
+      }
+    fi
+  done
   output=""
   while (($#)); do
     case "$1" in
@@ -341,6 +356,11 @@ fi
 
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
+        if self.partial_install:
+            for name in (".bash_logout", ".bashrc", ".cloud-locale-test.skip", ".profile"):
+                skeleton = STATE_DIR / name
+                self._write(skeleton, f"default {name}\\n".encode(), 0o644)
+                os.chown(skeleton, uid, gid)
         os.chown(STATE_DIR, uid, gid)
         # Match the 0750 HOME_MODE default observed on affected Ubuntu hosts.
         os.chmod(STATE_DIR, 0o750 if self.partial_install else 0o700)
