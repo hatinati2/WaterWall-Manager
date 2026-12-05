@@ -50,6 +50,8 @@ def test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments() -> Non
         request(["bash", "-c", "id"]),
         request(["status", "--extra"]),
         request(["service", "enable"]),
+        request(["uninstall"]),
+        request(["verify-uninstall"]),
         request(["logs", "--lines", "999"]),
         request(["install", "--version", "../../etc/passwd"]),
         request(["register-config", "--role", "other"], '{"nodes":[]}'),
