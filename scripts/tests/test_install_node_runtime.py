@@ -32,7 +32,7 @@ def test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction() -> Non
     assert "\\n  nodejs\\n" not in package_block.group(1)
     assert "\\n  npm\\n" not in package_block.group(1)
     assert "required_packages+=(nodejs)" in script
-    assert 'apt-get install -y --no-upgrade --no-install-recommends "${required_packages[@]}"' in script
+    assert 'apt-get install -y --no-upgrade --no-install-recommends --no-remove "${required_packages[@]}"' in script
 
     npm_install = script.index('apt-get install -y --no-upgrade --no-install-recommends --no-remove npm')
     npm_guard = script.index('if ! command -v npm', script.index("apt-get update"))
