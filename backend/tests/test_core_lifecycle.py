@@ -165,7 +165,14 @@ def test_discard_prepared_config_sends_token_only_through_stdin(monkeypatch) -> 
     captured: dict = {}
     candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
     token = "A" * 43
-    expected = {"candidate_id": candidate_id, "discarded": True, "expired": False}
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    expected = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "discarded": True,
+        "already_discarded": False,
+        "expired": False,
+    }
     monkeypatch.setattr(core_lifecycle, "_sudo_path", lambda: "/usr/bin/sudo")
 
     def fake_run(command, **kwargs):
@@ -174,9 +181,11 @@ def test_discard_prepared_config_sends_token_only_through_stdin(monkeypatch) -> 
         return subprocess.CompletedProcess(command, 0, json.dumps({"ok": True, "result": expected}), "")
 
     monkeypatch.setattr(core_lifecycle.subprocess, "run", fake_run)
-    result = core_lifecycle.discard_prepared_core_config(candidate_id, token)
+    result = core_lifecycle.discard_prepared_core_config(candidate_id, deployment_id, token)
 
-    assert captured["command"][-2:] == ["--candidate-id", candidate_id]
+    assert captured["command"][-4:] == [
+        "--candidate-id", candidate_id, "--deployment-id", deployment_id
+    ]
     assert captured["kwargs"]["input"] == token
     assert token not in " ".join(captured["command"])
     assert result == expected

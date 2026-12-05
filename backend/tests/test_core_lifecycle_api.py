@@ -472,32 +472,40 @@ def test_prepare_config_rejects_noncanonical_deployment_ids_and_unknown_fields(m
 
 
 def test_prepare_config_cancel_requires_exact_candidate_and_token_fields(monkeypatch) -> None:
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, str]] = []
     monkeypatch.setattr(
         main,
         "discard_prepared_core_config",
-        lambda candidate_id, token: calls.append((candidate_id, token)) or {
+        lambda candidate_id, deployment_id, token: calls.append((candidate_id, deployment_id, token)) or {
             "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
             "discarded": True,
+            "already_discarded": False,
             "expired": False,
         },
     )
     candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
     token = "A" * 43
 
     valid = client.post(
+        "/api/core/config/prepare/cancel",
+        json={"deployment_id": deployment_id, "candidate_id": candidate_id, "prepare_token": token},
+    )
+    missing_binding = client.post(
         "/api/core/config/prepare/cancel",
         json={"candidate_id": candidate_id, "prepare_token": token},
     )
     invalid = client.post(
         "/api/core/config/prepare/cancel",
-        json={"candidate_id": candidate_id, "prepare_token": token, "force": True},
+        json={"deployment_id": deployment_id, "candidate_id": candidate_id, "prepare_token": token, "force": True},
     )
 
     assert valid.status_code == 200
     assert valid.json()["discarded"] is True
+    assert missing_binding.status_code == 422
     assert invalid.status_code == 422
-    assert calls == [(candidate_id, token)]
+    assert calls == [(candidate_id, deployment_id, token)]
 
 def test_core_config_rollback_api_delegates_to_owned_root_helper(monkeypatch) -> None:
     expected = {

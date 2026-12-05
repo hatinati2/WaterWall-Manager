@@ -827,6 +827,7 @@ async def _cancel_local_candidate(
         discarded = await asyncio.to_thread(
             discard_prepared_core_config,
             receipt["candidate_id"],
+            receipt["deployment_id"],
             receipt["prepare_token"],
         )
     except CoreLifecycleError:
@@ -835,6 +836,7 @@ async def _cancel_local_candidate(
         not isinstance(discarded, dict)
         or discarded.get("discarded") is not True
         or discarded.get("candidate_id") != receipt["candidate_id"]
+        or discarded.get("deployment_id") != receipt["deployment_id"]
     ):
         raise AgentDeploymentCoordinatorError("Local cancellation receipt did not match")
 
