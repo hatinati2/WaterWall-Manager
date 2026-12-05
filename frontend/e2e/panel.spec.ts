@@ -264,8 +264,9 @@ test("Agent registry renders local fixture data without enabling remote transpor
   await expect(page.getByLabel("One-time pairing token")).toHaveValue(/\S+/);
 });
 
-test("WaterWall Core installs only the Manager-owned binary and gates service start without a managed config", async ({ page }) => {
+test("WaterWall Core installs the latest Manager-owned binary with a simple flow", async ({ page }) => {
   let installed = false;
+  let logRequests = 0;
   const statusPayload = () => ({
     installed,
     ownership: installed ? "manager_owned" : "not_installed",
@@ -279,6 +280,10 @@ test("WaterWall Core installs only the Manager-owned binary and gates service st
       sub_state: "dead",
       enabled: installed,
       config_ready: false,
+      config_id: null,
+      config_role: null,
+      previous_config_available: false,
+      previous_config_role: null,
       restart_required: false,
       main_pid_available: false,
     },
@@ -291,6 +296,7 @@ test("WaterWall Core installs only the Manager-owned binary and gates service st
     });
   });
   await page.route("**/api/core/logs**", async (route) => {
+    logRequests += 1;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -300,7 +306,7 @@ test("WaterWall Core installs only the Manager-owned binary and gates service st
   await page.route("**/api/core/install", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
-    expect(await route.request().postDataJSON()).toEqual({ version: "v1.6.2" });
+    expect(await route.request().postDataJSON()).toEqual({ version: "latest" });
     installed = true;
     await route.fulfill({
       status: 200,
@@ -311,18 +317,17 @@ test("WaterWall Core installs only the Manager-owned binary and gates service st
 
   await signIn(page);
   await navigate(page, "WaterWall Core");
-  await expect(page.getByRole("heading", { name: "WaterWall Core installation & service" })).toBeVisible();
-  await expect(page.getByText("Strict ownership boundary", { exact: true })).toBeVisible();
-  await page.getByLabel("Release version").fill("v1.6.2");
-  await page.getByRole("button", { name: "Install Core" }).click();
+  await expect(page.getByRole("heading", { name: "موتور اجرای تونل" })).toBeVisible();
+  await expect(page.getByText("Core هنوز نصب نشده است")).toBeVisible();
+  await page.getByRole("button", { name: "نصب خودکار Core" }).click();
   await expect(page.getByRole("status")).toContainText("installed");
   await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
-  await expect(page.getByText("No Manager-created Core configuration is registered yet.")).toBeVisible();
-  const serviceActions = page.locator(".core-runtime-actions");
-  await expect(serviceActions.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
-  await expect(serviceActions.getByRole("button", { name: "Restart", exact: true })).toBeDisabled();
-  await expect(serviceActions.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
+  await expect(page.getByText("Core نصب شده است، اما مسیر کامل ساخت و استقرار تونل در پنل هنوز آماده نیست.")).toBeVisible();
+  await expect(page.locator(".core-runtime-actions")).toHaveCount(0);
+  expect(logRequests).toBe(0);
+  await page.getByRole("button", { name: "نمایش گزارش‌های Core" }).click();
   await expect(page.getByLabel("WaterWall Core service logs")).toContainText("credential=[REDACTED]");
+  expect(logRequests).toBe(1);
 });
 
 test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {
