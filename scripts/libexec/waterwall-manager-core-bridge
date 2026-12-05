@@ -8,6 +8,7 @@ allow-list, and delegates to the existing root-owned helper without a shell.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import pwd
@@ -188,7 +189,7 @@ def _verify_helper_integrity() -> None:
         raise
     except (OSError, UnicodeError):
         raise BridgeError("The installed Core helper or its integrity stamp is unavailable.", "helper_integrity_failed", 503) from None
-    if SHA256_PATTERN.fullmatch(expected) is None or not hashlib.compare_digest(actual, expected):
+    if SHA256_PATTERN.fullmatch(expected) is None or not hmac.compare_digest(actual, expected):
         raise BridgeError("The installed Core helper failed its integrity check.", "helper_integrity_failed", 503)
 
 
