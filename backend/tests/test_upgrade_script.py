@@ -17,6 +17,8 @@ def test_upgrade_help_describes_manager_only_scope():
     assert result.returncode == 0
     assert "latest main branch" in result.stdout
     assert "Only waterwall-manager.service" in result.stdout
+    assert "waterwall-manager-agent.service" in result.stdout
+    assert "disabled and inactive" in result.stdout
     assert "WaterWall services, configs, binaries" in result.stdout
     assert "not encrypted" in result.stdout
 
