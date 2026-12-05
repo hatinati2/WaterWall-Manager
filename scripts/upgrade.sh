@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Upgrade only the WaterWall Manager application. Never operate WaterWall itself.
+# Upgrade WaterWall Manager and ensure its own official Core exists when missing.
+# Never update or operate an already-installed Core or any unmanaged WaterWall.
 # Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
 
 set -Eeuo pipefail
@@ -34,8 +35,11 @@ environment. If installation or the local health check fails, it attempts to
 restore the previous source and Python environment.
 
 Only waterwall-manager.service is stopped/restarted, and only when it was
-active before the upgrade. WaterWall services, configs, binaries, ports and
-firewall rules are not changed. The panel remains HTTP-only and single-admin.
+active before the upgrade. If this Manager has no valid Core ownership record,
+the upgrader installs the official Core into its dedicated Manager-owned paths.
+An existing Manager-owned Core version and service state are left unchanged.
+Unmanaged WaterWall services, configs, binaries, ports and firewall rules are
+never changed. The panel remains HTTP-only and single-admin.
 
 The backup archive is not encrypted. It contains Manager credentials and
 private keys; keep /var/backups/waterwall-manager protected.
@@ -307,10 +311,17 @@ fi
 log "Refreshing the root-owned, restricted Core lifecycle helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
+# Install Core only when this Manager has no valid Core ownership record.
+# Existing Core versions/services and all unmanaged WaterWall resources remain untouched.
+# shellcheck source=lib/ensure-core.sh
+source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
+wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager upgrade" || true
+
 SWAP_STARTED=0
 log "Upgrade succeeded: ${CURRENT_COMMIT} -> ${TARGET_COMMIT}."
 log "Verified pre-upgrade backup: ${BACKUP_FILE}"
 log "The panel's manager.env, state, HTTP-only access model, and firewall rules were not changed."
+log "An existing Manager-owned Core version/service and all unmanaged WaterWall resources were left unchanged."
 
 # Keep the verified state archive; remove only the rollback source and venv.
 rm -rf -- "$SOURCE_ROLLBACK" "$VENV_ROLLBACK" || \
