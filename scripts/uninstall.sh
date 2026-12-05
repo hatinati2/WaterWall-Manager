@@ -261,19 +261,37 @@ WAS_ENABLED=0
 if systemctl is-active --quiet "$SERVICE_NAME"; then WAS_ACTIVE=1; fi
 if systemctl is-enabled --quiet "$SERVICE_NAME"; then WAS_ENABLED=1; fi
 
+if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
+  [[ -f "$CORE_HELPER" && ! -L "$CORE_HELPER" && -x "$CORE_HELPER" ]] \
+    || die "Manager-owned Core paths exist but the verified root helper is unavailable; Core was preserved."
+  "$CORE_HELPER" verify-uninstall >/dev/null \
+    || die "The Manager-owned Core runtime failed ownership verification; nothing was removed."
+fi
+
 log "Validated standard installation:"
 log "  Application: $INSTALL_ROOT"
 log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
 if [[ "$MODE" == "keep" ]]; then
   log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
-elif [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
+elif [[ "$MODE" == "remove" ]]; then
   log "  State action: remove $ENV_DIR, $STATE_DIR, and the service account."
+elif [[ "$MODE" == "full" ]]; then
+  log "  State action: remove active Manager settings, state, account and group."
+  log "  Core action: remove only the runtime with a valid Manager ownership record."
 else
   log "  State action: none (read-only dry run; no state mode selected)."
 fi
-log "  Backups: preserve all verified and existing archives in $BACKUP_ROOT."
+if (( PURGE_BACKUPS == 1 )); then
+  log "  Backups: permanently delete private Manager archives after removal."
+else
+  log "  Backups: retain verified archives under $BACKUP_ROOT."
+fi
 log "  Firewall: no UFW/cloud firewall rule will be changed."
-log "  WaterWall: no binary, service, config, port, or runtime action will be performed."
+if [[ "$MODE" == "full" ]]; then
+  log "  Unmanaged WaterWall services, configs, listeners and tunnels: untouched."
+else
+  log "  WaterWall Core runtime: preserved; only the panel application is removed."
+fi
 
 if (( APPLY == 0 )); then
   log "Dry run only. No service, file, account, firewall or systemd setting was changed."
