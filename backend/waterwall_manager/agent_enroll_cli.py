@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
+import hashlib
 import json
 import os
 import stat
@@ -19,7 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from cryptography import x509
+from cryptography import hashes, x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -54,7 +55,8 @@ class AgentEnrollmentCLIError(ValueError):
 def _state_directory(value: str | None) -> Path:
     if not value:
         raise AgentEnrollmentCLIError(
-            "Set WATERWALL_MANAGER_STATE_DIR or pass --state-dir to the private Manager state directory."
+            "Set WATERWALL_MANAGER_STATE_DIR or pass --state-dir to the private "
+            "Manager state directory."
         )
     try:
         return _private_directory(value)
@@ -91,7 +93,9 @@ def _read_private_file(path_value: str | os.PathLike[str], *, max_bytes: int) ->
     except AgentEnrollmentCLIError:
         raise
     except (OSError, RuntimeError, ManagerCAStoreError):
-        raise AgentEnrollmentCLIError("A private input file or its directory is unavailable.") from None
+        raise AgentEnrollmentCLIError(
+            "A private input file or its directory is unavailable."
+        ) from None
 
     try:
         info = os.fstat(descriptor)
@@ -159,7 +163,9 @@ def _write_new_private_file(path: Path, data: bytes) -> None:
             path.unlink()
         except OSError:
             pass
-        raise AgentEnrollmentCLIError("A private Agent output file could not be stored safely.") from None
+        raise AgentEnrollmentCLIError(
+            "A private Agent output file could not be stored safely."
+        ) from None
     else:
         os.close(descriptor)
     directory_descriptor = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -209,8 +215,8 @@ def _identity_create(state_directory: Path) -> int:
         encryption_algorithm=serialization.NoEncryption(),
     )
     _write_new_private_file(key_path, private_pem)
-    raw_public_key = base64.urlsafe_b64decode(key_pair.public_key + "=" * (-len(key_pair.public_key) % 4))
-    import hashlib
+    padding = "=" * (-len(key_pair.public_key) % 4)
+    raw_public_key = base64.urlsafe_b64decode(key_pair.public_key + padding)
 
     print(json.dumps({
         "status": "created",
@@ -233,7 +239,9 @@ def _prepare_request(
     try:
         canonical_manager_id = str(uuid.UUID(manager_id))
     except (ValueError, AttributeError, TypeError):
-        raise AgentEnrollmentCLIError("The receiving Manager ID must be a canonical UUID.") from None
+        raise AgentEnrollmentCLIError(
+            "The receiving Manager ID must be a canonical UUID."
+        ) from None
 
     key_path, private_key = _identity_private_key(state_directory)
     if token_file:
@@ -308,7 +316,9 @@ def _accept_request(state_directory: Path, request_file: str) -> int:
         supplied_manager_id = str(uuid.UUID(request["manager_id"]))
         expected_manager_id = get_or_create_manager_id(database_path)
     except (KeyError, ValueError, TypeError, AgentRegistryError):
-        raise AgentEnrollmentCLIError("The enrollment request Manager identity is invalid.") from None
+        raise AgentEnrollmentCLIError(
+            "The enrollment request Manager identity is invalid."
+        ) from None
     if supplied_manager_id != expected_manager_id:
         raise AgentEnrollmentCLIError("The enrollment request belongs to a different Manager.")
 
@@ -377,9 +387,7 @@ def _issue_certificate(
         "server_ca_path": str(server_ca_path),
         "certificate_serial": format(issued.serial_number, "x"),
         "certificate_not_after": issued.not_after_epoch,
-        "certificate_sha256": certificate.fingerprint(
-            __import__("cryptography.hazmat.primitives.hashes", fromlist=["SHA256"]).SHA256()
-        ).hex(),
+        "certificate_sha256": certificate.fingerprint(hashes.SHA256()).hex(),
         "private_key_exported": False,
     }, sort_keys=True))
     return 0
@@ -397,21 +405,54 @@ def _parser() -> argparse.ArgumentParser:
 
     identity = subparsers.add_parser("identity", help="manage this host's local Agent identity")
     identity_commands = identity.add_subparsers(dest="identity_command", required=True)
-    identity_create = identity_commands.add_parser("create", help="create a local Ed25519 identity once")
-    identity_create.add_argument("--state-dir", default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"))
+    identity_create = identity_commands.add_parser(
+        "create",
+        help="create a local Ed25519 identity once",
+    )
+    identity_create.add_argument(
+        "--state-dir",
+        default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"),
+    )
 
-    prepare = subparsers.add_parser("prepare", help="prepare a one-use enrollment request on the initiating host")
+    prepare = subparsers.add_parser(
+        "prepare",
+        help="prepare a one-use enrollment request on the initiating host",
+    )
     prepare.add_argument("--state-dir", default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"))
-    prepare.add_argument("--manager-id", required=True, help="Manager ID shown with the receiving Manager invitation")
-    prepare.add_argument("--display-name", required=True, help="short operator-readable name for this Agent")
-    prepare.add_argument("--output", help="private request path; defaults to agent-identity/enrollment-request.json")
-    prepare.add_argument("--token-file", help="optional owner-only file containing the one-time invitation token")
+    prepare.add_argument(
+        "--manager-id",
+        required=True,
+        help="Manager ID shown with the receiving Manager invitation",
+    )
+    prepare.add_argument(
+        "--display-name",
+        required=True,
+        help="short operator-readable name for this Agent",
+    )
+    prepare.add_argument(
+        "--output",
+        help="private request path; defaults to agent-identity/enrollment-request.json",
+    )
+    prepare.add_argument(
+        "--token-file",
+        help="optional owner-only file containing the one-time invitation token",
+    )
 
-    accept = subparsers.add_parser("accept", help="consume an enrollment request on the receiving Manager")
+    accept = subparsers.add_parser(
+        "accept",
+        help="consume an enrollment request on the receiving Manager",
+    )
     accept.add_argument("--state-dir", default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"))
-    accept.add_argument("--request-file", required=True, help="private mode-0600 enrollment request JSON")
+    accept.add_argument(
+        "--request-file",
+        required=True,
+        help="private mode-0600 enrollment request JSON",
+    )
 
-    issue = subparsers.add_parser("issue-certificate", help="issue a client certificate for an approved Agent")
+    issue = subparsers.add_parser(
+        "issue-certificate",
+        help="issue a client certificate for an approved Agent",
+    )
     issue.add_argument("--state-dir", default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"))
     issue.add_argument("--agent-id", required=True)
     issue.add_argument(
