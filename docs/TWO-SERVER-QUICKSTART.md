@@ -125,21 +125,35 @@ sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-man
 
 پروفایل immutable است و فقط metadata غیرمحرمانه آن از API پنل برگردانده می‌شود. کلید خصوصی در state خصوصی همان سرور آغازگر باقی می‌ماند.
 
-## ۵. فعال کردن Listener روی سرور دوم
+## ۵. پیکربندی و فعال‌سازی Listener روی سرور دوم
 
-در وضعیت فعلی، Agent Listener به‌صورت فرمان مستقل اجرا می‌شود و هنوز سرویس systemd دائمی/خودکار ندارد. برای آزمون اولیه، روی سرور دوم آن را در یک نشست SSH مدیریت‌شده اجرا کنید و نشست را تا پایان آزمون باز نگه دارید:
+نصب‌کننده و ارتقادهنده، unit اختیاری `waterwall-manager-agent.service` را نصب می‌کنند، اما آن را **disabled و inactive** نگه می‌دارند. پس از pairing، تأیید Agent، صدور گواهی و اعطای مجوز دقیق نقش، روی سرور دوم فایل تنظیمات خصوصی Listener را بسازید:
 
 ```bash
 sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
   /opt/waterwall-manager/venv/bin/waterwall-manager-agent-server \
+  --write-config \
   --listen-host <REMOTE_PRIVATE_OR_VPN_BIND_IP> \
   --listen-port 24786 \
   --ip-address <REMOTE_TLS_IP>
 ```
 
-اگر از نام دامنه استفاده می‌کنید، به‌جای `--ip-address` از `--dns-name <REMOTE_TLS_DNS_NAME>` استفاده کنید و همان نام را در `--server-name` پروفایل قرار دهید. Listener هنگام اجرا هویت TLS و CA محلی سرور دوم را provision می‌کند یا هویت معتبر موجود را reuse می‌کند.
+اگر نام دامنه برای TLS دارید، به‌جای `--ip-address` از `--dns-name <REMOTE_TLS_DNS_NAME>` استفاده کنید و همان نام را در `--server-name` پروفایل قرار دهید. IP/DNS انتخابی باید در دسترس سرور آغازگر باشد و با TLS identity سرور دوم منطبق باشد. فرمان فقط فایل `/var/lib/waterwall-manager/agent-listener.json` را با مجوز `0600` می‌سازد؛ سرویس را شروع نمی‌کند.
 
-این فرمان هیچ قانون فایروالی ایجاد نمی‌کند. پورت TCP انتخابی را در فایروال شبکه/ارائه‌دهنده فقط از IP سرور آغازگر یا VPN مجاز کنید. از bind عمومی بدون محدودسازی دسترسی استفاده نکنید. Listener فقط درخواست‌های TLS 1.3 mTLS از Agent ثبت‌شده و تأییدشده را می‌پذیرد.
+پورت TCP انتخابی را در فایروال شبکه/ارائه‌دهنده فقط از IP سرور آغازگر یا VPN مجاز کنید. هیچ قانون فایروالی توسط Manager اضافه نمی‌شود. پس از محدودسازی دسترسی شبکه، سرویس را آگاهانه فعال و شروع کنید:
+
+```bash
+sudo systemctl enable --now waterwall-manager-agent.service
+sudo systemctl is-active waterwall-manager-agent.service
+```
+
+اکنون Listener پس از خروج از SSH فعال می‌ماند و چون enable شده است، در reboot نیز بالا می‌آید. برای توقف و غیرفعال‌کردن شروع خودکار:
+
+```bash
+sudo systemctl disable --now waterwall-manager-agent.service
+```
+
+برای تغییر bind یا TLS identity ابتدا سرویس را stop کنید و فقط پس از بازبینی تنظیمات، فرمان `--write-config --replace-config` را اجرا کنید. Listener فقط درخواست‌های TLS 1.3 mTLS از Agent ثبت‌شده و تأییدشده را می‌پذیرد. هیچ سرویس یا تونل WaterWall خارج از مالکیت Manager تغییر نمی‌کند.
 
 ## ۶. ساخت و اجرای تونل از پنل
 
@@ -160,7 +174,7 @@ TCP health check فقط دسترسی TCP به listener و target را تأیید
 - فقط Core و configهایی قابل استقرارند که هر دو Manager خودشان ایجاد و مالکیتشان را ثبت کرده باشند.
 - هیچ تونل دستی، سرویس WaterWall قدیمی، فایل config خارج از مالکیت Manager یا قانون فایروال موجود adopt یا تغییر نمی‌کند.
 - private key سرور آغازگر از آن سرور خارج نمی‌شود؛ فایل درخواست enrollment نیز فقط یک token یک‌بارمصرف کوتاه‌عمر دارد.
-- Listener هنوز foreground/standalone است؛ تا زمان اضافه شدن systemd unit رسمی، این روش برای آزمون کنترل‌شده است و با logout/قطع فرایند متوقف می‌شود.
+- Listener به‌صورت unit رسمی اما opt-in مدیریت می‌شود؛ نصب/ارتقا آن را فعال نمی‌کند. پیکربندی و enable/start باید آگاهانه و پس از محدودسازی دسترسی شبکه انجام شود.
 - صدور و تمدید گواهی، انتقال فایل‌ها و جفت‌سازی هنوز out-of-band و دستی است؛ خودکارسازی enrollment، rotation و trust distribution در roadmap باقی مانده است.
 - قبل از استفاده عملیاتی، زمان انقضای گواهی Agent را در نظر بگیرید. گواهی فعلی حداکثر ۹۰ روز اعتبار دارد و تمدید خودکار ندارد.
 
