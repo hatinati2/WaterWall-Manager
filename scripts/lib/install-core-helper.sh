@@ -5,17 +5,17 @@ set -Eeuo pipefail
 set +x
 umask 077
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPOSITORY_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-readonly HELPER_SOURCE="\${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
+readonly HELPER_SOURCE="${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
 readonly HELPER_PATH="/usr/local/libexec/waterwall-manager-core"
 readonly HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
-readonly BRIDGE_SOURCE="\${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core-bridge"
+readonly BRIDGE_SOURCE="${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core-bridge"
 readonly BRIDGE_PATH="/usr/local/libexec/waterwall-manager-core-bridge"
 readonly BRIDGE_STAMP="/usr/local/libexec/waterwall-manager-core-bridge.sha256"
-readonly SOCKET_UNIT_SOURCE="\${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper.socket"
+readonly SOCKET_UNIT_SOURCE="${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper.socket"
 readonly SOCKET_UNIT="/etc/systemd/system/waterwall-manager-core-helper.socket"
-readonly SERVICE_UNIT_SOURCE="\${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper@.service"
+readonly SERVICE_UNIT_SOURCE="${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper@.service"
 readonly SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
 readonly SOCKET_NAME="waterwall-manager-core-helper.socket"
 readonly LEGACY_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
