@@ -51,7 +51,7 @@ EnvironmentFile={ENV_FILE}
 Environment=WATERWALL_MANAGER_FRONTEND_DIR={SOURCE_DIR}/frontend/dist
 Environment=WATERWALL_MANAGER_STATE_DIR={STATE_DIR}
 ExecStart={VENV_DIR}/bin/python -m waterwall_manager.server
-StateDirectory=waterwall-manager
+StateDirectory=waterwall-manager waterwall-manager-backups
 
 [Install]
 WantedBy=multi-user.target
