@@ -1044,8 +1044,24 @@ function AgentManagement() {
   const [statusFilter, setStatusFilter] = useState<"all" | AgentPeer["status"]>("all");
   const [ttlSeconds, setTtlSeconds] = useState(600);
   const [inviting, setInviting] = useState(false);
-  const [invitation, setInvitation] = useState<AgentInvitation | null>(null);
+  const [invitationBundle, setInvitationBundle] = useState("");
+  const [requestBundleText, setRequestBundleText] = useState("");
+  const [requestResult, setRequestResult] = useState("");
+  const [acceptBundleText, setAcceptBundleText] = useState("");
+  const [responseImportText, setResponseImportText] = useState("");
+  const [connectionBundles, setConnectionBundles] = useState<Record<string, string>>({});
+  const [pairingBusy, setPairingBusy] = useState("");
+  const [pairingFeedback, setPairingFeedback] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [displayName, setDisplayName] = useState("this-server");
+  const [invitationBundleInput, setInvitationBundleInput] = useState("");
+  const [listenHost, setListenHost] = useState("0.0.0.0");
+  const [advertisedHost, setAdvertisedHost] = useState(() => {
+    const hostname = window.location.hostname;
+    return hostname && hostname !== "localhost" ? hostname : "";
+  });
+  const [listenPort, setListenPort] = useState("24786");
+  const [endpointRole, setEndpointRole] = useState<"server" | "client">("server");
   const [actingAgentId, setActingAgentId] = useState<string | null>(null);
   const [deploymentPermissions, setDeploymentPermissions] = useState<Record<string, AgentDeploymentPermission>>({});
   const [deploymentPermissionError, setDeploymentPermissionError] = useState("");
@@ -1059,47 +1075,36 @@ function AgentManagement() {
       const payload = (await response.json().catch(() => null)) as
         | { agents?: AgentPeer[]; detail?: string }
         | null;
-      if (!response.ok) {
-        throw new Error(payload?.detail ?? "Agent registry could not be loaded.");
-      }
+      if (!response.ok) throw new Error(payload?.detail ?? "Agent registry could not be loaded.");
       const loadedAgents = Array.isArray(payload?.agents) ? payload.agents : [];
       setAgents(loadedAgents);
       setDeploymentPermissionError("");
       const permissionResults = await Promise.all(
-        loadedAgents
-          .filter((agent) => agent.status === "approved")
-          .map(async (agent) => {
-            try {
-              const permissionResponse = await panelFetch(
-                "/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission"
-              );
-              const permissionPayload = await permissionResponse.json().catch(() => null) as
-                | (AgentDeploymentPermission & { detail?: string })
-                | null;
-              if (!permissionResponse.ok || !permissionPayload) {
-                throw new Error("Deployment permission could not be read.");
-              }
-              return [agent.agent_id, {
-                client_role_authorized: permissionPayload.client_role_authorized === true,
-                server_role_authorized: permissionPayload.server_role_authorized === true,
-              }] as const;
-            } catch {
-              return [agent.agent_id, null] as const;
-            }
-          })
+        loadedAgents.filter((agent) => agent.status === "approved").map(async (agent) => {
+          try {
+            const permissionResponse = await panelFetch(
+              "/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission"
+            );
+            const permissionPayload = await permissionResponse.json().catch(() => null) as
+              | (AgentDeploymentPermission & { detail?: string }) | null;
+            if (!permissionResponse.ok || !permissionPayload) throw new Error("Permission unavailable");
+            return [agent.agent_id, {
+              client_role_authorized: permissionPayload.client_role_authorized === true,
+              server_role_authorized: permissionPayload.server_role_authorized === true,
+            }] as const;
+          } catch {
+            return [agent.agent_id, null] as const;
+          }
+        })
       );
       const nextPermissions: Record<string, AgentDeploymentPermission> = {};
-      let permissionFailures = 0;
+      let failures = 0;
       for (const [agentId, permission] of permissionResults) {
         if (permission) nextPermissions[agentId] = permission;
-        else permissionFailures += 1;
+        else failures += 1;
       }
       setDeploymentPermissions(nextPermissions);
-      if (permissionFailures > 0) {
-        setDeploymentPermissionError(
-          `Could not read deployment-role grants for ${permissionFailures} approved Agent(s).`
-        );
-      }
+      if (failures > 0) setDeploymentPermissionError("Could not read deployment-role grants for " + failures + " approved Agent(s).");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Agent registry unavailable.");
     } finally {
@@ -1108,78 +1113,160 @@ function AgentManagement() {
     }
   }
 
-  useEffect(() => {
-    void refreshAgents();
-  }, []);
+  useEffect(() => { void refreshAgents(); }, []);
 
-  const counts = useMemo(
-    () => ({
-      all: agents.length,
-      pending_approval: agents.filter((agent) => agent.status === "pending_approval").length,
-      approved: agents.filter((agent) => agent.status === "approved").length,
-      revoked: agents.filter((agent) => agent.status === "revoked").length,
-    }),
-    [agents],
-  );
+  const counts = useMemo(() => ({
+    all: agents.length,
+    pending_approval: agents.filter((agent) => agent.status === "pending_approval").length,
+    approved: agents.filter((agent) => agent.status === "approved").length,
+    revoked: agents.filter((agent) => agent.status === "revoked").length,
+  }), [agents]);
 
-  const visibleAgents = statusFilter === "all"
-    ? agents
-    : agents.filter((agent) => agent.status === statusFilter);
+  const visibleAgents = statusFilter === "all" ? agents : agents.filter((agent) => agent.status === statusFilter);
+
+  async function copyBundle(value: string, label: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyFeedback(label + " copied. Paste it into the other Manager panel.");
+    } catch {
+      setCopyFeedback("Clipboard access is unavailable here. Select the text in the box and copy it manually.");
+    }
+  }
 
   async function createInvitation() {
     setInviting(true);
     setActionError("");
+    setPairingFeedback("");
     setCopyFeedback("");
-    setInvitation(null);
+    setInvitationBundle("");
     try {
       const response = await panelFetch("/api/agents/pairing-invitations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ttl_seconds: ttlSeconds }),
+        body: JSON.stringify({
+          ttl_seconds: ttlSeconds,
+          listener: {
+            listen_host: listenHost.trim(),
+            listen_port: Number(listenPort),
+            advertised_host: advertisedHost.trim(),
+            endpoint_role: endpointRole,
+          },
+        }),
       });
-      const payload = (await response.json().catch(() => null)) as
-        | (AgentInvitation & { detail?: string })
-        | null;
-      if (!response.ok || !payload?.token) {
-        throw new Error(payload?.detail ?? "Pairing invitation could not be created.");
-      }
-      setInvitation(payload);
+      const payload = await response.json().catch(() => null) as
+        | { bundle?: object; detail?: string } | null;
+      if (!response.ok || !payload?.bundle) throw new Error(payload?.detail ?? "Could not prepare the receiving Manager.");
+      setInvitationBundle(JSON.stringify(payload.bundle, null, 2));
+      setPairingFeedback("Listener prepared and started. The one-time invitation is ready to copy.");
     } catch (requestError) {
-      setActionError(requestError instanceof Error ? requestError.message : "Pairing invitation failed.");
+      setActionError(requestError instanceof Error ? requestError.message : "Invitation creation failed.");
     } finally {
       setInviting(false);
     }
   }
 
-  async function copyInvitation() {
-    if (!invitation) return;
+  async function preparePairingRequest() {
+    setPairingBusy("prepare");
+    setActionError("");
+    setRequestResult("");
+    setCopyFeedback("");
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(invitation.token);
-      setCopyFeedback("Token copied. Keep it private and use it before it expires.");
-    } catch {
-      setCopyFeedback("Automatic copy is unavailable on this HTTP connection. Select the token above and copy it manually.");
+      const response = await panelFetch("/api/agents/pairing/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invitation_bundle: invitationBundleInput, display_name: displayName }),
+      });
+      const payload = await response.json().catch(() => null) as
+        | { bundle?: object; detail?: string } | null;
+      if (!response.ok || !payload?.bundle) throw new Error(payload?.detail ?? "Could not prepare the pairing request.");
+      setRequestBundleText(JSON.stringify(payload.bundle, null, 2));
+      setRequestResult("Signed request created. Your private key remains on this server.");
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Pairing request failed.");
+    } finally {
+      setPairingBusy("");
+    }
+  }
+
+  async function acceptPairingRequest() {
+    setPairingBusy("accept");
+    setActionError("");
+    setPairingFeedback("");
+    try {
+      const response = await panelFetch("/api/agents/pairing/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_bundle: acceptBundleText }),
+      });
+      const payload = await response.json().catch(() => null) as
+        | { agent?: { display_name?: string; agent_id?: string }; detail?: string } | null;
+      if (!response.ok || !payload?.agent?.agent_id) throw new Error(payload?.detail ?? "Pairing request was rejected.");
+      setAcceptBundleText("");
+      setPairingFeedback("Agent " + (payload.agent.display_name ?? "") + " registered and waiting for approval.");
+      await refreshAgents();
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Could not accept the pairing request.");
+    } finally {
+      setPairingBusy("");
+    }
+  }
+
+  async function issueConnectionBundle(agent: AgentPeer) {
+    setPairingBusy("issue:" + agent.agent_id);
+    setActionError("");
+    try {
+      const response = await panelFetch("/api/agents/" + encodeURIComponent(agent.agent_id) + "/connection-bundle", {
+        method: "POST",
+      });
+      const payload = await response.json().catch(() => null) as
+        | ({ format?: string } & Record<string, unknown> & { detail?: string }) | null;
+      if (!response.ok || payload?.format !== "waterwall-manager-pairing-response") {
+        throw new Error(payload?.detail ?? "Could not create the connection response.");
+      }
+      setConnectionBundles((current) => ({ ...current, [agent.agent_id]: JSON.stringify(payload, null, 2) }));
+      setPairingFeedback("Response package created for " + agent.display_name + ".");
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Certificate package creation failed.");
+    } finally {
+      setPairingBusy("");
+    }
+  }
+
+  async function importConnectionBundle() {
+    setPairingBusy("import");
+    setActionError("");
+    setPairingFeedback("");
+    try {
+      const response = await panelFetch("/api/agents/outbound-peers/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ response_bundle: responseImportText }),
+      });
+      const payload = await response.json().catch(() => null) as
+        | { status?: string; endpoint?: { host?: string; port?: number }; detail?: string } | null;
+      if (!response.ok || payload?.status !== "connected") throw new Error(payload?.detail ?? "Could not import the connection response.");
+      setResponseImportText("");
+      setPairingFeedback("Secure peer profile saved for " + (payload.endpoint?.host ?? "remote Manager") + ":" + (payload.endpoint?.port ?? "") + ". Ready for Tunnel Builder.");
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Connection response import failed.");
+    } finally {
+      setPairingBusy("");
     }
   }
 
   async function updateAgent(agent: AgentPeer, action: "approve" | "revoke") {
     const verb = action === "approve" ? "approve" : "revoke access to";
-    if (!window.confirm("Are you sure you want to " + verb + " Agent “" + agent.display_name + "”?")) {
-      return;
-    }
+    if (!window.confirm("Are you sure you want to " + verb + " Agent “" + agent.display_name + "”?")) return;
     setActingAgentId(agent.agent_id);
     setActionError("");
     try {
-      const response = await panelFetch(
-        "/api/agents/" + encodeURIComponent(agent.agent_id) + "/" + action,
-        { method: "POST" },
-      );
-      const payload = (await response.json().catch(() => null)) as
-        | { detail?: string }
-        | null;
-      if (!response.ok) {
-        throw new Error(payload?.detail ?? "Agent status could not be changed.");
-      }
+      const response = await panelFetch("/api/agents/" + encodeURIComponent(agent.agent_id) + "/" + action, { method: "POST" });
+      const payload = await response.json().catch(() => null) as
+        | { granted_local_role?: string | null; permission_warning?: string | null; detail?: string } | null;
+      if (!response.ok) throw new Error(payload?.detail ?? "Agent status could not be changed.");
+      if (payload?.granted_local_role) setPairingFeedback("Agent approved. The " + payload.granted_local_role.toUpperCase() + " endpoint role was granted automatically.");
+      else if (payload?.permission_warning) setDeploymentPermissionError(payload.permission_warning);
       await refreshAgents();
     } catch (requestError) {
       setActionError(requestError instanceof Error ? requestError.message : "Agent action failed.");
@@ -1188,211 +1275,171 @@ function AgentManagement() {
     }
   }
 
-  async function updateAgentDeploymentPermission(
-    agent: AgentPeer,
-    role: "client" | "server",
-    enabled: boolean
-  ) {
+  async function updateAgentDeploymentPermission(agent: AgentPeer, role: "client" | "server", enabled: boolean) {
     if (agent.status !== "approved") return;
     if (enabled && !window.confirm(
-      `Grant ${role.toUpperCase()} endpoint deployment to ${agent.display_name}? This allows Prepare, Commit, Verify, Activate, Health and owner-bound Rollback for that exact role only.`
+      "Grant " + role.toUpperCase() + " endpoint deployment to " + agent.display_name + "? This is limited to this Manager-owned endpoint."
     )) return;
     const busyKey = agent.agent_id + ":" + role;
     setPermissionChangingAgent(busyKey);
     setDeploymentPermissionError("");
     setActionError("");
     try {
-      const response = await panelFetch(
-        "/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled, local_role: role }),
-        }
-      );
+      const response = await panelFetch("/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, local_role: role }),
+      });
       const payload = await response.json().catch(() => null) as
-        | { deployment_prepare_authorized?: boolean; detail?: string }
-        | null;
+        | { deployment_prepare_authorized?: boolean; detail?: string } | null;
       if (!response.ok || typeof payload?.deployment_prepare_authorized !== "boolean") {
         throw new Error(payload?.detail ?? "Deployment-role grant could not be changed.");
       }
       setDeploymentPermissions((current) => ({
         ...current,
         [agent.agent_id]: {
-          client_role_authorized: role === "client"
-            ? payload.deployment_prepare_authorized!
-            : current[agent.agent_id]?.client_role_authorized ?? false,
-          server_role_authorized: role === "server"
-            ? payload.deployment_prepare_authorized!
-            : current[agent.agent_id]?.server_role_authorized ?? false,
+          client_role_authorized: role === "client" ? payload.deployment_prepare_authorized! : current[agent.agent_id]?.client_role_authorized ?? false,
+          server_role_authorized: role === "server" ? payload.deployment_prepare_authorized! : current[agent.agent_id]?.server_role_authorized ?? false,
         },
       }));
     } catch (requestError) {
-      setDeploymentPermissionError(
-        requestError instanceof Error ? requestError.message : "Deployment-role grant could not be changed."
-      );
+      setDeploymentPermissionError(requestError instanceof Error ? requestError.message : "Deployment-role grant could not be changed.");
     } finally {
       setPermissionChangingAgent(null);
     }
   }
+
 
   return (
     <section className="agent-management">
       <div className="agent-security-note">
         <ShieldCheck size={18} />
         <div>
-          <strong>Administrator-controlled Agent registry</strong>
-          <p>Only the signed-in administrator can issue invitations, approve peers or revoke access. New Agents remain pending until explicitly approved.</p>
+          <strong>Easy two-panel connection</strong>
+          <p>Prepare an invitation on one Manager, paste it into the other, then exchange one response package. Private keys never leave their own server.</p>
         </div>
       </div>
 
-      <div className="agent-summary">
-        <button className={statusFilter === "all" ? "active" : ""} onClick={() => setStatusFilter("all")}>
-          <strong>{counts.all}</strong><span>All Agents</span>
-        </button>
-        <button className={statusFilter === "pending_approval" ? "active" : ""} onClick={() => setStatusFilter("pending_approval")}>
-          <strong>{counts.pending_approval}</strong><span>Pending approval</span>
-        </button>
-        <button className={statusFilter === "approved" ? "active" : ""} onClick={() => setStatusFilter("approved")}>
-          <strong>{counts.approved}</strong><span>Approved</span>
-        </button>
-        <button className={statusFilter === "revoked" ? "active" : ""} onClick={() => setStatusFilter("revoked")}>
-          <strong>{counts.revoked}</strong><span>Revoked</span>
-        </button>
-      </div>
-
-      <div className="agent-invitation-panel">
-        <div className="agent-panel-heading">
-          <div>
-            <div className="section-title"><span>PAIR A NEW AGENT</span><i /></div>
-            <h2>Create a one-time invitation</h2>
-            <p>The token is displayed only in this response. It is not retrievable later and expires automatically.</p>
+      <div className="agent-wizard-grid">
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>1 · RECEIVE A CONNECTION</span><i /></div>
+          <h2>Prepare this Manager as the receiving server</h2>
+          <p>The Agent listener is configured and started by this panel. Choose the address the other VPS can reach.</p>
+          <label>Bind address<input value={listenHost} onChange={(event) => setListenHost(event.target.value)} placeholder="0.0.0.0" /></label>
+          <label>Address advertised to the other VPS<input value={advertisedHost} onChange={(event) => setAdvertisedHost(event.target.value)} placeholder="Public IP or VPN DNS" /></label>
+          <div className="agent-wizard-inline">
+            <label>TCP port<input value={listenPort} onChange={(event) => setListenPort(event.target.value)} inputMode="numeric" /></label>
+            <label>Endpoint role<select value={endpointRole} onChange={(event) => setEndpointRole(event.target.value as "server" | "client")}><option value="server">Server endpoint</option><option value="client">Client endpoint</option></select></label>
           </div>
-          <KeyRound size={22} />
-        </div>
-        <div className="agent-invitation-controls">
-          <label>
-            Invitation lifetime
-            <select value={ttlSeconds} onChange={(event) => setTtlSeconds(Number(event.target.value))} disabled={inviting}>
-              <option value={60}>1 minute</option>
-              <option value={300}>5 minutes</option>
-              <option value={600}>10 minutes</option>
-            </select>
-          </label>
-          <button className="primary-button" onClick={() => void createInvitation()} disabled={inviting}>
-            <KeyRound size={15} /> {inviting ? "Creating…" : "Create invitation"}
+          <label>Invitation lifetime<select value={ttlSeconds} onChange={(event) => setTtlSeconds(Number(event.target.value))}><option value={300}>5 minutes</option><option value={600}>10 minutes</option></select></label>
+          <button className="primary-button" onClick={() => void createInvitation()} disabled={inviting || !advertisedHost.trim() || !listenPort.trim()}>
+            <KeyRound size={15} /> {inviting ? "Preparing…" : "Prepare listener and create invitation"}
           </button>
-        </div>
-        {invitation && (
-          <div className="agent-token-card">
-            <div className="agent-token-heading">
-              <strong>One-time pairing token</strong>
-              <span><Clock3 size={12} /> Expires {new Date(invitation.expires_at * 1000).toLocaleString()}</span>
+          {invitationBundle && (
+            <div className="agent-bundle-output">
+              <strong>Copy this invitation bundle to the other Manager</strong>
+              <textarea value={invitationBundle} readOnly rows={7} onFocus={(event) => event.currentTarget.select()} />
+              <button className="secondary-button" onClick={() => void copyBundle(invitationBundle, "Invitation bundle")}><Copy size={13} /> Copy invitation</button>
             </div>
-            <input className="agent-token-value" aria-label="One-time pairing token" readOnly value={invitation.token} onFocus={(event) => event.currentTarget.select()} />
-            <div className="agent-token-actions">
-              <button className="secondary-button" onClick={() => void copyInvitation()}><Copy size={13} /> Copy token</button>
-              <button className="text-button" onClick={() => { setInvitation(null); setCopyFeedback(""); }}>Hide token</button>
+          )}
+        </article>
+
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>2 · CONNECT TO ANOTHER MANAGER</span><i /></div>
+          <h2>Paste the invitation from the other VPS</h2>
+          <label>Server name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={64} /></label>
+          <label>Invitation bundle<textarea value={invitationBundleInput} onChange={(event) => setInvitationBundleInput(event.target.value)} rows={7} placeholder="Paste the invitation JSON here" /></label>
+          <button className="primary-button" onClick={() => void preparePairingRequest()} disabled={pairingBusy === "prepare" || !invitationBundleInput.trim()}>
+            <KeyRound size={15} /> {pairingBusy === "prepare" ? "Preparing…" : "Create signed pairing request"}
+          </button>
+          {requestBundleText && (
+            <div className="agent-bundle-output">
+              <strong>Copy this request back to the receiving Manager</strong>
+              <textarea value={requestBundleText} readOnly rows={7} onFocus={(event) => event.currentTarget.select()} />
+              <button className="secondary-button" onClick={() => void copyBundle(requestBundleText, "Pairing request")}><Copy size={13} /> Copy request</button>
             </div>
-            {copyFeedback && <p className="agent-copy-feedback">{copyFeedback}</p>}
-            <p className="agent-manager-id">Manager ID: <code>{invitation.manager_id}</code></p>
-          </div>
-        )}
-        {actionError && <div className="agent-error" role="alert">{actionError}</div>}
+          )}
+        </article>
+
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>3 · APPROVE AN INCOMING REQUEST</span><i /></div>
+          <h2>Paste the signed request here</h2>
+          <p>The request is checked against this Manager's one-time invitation. The Agent remains pending until you approve it below.</p>
+          <label>Pairing request bundle<textarea value={acceptBundleText} onChange={(event) => setAcceptBundleText(event.target.value)} rows={7} placeholder="Paste the signed request JSON here" /></label>
+          <button className="primary-button" onClick={() => void acceptPairingRequest()} disabled={pairingBusy === "accept" || !acceptBundleText.trim()}>
+            <CheckCircle2 size={15} /> {pairingBusy === "accept" ? "Checking…" : "Accept request"}
+          </button>
+        </article>
+
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>4 · COMPLETE THE CONNECTION</span><i /></div>
+          <h2>Paste the response from the receiving Manager</h2>
+          <p>After the other Manager approves this server, it creates a public certificate package. Paste that package here to save the secure peer profile.</p>
+          <label>Connection response bundle<textarea value={responseImportText} onChange={(event) => setResponseImportText(event.target.value)} rows={7} placeholder="Paste the response JSON here" /></label>
+          <button className="primary-button" onClick={() => void importConnectionBundle()} disabled={pairingBusy === "import" || !responseImportText.trim()}>
+            <Network size={15} /> {pairingBusy === "import" ? "Importing…" : "Save secure connection"}
+          </button>
+        </article>
       </div>
+
+      {copyFeedback && <p className="agent-copy-feedback">{copyFeedback}</p>}
+      {pairingFeedback && <div className="agent-success" role="status">{pairingFeedback}</div>}
+      {requestResult && <p className="agent-copy-feedback">{requestResult}</p>}
+      {actionError && <div className="agent-error" role="alert">{actionError}</div>}
 
       <div className="agent-list-heading">
         <div>
           <div className="section-title"><span>REGISTERED PEERS</span><i /></div>
           <h2>Agent inventory</h2>
+          <p>Approving a panel-created request automatically grants only the endpoint role selected in its invitation.</p>
         </div>
         <button className="secondary-button" onClick={() => void refreshAgents()} disabled={refreshing}>
           <RefreshCw size={13} className={refreshing ? "spin" : ""} /> {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
 
-      {deploymentPermissionError && (
-        <div className="agent-error" role="alert">
-          <AlertTriangle size={15} /> <span>{deploymentPermissionError}</span>
-        </div>
-      )}
-      {error && (
-        <div className="agent-error" role="alert">
-          <AlertTriangle size={15} /> <span>{error}</span>
-          <button className="secondary-button" onClick={() => void refreshAgents()}>Retry</button>
-        </div>
-      )}
+      <div className="agent-summary">
+        <button className={statusFilter === "all" ? "active" : ""} onClick={() => setStatusFilter("all")}><strong>{counts.all}</strong><span>All Agents</span></button>
+        <button className={statusFilter === "pending_approval" ? "active" : ""} onClick={() => setStatusFilter("pending_approval")}><strong>{counts.pending_approval}</strong><span>Pending approval</span></button>
+        <button className={statusFilter === "approved" ? "active" : ""} onClick={() => setStatusFilter("approved")}><strong>{counts.approved}</strong><span>Approved</span></button>
+        <button className={statusFilter === "revoked" ? "active" : ""} onClick={() => setStatusFilter("revoked")}><strong>{counts.revoked}</strong><span>Revoked</span></button>
+      </div>
+
+      {deploymentPermissionError && <div className="agent-error" role="alert"><AlertTriangle size={15} /> <span>{deploymentPermissionError}</span></div>}
+      {error && <div className="agent-error" role="alert"><AlertTriangle size={15} /> <span>{error}</span><button className="secondary-button" onClick={() => void refreshAgents()}>Retry</button></div>}
       {loading ? (
         <div className="agent-empty-state">Loading Agent registry…</div>
       ) : visibleAgents.length === 0 ? (
-        <div className="agent-empty-state">
-          <Server size={25} />
-          <strong>{statusFilter === "all" ? "No Agents registered yet" : "No Agents in this state"}</strong>
-          <p>{statusFilter === "all" ? "Create an invitation, approve the peer, grant only the needed endpoint role, then configure its fixed outbound peer profile. Only Manager-owned deployment candidates are actionable." : "Choose another status filter to view the remaining Agent records."}</p>
-        </div>
+        <div className="agent-empty-state"><Server size={25} /><strong>{statusFilter === "all" ? "No Agents registered yet" : "No Agents in this state"}</strong><p>Create an invitation above, then paste its request into the receiving Manager.</p></div>
       ) : (
         <div className="agent-list">
           {visibleAgents.map((agent) => (
             <article className="agent-card" key={agent.agent_id}>
               <div className="agent-card-top">
-                <div className="agent-identity">
-                  <div className="agent-avatar"><Fingerprint size={19} /></div>
-                  <div>
-                    <strong>{agent.display_name}</strong>
-                    <span>{agent.agent_id}</span>
-                  </div>
-                </div>
-                <span className={"agent-status " + agent.status}>
-                  {agent.status === "pending_approval" ? "Pending approval" : agent.status === "approved" ? "Approved" : "Revoked"}
-                </span>
+                <div className="agent-identity"><div className="agent-avatar"><Fingerprint size={19} /></div><div><strong>{agent.display_name}</strong><span>{agent.agent_id}</span></div></div>
+                <span className={"agent-status " + agent.status}>{agent.status === "pending_approval" ? "Pending approval" : agent.status === "approved" ? "Approved" : "Revoked"}</span>
               </div>
-              <div className="agent-fingerprint">
-                <span>IDENTITY FINGERPRINT</span>
-                <code>{agent.fingerprint}</code>
-              </div>
-              <div className="agent-card-meta">
-                <span>Registered {new Date(agent.created_at * 1000).toLocaleString()}</span>
-                {agent.approved_at && <span>Approved {new Date(agent.approved_at * 1000).toLocaleString()}</span>}
-                {agent.revoked_at && <span>Revoked {new Date(agent.revoked_at * 1000).toLocaleString()}</span>}
-              </div>
+              <div className="agent-fingerprint"><span>IDENTITY FINGERPRINT</span><code>{agent.fingerprint}</code></div>
+              <div className="agent-card-meta"><span>Registered {new Date(agent.created_at * 1000).toLocaleString()}</span>{agent.approved_at && <span>Approved {new Date(agent.approved_at * 1000).toLocaleString()}</span>}</div>
               {agent.status === "approved" && (
                 <div className="agent-deployment-grants">
-                  <div>
-                    <strong>Owner-bound deployment role grants</strong>
-                    <p>Only the selected local endpoint role may be prepared, committed, activated, health-checked or rolled back by this peer. No other host resources are exposed.</p>
-                  </div>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={deploymentPermissions[agent.agent_id]?.client_role_authorized ?? false}
-                      disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":client"}
-                      onChange={(event) => void updateAgentDeploymentPermission(agent, "client", event.target.checked)}
-                    />
-                    Client endpoint
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={deploymentPermissions[agent.agent_id]?.server_role_authorized ?? false}
-                      disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":server"}
-                      onChange={(event) => void updateAgentDeploymentPermission(agent, "server", event.target.checked)}
-                    />
-                    Server endpoint
-                  </label>
+                  <div><strong>Endpoint role permissions</strong><p>Only the selected local endpoint role may be managed by this paired Manager.</p></div>
+                  <label><input type="checkbox" checked={deploymentPermissions[agent.agent_id]?.client_role_authorized ?? false} disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":client"} onChange={(event) => void updateAgentDeploymentPermission(agent, "client", event.target.checked)} /> Client endpoint</label>
+                  <label><input type="checkbox" checked={deploymentPermissions[agent.agent_id]?.server_role_authorized ?? false} disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":server"} onChange={(event) => void updateAgentDeploymentPermission(agent, "server", event.target.checked)} /> Server endpoint</label>
                 </div>
               )}
               <div className="agent-card-actions">
-                {agent.status === "pending_approval" && (
-                  <button className="approve-button" onClick={() => void updateAgent(agent, "approve")} disabled={actingAgentId === agent.agent_id}>
-                    <CheckCircle2 size={13} /> {actingAgentId === agent.agent_id ? "Working…" : "Approve Agent"}
-                  </button>
-                )}
-                {agent.status !== "revoked" && (
-                  <button className="revoke-button" onClick={() => void updateAgent(agent, "revoke")} disabled={actingAgentId === agent.agent_id}>
-                    <XCircle size={13} /> Revoke access
-                  </button>
-                )}
+                {agent.status === "pending_approval" && <button className="approve-button" onClick={() => void updateAgent(agent, "approve")} disabled={actingAgentId === agent.agent_id}><CheckCircle2 size={13} /> {actingAgentId === agent.agent_id ? "Working…" : "Approve Agent"}</button>}
+                {agent.status !== "revoked" && <button className="revoke-button" onClick={() => void updateAgent(agent, "revoke")} disabled={actingAgentId === agent.agent_id}><XCircle size={13} /> Revoke access</button>}
+                {agent.status === "approved" && <button className="secondary-button" onClick={() => void issueConnectionBundle(agent)} disabled={pairingBusy === "issue:" + agent.agent_id}><KeyRound size={13} /> {pairingBusy === "issue:" + agent.agent_id ? "Preparing…" : "Create response bundle"}</button>}
               </div>
+              {connectionBundles[agent.agent_id] && (
+                <div className="agent-bundle-output">
+                  <strong>Copy this response to the initiating Manager</strong>
+                  <textarea value={connectionBundles[agent.agent_id]} readOnly rows={7} onFocus={(event) => event.currentTarget.select()} />
+                  <button className="secondary-button" onClick={() => void copyBundle(connectionBundles[agent.agent_id], "Connection response")}><Copy size={13} /> Copy response</button>
+                </div>
+              )}
             </article>
           ))}
         </div>
@@ -1400,7 +1447,7 @@ function AgentManagement() {
 
       <div className="agent-transport-note">
         <LockKeyhole size={15} />
-        <p><strong>Mutually authenticated Agent transport.</strong> Approved peers communicate over TLS 1.3 with certificate identity, replay protection and explicit role grants. Deployment messages are limited to exact Manager-owned candidate IDs and one-time prepare capabilities; they cannot enumerate or manage unrelated tunnels or services.</p>
+        <p><strong>Protected Agent transport.</strong> The listener uses TLS 1.3 mutual authentication. Only the public invitation, signed request, public client certificate and public CA cross between panels. Agent private keys remain local to each VPS. Allow the chosen listener TCP port from the peer VPS in your provider firewall; the Manager does not change firewall rules.</p>
       </div>
     </section>
   );
