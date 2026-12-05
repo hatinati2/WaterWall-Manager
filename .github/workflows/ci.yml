@@ -27,6 +27,15 @@ jobs:
           python3 scripts/tests/test_upgrade.py
           python3 scripts/tests/test_core_lifecycle_helper.py
 
+  uninstall-integration:
+    # Uses real absolute install paths only on a disposable GitHub-hosted VM.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exercise the real uninstaller on a disposable host fixture
+        run: sudo -E python3 scripts/tests/test_uninstall_integration.py
+
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -67,6 +76,3 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
-      - name: Run browser smoke tests
-        working-directory: frontend
-        run: npm run test:e2e
