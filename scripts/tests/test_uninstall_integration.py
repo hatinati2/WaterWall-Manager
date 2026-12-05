@@ -281,10 +281,15 @@ fi
 
     def uninstall(self, *args: str, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = self.env(**overrides)
+        env["WM_SYSTEMCTL_BINARY"] = str(self.mock_bin / "systemctl")
+        env["WM_UNINSTALL_SCRIPT"] = str(UNINSTALL)
         fail_marker = overrides.get("WM_FAIL_RELOAD_ONCE")
         if fail_marker:
             Path(fail_marker).write_text("fail once\n", encoding="utf-8")
-        return run(["bash", str(UNINSTALL), *args], env=env)
+        # Inject a shell function so the test double is called deterministically
+        # even when the host runner has systemctl ahead of custom PATH entries.
+        launcher = 'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }\nsource "$WM_UNINSTALL_SCRIPT" "$@"'
+        return run(["bash", "-c", launcher, "wm-uninstall-test", *args], env=env)
 
     def systemctl_log(self) -> str:
         return (self.test_state / "systemctl.log").read_text(encoding="utf-8")
