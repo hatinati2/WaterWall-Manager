@@ -588,7 +588,10 @@ fi
 CHANGES_STARTED=1
 log "Disabling only $SERVICE_NAME."
 if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
-  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  if (( WAS_ACTIVE == 1 )); then
+    systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
   if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
   die "Could not disable $SERVICE_NAME; no installation files were removed."
 fi
