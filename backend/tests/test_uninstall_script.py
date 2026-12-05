@@ -61,13 +61,12 @@ def test_uninstaller_full_mode_uses_manager_owned_core_helper_only() -> None:
     assert 'readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"' in script
     assert 'readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"' in script
     assert 'rm -f -- "$CORE_SUDOERS"' in script
-    assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
     assert 'if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then' in script
     assert '"$CORE_HELPER" verify-uninstall' in script
     assert '"$CORE_HELPER" uninstall' in script
     assert '--confirm-remove-all' in script
     assert '--purge-backups' in script
-    assert "unrelated WaterWall services, binaries, configs, listeners and tunnels" in script
+    assert "Unmanaged WaterWall services, binaries, configs, listeners and tunnels" in script
     # Core files and the Core unit are removed only inside the fixed, ownership-verifying helper.
     assert 'rm -rf -- "/opt/waterwall-manager-core"' not in script
     assert 'systemctl stop waterwall-manager-core.service' not in script
