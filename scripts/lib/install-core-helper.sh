@@ -35,11 +35,15 @@ for source_file in "$HELPER_SOURCE" "$BRIDGE_SOURCE" "$SOCKET_UNIT_SOURCE" "$SER
 done
 [[ -d /usr/local && ! -L /usr/local && -d /etc/systemd/system && ! -L /etc/systemd/system ]] \
   || die "Expected system directories are unavailable."
-
-install -d -o root -g root -m 0755 /usr/local/libexec
-[[ -d /usr/local/libexec && ! -L /usr/local/libexec ]] || die "/usr/local/libexec is not a real directory."
-[[ "$(stat -c '%u' /usr/local/libexec)" == "0" ]] || die "/usr/local/libexec is not root-owned."
+[[ "$(stat -c '%u' /usr/local)" == "0" ]] || die "/usr/local is not root-owned."
 [[ "$(stat -c '%u' /etc/systemd/system)" == "0" ]] || die "/etc/systemd/system is not root-owned."
+
+if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
+  [[ -d /usr/local/libexec && ! -L /usr/local/libexec ]] || die "/usr/local/libexec is not a real directory."
+  [[ "$(stat -c '%u' /usr/local/libexec)" == "0" ]] || die "/usr/local/libexec is not root-owned."
+else
+  install -d -o root -g root -m 0755 /usr/local/libexec
+fi
 
 install_verified_executable() {
   local source_file="$1" destination="$2" stamp="$3"
