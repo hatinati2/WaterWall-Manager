@@ -152,6 +152,9 @@ wm_write_admin_environment "$ENV_FILE"
 log "Installing the restricted Manager-owned Core helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
+log "Installing the optional Agent listener unit (disabled by default)."
+bash "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh"
+
 # The service account needs read access to the settings file but must not be
 # able to change the username, password hash, path or signing secret.
 chown root:waterwall-manager "$ENV_DIR" "$ENV_FILE"
