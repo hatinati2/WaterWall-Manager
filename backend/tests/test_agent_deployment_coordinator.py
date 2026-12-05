@@ -1234,7 +1234,7 @@ def test_incomplete_automatic_rollback_can_be_retried_without_reverting_new_cand
     get_or_create_manager_id(local_state / "agents.sqlite3")
     _make_remote_profile(local_state, remote_state, local_role="client")
     _local_prepare_stub(monkeypatch)
-    events, calls = _install_full_deployment_fakes(
+    _events, calls = _install_full_deployment_fakes(
         monkeypatch, fail_local_activation=True, fail_remote_rollback=True
     )
 
