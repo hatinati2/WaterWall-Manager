@@ -28,8 +28,8 @@ MANAGER_DROPIN_DIR = Path(str(SERVICE_FILE) + ".d")
 CORE_HELPER_DROPIN = MANAGER_DROPIN_DIR / "20-core-helper.conf"
 MANAGER_CORE_DROPIN = b"""# Permit the unprivileged Manager account to invoke only its restricted,
 # root-owned Core lifecycle helper through the dedicated sudoers rule.
-# The Manager process itself remains unprivileged; filesystem exceptions are
-# limited to Core storage, systemd unit management and runtime/control IPC.
+# The Manager process itself remains unprivileged; writable exceptions are
+# Core storage, systemd unit management and /run for the lifecycle lock.
 [Service]
 NoNewPrivileges=false
 RestrictSUIDSGID=false
