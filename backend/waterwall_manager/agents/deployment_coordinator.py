@@ -1513,7 +1513,7 @@ async def _deploy_two_host_deployment_locked(
         record["rollback_complete"] = False
         _persist_record(state_root, deployment_id, record, create=False)
         return _public_record(record)
-    except Exception:
+    except Exception:  # noqa: BLE001 - every post-Commit failure must trigger compensation
         # Any unexpected failure after Commit begins is also a reason to compensate;
         # never leave the first activated endpoint running just because an error
         # escaped a narrower network/lifecycle exception type.

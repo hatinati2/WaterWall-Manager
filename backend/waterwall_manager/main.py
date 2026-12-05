@@ -15,8 +15,8 @@ from waterwall_manager.agents.deployment_coordinator import (
     deploy_two_host_deployment,
     get_two_host_deployment,
     prepare_two_host_deployment,
-    rollback_two_host_deployment,
     rebind_two_host_deployment_profile,
+    rollback_two_host_deployment,
 )
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
