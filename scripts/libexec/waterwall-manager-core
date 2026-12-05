@@ -2505,13 +2505,14 @@ def _create_manager_core_removal_backup(backup_root: Path, install_id: str) -> P
         raise HelperError("The Manager Core backup could not be created and verified; Core was not removed.", 503, "backup_creation_failed") from None
 
 
-def _uninstall_manager_owned_core() -> dict[str, Any]:
+
+def _preflight_manager_core_uninstall() -> tuple[dict[str, Any] | None, dict[str, str] | None, dict[str, str]]:
     marker = _load_owner()
     reserved_paths = (CORE_ROOT, CONFIG_ROOT, STATE_ROOT, LOG_ROOT, UNIT_FILE)
     if marker is None:
         if any(_path_exists(path) for path in reserved_paths):
             raise HelperError("A reserved Core path exists without a valid Manager ownership record; it was preserved.", 409, "ownership_conflict")
-        return {"removed": False, "reason": "not_installed", "backup": None}
+        return None, None, {}
 
     verified = _verify_manager_core_removal(marker)
     properties = _systemd_properties()
@@ -2521,10 +2522,16 @@ def _uninstall_manager_owned_core() -> dict[str, Any]:
         or properties.get("DropInPaths", "") not in {"", "(null)"}
     ):
         raise HelperError("The Core systemd unit is missing, redirected or has drop-ins; nothing was removed.", 409, "ownership_conflict")
+    if properties.get("ActiveState") not in {"active", "inactive", "failed"} or properties.get("UnitFileState") not in {"enabled", "disabled"}:
+        raise HelperError("The Core systemd state is unexpected; nothing was removed.", 409, "ownership_conflict")
+    return marker, verified, properties
+
+def _uninstall_manager_owned_core() -> dict[str, Any]:
+    marker, verified, properties = _preflight_manager_core_uninstall()
+    if marker is None or verified is None:
+        return {"removed": False, "reason": "not_installed", "backup": None}
     active_state = properties.get("ActiveState")
     enabled_state = properties.get("UnitFileState")
-    if active_state not in {"active", "inactive", "failed"} or enabled_state not in {"enabled", "disabled"}:
-        raise HelperError("The Core systemd state is unexpected; nothing was removed.", 409, "ownership_conflict")
 
     backup_path = _create_manager_core_removal_backup(Path("/var/backups/waterwall-manager"), verified["install_id"])
     was_active = active_state == "active"
@@ -2782,6 +2789,14 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
             _ok({"verified": True})
         elif action == "service" and len(arguments) == 2:
             _ok({"status": _service_action(arguments[1])})
+        elif action == "verify-uninstall" and len(arguments) == 1:
+            marker, verified, properties = _preflight_manager_core_uninstall()
+            _ok({"uninstall": {
+                "installed": marker is not None,
+                "current_version": verified["current_version"] if verified is not None else None,
+                "service_active": properties.get("ActiveState") == "active",
+                "service_enabled": properties.get("UnitFileState") == "enabled",
+            }})
         elif action == "uninstall" and len(arguments) == 1:
             _ok({"uninstall": _uninstall_manager_owned_core()})
         else:
