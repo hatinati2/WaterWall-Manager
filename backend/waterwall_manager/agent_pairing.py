@@ -33,7 +33,6 @@ from waterwall_manager.agent_enroll_cli import (
 from waterwall_manager.agent_server_cli import _read_private_config, _write_private_config
 from waterwall_manager.agents.ca_store import (
     ManagerCAStoreError,
-    _private_directory,
     ensure_manager_ca_trust_file,
 )
 from waterwall_manager.agents.certificates import (
@@ -50,15 +49,15 @@ from waterwall_manager.agents.peer_profiles import (
     public_outbound_agent_peer_profile,
 )
 from waterwall_manager.agents.registry import (
-    AgentRegistryError,
     PAIRING_TOKEN_PATTERN,
+    AgentRegistryError,
     complete_pairing,
     generate_agent_keypair,
     get_or_create_manager_id,
     issue_pairing_invitation,
     list_agents,
-    sign_enrollment_proof,
     set_agent_deployment_permission,
+    sign_enrollment_proof,
 )
 from waterwall_manager.core_lifecycle import CoreLifecycleError, _invoke
 
