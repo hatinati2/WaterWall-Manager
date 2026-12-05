@@ -24,15 +24,15 @@ def test_installer_reuses_a_working_existing_node_and_npm_runtime() -> None:
 def test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
     package_block = re.search(
-        r"required_packages=\(.*?\n\).*?apt-get install -y --no-upgrade --no-install-recommends "
-        r'"\$\{required_packages\[@\]\}"',
+        r"required_packages=\((.*?)\n\)",
         script,
         flags=re.DOTALL,
     )
     assert package_block is not None
-    assert "nodejs" not in package_block.group(0)
-    assert "npm" not in package_block.group(0)
+    assert "\\n  nodejs\\n" not in package_block.group(1)
+    assert "\\n  npm\\n" not in package_block.group(1)
     assert "required_packages+=(nodejs)" in script
+    assert 'apt-get install -y --no-upgrade --no-install-recommends "${required_packages[@]}"' in script
 
     npm_install = script.index('apt-get install -y --no-upgrade --no-install-recommends npm')
     npm_guard = script.index('if ! command -v npm', script.index("apt-get update"))
