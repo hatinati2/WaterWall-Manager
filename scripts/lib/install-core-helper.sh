@@ -1,81 +1,103 @@
 #!/usr/bin/env bash
-# Install/refresh the root-owned, fixed-command Core helper and its sudoers rule.
+# Install the root-owned Core lifecycle helper behind a local, peer-checked
+# systemd socket. The unprivileged panel never receives direct sudo permission.
 set -Eeuo pipefail
 set +x
+umask 077
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
 readonly REPOSITORY_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-readonly HELPER_SOURCE="${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
+readonly HELPER_SOURCE="\${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core"
 readonly HELPER_PATH="/usr/local/libexec/waterwall-manager-core"
-readonly SUDOERS_PATH="/etc/sudoers.d/waterwall-manager-core"
-readonly STAMP_PATH="/usr/local/libexec/waterwall-manager-core.sha256"
-readonly SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
+readonly HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
+readonly BRIDGE_SOURCE="\${REPOSITORY_ROOT}/scripts/libexec/waterwall-manager-core-bridge"
+readonly BRIDGE_PATH="/usr/local/libexec/waterwall-manager-core-bridge"
+readonly BRIDGE_STAMP="/usr/local/libexec/waterwall-manager-core-bridge.sha256"
+readonly SOCKET_UNIT_SOURCE="\${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper.socket"
+readonly SOCKET_UNIT="/etc/systemd/system/waterwall-manager-core-helper.socket"
+readonly SERVICE_UNIT_SOURCE="\${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper@.service"
+readonly SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
+readonly SOCKET_NAME="waterwall-manager-core-helper.socket"
+readonly LEGACY_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
+readonly LEGACY_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
 
 die() { printf '[WaterWall Manager Core helper] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "$(id -u)" -eq 0 ]] || die "Run as root."
 getent passwd waterwall-manager >/dev/null 2>&1 || die "The Manager service account does not exist."
-[[ -f "$HELPER_SOURCE" && ! -L "$HELPER_SOURCE" ]] || die "The Core helper source is missing or unsafe."
-command -v visudo >/dev/null 2>&1 || die "visudo is required to validate the restricted sudoers rule."
-[[ -d /usr/local && ! -L /usr/local && -d /etc/sudoers.d && ! -L /etc/sudoers.d ]] || die "Expected system directories are unavailable."
+for command_name in install visudo systemctl stat sha256sum cmp mktemp getent; do
+  command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
+done
+for source_file in "$HELPER_SOURCE" "$BRIDGE_SOURCE" "$SOCKET_UNIT_SOURCE" "$SERVICE_UNIT_SOURCE"; do
+  [[ -f "$source_file" && ! -L "$source_file" ]] || die "A Core helper source or unit file is missing or unsafe: $source_file"
+done
+[[ -d /usr/local && ! -L /usr/local && -d /etc/systemd/system && ! -L /etc/systemd/system ]] \
+  || die "Expected system directories are unavailable."
 
 install -d -o root -g root -m 0755 /usr/local/libexec
 
-if [[ -e "$SUDOERS_PATH" || -L "$SUDOERS_PATH" ]]; then
-  [[ -f "$SUDOERS_PATH" && ! -L "$SUDOERS_PATH" ]] || die "An unexpected sudoers file already occupies $SUDOERS_PATH."
-  [[ "$(stat -c '%u:%a' "$SUDOERS_PATH")" == "0:440" ]] || die "The Core sudoers file ownership or mode is unexpected."
-  [[ "$(cat "$SUDOERS_PATH")" == "$SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
-  visudo -c -f "$SUDOERS_PATH" >/dev/null || die "The existing Core sudoers rule is invalid."
-fi
+install_verified_executable() {
+  local source_file="$1" destination="$2" stamp="$3"
+  local temporary stamp_temporary source_hash
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    [[ -f "$destination" && ! -L "$destination" ]] || die "An unexpected file occupies $destination."
+    [[ -f "$stamp" && ! -L "$stamp" ]] || die "The existing executable has no trusted ownership stamp: $destination"
+    [[ "$(stat -c '%u:%a' "$destination")" == "0:750" ]] || die "The executable ownership or mode is unexpected: $destination"
+    [[ "$(stat -c '%u:%a' "$stamp")" == "0:644" ]] || die "The executable stamp ownership or mode is unexpected: $stamp"
+    [[ "$(sha256sum "$destination" | awk '{print $1}')" == "$(cat "$stamp")" ]] \
+      || die "The existing executable differs from its ownership stamp: $destination"
+  elif [[ -e "$stamp" || -L "$stamp" ]]; then
+    die "An executable ownership stamp exists without its executable: $stamp"
+  fi
 
-if [[ -e "$HELPER_PATH" || -L "$HELPER_PATH" ]]; then
-  [[ -f "$HELPER_PATH" && ! -L "$HELPER_PATH" ]] || die "An unexpected Core helper already occupies $HELPER_PATH."
-  [[ -f "$STAMP_PATH" && ! -L "$STAMP_PATH" ]] || die "The existing Core helper has no trusted ownership stamp."
-  [[ "$(stat -c '%u:%a' "$HELPER_PATH")" == "0:750" ]] || die "The existing Core helper ownership or mode is unexpected."
-  [[ "$(stat -c '%u:%a' "$STAMP_PATH")" == "0:644" ]] || die "The Core helper ownership stamp is unsafe."
-  installed_hash="$(sha256sum "$HELPER_PATH" | awk '{print $1}')"
-  recorded_hash="$(cat "$STAMP_PATH")"
-  [[ "$installed_hash" == "$recorded_hash" ]] || die "The existing Core helper differs from its ownership stamp."
-elif [[ -e "$STAMP_PATH" || -L "$STAMP_PATH" ]]; then
-  die "A Core helper ownership stamp exists without its helper binary."
-fi
+  temporary="$(mktemp /usr/local/libexec/.waterwall-manager-helper.XXXXXX)"
+  stamp_temporary=""
+  install -o root -g root -m 0750 "$source_file" "$temporary"
+  source_hash="$(sha256sum "$temporary" | awk '{print $1}')"
+  mv -f -- "$temporary" "$destination"
 
-helper_tmp="$(mktemp /usr/local/libexec/.waterwall-manager-core.XXXXXX)"
-stamp_tmp=""
-sudoers_tmp=""
-cleanup() {
-  [[ -z "$helper_tmp" || ! -e "$helper_tmp" ]] || rm -f -- "$helper_tmp"
-  [[ -z "$stamp_tmp" || ! -e "$stamp_tmp" ]] || rm -f -- "$stamp_tmp"
-  [[ -z "$sudoers_tmp" || ! -e "$sudoers_tmp" ]] || rm -f -- "$sudoers_tmp"
+  stamp_temporary="$(mktemp /usr/local/libexec/.waterwall-manager-helper-stamp.XXXXXX)"
+  printf '%s\n' "$source_hash" > "$stamp_temporary"
+  chown root:root "$stamp_temporary"
+  chmod 0644 "$stamp_temporary"
+  mv -f -- "$stamp_temporary" "$stamp"
 }
-trap cleanup EXIT
 
-install -o root -g root -m 0750 "$HELPER_SOURCE" "$helper_tmp"
-source_hash="$(sha256sum "$helper_tmp" | awk '{print $1}')"
-mv -f -- "$helper_tmp" "$HELPER_PATH"
-helper_tmp=""
+install_verified_unit() {
+  local source_file="$1" destination="$2" temporary
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    [[ -f "$destination" && ! -L "$destination" ]] || die "An unexpected systemd unit occupies $destination."
+    [[ "$(stat -c '%u:%a' "$destination")" == "0:644" ]] || die "The systemd unit ownership or mode is unexpected: $destination"
+    cmp -s "$source_file" "$destination" || die "The existing systemd unit differs from the Manager-owned template: $destination"
+    return
+  fi
+  temporary="$(mktemp /etc/systemd/system/.waterwall-manager-core-helper.XXXXXX)"
+  install -o root -g root -m 0644 "$source_file" "$temporary"
+  mv -f -- "$temporary" "$destination"
+}
 
-stamp_tmp="$(mktemp /usr/local/libexec/.waterwall-manager-core.sha256.XXXXXX)"
-printf '%s\n' "$source_hash" > "$stamp_tmp"
-chown root:root "$stamp_tmp"
-chmod 0644 "$stamp_tmp"
-mv -f -- "$stamp_tmp" "$STAMP_PATH"
-stamp_tmp=""
+printf '[WaterWall Manager Core helper] Installing the verified root-owned helper and bridge.\n'
+install_verified_executable "$HELPER_SOURCE" "$HELPER_PATH" "$HELPER_STAMP"
+install_verified_executable "$BRIDGE_SOURCE" "$BRIDGE_PATH" "$BRIDGE_STAMP"
+install_verified_unit "$SOCKET_UNIT_SOURCE" "$SOCKET_UNIT"
+install_verified_unit "$SERVICE_UNIT_SOURCE" "$SERVICE_UNIT"
 
-if [[ -e "$SUDOERS_PATH" || -L "$SUDOERS_PATH" ]]; then
-  [[ -f "$SUDOERS_PATH" && ! -L "$SUDOERS_PATH" ]] || die "An unexpected sudoers file already occupies $SUDOERS_PATH."
-  [[ "$(stat -c '%u:%a' "$SUDOERS_PATH")" == "0:440" ]] || die "The Core sudoers file ownership or mode is unexpected."
-  [[ "$(cat "$SUDOERS_PATH")" == "$SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
-else
-  sudoers_tmp="$(mktemp /etc/sudoers.d/.waterwall-manager-core.XXXXXX)"
-  printf '%s\n' "$SUDOERS_RULE" > "$sudoers_tmp"
-  chown root:root "$sudoers_tmp"
-  chmod 0440 "$sudoers_tmp"
-  visudo -cf "$sudoers_tmp" >/dev/null || die "The restricted Core sudoers rule did not pass visudo validation."
-  mv -f -- "$sudoers_tmp" "$SUDOERS_PATH"
-  sudoers_tmp=""
+# Remove only the exact legacy permission previously created by this Manager.
+# Never alter another sudoers file or a locally customized rule.
+if [[ -e "$LEGACY_SUDOERS" || -L "$LEGACY_SUDOERS" ]]; then
+  [[ -f "$LEGACY_SUDOERS" && ! -L "$LEGACY_SUDOERS" ]] || die "The legacy Manager sudoers path is unexpected."
+  [[ "$(stat -c '%u:%a' "$LEGACY_SUDOERS")" == "0:440" ]] || die "The legacy Manager sudoers file ownership or mode is unexpected."
+  [[ "$(cat "$LEGACY_SUDOERS")" == "$LEGACY_SUDOERS_RULE" ]] || die "The legacy Manager sudoers file contains an unexpected rule."
+  visudo -c -f "$LEGACY_SUDOERS" >/dev/null || die "The legacy Manager sudoers rule is invalid."
 fi
 
-visudo -c -f "$SUDOERS_PATH" >/dev/null || die "The installed Core sudoers rule is invalid."
-trap - EXIT
-printf '[WaterWall Manager Core helper] Installed restricted helper and sudoers rule.\n'
+systemctl daemon-reload
+systemctl enable --now "$SOCKET_NAME" || die "The Manager Core helper socket could not be enabled."
+systemctl is-active --quiet "$SOCKET_NAME" || die "The Manager Core helper socket is not active."
+
+if [[ -e "$LEGACY_SUDOERS" ]]; then
+  rm -f -- "$LEGACY_SUDOERS"
+  visudo -c >/dev/null || die "The system sudoers configuration failed validation after removing the exact legacy Manager rule."
+fi
+
+printf '[WaterWall Manager Core helper] The restricted local Core helper socket is active.\n'
