@@ -128,7 +128,7 @@ else
     || die "Confirmation and purge flags are valid only with --apply."
 fi
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp sha256sum; do
+for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp sha256sum tar; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
 done
 
@@ -366,6 +366,21 @@ if [[ ! -e "$BACKUP_ROOT" ]]; then
 fi
 [[ -d "$BACKUP_ROOT" && "$(stat -c '%u:%a' "$BACKUP_ROOT")" == "0:700" ]] \
   || die "The Manager backup directory must be root-owned with mode 0700."
+if (( PURGE_BACKUPS == 1 )); then
+  shopt -s nullglob dotglob
+  for archive in "$BACKUP_ROOT"/*; do
+    [[ -f "$archive" && ! -L "$archive" ]] || die "Unexpected backup entry; refusing backup purge."
+    case "$(basename "$archive")" in
+      pre-uninstall-*.tar.gz|pre-uninstall-core-*.tar.gz) ;;
+      *) die "Unexpected backup entry $(basename "$archive"); refusing backup purge." ;;
+    esac
+    read -r archive_owner archive_mode < <(stat -c '%u %a' "$archive")
+    [[ "$archive_owner" == "0" ]] || die "A backup archive is not root-owned; refusing backup purge."
+    (( (8#$archive_mode & 077) == 0 )) || die "A backup archive is not private; refusing backup purge."
+    tar -tzf "$archive" >/dev/null || die "A backup archive failed integrity listing; refusing backup purge."
+  done
+  shopt -u nullglob dotglob
+fi
 [[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
 
 cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
@@ -406,6 +421,12 @@ fi
 rm "$SERVICE_FILE"
 systemctl daemon-reload
 
+if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
+  log "Removing only the Core runtime verified by this Manager's ownership record."
+  "$CORE_HELPER" uninstall >/dev/null \
+    || die "Manager-owned Core removal failed safely; the Manager application rollback is retained."
+fi
+
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   log "Removing only the dedicated Manager service account."
   userdel waterwall-manager
@@ -427,16 +448,40 @@ CHANGES_STARTED=0
 # Remove only the Manager integration. A separately installed Manager-owned
 # WaterWall Core binary and service remain untouched and may continue running.
 rm -f -- "$CORE_SUDOERS"
-if (( CORE_RUNTIME_PRESENT == 0 )); then
+if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then
   rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"
 fi
 
 log "WaterWall Manager application removal completed."
-log "Verified pre-uninstall backup retained at: $BACKUP_FILE"
+if (( PURGE_BACKUPS == 1 )); then
+  log "Permanently deleting the Manager backup archives as explicitly requested."
+  shopt -s nullglob dotglob
+  for archive in "$BACKUP_ROOT"/*; do
+    [[ -f "$archive" && ! -L "$archive" ]] || die "Unexpected backup entry appeared; refusing backup purge."
+    case "$(basename "$archive")" in
+      pre-uninstall-*.tar.gz|pre-uninstall-core-*.tar.gz) ;;
+      *) die "Unexpected backup entry appeared; refusing backup purge." ;;
+    esac
+    read -r archive_owner archive_mode < <(stat -c '%u %a' "$archive")
+    [[ "$archive_owner" == "0" ]] || die "A backup archive is not root-owned; refusing backup purge."
+    (( (8#$archive_mode & 077) == 0 )) || die "A backup archive is not private; refusing backup purge."
+    tar -tzf "$archive" >/dev/null || die "A backup archive failed integrity listing; refusing backup purge."
+  done
+  rm -f -- "$BACKUP_ROOT"/*
+  shopt -u nullglob dotglob
+  rmdir -- "$BACKUP_ROOT"
+else
+  log "Verified pre-uninstall backup retained under: $BACKUP_ROOT"
+  if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
+    log "A separate ownership-verified Core archive was also retained under $BACKUP_ROOT."
+  fi
+  log "Backup archives are not encrypted and may contain secrets/private keys."
+fi
 if [[ "$MODE" == "keep" ]]; then
   log "Manager environment, state, account and group were preserved for later recovery/reinstallation."
+elif [[ "$MODE" == "remove" ]]; then
+  log "Active Manager state, settings, account and group were removed; a Manager-owned Core runtime was preserved."
 else
-  log "Active Manager state, settings, account and group were removed."
-  log "Existing and new backup archives remain under $BACKUP_ROOT; they contain unencrypted secrets."
+  log "The Manager application, active Manager data/account, and verified Manager-owned Core runtime were removed."
 fi
-log "No WaterWall service/configuration, UFW rule or unrelated host component was modified."
+log "No unmanaged WaterWall service/configuration, unrelated systemd unit, UFW rule, shared package or other host component was modified."
