@@ -61,7 +61,12 @@ def test_uninstaller_full_mode_uses_manager_owned_core_helper_only() -> None:
 
     assert 'readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"' in script
     assert 'readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"' in script
+    assert 'readonly CORE_BRIDGE="/usr/local/libexec/waterwall-manager-core-bridge"' in script
+    assert 'readonly CORE_HELPER_SOCKET_NAME="waterwall-manager-core-helper.socket"' in script
+    assert 'systemctl disable --now "$CORE_HELPER_SOCKET_NAME"' in script
     assert 'rm -f -- "$CORE_SUDOERS"' in script
+    assert 'rm -f -- "$CORE_BRIDGE" "$CORE_BRIDGE_STAMP"' in script
+    assert 'rm -f -- "$CORE_HELPER_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"' in script
     assert 'if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then' in script
     assert '"$CORE_HELPER" verify-uninstall' in script
     assert '"$CORE_HELPER" uninstall' in script
