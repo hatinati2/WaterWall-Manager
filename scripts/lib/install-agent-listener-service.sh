@@ -72,7 +72,7 @@ fi
 
 if [[ "$MODE" == "--check" ]]; then
   if (( UNIT_PRESENT == 1 )); then
-    fragment_path="$(systemctl show -p FragmentPath --value "$UNIT_NAME" 2>/dev/null )" \
+    fragment_path="$(systemctl show -p FragmentPath --value "$UNIT_NAME" 2>/dev/null)" \
       || die "Cannot determine the Agent listener systemd unit path."
     [[ "$fragment_path" == "$UNIT_PATH" ]] \
       || die "systemd resolves the Agent listener from an unexpected unit path."
@@ -85,20 +85,13 @@ if [[ "$MODE" == "--check" ]]; then
   exit 0
 fi
 
-temporary_unit="$(mktemp /etc/systemd/system/.waterwall-manager-agent.XXXXXX)"
-temporary_stamp="$(mktemp /usr/local/libexec/.waterwall-manager-agent-stamp.XXXXXX)"
+temporary_unit=""
+temporary_stamp=""
 backup_unit=""
 backup_stamp=""
 unit_replaced=0
 stamp_replaced=0
 install_complete=0
-
-if (( UNIT_PRESENT == 1 )); then
-  backup_unit="$(mktemp /etc/systemd/system/.waterwall-manager-agent-backup.XXXXXX)"
-  backup_stamp="$(mktemp /usr/local/libexec/.waterwall-manager-agent-backup.XXXXXX)"
-  cp -a -- "$UNIT_PATH" "$backup_unit"
-  cp -a -- "$UNIT_STAMP" "$backup_stamp"
-fi
 
 cleanup() {
   local status=$?
@@ -126,6 +119,15 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+
+temporary_unit="$(mktemp /etc/systemd/system/.waterwall-manager-agent.XXXXXX)"
+temporary_stamp="$(mktemp /usr/local/libexec/.waterwall-manager-agent-stamp.XXXXXX)"
+if (( UNIT_PRESENT == 1 )); then
+  backup_unit="$(mktemp /etc/systemd/system/.waterwall-manager-agent-backup.XXXXXX)"
+  backup_stamp="$(mktemp /usr/local/libexec/.waterwall-manager-agent-backup.XXXXXX)"
+  cp -a -- "$UNIT_PATH" "$backup_unit"
+  cp -a -- "$UNIT_STAMP" "$backup_stamp"
+fi
 
 install -o root -g root -m 0644 "$UNIT_SOURCE" "$temporary_unit"
 source_hash="$(sha256sum "$temporary_unit" | awk '{print $1}')"
