@@ -45,6 +45,7 @@ from waterwall_manager.agents.manager_tls import (
 )
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
+    _validate_server_ca,
     configure_outbound_agent_peer_profile,
     public_outbound_agent_peer_profile,
 )
@@ -189,6 +190,17 @@ def _listener_metadata_path(state_directory: Path) -> Path:
     return _ensure_private_directory(state_directory / "agent-pairing") / _ENDPOINT_FILE
 
 
+def _outgoing_exchange_path(state_directory: Path, exchange_id: str) -> Path:
+    try:
+        canonical_exchange_id = str(uuid.UUID(exchange_id))
+    except (ValueError, TypeError, AttributeError):
+        raise AgentPairingError("The pairing exchange ID is invalid.") from None
+    if canonical_exchange_id != exchange_id:
+        raise AgentPairingError("The pairing exchange ID must be canonical.")
+    root = _ensure_private_directory(state_directory / "agent-pairing" / "outgoing")
+    return root / f"{canonical_exchange_id}.json"
+
+
 def _configure_listener(
     state_directory: Path,
     *,
@@ -310,8 +322,10 @@ def create_invitation_bundle(
             state_directory / "agents.sqlite3",
             ttl_seconds=ttl_seconds,
         )
-    except AgentRegistryError:
-        raise AgentPairingError("A one-time invitation could not be created.") from None
+        manager_ca_pem = ensure_manager_ca_trust_file(state_directory).read_text(encoding="ascii")
+        _validate_server_ca(manager_ca_pem.encode("ascii"))
+    except (AgentRegistryError, ManagerCAStoreError, AgentPeerProfileError, OSError):
+        raise AgentPairingError("A one-time invitation or its public trust anchor could not be created.") from None
     return {
         "format": INVITATION_FORMAT,
         "version": BUNDLE_VERSION,
@@ -321,6 +335,7 @@ def create_invitation_bundle(
         "expires_at": invitation.expires_at,
         "listener": endpoint,
         "endpoint_role": role,
+        "manager_ca_pem": manager_ca_pem,
     }
 
 
@@ -333,7 +348,7 @@ def create_pairing_request(
     invitation = _parse_bundle(invitation_bundle_text, INVITATION_FORMAT)
     if set(invitation) != {
         "format", "version", "manager_id", "token", "created_at",
-        "expires_at", "listener", "endpoint_role",
+        "expires_at", "listener", "endpoint_role", "manager_ca_pem",
     }:
         raise AgentPairingError("The invitation bundle contains unsupported fields.")
     manager_id = _canonical_manager_id(invitation.get("manager_id"))
@@ -345,6 +360,13 @@ def create_pairing_request(
         raise AgentPairingError("The invitation has expired. Create a new invitation on the other server.")
     endpoint = _endpoint(invitation.get("listener"))
     role = _endpoint_role(invitation.get("endpoint_role"))
+    manager_ca_pem = invitation.get("manager_ca_pem")
+    if not isinstance(manager_ca_pem, str) or len(manager_ca_pem) > 32 * 1024:
+        raise AgentPairingError("The invitation public trust anchor is missing or too large.")
+    try:
+        _validate_server_ca(manager_ca_pem.encode("ascii"))
+    except (UnicodeError, AgentPeerProfileError):
+        raise AgentPairingError("The invitation public trust anchor is invalid.") from None
     if not isinstance(display_name, str) or not 1 <= len(display_name.strip()) <= 64:
         raise AgentPairingError("Enter a server name between 1 and 64 characters.")
 
@@ -359,9 +381,25 @@ def create_pairing_request(
         )
     except AgentRegistryError:
         raise AgentPairingError("The invitation could not be signed by this server's local identity.") from None
+    exchange_id = str(uuid.uuid4())
+    padding = "=" * (-len(public_key) % 4)
+    local_public_key_raw = base64.urlsafe_b64decode(public_key + padding)
+    outgoing_path = _outgoing_exchange_path(state_directory, exchange_id)
+    _write_private_json(
+        outgoing_path,
+        {
+            "exchange_id": exchange_id,
+            "remote_manager_id": manager_id,
+            "listener": endpoint,
+            "endpoint_role": role,
+            "server_ca_sha256": hashlib.sha256(manager_ca_pem.encode("ascii")).hexdigest(),
+            "local_agent_fingerprint": "sha256:" + hashlib.sha256(local_public_key_raw).hexdigest(),
+        },
+    )
     return {
         "format": REQUEST_FORMAT,
         "version": BUNDLE_VERSION,
+        "exchange_id": exchange_id,
         "origin_manager_id": local_manager_id,
         "request": {
             "version": 1,
@@ -383,9 +421,10 @@ def accept_pairing_request(
 ) -> dict[str, Any]:
     bundle = _parse_bundle(request_bundle_text, REQUEST_FORMAT)
     if set(bundle) != {
-        "format", "version", "origin_manager_id", "request", "listener", "endpoint_role",
+        "format", "version", "exchange_id", "origin_manager_id", "request", "listener", "endpoint_role",
     }:
         raise AgentPairingError("The pairing request contains unsupported fields.")
+    exchange_id = _canonical_manager_id(bundle.get("exchange_id"))
     origin_manager_id = _canonical_manager_id(bundle.get("origin_manager_id"))
     endpoint = _endpoint(bundle.get("listener"))
     role = _endpoint_role(bundle.get("endpoint_role"))
@@ -415,6 +454,7 @@ def accept_pairing_request(
             metadata_path,
             {
                 "origin_manager_id": origin_manager_id,
+                "exchange_id": exchange_id,
                 "agent_id": peer.agent_id,
                 "listener": endpoint,
                 "endpoint_role": role,
@@ -481,6 +521,7 @@ def create_connection_response_bundle(
         "version": BUNDLE_VERSION,
         "manager_id": issued.peer.manager_id,
         "agent_id": issued.peer.agent_id,
+        "exchange_id": metadata["exchange_id"],
         "certificate_pem": issued.certificate_pem.decode("ascii"),
         "server_ca_pem": server_ca_pem,
         "listener": metadata["listener"],
@@ -497,7 +538,7 @@ def import_connection_response_bundle(
 ) -> dict[str, Any]:
     bundle = _parse_bundle(response_bundle_text, RESPONSE_FORMAT)
     required = {
-        "format", "version", "manager_id", "agent_id", "certificate_pem",
+        "format", "version", "manager_id", "agent_id", "exchange_id", "certificate_pem",
         "server_ca_pem", "listener", "endpoint_role", "fingerprint",
         "certificate_not_after",
     }
@@ -507,6 +548,7 @@ def import_connection_response_bundle(
     remote_agent_id = _canonical_manager_id(bundle.get("agent_id"))
     endpoint = _endpoint(bundle.get("listener"))
     role = _endpoint_role(bundle.get("endpoint_role"))
+    exchange_id = _canonical_manager_id(bundle.get("exchange_id"))
     certificate_pem = bundle.get("certificate_pem")
     server_ca_pem = bundle.get("server_ca_pem")
     if (
@@ -519,6 +561,7 @@ def import_connection_response_bundle(
     ):
         raise AgentPairingError("The public certificate material is incomplete.")
     try:
+        _validate_server_ca(server_ca_pem.encode("ascii"))
         certificate = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
         ca_certificate = x509.load_pem_x509_certificate(server_ca_pem.encode("ascii"))
         ca_public = ca_certificate.public_key()
@@ -528,6 +571,17 @@ def import_connection_response_bundle(
     except (ValueError, TypeError, UnicodeError):
         raise AgentPairingError("The response certificate is not signed by the supplied Manager CA.") from None
 
+    outgoing_path = _outgoing_exchange_path(state_directory, exchange_id)
+    outgoing = _read_private_json(outgoing_path)
+    if (
+        outgoing.get("exchange_id") != exchange_id
+        or outgoing.get("remote_manager_id") != remote_manager_id
+        or outgoing.get("listener") != endpoint
+        or outgoing.get("endpoint_role") != role
+        or outgoing.get("server_ca_sha256") != hashlib.sha256(server_ca_pem.encode("ascii")).hexdigest()
+        or outgoing.get("local_agent_fingerprint") != bundle.get("fingerprint")
+    ):
+        raise AgentPairingError("The response does not match the Manager invitation and Agent identity created on this server.")
     try:
         _, private_key = _identity_private_key(state_directory)
         private_key_pem = private_key.private_bytes(
@@ -549,6 +603,10 @@ def import_connection_response_bundle(
         )
     except (AgentEnrollmentCLIError, AgentPeerProfileError):
         raise AgentPairingError("This server's local Agent identity is missing or the response certificate does not match it.") from None
+    try:
+        outgoing_path.unlink()
+    except OSError:
+        pass
     return {
         "status": "connected",
         "profile": public_outbound_agent_peer_profile(profile),
