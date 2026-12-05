@@ -316,7 +316,7 @@ if [[ "$action" == create ]]; then
         exit 35
       }
       file_identity="$(stat -c '%u:%g:%a' "$path")"
-      expected_file_identity="$(id -u waterwall-manager):$(id -g waterwall-manager):644"
+      expected_file_identity="$(id -u waterwall-manager):$(id -g waterwall-manager):600"
       [[ "$file_identity" == "$expected_file_identity" ]] || {
         printf 'fixture backup rejected unsafe home skeleton metadata: %s\\n' "$file_identity" >&2
         exit 36
@@ -1031,6 +1031,35 @@ def test_partial_install_backup_failure_restores_original_state_directory_mode()
         fixture.assert_unmanaged_untouched()
 
 
+def test_partial_install_recovery_restores_skeleton_modes_when_later_file_is_unsafe() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        unsafe_skeleton = STATE_DIR / ".bashrc"
+        unsafe_skeleton.chmod(0o640)
+        result = fixture.uninstall(
+            "--apply", "--recover-partial-install", "--remove-state",
+            "--confirm-manager-only", "--confirm-remove-state",
+        )
+        require(result.returncode != 0,
+                "Partial recovery unexpectedly accepted an unsafe home skeleton file mode.")
+        require(STATE_DIR.is_dir() and stat.S_IMODE(STATE_DIR.stat().st_mode) == 0o750,
+                "Failed skeleton preflight did not restore the original state directory mode.")
+        for name in (".bash_logout", ".cloud-locale-test.skip", ".profile"):
+            path = STATE_DIR / name
+            require(path.is_file() and stat.S_IMODE(path.stat().st_mode) == 0o644,
+                    f"Failed skeleton preflight did not restore a previous file mode: {name}")
+        require(stat.S_IMODE(unsafe_skeleton.stat().st_mode) == 0o640,
+                "Failed skeleton preflight changed the unsafe file mode.")
+        require(not list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz")),
+                "Failed skeleton preflight unexpectedly created a backup.")
+        require(INSTALL_ROOT.is_dir() and ENV_DIR.is_dir() and ENV_FILE.is_file(),
+                "Failed skeleton preflight changed Manager application or settings.")
+        require(account_exists() and group_exists(),
+                "Failed skeleton preflight removed the Manager service account or group.")
+        require(CORE_HELPER_SOCKET_UNIT.is_file(),
+                "Failed skeleton preflight unexpectedly removed the Core helper socket.")
+        fixture.assert_unmanaged_untouched()
+
+
 def test_partial_install_recovery_removes_only_manager_owned_files() -> None:
     with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
         result = fixture.uninstall(
@@ -1120,6 +1149,8 @@ def main() -> None:
          test_partial_install_recovery_rejects_other_state_directory_modes),
         ("partial-install backup failure restores original state directory mode",
          test_partial_install_backup_failure_restores_original_state_directory_mode),
+        ("partial-install unsafe home skeleton restores previous modes",
+         test_partial_install_recovery_restores_skeleton_modes_when_later_file_is_unsafe),
         ("partial-install recovery removes only Manager-owned files",
          test_partial_install_recovery_removes_only_manager_owned_files),
         ("partial-install recovery fails closed on unexpected content",
