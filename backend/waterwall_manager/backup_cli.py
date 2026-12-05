@@ -600,8 +600,18 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                     if member_path == "manager.env":
                         if mode & 0o037 or mode & 0o600 != 0o600:
                             raise BackupError("The archived Manager environment has unsafe permissions.")
-                    elif mode & 0o077 or mode & 0o600 != 0o600:
-                        raise BackupError("An archived Manager state file has unsafe permissions.")
+                    else:
+                        allow_home_skeleton = (
+                            len(member_path.parts) == 2
+                            and member_path.parts[0] == "state"
+                            and member_path.parts[1] in USER_HOME_SKELETON_FILES
+                            and mode == 0o644
+                        )
+                        if (
+                            (mode & 0o077 or mode & 0o600 != 0o600)
+                            and not allow_home_skeleton
+                        ):
+                            raise BackupError("An archived Manager state file has unsafe permissions.")
                     digest = record.get("sha256")
                     if (
                         not isinstance(digest, str)
