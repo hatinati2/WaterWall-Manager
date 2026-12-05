@@ -18,8 +18,12 @@ readonly CORE_RUNTIME_ROOT="/var/lib/waterwall-manager-core"
 readonly CORE_RUNTIME_MARKER="$CORE_RUNTIME_ROOT/ownership.json"
 readonly CORE_RUNTIME_UNIT="/etc/systemd/system/waterwall-manager-core.service"
 readonly CORE_INSTALL_ROOT="/opt/waterwall-manager-core"
+readonly CORE_CONFIG_ROOT="/etc/waterwall-manager-core"
+readonly CORE_LOG_ROOT="/var/log/waterwall-manager-core"
 CORE_RUNTIME_PRESENT=0
-if [[ -e "$CORE_RUNTIME_ROOT" || -e "$CORE_RUNTIME_UNIT" || -e "$CORE_INSTALL_ROOT" ]]; then
+if [[ -e "$CORE_RUNTIME_ROOT" || -L "$CORE_RUNTIME_ROOT" || -e "$CORE_RUNTIME_UNIT" || -L "$CORE_RUNTIME_UNIT" \
+   || -e "$CORE_INSTALL_ROOT" || -L "$CORE_INSTALL_ROOT" || -e "$CORE_CONFIG_ROOT" || -L "$CORE_CONFIG_ROOT" \
+   || -e "$CORE_LOG_ROOT" || -L "$CORE_LOG_ROOT" ]]; then
   CORE_RUNTIME_PRESENT=1
 fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
@@ -33,28 +37,31 @@ die() { printf '[WaterWall Manager uninstall] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Safely remove the WaterWall Manager application only.
+Safely remove the WaterWall Manager application. Default operation is a read-only dry run.
 
-Dry run (default; no changes):
+Dry run:
   sudo bash scripts/uninstall.sh
-  sudo bash scripts/uninstall.sh --dry-run --remove-state
+  sudo bash scripts/uninstall.sh --dry-run --remove-all
 
 Remove the application and service, preserving Manager state and account:
   sudo bash scripts/uninstall.sh --apply --keep-state --confirm-manager-only
 
-Also remove the active Manager state, settings and service account:
-  sudo bash scripts/uninstall.sh --apply --remove-state \
-    --confirm-manager-only --confirm-remove-state
+Remove all active Manager data and the Core runtime whose Manager ownership verifies:
+  sudo bash scripts/uninstall.sh --apply --remove-all --confirm-manager-only --confirm-remove-all
 
-Every apply creates and verifies a private Manager-only backup first.
-Existing backup archives are always retained under /var/backups/waterwall-manager.
-Those archives are NOT encrypted and contain secrets/private keys.
+To permanently delete all Manager backup archives too, add:
+  --purge-backups --confirm-purge-backups
 
-It stops, disables and removes only waterwall-manager.service and the restricted Core helper permission.
-If a Manager-owned Core runtime was installed, its binary, dedicated systemd unit, config and running state are preserved.
-The command does not touch unrelated WaterWall binaries, services or configs,
-systemd units, UFW/cloud firewall rules, ports 80/443, or operating-system
-packages. Review firewall rules manually after uninstall; no rule is deleted.
+Every apply creates a private verified Manager backup. Full removal also creates
+a separate verified backup of the Manager-owned Core runtime. Archives are NOT
+encrypted and may contain configs, credentials and private keys.
+
+Full removal stops and removes only waterwall-manager.service and, when its
+ownership record, binary hashes, config hashes and fixed systemd unit verify,
+waterwall-manager-core.service plus its dedicated binary/config/state/log paths.
+Unmanaged WaterWall services, binaries, configs, listeners and tunnels are never
+adopted or modified. Shared OS packages, UFW/cloud firewall rules, and unrelated
+systemd units are intentionally left untouched.
 EOF
 }
 
@@ -63,6 +70,9 @@ MODE=""
 MODE_SELECTED=0
 CONFIRM_MANAGER=0
 CONFIRM_REMOVE_STATE=0
+CONFIRM_REMOVE_ALL=0
+PURGE_BACKUPS=0
+CONFIRM_PURGE_BACKUPS=0
 DRY_RUN_REQUESTED=0
 
 while [[ "$#" -gt 0 ]]; do
@@ -80,26 +90,43 @@ while [[ "$#" -gt 0 ]]; do
       MODE="remove"
       MODE_SELECTED=1
       ;;
+    --remove-all)
+      [[ -z "$MODE" ]] || die "Choose only one removal mode."
+      MODE="full"
+      MODE_SELECTED=1
+      ;;
     --confirm-manager-only) CONFIRM_MANAGER=1 ;;
     --confirm-remove-state) CONFIRM_REMOVE_STATE=1 ;;
+    --confirm-remove-all) CONFIRM_REMOVE_ALL=1 ;;
+    --purge-backups) PURGE_BACKUPS=1 ;;
+    --confirm-purge-backups) CONFIRM_PURGE_BACKUPS=1 ;;
     *) die "Unexpected argument: $1" ;;
   esac
   shift
 done
 
 if (( APPLY == 1 )); then
-  (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state or --remove-state mode."
+  (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state, --remove-state or --remove-all mode."
   (( CONFIRM_MANAGER == 1 )) || die "Applying uninstall requires --confirm-manager-only."
-  if [[ "$MODE" == "remove" ]]; then
+  if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
     (( CONFIRM_REMOVE_STATE == 1 )) || die "Removing state requires --confirm-remove-state."
-  elif (( CONFIRM_REMOVE_STATE == 1 )); then
-    die "--confirm-remove-state is valid only with --remove-state."
+    (( CONFIRM_REMOVE_ALL == 0 )) || die "--confirm-remove-all is valid only with --remove-all."
+  elif [[ "$MODE" == "full" ]]; then
+    (( CONFIRM_REMOVE_ALL == 1 )) || die "Full removal requires --confirm-remove-all."
+    (( CONFIRM_REMOVE_STATE == 0 )) || die "--confirm-remove-state is not used with --remove-all."
+  elif (( CONFIRM_REMOVE_STATE == 1 || CONFIRM_REMOVE_ALL == 1 )); then
+    die "The removal confirmation does not match the selected mode."
+  fi
+  if (( PURGE_BACKUPS == 1 )); then
+    [[ "$MODE" == "full" ]] || die "--purge-backups is valid only with --remove-all."
+    (( CONFIRM_PURGE_BACKUPS == 1 )) || die "Purging backups requires --confirm-purge-backups."
+  elif (( CONFIRM_PURGE_BACKUPS == 1 )); then
+    die "--confirm-purge-backups requires --purge-backups."
   fi
 else
-  (( CONFIRM_MANAGER == 0 && CONFIRM_REMOVE_STATE == 0 )) \
-    || die "Confirmation flags are valid only with --apply."
+  (( CONFIRM_MANAGER == 0 && CONFIRM_REMOVE_STATE == 0 && CONFIRM_REMOVE_ALL == 0 && PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0 )) \
+    || die "Confirmation and purge flags are valid only with --apply."
 fi
-
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
 for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp sha256sum; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
@@ -168,10 +195,10 @@ IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
 env_mode="$(stat -c '%a' "$ENV_FILE")"
 [[ "$env_mode" == "600" || "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
 
-# Validate only the helper integration installed by this Manager. The Core
-# runtime binary, unit, configuration and running state are preserved.
+# Validate only the helper integration installed by this Manager. Full removal
+# additionally requires its ownership-verified Core uninstall operation.
 if [[ -e "$CORE_HELPER" || -L "$CORE_HELPER" ]]; then
-  [[ -f "$CORE_HELPER" && ! -L "$CORE_HELPER" ]] || die "The restricted Core helper path is unexpected."
+  [[ -f "$CORE_HELPER" && ! -L "$CORE_HELPER" && -x "$CORE_HELPER" ]] || die "The restricted Core helper path is unexpected."
   [[ -f "$CORE_HELPER_STAMP" && ! -L "$CORE_HELPER_STAMP" ]] || die "The Core helper ownership stamp is missing."
   [[ "$(stat -c '%u:%a' "$CORE_HELPER")" == "0:750" ]] || die "The Core helper ownership or mode is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_HELPER_STAMP")" == "0:644" ]] || die "The Core helper stamp ownership or mode is unexpected."
@@ -189,7 +216,7 @@ if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
   [[ "$(cat "$CORE_SUDOERS")" == "$CORE_SUDOERS_RULE" ]] || die "The Core sudoers file contains an unexpected rule."
 fi
 
-if [[ "$MODE" == "remove" ]]; then
+if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   other_group_users="$(getent passwd | awk -F: -v gid="$wm_gid" '$4 == gid && $1 != "waterwall-manager" { print $1 }')"
   [[ -z "$other_group_users" ]] || die "Other accounts use the Manager group; refusing to remove state/account."
   shopt -s nullglob dotglob
@@ -239,7 +266,7 @@ log "  Application: $INSTALL_ROOT"
 log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
 if [[ "$MODE" == "keep" ]]; then
   log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
-elif [[ "$MODE" == "remove" ]]; then
+elif [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   log "  State action: remove $ENV_DIR, $STATE_DIR, and the service account."
 else
   log "  State action: none (read-only dry run; no state mode selected)."
@@ -272,7 +299,7 @@ restore_uninstall() {
   if [[ -d "$INSTALL_ROLLBACK" && ! -e "$INSTALL_ROOT" ]]; then
     mv "$INSTALL_ROLLBACK" "$INSTALL_ROOT" || failed=1
   fi
-  if [[ "$MODE" == "remove" ]]; then
+  if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
     if [[ -d "$STATE_ROLLBACK" && ! -e "$STATE_DIR" ]]; then
       mv "$STATE_ROLLBACK" "$STATE_DIR" || failed=1
     fi
@@ -354,14 +381,14 @@ if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
 fi
 
 mv "$INSTALL_ROOT" "$INSTALL_ROLLBACK"
-if [[ "$MODE" == "remove" ]]; then
+if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$STATE_DIR" "$STATE_ROLLBACK"
   mv "$ENV_DIR" "$ENV_ROLLBACK"
 fi
 rm "$SERVICE_FILE"
 systemctl daemon-reload
 
-if [[ "$MODE" == "remove" ]]; then
+if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   log "Removing only the dedicated Manager service account."
   userdel waterwall-manager
   USER_REMOVED=1
@@ -374,7 +401,7 @@ fi
 
 # The verified pre-uninstall archive is intentionally retained.
 rm -rf -- "$INSTALL_ROLLBACK"
-if [[ "$MODE" == "remove" ]]; then
+if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
 fi
 CHANGES_STARTED=0
