@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+from importlib.machinery import SourceFileLoader
 import json
 import os
 import subprocess
@@ -18,10 +19,11 @@ SOCKET_UNIT = ROOT / "deploy" / "systemd" / "waterwall-manager-core-helper.socke
 SERVICE_UNIT = ROOT / "deploy" / "systemd" / "waterwall-manager-core-helper@.service"
 INSTALL_HELPER = ROOT / "scripts" / "lib" / "install-core-helper.sh"
 
-spec = importlib.util.spec_from_file_location("waterwall_manager_core_bridge", BRIDGE_PATH)
-assert spec is not None and spec.loader is not None
+loader = SourceFileLoader("waterwall_manager_core_bridge", str(BRIDGE_PATH))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+assert spec is not None
 bridge = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(bridge)
+loader.exec_module(bridge)
 
 
 def request(arguments: list[str], input_text: str | None = None) -> bytes:
