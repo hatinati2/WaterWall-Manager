@@ -42,7 +42,7 @@ if [[ ! -e "$MAINTENANCE_LOCK" ]]; then install -o root -g root -m 0600 /dev/nul
 exec 9>>"$MAINTENANCE_LOCK"
 flock -n 9 || die "Another WaterWall Manager operation is running."
 
-for command_name in bash curl git getent id install stat systemctl flock python3 chown chmod grep sha256sum; do
+for command_name in bash curl git getent id install stat systemctl flock python3 chown chmod grep sha256sum visudo cmp mktemp mv awk rm cp seq sleep; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -110,8 +110,8 @@ fi
 # This is only for the run that stopped before Agent and Manager service setup.
 [[ ! -e "/etc/systemd/system/$AGENT_SERVICE" && ! -L "/etc/systemd/system/$AGENT_SERVICE" ]] || die "The Agent listener unit already exists; refusing to adopt another installation."
 [[ -x "$SOURCE_DIR/scripts/lib/install-core-helper.sh" ]] || die "The existing Core helper installer is missing."
-[[ -x "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh" ]] || die "The existing Agent listener installer is missing."
-[[ -x "$SOURCE_DIR/scripts/lib/ensure-core.sh" ]] || die "The existing Core ownership helper is missing."
+[[ -f "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh" && ! -L "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh" ]] || die "The existing Agent listener installer is missing."
+[[ -f "$SOURCE_DIR/scripts/lib/ensure-core.sh" && ! -L "$SOURCE_DIR/scripts/lib/ensure-core.sh" ]] || die "The existing Core ownership helper is missing."
 
 # Do not choose a different panel port or alter anything currently listening.
 python3 - "$WM_PANEL_PORT" <<'PY'
