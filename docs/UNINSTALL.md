@@ -1,106 +1,147 @@
 # WaterWall Manager uninstall
 
-## Scope
+## Scope and ownership boundary
 
-The uninstaller removes only the standard WaterWall Manager application. It does not uninstall, stop, restart, reconfigure or inspect a WaterWall Core service. It does not change WaterWall binaries, `core.json`, node configs, tunnel settings, unrelated systemd units, operating-system packages, ports 80/443, or firewall rules.
+The uninstaller has three explicit modes. Running it without arguments is a read-only dry run.
 
-The standard paths are:
+- **--keep-state**: remove the Manager application and panel service, but preserve Manager settings, state, account and group. A Manager-owned Core runtime is also preserved.
+- **--remove-state**: remove the Manager application, active Manager settings/state and its dedicated account/group, while preserving any Manager-owned Core runtime.
+- **--remove-all**: remove the Manager application and active data plus the Core runtime installed by this Manager on this same host, but only when its ownership marker, binary hashes, config hashes, fixed systemd unit and directory contents all verify.
 
-- Manager source and Python environment: `/opt/waterwall-manager`
-- Manager environment: `/etc/waterwall-manager/manager.env`
-- Manager state: `/var/lib/waterwall-manager`
-- Manager systemd unit: `/etc/systemd/system/waterwall-manager.service`
-- Private backup archives: `/var/backups/waterwall-manager`
+The ownership boundary is strict: the Manager never adopts or removes a manually installed, old, third-party or other-Manager WaterWall service/configuration. If the Core ownership record is absent, invalid, modified, or inconsistent with the files on disk, full uninstall refuses to remove those Core paths. It does not search for other WaterWall processes or units.
 
-The command validates ownership, permissions, service-unit paths, the dedicated service account and group, Git origin, local source changes and the known installation layout. It refuses to delete custom or unexpected files. Review a refusal manually rather than bypassing the checks.
+Full uninstall is local to the host where the command runs. It does not uninstall software on other VPSs or remote endpoints.
 
-## Dry run
+## Standard paths
 
-Running without arguments is a read-only dry run:
+Manager paths:
+
+- Source and Python environment: /opt/waterwall-manager
+- Manager environment: /etc/waterwall-manager/manager.env
+- Manager state: /var/lib/waterwall-manager
+- Manager systemd unit: /etc/systemd/system/waterwall-manager.service
+
+Manager-owned Core paths, used only when the ownership marker verifies:
+
+- Versioned binaries and current pointer: /opt/waterwall-manager-core
+- Core config: /etc/waterwall-manager-core
+- Core ownership marker, generated node config, staged candidate and config history: /var/lib/waterwall-manager-core
+- Core logs: /var/log/waterwall-manager-core
+- Dedicated Core unit: /etc/systemd/system/waterwall-manager-core.service
+- Restricted lifecycle helper and its integrity stamp: /usr/local/libexec/waterwall-manager-core and /usr/local/libexec/waterwall-manager-core.sha256
+- Manager-specific sudoers rule: /etc/sudoers.d/waterwall-manager-core
+
+Private backup archives are written under /var/backups/waterwall-manager.
+
+## Read-only previews
+
+Preview the default panel-only removal:
 
 ```bash
-sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run
 ```
 
-To preview removal of the active Manager data as well:
+Preview active Manager data removal while preserving Manager-owned Core:
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run --remove-state
 ```
 
-A dry run does not stop or disable the service, create a backup, remove files, change accounts, or alter firewall rules.
+Preview full local removal, including the Manager-owned Core ownership preflight:
 
-## Remove the application and preserve Manager state
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run --remove-all
+```
+
+Dry runs do not stop or disable services, create backups, remove files/accounts, change firewall rules or alter systemd settings. The full-mode preview verifies the Core ownership record and files but does not stop or change the Core service.
+
+## Remove only the panel application
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --keep-state --confirm-manager-only
 ```
 
-This removes the Manager source/Python environment and its systemd unit, and stops/disables only `waterwall-manager.service`. It preserves:
+This removes the Manager source/Python environment and its systemd unit, and stops/disables only waterwall-manager.service. It preserves:
 
-- `manager.env`, including the administrator password hash and panel secrets;
-- the complete `/var/lib/waterwall-manager` state directory;
-- the dedicated `waterwall-manager` account and primary group;
+- manager.env, including the administrator password hash and panel secrets;
+- the complete /var/lib/waterwall-manager state directory;
+- the dedicated waterwall-manager account and primary group;
+- a Manager-owned Core runtime, if present;
 - all existing and newly created backup archives.
 
-The installer can later reuse the preserved service account only when its system UID, primary group, home and non-login shell match the expected dedicated Manager identity. It prompts for new panel credentials and writes new panel settings; preserved Manager state remains in place.
-
-## Remove the active Manager state too
-
-This operation requires both an explicit mode and a second confirmation:
+## Remove the panel and active Manager state, but keep Core
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --remove-state --confirm-manager-only --confirm-remove-state
 ```
 
-It also removes the active `/etc/waterwall-manager` and `/var/lib/waterwall-manager` directories and deletes the dedicated service account and group. The command refuses this mode if other users use the Manager group or if the settings directory contains unexpected files.
+This removes the active /etc/waterwall-manager and /var/lib/waterwall-manager directories and deletes the dedicated service account and group. It refuses this mode if other users use the Manager group or if the settings directory contains unexpected files.
 
-**The pre-uninstall backup is still retained.** This preserves a recovery path even when active state is removed. Existing archives are never deleted by the uninstaller. To permanently purge the remaining backups, review and delete `/var/backups/waterwall-manager` separately after considering that the archives contain secrets and private keys.
+This mode deliberately preserves a Manager-owned Core runtime and its running/boot state. Use --remove-all to remove that Core installation too.
+
+## Full uninstall: panel, data and Manager-owned Core
+
+**Use this only when you intend to stop and remove the Manager-installed Core on this host.** Any tunnels currently running under that Manager-owned Core service will stop. This does not affect a separate manually installed WaterWall service.
+
+First run the read-only preview and review every reported path:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run --remove-all
+```
+
+Then apply full removal with both explicit confirmations:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --apply --remove-all --confirm-manager-only --confirm-remove-all
+```
+
+The operation:
+
+1. Creates and verifies a private backup of Manager settings and state.
+2. Stops and removes only waterwall-manager.service.
+3. Asks the installed root helper to independently re-check the Core ownership marker, every recorded binary hash, the Manager-generated config hashes, the exact Core unit contents/path, and the expected directory entries.
+4. Creates a separate Core backup, stops/disables only waterwall-manager-core.service, removes its verified binary/config/state/log directories and exact systemd unit, then reloads systemd.
+5. Removes the Manager application, active data/account, restricted helper, helper stamp and Manager-specific sudoers rule.
+
+The Core helper stages its fixed owned paths before final deletion and attempts to restore their previous state if the systemd reload fails. The outer uninstaller also attempts to restore the Manager application and service if the Core removal command fails before account removal.
+
+If the Core preflight finds an unknown file, changed hash, missing/invalid marker, unexpected symlink, unit drop-in or unit path, it fails closed and leaves the Core resources in place. Do not bypass this check by manually deleting the ownership marker or paths.
+
+### Optional permanent deletion of backup archives
+
+By default, the verified Manager and Core archives are retained as a recovery path. They are **not encrypted** and may include credentials, generated configs and private keys.
+
+To permanently delete the archives as part of full uninstall, add both flags:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --apply --remove-all --confirm-manager-only --confirm-remove-all \
+  --purge-backups --confirm-purge-backups
+```
+
+This requires a separate confirmation and only removes root-owned, private archive files with the expected Manager archive names after a tar integrity listing succeeds. Unexpected files or directories in the backup directory cause the purge to stop. Once purged, those archives cannot be used for recovery.
+
+## What is intentionally left behind
+
+The uninstaller does not remove shared operating-system packages such as Python, Node.js, npm, Git, curl, ca-certificates or bubblewrap; other software on the host may need them. It does not delete UFW or cloud/provider firewall rules, because older installations do not have a durable ownership record proving a rule belongs exclusively to this Manager. It does not remove unrelated systemd units, tunnels, configs, binaries, listeners, ports or files.
+
+Review firewall rules separately only after confirming they were created for this Manager and are not shared with another service.
 
 ## Backup and rollback behavior
 
-Every apply operation:
+Every apply operation creates and verifies a Manager-only archive before removing the application. Full removal also creates and verifies a separate archive of the Manager-owned Core paths after stopping the Core service. Both archives are root-owned/private under /var/backups/waterwall-manager.
 
-1. Stops the Manager service only if it was active before uninstall.
-2. Creates a Manager-only archive using the installed `waterwall-manager-backup` command.
-3. Verifies the archive before disabling or removing the application.
-4. Disables only `waterwall-manager.service`, moves the Manager installation to a temporary same-filesystem rollback path, and removes only the expected Manager unit.
-5. For state-removal mode, stages only the Manager state and settings directories before deleting the dedicated service account.
-6. Reloads systemd after the Manager unit is removed.
-
-When an operation fails before account removal, the script attempts to restore the prior directories and systemd unit, then restores the previous enabled/active state. If automatic rollback is incomplete, it prints the private recovery directory under `/run`; preserve that directory and the backup archive for manual recovery.
-
-## Firewall and HTTP notes
-
-The installer may have added an allow rule for the selected panel TCP port to an already-active UFW firewall. The uninstaller deliberately leaves all UFW and cloud/provider firewall rules untouched because a matching port rule may have existed before Manager installation or may be shared. Review and remove a Manager-only rule manually only after verifying its ownership and effect.
-
-The panel is HTTP-only and single-admin. Removing it does not add HTTPS, redirects, TLS requirements or a replacement access path.
+The uninstaller validates the Manager service identity, systemd unit contract, source Git origin, local source changes, expected installation layout and service account/group. It refuses to delete unexpected files. When a failure occurs before account removal, it attempts to restore the Manager directories and service state. Preserve any rollback path reported under /run if automatic rollback is incomplete.
 
 ## Confidentiality
 
-Backup archives are **not encrypted**. They contain the administrator password hash, panel path, session secret, Agent CA material and Manager private keys when present. Keep `/var/backups/waterwall-manager` root-owned with mode `0700`, and transfer archives only through an independently protected or encrypted channel. Do not upload archives to public storage, attach them to tickets or commit them to Git.
+Backup archives are **not encrypted**. They can contain the administrator password hash, panel path, session secret, Agent CA material, Manager private keys, Core config and tunnel credentials. Keep /var/backups/waterwall-manager root-owned with mode 0700. Transfer archives only through an independently protected or encrypted channel. Do not upload archives to public storage, attach them to tickets or commit them to Git.
 
 ## Validation boundary
 
-The uninstaller is a Manager-only operation. CI checks shell syntax and CLI safety/confirmation behavior, and also runs destructive acceptance scenarios on a disposable GitHub-hosted Ubuntu runner. The integration suite creates a fixture using the real Manager paths, substitutes a stateful `systemctl` test double, and exercises dry runs, both state-retention modes, backup creation/verification failures, rollback after a mid-uninstall failure, Manager-owned Core preservation/removal, and unmanaged-resource sentinels. The test refuses to run outside a Linux GitHub Actions runner and refuses to overwrite pre-existing fixture paths.
+CI exercises shell syntax/CLI behavior, the Core lifecycle helper's ownership and uninstall routines, and destructive uninstaller scenarios on a disposable GitHub-hosted Ubuntu runner. The integration tests substitute the Manager systemd operations and Core helper to check the uninstaller's orchestration, retention modes, full removal, backup purge, failure handling and unrelated-resource sentinels. Core helper unit tests exercise its fixed paths, helper preflight, service rollback and ownership-check boundaries.
 
-This CI acceptance is not a substitute for a separate, controlled staging-host acceptance using a disposable VPS. No Production system is operated by CI or by this change.
-
-## Manager-owned Core runtime
-
-If the optional WaterWall Core page was used to install a Manager-owned Core,
-uninstall preserves its versioned binary, dedicated systemd unit, registered
-configuration, and running/boot state. The restricted root helper and its
-integrity stamp are retained because systemd uses the helper to verify the
-registered Core configuration before starting it at boot. The Manager account's
-sudoers permission is removed, so the web panel can no longer control that
-runtime until the Manager is reinstalled. If no Manager-owned Core runtime
-exists, the unused helper and stamp are removed as well.
-
-This behavior applies only to /opt/waterwall-manager-core,
-waterwall-manager-core.service and the helper installed by this Manager.
-Existing unrelated WaterWall services and configs are never inspected or
-changed. See [Core lifecycle](CORE-LIFECYCLE.md).
-
+These tests do not constitute a real disposable VPS acceptance test. Do not test --apply on a production host just to validate the uninstaller.
