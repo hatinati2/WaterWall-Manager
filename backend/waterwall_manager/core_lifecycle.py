@@ -54,7 +54,7 @@ def _invoke(
                         503,
                         "helper_invalid_response",
                     )
-    except socket.timeout:
+    except TimeoutError:
         raise CoreLifecycleError("The Core management operation exceeded its time limit.") from None
     except OSError:
         raise CoreLifecycleError(
