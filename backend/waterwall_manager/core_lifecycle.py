@@ -8,7 +8,7 @@ import socket
 from typing import Any
 
 HELPER_SOCKET_PATH = "/run/waterwall-manager-core-helper.sock"
-COMMAND_TIMEOUT_SECONDS = 120
+COMMAND_TIMEOUT_SECONDS = 145
 MAX_HELPER_RESPONSE_BYTES = 2 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 
