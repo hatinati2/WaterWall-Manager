@@ -1006,6 +1006,17 @@ def test_partial_install_backup_failure_restores_original_state_directory_mode()
                 "Failed partial backup changed Manager application or state paths.")
         require(stat.S_IMODE(STATE_DIR.stat().st_mode) == 0o750,
                 "Failed partial backup did not restore the original 0750 state directory mode.")
+        state_owner = STATE_DIR.stat()
+        for name in (".bash_logout", ".bashrc", ".cloud-locale-test.skip", ".profile"):
+            skeleton = STATE_DIR / name
+            require(skeleton.is_file() and not skeleton.is_symlink(),
+                    f"Failed partial backup removed a default home file: {name}")
+            skeleton_info = skeleton.stat()
+            require((skeleton_info.st_uid, skeleton_info.st_gid, stat.S_IMODE(skeleton_info.st_mode))
+                    == (state_owner.st_uid, state_owner.st_gid, 0o644),
+                    f"Failed partial backup changed default home file metadata: {name}")
+            require(skeleton.read_bytes() == f"default {name}\\n".encode(),
+                    f"Failed partial backup changed default home file contents: {name}")
         require(account_exists() and group_exists(),
                 "Failed partial backup removed the Manager service account or group.")
         require(not SERVICE_FILE.exists(),
