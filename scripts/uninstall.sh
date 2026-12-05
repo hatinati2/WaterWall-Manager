@@ -433,7 +433,7 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   USER_REMOVED=1
   if getent group waterwall-manager >/dev/null 2>&1; then
     if ! groupdel waterwall-manager; then
-      log "WARNING: the now-unused waterwall-manager group could not be removed; review it manually."
+      log "WARNING: the now-unused waterwall-manager group could not be removed; review it manually before considering full removal complete."
     fi
   fi
 fi
@@ -445,8 +445,8 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
 fi
 CHANGES_STARTED=0
 
-# Remove only the Manager integration. A separately installed Manager-owned
-# WaterWall Core binary and service remain untouched and may continue running.
+# Remove the Manager-specific sudoers/helper integration. In full mode the
+# verified Manager-owned Core paths have already been removed by that helper.
 rm -f -- "$CORE_SUDOERS"
 if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then
   rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"
