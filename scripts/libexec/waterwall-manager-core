@@ -2346,6 +2346,15 @@ def _require_owned_file(path: Path, *, digest: str | None = None, mode: int | No
 
 def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     _verify_layout(marker)
+    install_id = marker.get("install_id")
+    try:
+        if not isinstance(install_id, str) or str(uuid.UUID(install_id)) != install_id:
+            raise ValueError
+    except (ValueError, AttributeError):
+        raise HelperError("The Manager Core installation ID is invalid; nothing was removed.", 409, "ownership_conflict") from None
+    current_link_info = CURRENT_LINK.lstat()
+    if not stat.S_ISLNK(current_link_info.st_mode) or current_link_info.st_uid != 0:
+        raise HelperError("The Manager Core current pointer has unexpected ownership; nothing was removed.", 409, "ownership_conflict")
     versions = marker.get("versions")
     current_version = marker.get("current_version")
     if (
@@ -2409,7 +2418,7 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     else:
         _verify_staged_candidate(marker)
 
-    expected_state = {"ownership.json"}
+    expected_state = {"ownership.json", "runtime"}
     if previous is not None:
         expected_state.add("config-history")
     if staged is not None:
@@ -2432,7 +2441,7 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
         raise HelperError("The Manager Core log directory could not be inspected; nothing was removed.", 409, "ownership_conflict") from None
 
     _require_owned_file(UNIT_FILE, digest=marker["unit_sha256"], mode=0o644)
-    return {"install_id": marker["install_id"], "current_version": current_version}
+    return {"install_id": install_id, "current_version": current_version}
 
 
 def _create_manager_core_removal_backup(backup_root: Path, install_id: str, current_version: str) -> Path:
