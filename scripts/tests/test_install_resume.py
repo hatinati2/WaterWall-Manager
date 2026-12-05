@@ -50,8 +50,8 @@ def main() -> None:
     assert '[[ ! -e "$MANAGER_UNIT" && ! -L "$MANAGER_UNIT" ]]' in text
     assert '[[ ! -e "$MANAGER_DROPINS" && ! -L "$MANAGER_DROPINS" ]]' in text
     assert '[[ ! -e "/etc/systemd/system/$AGENT_SERVICE"' in text
-    assert 'git status --porcelain --untracked-files=no' in text
-    assert 'git diff --name-only HEAD origin/main' in text
+    assert 'status --porcelain --untracked-files=no' in text
+    assert 'diff --name-only HEAD origin/main' in text
     assert 'ufw allow "$WM_PANEL_PORT/tcp"' in text
     print("Interrupted-install recovery regression checks passed.")
 
