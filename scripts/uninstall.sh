@@ -97,6 +97,8 @@ PURGE_BACKUPS=0
 CONFIRM_PURGE_BACKUPS=0
 DRY_RUN_REQUESTED=0
 RECOVER_PARTIAL_INSTALL=0
+STATE_DIR_MODE_CHANGED=0
+STATE_DIR_ORIGINAL_MODE=""
 PARTIAL_INSTALL=0
 
 while [[ "$#" -gt 0 ]]; do
@@ -584,9 +586,26 @@ restore_uninstall() {
 
 cleanup() {
   local status=$?
+  local state_restore_path="$STATE_DIR"
   trap - EXIT
   if (( status != 0 )) && (( CHANGES_STARTED == 1 )) && (( USER_REMOVED == 0 )); then
     restore_uninstall || status=1
+  fi
+  if (( status != 0 && STATE_DIR_MODE_CHANGED == 1 )); then
+    if [[ ! -d "$state_restore_path" && -d "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" ]]; then
+      state_restore_path="$STATE_ROLLBACK"
+    fi
+    if [[ -d "$state_restore_path" && ! -L "$state_restore_path" ]] \
+      && [[ "$(stat -c '%u:%g:%a' "$state_restore_path" 2>/dev/null || printf 'x')" == "$wm_uid:$wm_gid:700" ]]; then
+      chmod "$STATE_DIR_ORIGINAL_MODE" "$state_restore_path" || {
+        log "ERROR: could not restore the previous Manager state directory mode; inspect $state_restore_path."
+        status=1
+      }
+    else
+      log "ERROR: Manager state directory changed unexpectedly; preserving it without changing permissions."
+      status=1
+    fi
+    STATE_DIR_MODE_CHANGED=0
   fi
   if [[ -n "$ROLLBACK_DIR" && -d "$ROLLBACK_DIR" ]] && (( KEEP_ROLLBACK == 0 )); then
     rm -rf -- "$ROLLBACK_DIR"
@@ -645,6 +664,24 @@ if (( PARTIAL_INSTALL == 0 && WAS_ACTIVE == 1 )); then
       systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
     fi
     die "Could not stop $SERVICE_NAME; no installation files were changed."
+  fi
+fi
+
+# Older interrupted installs may have inherited the host's HOME_MODE=0750.
+# The Manager backup format intentionally requires private 0700 state
+# directories. Narrow permissions only after the account/group identity and
+# exact 0750 mode above have been validated; restore the prior mode on failure.
+if (( PARTIAL_INSTALL == 1 )); then
+  state_dir_mode="$(stat -c '%a' "$STATE_DIR")"
+  if [[ "$state_dir_mode" == "750" ]]; then
+    STATE_DIR_ORIGINAL_MODE="$state_dir_mode"
+    if ! chmod 0700 "$STATE_DIR"; then
+      die "Could not secure the verified Manager state directory for backup; no files were removed."
+    fi
+    STATE_DIR_MODE_CHANGED=1
+    [[ "$(stat -c '%u:%g:%a' "$STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
+      || die "The Manager state directory changed unexpectedly while securing it for backup."
+    log "Restricted the verified Manager state directory to mode 0700 for the private backup."
   fi
 fi
 
