@@ -315,7 +315,7 @@ def _accept_request(state_directory: Path, request_file: str) -> int:
     try:
         supplied_manager_id = str(uuid.UUID(request["manager_id"]))
         expected_manager_id = get_or_create_manager_id(database_path)
-    except (KeyError, ValueError, TypeError, AgentRegistryError):
+    except (KeyError, ValueError, TypeError, AttributeError, AgentRegistryError):
         raise AgentEnrollmentCLIError(
             "The enrollment request Manager identity is invalid."
         ) from None
