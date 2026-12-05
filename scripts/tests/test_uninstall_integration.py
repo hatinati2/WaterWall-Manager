@@ -832,6 +832,14 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
+        ("dry run preserves optional Agent listener state",
+         test_dry_run_preserves_optional_agent_listener_unit_and_state),
+        ("keep-state uninstall removes only the Agent unit and preserves its config",
+         test_keep_state_uninstall_stops_removes_only_agent_unit_and_preserves_agent_state),
+        ("Agent listener uninstall rollback restores unit and state",
+         test_uninstall_rollback_restores_agent_unit_and_previous_active_enabled_state),
+        ("modified Agent unit fails closed",
+         test_uninstall_rejects_modified_agent_listener_unit_without_touching_it),
         ("supported legacy systemd unit remains uninstallable", test_dry_run_accepts_supported_legacy_installed_unit),
         ("unexpected StateDirectory fails closed", test_dry_run_rejects_unexpected_state_directory),
         ("other systemd unit drift fails closed", test_dry_run_rejects_other_systemd_unit_drift),
