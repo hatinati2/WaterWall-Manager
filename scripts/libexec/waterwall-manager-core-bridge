@@ -201,18 +201,18 @@ def _verify_helper_integrity(*, expected_owner_uid: int = 0) -> None:
         raise BridgeError("The installed Core helper failed its integrity check.", "helper_integrity_failed", 503)
 
 
-def _verify_agent_service_integrity() -> None:
+def _verify_agent_service_integrity(*, expected_owner_uid: int = 0) -> None:
     """Verify the exact Manager-installed Agent unit before controlling it."""
     try:
         unit_info = AGENT_SERVICE_PATH.lstat()
         stamp_info = AGENT_SERVICE_STAMP_PATH.lstat()
         if (
             not stat.S_ISREG(unit_info.st_mode)
-            or unit_info.st_uid != 0
+            or unit_info.st_uid != expected_owner_uid
             or stat.S_IMODE(unit_info.st_mode) != 0o644
             or unit_info.st_nlink != 1
             or not stat.S_ISREG(stamp_info.st_mode)
-            or stamp_info.st_uid != 0
+            or stamp_info.st_uid != expected_owner_uid
             or stat.S_IMODE(stamp_info.st_mode) != 0o644
             or stamp_info.st_nlink != 1
         ):

@@ -139,10 +139,10 @@ def test_bridge_verifies_the_manager_owned_agent_listener_unit() -> None:
         with patch.object(bridge, "AGENT_SERVICE_PATH", unit), patch.object(
             bridge, "AGENT_SERVICE_STAMP_PATH", stamp
         ):
-            bridge._verify_agent_service_integrity()
+            bridge._verify_agent_service_integrity(expected_owner_uid=os.getuid())
             unit.write_text("[Service]\\nExecStart=changed\\n", encoding="utf-8")
             try:
-                bridge._verify_agent_service_integrity()
+                bridge._verify_agent_service_integrity(expected_owner_uid=os.getuid())
             except bridge.BridgeError as exc:
                 assert exc.code == "agent_unit_integrity_failed"
             else:

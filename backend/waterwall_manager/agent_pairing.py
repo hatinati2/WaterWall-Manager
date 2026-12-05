@@ -30,7 +30,7 @@ from waterwall_manager.agent_enroll_cli import (
     _read_private_file,
     _write_new_private_file,
 )
-from waterwall_manager.agent_server_cli import _write_private_config
+from waterwall_manager.agent_server_cli import _read_private_config, _write_private_config
 from waterwall_manager.agents.ca_store import (
     ManagerCAStoreError,
     _private_directory,
@@ -208,29 +208,47 @@ def _configure_listener(
     endpoint = {"host": advertised, "port": listen_port, "server_name": advertised}
     config_path = state_directory / "agent-listener.json"
 
-    if os.path.lexists(metadata_path):
-        saved = _read_private_json(metadata_path)
-        if saved != {"listen_host": bind_address, "endpoint": endpoint}:
-            raise AgentPairingError("A different Agent listener is already configured. Reconfigure it from the panel before pairing.")
-        if not os.path.isfile(config_path) or os.path.islink(config_path):
-            raise AgentPairingError("The saved Agent listener configuration is missing or unsafe.")
-    elif os.path.lexists(config_path):
-        raise AgentPairingError("A manually configured Agent listener already exists; it was preserved.")
+    if ":" in advertised:
+        dns_names: list[str] = []
+        ip_addresses = [advertised]
     else:
         try:
-            if ":" in advertised:
-                dns_names: list[str] = []
-                ip_addresses = [advertised]
-            else:
-                try:
-                    ipaddress.ip_address(advertised)
-                except ValueError:
-                    dns_names = [advertised]
-                    ip_addresses = []
-                else:
-                    dns_names = []
-                    ip_addresses = [advertised]
+            ipaddress.ip_address(advertised)
+        except ValueError:
+            dns_names = [advertised]
+            ip_addresses = []
+        else:
+            dns_names = []
+            ip_addresses = [advertised]
 
+    created_config = False
+    try:
+        if os.path.lexists(metadata_path):
+            saved = _read_private_json(metadata_path)
+            if saved != {"listen_host": bind_address, "endpoint": endpoint}:
+                raise AgentPairingError(
+                    "A different Agent listener is already configured. Reconfigure it from the panel before pairing."
+                )
+            if os.path.lexists(config_path) is False:
+                raise AgentPairingError("The saved Agent listener configuration is missing.")
+            actual = _read_private_config(state_directory)
+            if (
+                actual.listen_host != bind_address
+                or actual.listen_port != listen_port
+                or sorted(actual.dns_name) != sorted(dns_names)
+                or sorted(actual.ip_address) != sorted(ip_addresses)
+            ):
+                raise AgentPairingError("The saved Agent listener settings do not match their endpoint record.")
+            # Reuse and verify the existing TLS identity. Never rotate it implicitly.
+            build_manager_mtls_server_context(
+                state_directory,
+                dns_names=tuple(dns_names),
+                ip_addresses=tuple(ip_addresses),
+                certificate_mode="private_ca",
+            )
+        elif os.path.lexists(config_path):
+            raise AgentPairingError("A manually configured Agent listener already exists; it was preserved.")
+        else:
             # Provision TLS identity first. The server certificate is signed by
             # this Manager's private Agent CA; only its public certificate is exported.
             build_manager_mtls_server_context(
@@ -249,15 +267,19 @@ def _configure_listener(
                 ),
                 replace=False,
             )
+            created_config = True
             _write_private_json(metadata_path, {"listen_host": bind_address, "endpoint": endpoint})
-        except (ManagerTLSContextError, ManagerCAStoreError, OSError, AgentPairingError, ValueError):
-            # Remove only a config created during this attempt. Key material and
-            # the CA remain local, so a retry can safely reuse the same identity.
+    except (ManagerTLSContextError, ManagerCAStoreError, OSError, AgentPairingError, ValueError):
+        if created_config:
             try:
                 config_path.unlink()
             except OSError:
                 pass
-            raise AgentPairingError("The Agent listener could not be prepared safely.") from None
+            try:
+                metadata_path.unlink()
+            except OSError:
+                pass
+        raise AgentPairingError("The Agent listener could not be prepared safely.") from None
 
     try:
         _invoke(["agent-service", "enable-start"], timeout=25)
