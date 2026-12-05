@@ -16,6 +16,9 @@ readonly ENV_FILE="/etc/waterwall-manager/manager.env"
 readonly STATE_DIR="/var/lib/waterwall-manager"
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
+readonly AGENT_SERVICE_NAME="waterwall-manager-agent.service"
+readonly AGENT_SERVICE_FILE="/etc/systemd/system/${AGENT_SERVICE_NAME}"
+readonly AGENT_SERVICE_STAMP="/usr/local/libexec/waterwall-manager-agent.service.sha256"
 readonly BACKUP_ROOT="/var/backups/waterwall-manager"
 
 log() { printf '[WaterWall Manager upgrade] %s\n' "$*"; }
@@ -34,8 +37,10 @@ a private Manager-state backup before replacing the Manager source and Python
 environment. If installation or the local health check fails, it attempts to
 restore the previous source and Python environment.
 
-Only waterwall-manager.service is stopped/restarted, and only when it was
-active before the upgrade. If this Manager has no valid Core ownership record,
+Only waterwall-manager.service and the optional waterwall-manager-agent.service
+are stopped/restarted when they were active before the upgrade. The optional
+Agent unit is installed disabled and inactive unless an administrator enabled
+it. If this Manager has no valid Core ownership record,
 the upgrader installs the official Core into its dedicated Manager-owned paths.
 An existing Manager-owned Core version and service state are left unchanged.
 Unmanaged WaterWall services, configs, binaries, ports and firewall rules are
@@ -53,7 +58,7 @@ fi
 [[ "$#" -eq 0 ]] || die "Unexpected argument. Use --help for usage."
 
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser visudo; do
+for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser visudo cp; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -131,6 +136,9 @@ STAGE_ROOT=""
 SOURCE_ROLLBACK="${INSTALL_ROOT}/.source.rollback.$$"
 VENV_ROLLBACK="${INSTALL_ROOT}/.venv.rollback.$$"
 WAS_ACTIVE=0
+AGENT_WAS_ACTIVE=0
+AGENT_UNIT_WAS_PRESENT=0
+AGENT_UNIT_ROLLBACK_DIR=""
 SWAP_STARTED=0
 KEEP_STAGE=0
 
@@ -176,6 +184,9 @@ rollback_upgrade() {
   local failed=0
   log "Upgrade failed; restoring the previous Manager source and Python environment."
 
+  if (( AGENT_WAS_ACTIVE == 1 )); then
+    systemctl stop "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
   if (( WAS_ACTIVE == 1 )); then
     systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
   fi
@@ -198,9 +209,40 @@ rollback_upgrade() {
     mv "$VENV_ROLLBACK" "$VENV_DIR" || failed=1
   fi
 
+  # Restore the exact previous optional listener unit and stamp, or remove
+  # only the unit this upgrade installed when no Manager-owned unit existed.
+  if (( failed == 0 )); then
+    if (( AGENT_UNIT_WAS_PRESENT == 1 )); then
+      [[ -f "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service" \
+        && -f "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service.sha256" ]] || failed=1
+      if (( failed == 0 )); then
+        install -o root -g root -m 0644 \
+          "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service" "$AGENT_SERVICE_FILE" || failed=1
+        install -o root -g root -m 0644 \
+          "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service.sha256" "$AGENT_SERVICE_STAMP" || failed=1
+      fi
+    elif [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
+        || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+      staged_unit="$STAGE_ROOT/failed-source/deploy/systemd/waterwall-manager-agent.service"
+      if [[ -f "$staged_unit" && -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" \
+          && -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
+        && cmp -s "$staged_unit" "$AGENT_SERVICE_FILE" \
+        && [[ "$(sha256sum "$AGENT_SERVICE_FILE" | awk '{print $1}')" == "$(cat "$AGENT_SERVICE_STAMP")" ]]; then
+        rm -f -- "$AGENT_SERVICE_FILE" "$AGENT_SERVICE_STAMP" || failed=1
+      else
+        failed=1
+      fi
+    fi
+    systemctl daemon-reload || failed=1
+  fi
+
   if (( failed == 0 )) && (( WAS_ACTIVE == 1 )); then
     systemctl start "$SERVICE_NAME" || failed=1
     wait_for_health || failed=1
+  fi
+  if (( failed == 0 )) && (( AGENT_WAS_ACTIVE == 1 )); then
+    systemctl start "$AGENT_SERVICE_NAME" || failed=1
+    systemctl is-active --quiet "$AGENT_SERVICE_NAME" || failed=1
   fi
 
   if (( failed != 0 )); then
@@ -249,6 +291,26 @@ if [[ "$TARGET_COMMIT" == "$CURRENT_COMMIT" ]]; then
   exit 0
 fi
 
+# Check the optional Agent unit before any live service or installation files
+# are changed. Only an absent unit or the exact stamped Manager-owned unit is
+# eligible for refresh.
+bash "$STAGE_SOURCE/scripts/lib/install-agent-listener-service.sh" --check
+
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" ]]; then
+  [[ -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" ]] \
+    || die "The optional Agent listener unit path is unsafe."
+  [[ -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
+    || die "The optional Agent listener ownership stamp is missing or unsafe."
+  AGENT_UNIT_WAS_PRESENT=1
+fi
+
+AGENT_UNIT_ROLLBACK_DIR="$STAGE_ROOT/agent-listener-rollback"
+mkdir -p -m 0700 "$AGENT_UNIT_ROLLBACK_DIR"
+if (( AGENT_UNIT_WAS_PRESENT == 1 )); then
+  cp -a -- "$AGENT_SERVICE_FILE" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service"
+  cp -a -- "$AGENT_SERVICE_STAMP" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service.sha256"
+fi
+
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
   || die "Python 3.11 or newer is required."
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' \
@@ -295,15 +357,28 @@ log "Creating and verifying the mandatory Manager-only backup."
 if systemctl is-active --quiet "$SERVICE_NAME"; then
   WAS_ACTIVE=1
 fi
+if systemctl is-active --quiet "$AGENT_SERVICE_NAME"; then
+  AGENT_WAS_ACTIVE=1
+fi
 
 [[ ! -e "$SOURCE_ROLLBACK" && ! -L "$SOURCE_ROLLBACK" ]] || die "A previous source rollback directory exists."
 [[ ! -e "$VENV_ROLLBACK" && ! -L "$VENV_ROLLBACK" ]] || die "A previous venv rollback directory exists."
 
+if (( AGENT_WAS_ACTIVE == 1 )); then
+  log "Stopping only the previously active ${AGENT_SERVICE_NAME}."
+  if ! systemctl stop "$AGENT_SERVICE_NAME"; then
+    systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+    die "Could not stop ${AGENT_SERVICE_NAME}; no installation files were replaced."
+  fi
+fi
 if (( WAS_ACTIVE == 1 )); then
   log "Stopping only ${SERVICE_NAME}."
   if ! systemctl stop "$SERVICE_NAME"; then
     if ! systemctl is-active --quiet "$SERVICE_NAME"; then
       systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    if (( AGENT_WAS_ACTIVE == 1 )); then
+      systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
     fi
     die "Could not stop ${SERVICE_NAME}; no installation files were replaced."
   fi
@@ -342,11 +417,23 @@ fi
 log "Refreshing the root-owned, restricted Core lifecycle helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
+# Refresh the optional Agent unit without enabling it or opening a port.
+bash "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh"
+
 # Install Core only when this Manager has no valid Core ownership record.
 # Existing Core versions/services and all unmanaged WaterWall resources remain untouched.
 # shellcheck source=lib/ensure-core.sh
 source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
 wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager upgrade" || true
+
+# Restore only the Agent listener's prior active state. A previously inactive
+# (or disabled) listener remains inactive (or disabled).
+if (( AGENT_WAS_ACTIVE == 1 )); then
+  log "Restoring the previously active optional Agent listener."
+  systemctl start "$AGENT_SERVICE_NAME"
+  systemctl is-active --quiet "$AGENT_SERVICE_NAME" \
+    || die "The previously active Agent listener did not become active."
+fi
 
 SWAP_STARTED=0
 log "Upgrade succeeded: ${CURRENT_COMMIT} -> ${TARGET_COMMIT}."

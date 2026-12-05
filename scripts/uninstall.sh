@@ -38,6 +38,12 @@ fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+readonly AGENT_SERVICE_NAME="waterwall-manager-agent.service"
+readonly AGENT_SERVICE_FILE="/etc/systemd/system/$AGENT_SERVICE_NAME"
+readonly AGENT_SERVICE_STAMP="/usr/local/libexec/waterwall-manager-agent.service.sha256"
+AGENT_SERVICE_PRESENT=0
+AGENT_SERVICE_WAS_ENABLED=0
+AGENT_SERVICE_WAS_ACTIVE=0
 readonly BACKUP_ROOT="/var/backups/waterwall-manager"
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
 
@@ -65,8 +71,10 @@ Every apply creates a private verified Manager backup. Full removal also creates
 a separate verified backup of the Manager-owned Core runtime. Archives are NOT
 encrypted and may contain configs, credentials and private keys.
 
-Removal disables only waterwall-manager.service and the Manager-owned local
-Core helper socket. Full removal also removes waterwall-manager-core.service
+Removal disables only waterwall-manager.service, the optional stamped
+waterwall-manager-agent.service, and the Manager-owned local Core helper socket.
+The Agent listener unit is removed while its private state is retained in
+--keep-state mode. Full removal also removes waterwall-manager-core.service
 and its dedicated binary/config/state/log paths after ownership verification.
 Unmanaged WaterWall services, binaries, configs, listeners and tunnels are never
 adopted or modified. Shared OS packages, UFW/cloud firewall rules, and unrelated
@@ -270,6 +278,50 @@ elif [[ -e "$CORE_HELPER_SERVICE_STAMP" || -L "$CORE_HELPER_SERVICE_STAMP" ]]; t
   die "A Core helper service unit stamp exists without its unit."
 fi
 
+# The optional Agent listener is removable only when its installed unit and
+# ownership stamp prove the exact Manager-owned template. Any drop-in or drift
+# is preserved and blocks uninstall rather than guessing.
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
+    || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" \
+    || -e "$AGENT_SERVICE_FILE.d" || -L "$AGENT_SERVICE_FILE.d" ]]; then
+  for parent in /usr /usr/local /usr/local/libexec /etc/systemd /etc/systemd/system; do
+    [[ -d "$parent" && ! -L "$parent" ]] \
+      || die "Agent listener parent directory $parent is missing or unsafe."
+    [[ "$(stat -c '%u' "$parent")" == "0" ]] \
+      || die "Agent listener parent directory $parent is not root-owned."
+    parent_mode="$(stat -c '%a' "$parent")"
+    (( (8#$parent_mode & 022) == 0 )) \
+      || die "Agent listener parent directory $parent is writable by a non-root account."
+  done
+  [[ -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" ]] \
+    || die "The optional Agent listener unit path is missing or unsafe."
+  [[ -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
+    || die "The optional Agent listener ownership stamp is missing or unsafe."
+  [[ ! -e "$AGENT_SERVICE_FILE.d" && ! -L "$AGENT_SERVICE_FILE.d" ]] \
+    || die "Agent listener systemd drop-ins exist; review them manually before uninstall."
+  [[ "$(stat -c '%u:%a' "$AGENT_SERVICE_FILE")" == "0:644" ]] \
+    || die "The Agent listener unit ownership or mode is unexpected."
+  [[ "$(stat -c '%u:%a' "$AGENT_SERVICE_STAMP")" == "0:644" ]] \
+    || die "The Agent listener stamp ownership or mode is unexpected."
+  agent_unit_hash="$(sha256sum "$AGENT_SERVICE_FILE" | awk '{print $1}')"
+  IFS= read -r agent_unit_stamp < "$AGENT_SERVICE_STAMP"
+  [[ "$agent_unit_hash" == "$agent_unit_stamp" ]] \
+    || die "The Agent listener unit differs from its ownership stamp."
+  cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-agent.service" "$AGENT_SERVICE_FILE" \
+    || die "The Agent listener unit differs from its current Manager-owned template."
+  agent_fragment_path="$(systemctl show -p FragmentPath --value "$AGENT_SERVICE_NAME" 2>/dev/null)" \
+    || die "Cannot determine the Agent listener systemd unit path."
+  [[ "$agent_fragment_path" == "$AGENT_SERVICE_FILE" ]] \
+    || die "systemd resolves the Agent listener from an unexpected unit path."
+  agent_dropin_paths="$(systemctl show -p DropInPaths --value "$AGENT_SERVICE_NAME" 2>/dev/null)" \
+    || die "Cannot determine Agent listener systemd drop-in paths."
+  [[ -z "$agent_dropin_paths" ]] \
+    || die "Agent listener systemd drop-ins exist; review them manually before uninstall."
+  AGENT_SERVICE_PRESENT=1
+  systemctl is-enabled --quiet "$AGENT_SERVICE_NAME" && AGENT_SERVICE_WAS_ENABLED=1 || true
+  systemctl is-active --quiet "$AGENT_SERVICE_NAME" && AGENT_SERVICE_WAS_ACTIVE=1 || true
+fi
+
 if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
   [[ -f "$CORE_SUDOERS" && ! -L "$CORE_SUDOERS" ]] || die "The Core sudoers path is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_SUDOERS")" == "0:440" ]] || die "The Core sudoers ownership or mode is unexpected."
@@ -341,6 +393,11 @@ fi
 log "Validated standard installation:"
 log "  Application: $INSTALL_ROOT"
 log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
+if (( AGENT_SERVICE_PRESENT == 1 )); then
+  log "  Agent listener: $AGENT_SERVICE_NAME (active=$AGENT_SERVICE_WAS_ACTIVE, enabled=$AGENT_SERVICE_WAS_ENABLED)"
+else
+  log "  Agent listener: no Manager-owned systemd unit is installed"
+fi
 if [[ "$MODE" == "keep" ]]; then
   log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
 elif [[ "$MODE" == "remove" ]]; then
@@ -401,6 +458,30 @@ restore_uninstall() {
   if [[ ! -e "$SERVICE_FILE" && -f "$ROLLBACK_DIR/waterwall-manager.service" ]]; then
     install -o root -g root -m 0644 "$ROLLBACK_DIR/waterwall-manager.service" "$SERVICE_FILE" || failed=1
   fi
+  if (( AGENT_SERVICE_PRESENT == 1 )); then
+    if [[ -f "$ROLLBACK_DIR/waterwall-manager-agent.service" \
+        && -f "$ROLLBACK_DIR/waterwall-manager-agent.service.sha256" ]]; then
+      install -o root -g root -m 0644 \
+        "$ROLLBACK_DIR/waterwall-manager-agent.service" "$AGENT_SERVICE_FILE" || failed=1
+      install -o root -g root -m 0644 \
+        "$ROLLBACK_DIR/waterwall-manager-agent.service.sha256" "$AGENT_SERVICE_STAMP" || failed=1
+    else
+      failed=1
+    fi
+  elif [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
+      || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+    # The unit was absent before apply. Remove only an exact canonical file
+    # created by this uninstall's current source and matching ownership stamp.
+    expected_agent_unit="$SOURCE_DIR/deploy/systemd/waterwall-manager-agent.service"
+    if [[ -f "$expected_agent_unit" && -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" \
+        && -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
+      && cmp -s "$expected_agent_unit" "$AGENT_SERVICE_FILE" \
+      && [[ "$(sha256sum "$AGENT_SERVICE_FILE" | awk '{print $1}')" == "$(cat "$AGENT_SERVICE_STAMP")" ]]; then
+      rm -f -- "$AGENT_SERVICE_FILE" "$AGENT_SERVICE_STAMP" || failed=1
+    else
+      failed=1
+    fi
+  fi
   systemctl daemon-reload || failed=1
   if (( failed == 0 )) && (( CORE_HELPER_SOCKET_WAS_ENABLED == 1 )); then
     systemctl enable "$CORE_HELPER_SOCKET_NAME" >/dev/null || failed=1
@@ -410,6 +491,18 @@ restore_uninstall() {
   fi
   if (( failed == 0 )) && (( WAS_ENABLED == 1 )); then
     systemctl enable "$SERVICE_NAME" >/dev/null || failed=1
+  fi
+  if (( failed == 0 )) && (( AGENT_SERVICE_PRESENT == 1 )); then
+    if (( AGENT_SERVICE_WAS_ENABLED == 1 )); then
+      systemctl enable "$AGENT_SERVICE_NAME" >/dev/null || failed=1
+    else
+      systemctl disable "$AGENT_SERVICE_NAME" >/dev/null || failed=1
+    fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then
+      systemctl start "$AGENT_SERVICE_NAME" || failed=1
+    else
+      systemctl stop "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
   fi
   if (( failed == 0 )) && (( WAS_ACTIVE == 1 )); then
     systemctl start "$SERVICE_NAME" || failed=1
@@ -463,12 +556,26 @@ fi
 [[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
 
 cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
+if (( AGENT_SERVICE_PRESENT == 1 )); then
+  cp -a "$AGENT_SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager-agent.service"
+  cp -a "$AGENT_SERVICE_STAMP" "$ROLLBACK_DIR/waterwall-manager-agent.service.sha256"
+fi
 
+if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then
+  log "Stopping only $AGENT_SERVICE_NAME."
+  if ! systemctl stop "$AGENT_SERVICE_NAME"; then
+    systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+    die "Could not stop the Manager-owned Agent listener; no files were changed."
+  fi
+fi
 if (( WAS_ACTIVE == 1 )); then
   log "Stopping only $SERVICE_NAME."
   if ! systemctl stop "$SERVICE_NAME"; then
     if ! systemctl is-active --quiet "$SERVICE_NAME"; then
       systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then
+      systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
     fi
     die "Could not stop $SERVICE_NAME; no installation files were changed."
   fi
@@ -478,24 +585,43 @@ log "Creating and verifying the mandatory Manager-only backup."
 if ! "$VENV_DIR/bin/waterwall-manager-backup" create \
   --output "$BACKUP_FILE" --state-dir "$STATE_DIR" --env-file "$ENV_FILE"; then
   if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
   die "Pre-uninstall backup creation failed; the installation was not removed."
 fi
 if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
   if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
   die "Pre-uninstall backup verification failed; the installation was not removed."
 fi
 
 CHANGES_STARTED=1
 log "Disabling only $SERVICE_NAME."
 if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
-  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+  if (( WAS_ACTIVE == 1 )); then
+    systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
+  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
   die "Could not disable $SERVICE_NAME; no installation files were removed."
+fi
+
+if (( AGENT_SERVICE_PRESENT == 1 )); then
+  if (( AGENT_SERVICE_WAS_ENABLED == 1 )); then
+    log "Disabling only the verified Manager-owned Agent listener unit."
+    systemctl disable "$AGENT_SERVICE_NAME" >/dev/null
+  fi
 fi
 
 if [[ -f "$CORE_HELPER_SOCKET_UNIT" ]]; then
   log "Disabling only the Manager-owned Core helper socket."
   if ! systemctl disable --now "$CORE_HELPER_SOCKET_NAME" >/dev/null; then
     if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    if (( AGENT_SERVICE_PRESENT == 1 && AGENT_SERVICE_WAS_ENABLED == 1 )); then
+      systemctl enable "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then
+      systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
     die "Could not disable the Manager Core helper socket; no installation files were removed."
   fi
 fi
@@ -506,6 +632,9 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$ENV_DIR" "$ENV_ROLLBACK"
 fi
 rm "$SERVICE_FILE"
+if (( AGENT_SERVICE_PRESENT == 1 )); then
+  rm -f -- "$AGENT_SERVICE_FILE" "$AGENT_SERVICE_STAMP"
+fi
 systemctl daemon-reload
 
 if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
@@ -574,4 +703,5 @@ elif [[ "$MODE" == "remove" ]]; then
 else
   log "The Manager application, active Manager data/account, and verified Manager-owned Core runtime were removed."
 fi
+log "The optional Manager-owned Agent listener service/unit was removed; kept state remains available in --keep-state mode."
 log "No unmanaged WaterWall service/configuration, unrelated systemd unit, UFW rule, shared package or other host component was modified."
