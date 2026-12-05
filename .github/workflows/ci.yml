@@ -76,3 +76,6 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+      - name: Run browser smoke tests
+        working-directory: frontend
+        run: npm run test:e2e
