@@ -31,6 +31,8 @@ CORE_SUDOERS = Path("/etc/sudoers.d/waterwall-manager-core")
 CORE_RUNTIME_ROOT = Path("/var/lib/waterwall-manager-core")
 CORE_RUNTIME_UNIT = Path("/etc/systemd/system/waterwall-manager-core.service")
 CORE_INSTALL_ROOT = Path("/opt/waterwall-manager-core")
+CORE_CONFIG_ROOT = Path("/etc/waterwall-manager-core")
+CORE_LOG_ROOT = Path("/var/log/waterwall-manager-core")
 UNRELATED_OPT = Path("/opt/waterwall-unmanaged-fixture")
 UNRELATED_STATE = Path("/var/lib/waterwall-unmanaged-fixture")
 UNRELATED_UNIT = Path("/etc/systemd/system/unrelated-tunnel-fixture.service")
@@ -49,7 +51,7 @@ EnvironmentFile={ENV_FILE}
 Environment=WATERWALL_MANAGER_FRONTEND_DIR={SOURCE_DIR}/frontend/dist
 Environment=WATERWALL_MANAGER_STATE_DIR={STATE_DIR}
 ExecStart={VENV_DIR}/bin/python -m waterwall_manager.server
-StateDirectory=waterwall-manager
+StateDirectory=waterwall-manager waterwall-manager-backups
 
 [Install]
 WantedBy=multi-user.target
@@ -122,7 +124,7 @@ class HostFixture:
         targets = [
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
-            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT,
+            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
         ]
         for target in targets:
@@ -210,7 +212,11 @@ if [[ "$action" == create ]]; then
   done
   [[ "$WM_BACKUP_FAIL_CREATE" == 0 ]] || exit 31
   [[ -n "$output" ]]
-  printf 'fixture-manager-backup\n' > "$output"
+  if [[ "$WM_BACKUP_TAR_OUTPUT" == 1 ]]; then
+    tar -czf "$output" -T /dev/null
+  else
+    printf 'fixture-manager-backup\n' > "$output"
+  fi
 elif [[ "$action" == verify ]]; then
   [[ "$WM_BACKUP_FAIL_VERIFY" == 0 ]] || exit 32
   [[ $# -ge 1 && -s "$1" ]]
@@ -245,7 +251,27 @@ fi
         require(compare.returncode == 0, "Fixture systemd unit does not match installed source.")
 
     def _create_core_integration(self) -> None:
-        helper_content = b"#!/bin/sh\n# fixture helper\nexit 0\n"
+        helper_script = r"""#!/usr/bin/env bash
+set -Eeuo pipefail
+printf '%s\n' "$*" >> "$WM_CORE_HELPER_LOG"
+case "$1" in
+  verify-uninstall)
+    [[ "$WM_CORE_PREFLIGHT_FAIL" == 0 ]] || exit 44
+    printf '{"ok":true,"result":{"uninstall":{"installed":true}}}\n'
+    ;;
+  uninstall)
+    [[ "$WM_CORE_UNINSTALL_FAIL" == 0 ]] || exit 45
+    tar -czf "$WM_CORE_BACKUP_FILE" -T /dev/null
+    chmod 0600 "$WM_CORE_BACKUP_FILE"
+    rm -rf -- /opt/waterwall-manager-core /etc/waterwall-manager-core
+    rm -rf -- /var/lib/waterwall-manager-core /var/log/waterwall-manager-core
+    rm -f -- /etc/systemd/system/waterwall-manager-core.service
+    printf '{"ok":true,"result":{"uninstall":{"removed":true}}}\n'
+    ;;
+  *) exit 46 ;;
+esac
+"""
+        helper_content = helper_script.encode()
         self._write(CORE_HELPER, helper_content, 0o750)
         digest = hashlib.sha256(helper_content).hexdigest().encode() + b"\n"
         self._write(CORE_HELPER_STAMP, digest, 0o644)
@@ -258,6 +284,10 @@ fi
             self._write(CORE_RUNTIME_ROOT / "ownership.json", b'{"fixture":true}\n')
             self._mkdir(CORE_INSTALL_ROOT)
             self._write(CORE_INSTALL_ROOT / "waterwall-core", b"manager-owned-core-fixture\n", 0o755)
+            self._mkdir(CORE_CONFIG_ROOT, 0o750)
+            self._write(CORE_CONFIG_ROOT / "core.json", b'{"configs":["nodes.json"]}\n', 0o600)
+            self._mkdir(CORE_LOG_ROOT, 0o750)
+            self._write(CORE_LOG_ROOT / "core.log", b"core fixture log\n", 0o600)
             self._write(CORE_RUNTIME_UNIT, b"[Unit]\nDescription=Manager-owned Core fixture\n")
 
     def _create_unmanaged_sentinels(self) -> None:
@@ -277,6 +307,11 @@ fi
         result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
         result["WM_BACKUP_FAIL_CREATE"] = "0"
         result["WM_BACKUP_FAIL_VERIFY"] = "0"
+        result["WM_BACKUP_TAR_OUTPUT"] = "0"
+        result["WM_CORE_HELPER_LOG"] = str(self.test_state / "core-helper.log")
+        result["WM_CORE_PREFLIGHT_FAIL"] = "0"
+        result["WM_CORE_UNINSTALL_FAIL"] = "0"
+        result["WM_CORE_BACKUP_FILE"] = str(BACKUP_ROOT / "pre-uninstall-core-fixture.tar.gz")
         result["WM_FAIL_RELOAD_ONCE"] = ""
         result.update(overrides)
         return result
@@ -326,7 +361,7 @@ fi
         for path in (
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
-            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT,
+            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
         ):
             try:
@@ -479,6 +514,113 @@ def test_unexpected_install_content_fails_closed() -> None:
         fixture.assert_unmanaged_untouched()
 
 
+
+def test_full_uninstall_removes_only_verified_manager_owned_core() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        preview = fixture.uninstall("--dry-run", "--remove-all")
+        require(preview.returncode == 0,
+                f"Full-removal dry run failed:\n{preview.stdout}\n{preview.stderr}")
+        require(CORE_RUNTIME_ROOT.is_dir() and CORE_CONFIG_ROOT.is_dir()
+                and CORE_LOG_ROOT.is_dir() and CORE_INSTALL_ROOT.is_dir()
+                and CORE_RUNTIME_UNIT.is_file(),
+                "Full-removal dry run changed Manager-owned Core paths.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir(),
+                "Full-removal dry run changed Manager application paths.")
+        require("verify-uninstall" in (fixture.test_state / "core-helper.log").read_text(),
+                "Full-removal dry run did not invoke the Core ownership preflight.")
+
+        result = fixture.uninstall(
+            "--apply", "--remove-all", "--confirm-manager-only", "--confirm-remove-all"
+        )
+        require(result.returncode == 0, f"Full uninstall failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
+                and not ENV_DIR.exists() and not STATE_DIR.exists(),
+                "Full uninstall left active Manager application/state paths.")
+        require(not account_exists() and not group_exists(),
+                "Full uninstall left the dedicated Manager account or group.")
+        require(not CORE_RUNTIME_ROOT.exists() and not CORE_CONFIG_ROOT.exists()
+                and not CORE_LOG_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
+                and not CORE_RUNTIME_UNIT.exists(),
+                "Full uninstall left Manager-owned Core runtime paths.")
+        require(not CORE_HELPER.exists() and not CORE_HELPER_STAMP.exists()
+                and not CORE_SUDOERS.exists(),
+                "Full uninstall left the Manager helper or sudoers permission.")
+        archives = list(BACKUP_ROOT.glob("*.tar.gz"))
+        require(len(archives) == 2,
+                f"Full uninstall did not retain both Manager and Core archives: {archives!r}")
+        require(any(path.name.startswith("pre-uninstall-core-") for path in archives),
+                "Full uninstall did not retain the Core archive.")
+        helper_calls = (fixture.test_state / "core-helper.log").read_text()
+        require("verify-uninstall" in helper_calls and "uninstall" in helper_calls,
+                "Full uninstall did not run both Core preflight and uninstall actions.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_full_uninstall_core_preflight_failure_is_non_destructive() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall("--dry-run", "--remove-all", WM_CORE_PREFLIGHT_FAIL="1")
+        require(result.returncode != 0, "Full uninstall accepted failed Core ownership verification.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and ENV_FILE.is_file()
+                and STATE_DIR.is_dir(),
+                "Failed Core preflight changed Manager application data.")
+        require(CORE_RUNTIME_ROOT.is_dir() and CORE_INSTALL_ROOT.is_dir()
+                and CORE_CONFIG_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file(),
+                "Failed Core preflight changed Core data.")
+        require((fixture.test_state / "active").read_text() == "active"
+                and (fixture.test_state / "enabled").read_text() == "enabled",
+                "Failed Core preflight changed Manager service state.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_full_uninstall_core_failure_restores_manager_application() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--remove-all", "--confirm-manager-only", "--confirm-remove-all",
+            WM_CORE_UNINSTALL_FAIL="1",
+        )
+        require(result.returncode != 0, "Full uninstall accepted a failed Core uninstall.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and ENV_FILE.is_file()
+                and STATE_DIR.is_dir(),
+                "Core uninstall failure did not restore the Manager application.")
+        require(account_exists() and group_exists(),
+                "Core uninstall failure removed the Manager service account or group.")
+        require(CORE_RUNTIME_ROOT.is_dir() and CORE_INSTALL_ROOT.is_dir()
+                and CORE_CONFIG_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file(),
+                "Core uninstall failure changed the Manager-owned Core runtime.")
+        require((fixture.test_state / "active").read_text() == "active"
+                and (fixture.test_state / "enabled").read_text() == "enabled",
+                "Core uninstall failure did not restore Manager service state.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_full_uninstall_backup_purge_requires_second_confirmation() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--remove-all", "--confirm-manager-only", "--confirm-remove-all",
+            "--purge-backups",
+        )
+        require(result.returncode != 0, "Backup purge did not require its separate confirmation.")
+        require(INSTALL_ROOT.is_dir() and CORE_INSTALL_ROOT.is_dir(),
+                "Rejected backup purge changed application files.")
+        require(not BACKUP_ROOT.exists(), "Rejected backup purge created backup files.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirmed() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--remove-all", "--confirm-manager-only", "--confirm-remove-all",
+            "--purge-backups", "--confirm-purge-backups", WM_BACKUP_TAR_OUTPUT="1",
+        )
+        require(result.returncode == 0, f"Confirmed full uninstall/purge failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
+                and not SERVICE_FILE.exists() and not CORE_RUNTIME_UNIT.exists(),
+                "Confirmed full uninstall left Manager/Core application files.")
+        require(not BACKUP_ROOT.exists(),
+                "Confirmed backup purge left the Manager backup directory.")
+        fixture.assert_unmanaged_untouched()
+
+
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
@@ -494,6 +636,16 @@ def main() -> None:
          test_mid_uninstall_failure_rolls_back_application_and_service_state),
         ("unexpected install content is preserved (fail closed)",
          test_unexpected_install_content_fails_closed),
+        ("full uninstall removes only verified Manager-owned Core",
+         test_full_uninstall_removes_only_verified_manager_owned_core),
+        ("full uninstall fails closed on Core ownership preflight errors",
+         test_full_uninstall_core_preflight_failure_is_non_destructive),
+        ("full uninstall restores Manager application when Core removal fails",
+         test_full_uninstall_core_failure_restores_manager_application),
+        ("backup purge requires separate confirmation",
+         test_full_uninstall_backup_purge_requires_second_confirmation),
+        ("confirmed full uninstall can purge only Manager archives",
+         test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirmed),
     ]
     for label, test in tests:
         test()

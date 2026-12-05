@@ -964,5 +964,159 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertTrue(retry_rollback["already_rolled_back"])
 
 
+    def test_manager_core_uninstall_removes_only_fixed_owned_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            core_root = root / "opt" / "waterwall-manager-core"
+            config_root = root / "etc" / "waterwall-manager-core"
+            state_root = root / "var" / "lib" / "waterwall-manager-core"
+            logs_root = root / "var" / "log" / "waterwall-manager-core"
+            unit_file = root / "etc" / "systemd" / "waterwall-manager-core.service"
+            for directory in (core_root, config_root, state_root, logs_root):
+                directory.mkdir(parents=True)
+            (core_root / "marker").write_text("owned\n", encoding="utf-8")
+            (config_root / "core.json").write_text("{}\n", encoding="utf-8")
+            (state_root / "ownership.json").write_text("{}\n", encoding="utf-8")
+            (logs_root / "core.log").write_text("log\n", encoding="utf-8")
+            unit_file.parent.mkdir(parents=True)
+            unit_file.write_text("manager core unit\n", encoding="utf-8")
+            unrelated = root / "etc" / "systemd" / "manual-waterwall.service"
+            unrelated.write_text("manual service\n", encoding="utf-8")
+            backup = root / "backup" / "core.tar.gz"
+            backup.parent.mkdir()
+            marker = {"install_id": "test-install-id"}
+
+            calls: list[list[str]] = []
+
+            def fake_systemctl(arguments, timeout=12):
+                calls.append(arguments)
+                return subprocess.CompletedProcess(["systemctl", *arguments], 0, "", "")
+
+            def fake_backup(_backup_root, _install_id, _current_version):
+                backup.write_bytes(b"verified-core-backup")
+                return backup
+
+            with (
+                patch.object(helper, "CORE_ROOT", core_root),
+                patch.object(helper, "CONFIG_ROOT", config_root),
+                patch.object(helper, "STATE_ROOT", state_root),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "UNIT_FILE", unit_file),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_manager_core_removal", return_value={"install_id": "test-install-id", "current_version": "v1.2.3"}),
+                patch.object(helper, "_systemd_properties", return_value={
+                    "LoadState": "loaded",
+                    "FragmentPath": str(unit_file),
+                    "DropInPaths": "",
+                    "ActiveState": "active",
+                    "UnitFileState": "enabled",
+                }),
+                patch.object(helper, "_create_manager_core_removal_backup", side_effect=fake_backup),
+                patch.object(helper, "_systemctl", side_effect=fake_systemctl),
+            ):
+                result = helper._uninstall_manager_owned_core()
+
+            self.assertTrue(result["removed"])
+            self.assertTrue(result["service_was_active"])
+            self.assertTrue(result["service_was_enabled"])
+            self.assertTrue(backup.is_file())
+            self.assertFalse(core_root.exists())
+            self.assertFalse(config_root.exists())
+            self.assertFalse(state_root.exists())
+            self.assertFalse(logs_root.exists())
+            self.assertFalse(unit_file.exists())
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "manual service\n")
+            self.assertIn(["stop", helper.UNIT_NAME], calls)
+            self.assertIn(["disable", helper.UNIT_NAME], calls)
+            self.assertEqual(calls.count(["daemon-reload"]), 1)
+
+    def test_manager_core_uninstall_restores_paths_when_systemd_reload_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            core_root = root / "opt" / "waterwall-manager-core"
+            config_root = root / "etc" / "waterwall-manager-core"
+            state_root = root / "var" / "lib" / "waterwall-manager-core"
+            logs_root = root / "var" / "log" / "waterwall-manager-core"
+            unit_file = root / "etc" / "systemd" / "waterwall-manager-core.service"
+            for directory in (core_root, config_root, state_root, logs_root):
+                directory.mkdir(parents=True)
+            (core_root / "marker").write_text("owned\n", encoding="utf-8")
+            (config_root / "core.json").write_text("{}\n", encoding="utf-8")
+            (state_root / "ownership.json").write_text("{}\n", encoding="utf-8")
+            (logs_root / "core.log").write_text("log\n", encoding="utf-8")
+            unit_file.parent.mkdir(parents=True)
+            unit_file.write_text("manager core unit\n", encoding="utf-8")
+            backup = root / "backup" / "core.tar.gz"
+            backup.parent.mkdir()
+            calls: list[list[str]] = []
+            reload_count = 0
+
+            def fake_systemctl(arguments, timeout=12):
+                nonlocal reload_count
+                calls.append(arguments)
+                if arguments == ["daemon-reload"]:
+                    reload_count += 1
+                    return subprocess.CompletedProcess(
+                        ["systemctl", *arguments],
+                        1 if reload_count == 1 else 0,
+                        "",
+                        "",
+                    )
+                return subprocess.CompletedProcess(["systemctl", *arguments], 0, "", "")
+
+            def fake_backup(_backup_root, _install_id, _current_version):
+                backup.write_bytes(b"verified-core-backup")
+                return backup
+
+            with (
+                patch.object(helper, "CORE_ROOT", core_root),
+                patch.object(helper, "CONFIG_ROOT", config_root),
+                patch.object(helper, "STATE_ROOT", state_root),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "UNIT_FILE", unit_file),
+                patch.object(helper, "_load_owner", return_value={"install_id": "test-install-id"}),
+                patch.object(helper, "_verify_manager_core_removal", return_value={"install_id": "test-install-id", "current_version": "v1.2.3"}),
+                patch.object(helper, "_systemd_properties", return_value={
+                    "LoadState": "loaded",
+                    "FragmentPath": str(unit_file),
+                    "DropInPaths": "",
+                    "ActiveState": "active",
+                    "UnitFileState": "enabled",
+                }),
+                patch.object(helper, "_create_manager_core_removal_backup", side_effect=fake_backup),
+                patch.object(helper, "_systemctl", side_effect=fake_systemctl),
+                self.assertRaises(helper.HelperError) as raised,
+            ):
+                helper._uninstall_manager_owned_core()
+
+            self.assertEqual(raised.exception.code, "core_uninstall_reload_failed")
+            self.assertTrue(core_root.is_dir())
+            self.assertTrue(config_root.is_dir())
+            self.assertTrue(state_root.is_dir())
+            self.assertTrue(logs_root.is_dir())
+            self.assertTrue(unit_file.is_file())
+            self.assertIn(["enable", helper.UNIT_NAME], calls)
+            self.assertIn(["start", helper.UNIT_NAME], calls)
+
+    def test_manager_core_uninstall_refuses_reserved_paths_without_owner_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            core_root = root / "opt" / "waterwall-manager-core"
+            core_root.mkdir(parents=True)
+            with (
+                patch.object(helper, "CORE_ROOT", core_root),
+                patch.object(helper, "CONFIG_ROOT", root / "etc" / "waterwall-manager-core"),
+                patch.object(helper, "STATE_ROOT", root / "var" / "lib" / "waterwall-manager-core"),
+                patch.object(helper, "LOG_ROOT", root / "var" / "log" / "waterwall-manager-core"),
+                patch.object(helper, "UNIT_FILE", root / "etc" / "systemd" / "waterwall-manager-core.service"),
+                patch.object(helper, "_load_owner", return_value=None),
+                self.assertRaises(helper.HelperError) as raised,
+            ):
+                helper._uninstall_manager_owned_core()
+            self.assertEqual(raised.exception.code, "ownership_conflict")
+            self.assertTrue(core_root.is_dir())
+
+
+
 if __name__ == "__main__":
     unittest.main()
