@@ -38,6 +38,16 @@ def test_upgrade_script_normalizes_all_service_runtime_permissions() -> None:
     assert 'runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c' in script
 
 
+
+def test_upgrade_reports_local_changes_without_modifying_them() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    assert "local_changes_to_review=()" in script
+    assert "Local changes detected; no files have been modified. Review these paths first:" in script
+    assert "preserve or review them before upgrading" in script
+    assert '"?? frontend/package-lock.json"' in script
+
+
+
 def test_upgrade_clone_restores_runtime_read_and_traverse_permissions() -> None:
     with tempfile.TemporaryDirectory(prefix="wm-upgrade-permissions-") as temporary:
         root = Path(temporary)
