@@ -1852,12 +1852,17 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
 @contextmanager
 def _manager_state_lock():
     """Serialize Manager-owned Core mutations across helper processes."""
-    lock_directory = Path("/run/lock")
+    lock_directory = Path("/run")
     lock_path = lock_directory / "waterwall-manager-core.lifecycle.lock"
     lock_fd = None
     try:
         directory_info = lock_directory.lstat()
-        if not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_uid != 0:
+        if (
+            not stat.S_ISDIR(directory_info.st_mode)
+            or directory_info.st_uid != 0
+            or directory_info.st_mode & 0o022
+            or lock_directory.resolve(strict=True) != lock_directory
+        ):
             raise HelperError("The Manager Core lifecycle lock directory is unsafe.", 409, "ownership_conflict")
         lock_fd = os.open(
             lock_path,
