@@ -25,6 +25,11 @@ The Core lifecycle helper accepts commands only for the fixed
 | Dedicated systemd unit | /etc/systemd/system/waterwall-manager-core.service |
 | Restricted root helper | /usr/local/libexec/waterwall-manager-core |
 | Helper integrity stamp | /usr/local/libexec/waterwall-manager-core.sha256 |
+| Privileged bridge | /usr/local/libexec/waterwall-manager-core-bridge |
+| Bridge integrity stamp | /usr/local/libexec/waterwall-manager-core-bridge.sha256 |
+| Local helper socket | /run/waterwall-manager-core-helper.sock |
+| Socket unit | /etc/systemd/system/waterwall-manager-core-helper.socket |
+| Per-request root service | /etc/systemd/system/waterwall-manager-core-helper@.service |
 
 The ownership record is root-only. Status, logs and service commands fail
 closed if the record, binary pointer or unit file does not match the Manager's
@@ -67,7 +72,12 @@ reports when a restart is required.
 ## Installation and service behavior
 
 The one-line Manager installer and upgrade script provision the root-owned
-helper and a narrowly scoped sudoers entry, then install the latest official
+helper behind a systemd-activated local Unix socket. The socket is accessible
+only to the dedicated `waterwall-manager` account; each request verifies the
+peer UID, checks the helper integrity stamp, and accepts only fixed Core
+lifecycle commands. A separate short-lived root service executes the helper
+with its own filesystem sandbox. The panel itself remains unprivileged and does
+not receive a sudoers rule. The installer then installs the latest official
 Core only when this Manager has no valid Core ownership record. If download or
 integrity verification fails, the Manager panel still completes its own setup
 and prints a warning; the administrator can retry with the single Install Core
@@ -227,15 +237,17 @@ names, URLs, or firewall operations.
 
 ## Upgrade and uninstall
 
-Manager upgrades refresh the root helper and validate the sudoers entry.
-Manager uninstall removes the Manager web application, its service and the
-restricted sudoers permission. If a Manager-owned Core was installed, its
+Manager upgrades refresh the root helper and bridge, then enable the local
+helper socket. Manager uninstall disables that socket and removes the panel
+application. When the Core runtime is preserved, the root helper and bridge
+assets remain installed but the socket stays disabled until Manager is
+reinstalled. Full removal also removes the helper bridge after the verified
+Core runtime has been removed. If a Manager-owned Core was installed, its
 binary, dedicated systemd unit, config directory and running state are
 preserved. The root helper and its integrity stamp are also retained when the
 Core runtime exists, because the unit uses the helper as its boot-time config
-ownership guard. Without the panel there is no sudoers access for the Manager
-account; the Core may continue running and must be managed manually or by a
-reinstalled Manager. If no Manager-owned Core runtime exists, uninstall also
+ownership guard. Without the panel the helper socket is disabled, so the Core may continue
+running and must be managed manually or by a reinstalled Manager. If no Manager-owned Core runtime exists, uninstall also
 removes the unused helper and stamp. Unrelated WaterWall installations are
 never affected.
 

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
+import socket
 from typing import Any
 
-HELPER_PATH = "/usr/local/libexec/waterwall-manager-core"
-SUDO_PATHS = ("/usr/bin/sudo", "/bin/sudo")
-COMMAND_TIMEOUT_SECONDS = 120
+HELPER_SOCKET_PATH = "/run/waterwall-manager-core-helper.sock"
+COMMAND_TIMEOUT_SECONDS = 145
+MAX_HELPER_RESPONSE_BYTES = 2 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 
 
@@ -22,48 +22,50 @@ class CoreLifecycleError(Exception):
         self.code = code
 
 
-def _sudo_path() -> str:
-    for candidate in SUDO_PATHS:
-        try:
-            with open(candidate, "rb"):
-                return candidate
-        except OSError:
-            continue
-    raise CoreLifecycleError("The restricted Core management helper is not installed.", 503, "helper_missing")
-
-
 def _invoke(
     arguments: list[str],
     *,
     timeout: int = COMMAND_TIMEOUT_SECONDS,
     input_text: str | None = None,
 ) -> dict[str, Any]:
-    command = [_sudo_path(), "-n", HELPER_PATH, *arguments]
-    run_options: dict[str, Any] = {
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.DEVNULL,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "shell": False,
-        "cwd": "/",
-        "env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
-        "timeout": timeout,
-    }
-    if input_text is None:
-        run_options["stdin"] = subprocess.DEVNULL
-    else:
-        run_options["input"] = input_text
+    request = json.dumps(
+        {"arguments": arguments, "input": input_text},
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8") + b"\n"
     try:
-        completed = subprocess.run(command, check=False, **run_options)
-    except subprocess.TimeoutExpired:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(timeout)
+            connection.connect(HELPER_SOCKET_PATH)
+            connection.sendall(request)
+            connection.shutdown(socket.SHUT_WR)
+            chunks: list[bytes] = []
+            received = 0
+            while True:
+                chunk = connection.recv(min(65536, MAX_HELPER_RESPONSE_BYTES + 1 - received))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                received += len(chunk)
+                if received > MAX_HELPER_RESPONSE_BYTES:
+                    raise CoreLifecycleError(
+                        "The Core management helper returned an oversized response.",
+                        503,
+                        "helper_invalid_response",
+                    )
+    except TimeoutError:
         raise CoreLifecycleError("The Core management operation exceeded its time limit.") from None
     except OSError:
-        raise CoreLifecycleError("The restricted Core management helper could not be started.") from None
+        raise CoreLifecycleError(
+            "The restricted Core helper socket is unavailable. Refresh the Manager Core helper installation.",
+            503,
+            "helper_bridge_unavailable",
+        ) from None
 
     try:
-        payload = json.loads(completed.stdout)
-    except (json.JSONDecodeError, TypeError):
+        payload = json.loads(b"".join(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         raise CoreLifecycleError("The Core management helper returned an invalid response.") from None
 
     if not isinstance(payload, dict) or not isinstance(payload.get("ok"), bool):
@@ -80,7 +82,6 @@ def _invoke(
     if not isinstance(result, dict):
         raise CoreLifecycleError("The Core management helper returned an invalid response.")
     return result
-
 
 def get_core_status() -> dict[str, Any]:
     result = _invoke(["status"])
