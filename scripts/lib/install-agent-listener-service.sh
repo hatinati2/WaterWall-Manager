@@ -22,7 +22,7 @@ case "$MODE" in
   *) die "Use install or --check." ;;
 esac
 [[ -f "$UNIT_SOURCE" && ! -L "$UNIT_SOURCE" ]] || die "The source Agent listener unit is missing or unsafe."
-for command_name in install stat sha256sum cmp mktemp mv systemctl; do
+for command_name in install stat sha256sum cmp mktemp mv systemctl awk rm; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
