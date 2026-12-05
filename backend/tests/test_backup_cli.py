@@ -137,7 +137,36 @@ def test_create_refuses_symlink_in_manager_state(tmp_path):
         )
 
 
-def test_create_refuses_permissive_state_file(tmp_path):
+def test_create_backs_up_only_known_user_home_skeleton_files_at_state_root(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    skeleton = {
+        ".bash_logout": b"logout-default",
+        ".bashrc": b"bashrc-default",
+        ".cloud-locale-test.skip": b"locale-default",
+        ".profile": b"profile-default",
+    }
+    for name, content in skeleton.items():
+        path = state / name
+        path.write_bytes(content)
+        os.chmod(path, 0o644)
+
+    output = output_dir / "home-skeleton.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=output)
+    verified = verify_backup(output)
+
+    assert verified["status"] == "verified"
+    with tarfile.open(output, "r:gz") as archive:
+        members = {member.name: member for member in archive.getmembers()}
+        for name, content in skeleton.items():
+            member = members[f"state/{name}"]
+            assert member.isfile()
+            assert member.mode == 0o644
+            stream = archive.extractfile(member)
+            assert stream is not None
+            assert stream.read() == content
+
+
+def test_create_still_rejects_permissive_non_skeleton_state_files(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
     exposed = state / "exposed.txt"
     exposed.write_text("not-private")
@@ -148,6 +177,21 @@ def test_create_refuses_permissive_state_file(tmp_path):
             state_dir=state,
             env_file=env_file,
             output=output_dir / "permissive.tar.gz",
+        )
+
+
+def test_create_rejects_home_skeleton_names_outside_state_root(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    nested = private_dir(state / "nested")
+    exposed = nested / ".bashrc"
+    exposed.write_text("not-private")
+    os.chmod(exposed, 0o644)
+
+    with pytest.raises(BackupError, match="unsafe ownership or permissions"):
+        create_backup(
+            state_dir=state,
+            env_file=env_file,
+            output=output_dir / "nested-skeleton.tar.gz",
         )
 
 
@@ -172,6 +216,36 @@ def test_create_refuses_public_backup_directory(tmp_path):
             env_file=env_file,
             output=output_dir / "unsafe.tar.gz",
         )
+
+
+def test_verify_rejects_public_mode_for_unlisted_state_path(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    skeleton = state / ".bashrc"
+    skeleton.write_bytes(b"known default")
+    os.chmod(skeleton, 0o644)
+    original = output_dir / "allowed-skeleton.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=original)
+    modified = output_dir / "unlisted-public-file.tar.gz"
+
+    with tarfile.open(original, "r:gz") as source, tarfile.open(modified, "w:gz") as target:
+        manifest_member = source.getmember("manifest.json")
+        manifest_stream = source.extractfile(manifest_member)
+        assert manifest_stream is not None
+        manifest = json.loads(manifest_stream.read())
+        record = next(item for item in manifest["entries"] if item["path"] == "state/.bashrc")
+        record["path"] = "state/exposed.txt"
+        manifest_data = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        manifest_info = tarfile.TarInfo("manifest.json")
+        manifest_info.mode = 0o600
+        manifest_info.size = len(manifest_data)
+        target.addfile(manifest_info, io.BytesIO(manifest_data))
+        for member in source.getmembers()[1:]:
+            stream = source.extractfile(member) if member.isreg() else None
+            target.addfile(member, stream)
+    os.chmod(modified, 0o600)
+
+    with pytest.raises(BackupError, match="archived Manager state file has unsafe permissions"):
+        verify_backup(modified)
 
 
 def test_verify_rejects_modified_archive_content(tmp_path):

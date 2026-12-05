@@ -34,6 +34,12 @@ STATE_LOCKS = (
     ".manager-server-identity.lock",
     ".manager-domain-identity.lock",
 )
+# useradd --create-home can leave these four non-sensitive skeleton files at
+# 0644. They remain protected by the required private 0700 state directory.
+# No other state file, path, or mode receives this exception.
+USER_HOME_SKELETON_FILES = frozenset(
+    {".bash_logout", ".bashrc", ".cloud-locale-test.skip", ".profile"}
+)
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 
@@ -66,6 +72,7 @@ def _read_file(
     *,
     owner_uid: int,
     allow_group_read: bool = False,
+    allow_exact_mode: int | None = None,
     max_bytes: int = MAX_ENTRY_BYTES,
     expected_stat: os.stat_result | None = None,
 ) -> tuple[bytes, os.stat_result]:
@@ -85,6 +92,8 @@ def _read_file(
             if allow_group_read
             else info.st_mode & 0o077 != 0
         )
+        if allow_exact_mode is not None and stat.S_IMODE(info.st_mode) == allow_exact_mode:
+            unsafe_permissions = False
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != owner_uid
@@ -252,7 +261,16 @@ def _snapshot_state(
 
             if not stat.S_ISREG(info.st_mode):
                 raise BackupError("Manager state contains a symlink or unsupported file type.")
-            if info.st_uid != owner_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+            allow_home_skeleton = (
+                relative == PurePosixPath(".")
+                and name in USER_HOME_SKELETON_FILES
+                and stat.S_IMODE(info.st_mode) == 0o644
+            )
+            if (
+                info.st_uid != owner_uid
+                or info.st_nlink != 1
+                or (info.st_mode & 0o077 and not allow_home_skeleton)
+            ):
                 raise BackupError("A Manager state file has unsafe ownership or permissions.")
 
             source_path = Path(child.path)
@@ -266,6 +284,7 @@ def _snapshot_state(
                 data, _ = _read_file(
                     source_path,
                     owner_uid=owner_uid,
+                    allow_exact_mode=0o644 if allow_home_skeleton else None,
                     expected_stat=info,
                 )
             total_bytes += len(data)
@@ -581,8 +600,19 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                     if member_path == "manager.env":
                         if mode & 0o037 or mode & 0o600 != 0o600:
                             raise BackupError("The archived Manager environment has unsafe permissions.")
-                    elif mode & 0o077 or mode & 0o600 != 0o600:
-                        raise BackupError("An archived Manager state file has unsafe permissions.")
+                    else:
+                        member_parts = PurePosixPath(member_path).parts
+                        allow_home_skeleton = (
+                            len(member_parts) == 2
+                            and member_parts[0] == "state"
+                            and member_parts[1] in USER_HOME_SKELETON_FILES
+                            and mode == 0o644
+                        )
+                        if (
+                            (mode & 0o077 or mode & 0o600 != 0o600)
+                            and not allow_home_skeleton
+                        ):
+                            raise BackupError("An archived Manager state file has unsafe permissions.")
                     digest = record.get("sha256")
                     if (
                         not isinstance(digest, str)
