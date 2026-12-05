@@ -18,7 +18,7 @@ def test_uninstaller_help_describes_manager_only_scope():
     result = run_uninstaller("--help")
 
     assert result.returncode == 0
-    assert "Dry run (default; no changes)" in result.stdout
+    assert "Default operation is a read-only dry run" in result.stdout
     assert "waterwall-manager.service" in result.stdout
     assert "UFW/cloud firewall rules" in result.stdout
     assert "NOT encrypted" in result.stdout
@@ -53,7 +53,7 @@ def test_uninstaller_rejects_unknown_options_before_host_checks():
 
 
 
-def test_uninstall_removes_only_the_core_helper_permission_and_preserves_core_runtime() -> None:
+def test_uninstaller_full_mode_uses_manager_owned_core_helper_only() -> None:
     script = (Path(__file__).parents[2] / "scripts" / "uninstall.sh").read_text(
         encoding="utf-8"
     )
@@ -62,10 +62,12 @@ def test_uninstall_removes_only_the_core_helper_permission_and_preserves_core_ru
     assert 'readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"' in script
     assert 'rm -f -- "$CORE_SUDOERS"' in script
     assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
-    assert 'rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"' in script
-    # The helper is removed only when no Manager-owned Core runtime remains.
-    assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
-    assert "Core binary and service remain untouched" in script
-    assert "its binary, dedicated systemd unit, config and running state are preserved" in script
+    assert 'if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then' in script
+    assert '"$CORE_HELPER" verify-uninstall' in script
+    assert '"$CORE_HELPER" uninstall' in script
+    assert '--confirm-remove-all' in script
+    assert '--purge-backups' in script
+    assert "unrelated WaterWall services, binaries, configs, listeners and tunnels" in script
+    # Core files and the Core unit are removed only inside the fixed, ownership-verifying helper.
     assert 'rm -rf -- "/opt/waterwall-manager-core"' not in script
     assert 'systemctl stop waterwall-manager-core.service' not in script
