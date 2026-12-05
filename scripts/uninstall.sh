@@ -14,6 +14,13 @@ readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"
 readonly CORE_HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
 readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
 readonly CORE_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
+readonly CORE_BRIDGE="/usr/local/libexec/waterwall-manager-core-bridge"
+readonly CORE_BRIDGE_STAMP="/usr/local/libexec/waterwall-manager-core-bridge.sha256"
+readonly CORE_HELPER_SOCKET_NAME="waterwall-manager-core-helper.socket"
+readonly CORE_HELPER_SOCKET_UNIT="/etc/systemd/system/waterwall-manager-core-helper.socket"
+readonly CORE_HELPER_SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
+CORE_HELPER_SOCKET_WAS_ENABLED=0
+CORE_HELPER_SOCKET_WAS_ACTIVE=0
 readonly CORE_RUNTIME_ROOT="/var/lib/waterwall-manager-core"
 readonly CORE_RUNTIME_MARKER="$CORE_RUNTIME_ROOT/ownership.json"
 readonly CORE_RUNTIME_UNIT="/etc/systemd/system/waterwall-manager-core.service"
@@ -222,6 +229,31 @@ elif [[ -e "$CORE_HELPER_STAMP" || -L "$CORE_HELPER_STAMP" ]]; then
   [[ "$(stat -c '%u:%a' "$CORE_HELPER_STAMP")" == "0:644" ]] || die "The Core helper stamp ownership or mode is unexpected."
 fi
 
+if [[ -e "$CORE_BRIDGE" || -L "$CORE_BRIDGE" || -e "$CORE_BRIDGE_STAMP" || -L "$CORE_BRIDGE_STAMP" ]]; then
+  [[ -f "$CORE_BRIDGE" && ! -L "$CORE_BRIDGE" && -x "$CORE_BRIDGE" ]] || die "The Core helper bridge path is unexpected."
+  [[ -f "$CORE_BRIDGE_STAMP" && ! -L "$CORE_BRIDGE_STAMP" ]] || die "The Core helper bridge ownership stamp is missing."
+  [[ "$(stat -c '%u:%a' "$CORE_BRIDGE")" == "0:750" ]] || die "The Core helper bridge ownership or mode is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_BRIDGE_STAMP")" == "0:644" ]] || die "The Core helper bridge stamp ownership or mode is unexpected."
+  bridge_hash="$(sha256sum "$CORE_BRIDGE" | awk '{print $1}')"
+  IFS= read -r bridge_stamp_hash < "$CORE_BRIDGE_STAMP"
+  [[ "$bridge_hash" == "$bridge_stamp_hash" ]] || die "The Core helper bridge differs from its ownership stamp."
+fi
+
+if [[ -e "$CORE_HELPER_SOCKET_UNIT" || -L "$CORE_HELPER_SOCKET_UNIT" ]]; then
+  [[ -f "$CORE_HELPER_SOCKET_UNIT" && ! -L "$CORE_HELPER_SOCKET_UNIT" ]] || die "The Core helper socket unit path is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_SOCKET_UNIT")" == "0:644" ]] || die "The Core helper socket unit ownership or mode is unexpected."
+  cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" "$CORE_HELPER_SOCKET_UNIT" \
+    || die "The Core helper socket unit differs from its Manager-owned template."
+  systemctl is-enabled --quiet "$CORE_HELPER_SOCKET_NAME" && CORE_HELPER_SOCKET_WAS_ENABLED=1 || true
+  systemctl is-active --quiet "$CORE_HELPER_SOCKET_NAME" && CORE_HELPER_SOCKET_WAS_ACTIVE=1 || true
+fi
+if [[ -e "$CORE_HELPER_SERVICE_UNIT" || -L "$CORE_HELPER_SERVICE_UNIT" ]]; then
+  [[ -f "$CORE_HELPER_SERVICE_UNIT" && ! -L "$CORE_HELPER_SERVICE_UNIT" ]] || die "The Core helper service template path is unexpected."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_SERVICE_UNIT")" == "0:644" ]] || die "The Core helper service template ownership or mode is unexpected."
+  cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper@.service" "$CORE_HELPER_SERVICE_UNIT" \
+    || die "The Core helper service template differs from its Manager-owned source."
+fi
+
 if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
   [[ -f "$CORE_SUDOERS" && ! -L "$CORE_SUDOERS" ]] || die "The Core sudoers path is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_SUDOERS")" == "0:440" ]] || die "The Core sudoers ownership or mode is unexpected."
@@ -351,6 +383,12 @@ restore_uninstall() {
     install -o root -g root -m 0644 "$ROLLBACK_DIR/waterwall-manager.service" "$SERVICE_FILE" || failed=1
   fi
   systemctl daemon-reload || failed=1
+  if (( failed == 0 )) && (( CORE_HELPER_SOCKET_WAS_ENABLED == 1 )); then
+    systemctl enable "$CORE_HELPER_SOCKET_NAME" >/dev/null || failed=1
+  fi
+  if (( failed == 0 )) && (( CORE_HELPER_SOCKET_WAS_ACTIVE == 1 )); then
+    systemctl start "$CORE_HELPER_SOCKET_NAME" || failed=1
+  fi
   if (( failed == 0 )) && (( WAS_ENABLED == 1 )); then
     systemctl enable "$SERVICE_NAME" >/dev/null || failed=1
   fi
@@ -435,6 +473,14 @@ if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
   die "Could not disable $SERVICE_NAME; no installation files were removed."
 fi
 
+if [[ -f "$CORE_HELPER_SOCKET_UNIT" ]]; then
+  log "Disabling only the Manager-owned Core helper socket."
+  if ! systemctl disable --now "$CORE_HELPER_SOCKET_NAME" >/dev/null; then
+    if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    die "Could not disable the Manager Core helper socket; no installation files were removed."
+  fi
+fi
+
 mv "$INSTALL_ROOT" "$INSTALL_ROLLBACK"
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$STATE_DIR" "$STATE_ROLLBACK"
@@ -467,11 +513,14 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
 fi
 CHANGES_STARTED=0
 
-# Remove the Manager-specific sudoers/helper integration. In full mode the
-# verified Manager-owned Core paths have already been removed by that helper.
+# Remove the Manager-specific legacy sudoers permission. The local helper
+# socket was disabled before application removal. Preserve its root-owned
+# bridge assets only while a Manager-owned Core runtime remains for recovery.
 rm -f -- "$CORE_SUDOERS"
 if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then
-  rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"
+  rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP" "$CORE_BRIDGE" "$CORE_BRIDGE_STAMP"
+  rm -f -- "$CORE_HELPER_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"
+  systemctl daemon-reload || log "WARNING: systemd could not reload after removing the unused Core helper bridge units."
 fi
 
 log "WaterWall Manager application removal completed."
