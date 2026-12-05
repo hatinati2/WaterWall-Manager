@@ -133,6 +133,15 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
+test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
+  await expect(page.locator(".module-card .planned")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
+  await expect(page.getByRole("heading", { name: "WaterWall node graph" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toBeVisible();
+});
+
 test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
