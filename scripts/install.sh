@@ -161,7 +161,8 @@ chmod 0640 "$ENV_FILE"
 log "Installing only the WaterWall Manager systemd unit."
 install -o root -g root -m 0644 \
   "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"
-systemctl daemon-reload
+log "Installing the restricted Core helper systemd bridge."
+bash "$SOURCE_DIR/scripts/lib/install-core-service-override.sh"
 systemctl enable --now "$SERVICE_NAME"
 
 log "Checking the local HTTP endpoint."
