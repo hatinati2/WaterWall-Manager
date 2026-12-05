@@ -141,18 +141,25 @@ set -Eeuo pipefail
 printf '%s\n' "$*" >> "$WM_SYSTEMCTL_LOG"
 case "$1" in
   show)
+    [[ "$5" == waterwall-manager.service ]] || exit 94
     case "$3" in
       FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
       DropInPaths) printf '\n';;
       *) exit 91;;
     esac
     ;;
-  is-active) [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
-  is-enabled) [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
-  stop) printf inactive > "$WM_ACTIVE_FILE";;
-  start) printf active > "$WM_ACTIVE_FILE";;
-  disable) printf disabled > "$WM_ENABLED_FILE";;
-  enable) printf enabled > "$WM_ENABLED_FILE";;
+  is-active) [[ "$3" == waterwall-manager.service ]] || exit 95
+              [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
+  is-enabled) [[ "$3" == waterwall-manager.service ]] || exit 96
+               [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
+  stop) [[ "$2" == waterwall-manager.service ]] || exit 97
+        printf inactive > "$WM_ACTIVE_FILE";;
+  start) [[ "$2" == waterwall-manager.service ]] || exit 98
+         printf active > "$WM_ACTIVE_FILE";;
+  disable) [[ "$2" == waterwall-manager.service ]] || exit 99
+           printf disabled > "$WM_ENABLED_FILE";;
+  enable) [[ "$2" == waterwall-manager.service ]] || exit 100
+          printf enabled > "$WM_ENABLED_FILE";;
   daemon-reload)
     if [[ -n "$WM_FAIL_RELOAD_ONCE" && -f "$WM_FAIL_RELOAD_ONCE" ]]; then
       rm -f -- "$WM_FAIL_RELOAD_ONCE"
@@ -363,9 +370,11 @@ def test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources() -> No
                 "Manager-owned Core runtime was not preserved.")
         require(not CORE_SUDOERS.exists(),
                 "Manager's restricted Core sudoers permission was not removed.")
-        require((fixture.test_state / "active").read_text() == "inactive"
-                and (fixture.test_state / "enabled").read_text() == "disabled",
-                "Manager service was not stopped and disabled.")
+        active_state = (fixture.test_state / "active").read_text()
+        enabled_state = (fixture.test_state / "enabled").read_text()
+        require(active_state == "inactive" and enabled_state == "disabled",
+                f"Manager service was not stopped/disabled: active={active_state!r}, "
+                f"enabled={enabled_state!r}, systemctl={fixture.systemctl_log()!r}")
         require("stop waterwall-manager.service" in fixture.systemctl_log()
                 and "disable waterwall-manager.service" in fixture.systemctl_log(),
                 "Uninstaller did not target the Manager service.")
