@@ -60,6 +60,18 @@ def test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope() -
     assert "apt-get autoremove" not in script
 
 
+def test_new_manager_state_directory_is_private_despite_host_home_mode() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    account_creation = script.index('useradd --system --user-group --home-dir /var/lib/waterwall-manager')
+    mode_fix = script.index('chmod 0700 /var/lib/waterwall-manager', account_creation)
+    ownership_check = script.index('stat -c \'%u:%g:%a\' /var/lib/waterwall-manager', mode_fix)
+    next_step = script.index('log "Choose panel port and set the one administrator account."', account_creation)
+
+    assert account_creation < mode_fix < ownership_check < next_step
+    assert 'manager_uid="$(id -u waterwall-manager)"' in script
+    assert 'manager_gid="$(id -g waterwall-manager)"' in script
+
+
 def test_failed_install_rolls_back_only_this_attempt_and_restores_prior_settings() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
     assert "trap cleanup_on_error EXIT" in script
@@ -81,6 +93,7 @@ def main() -> None:
     test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction()
     test_node_source_conflict_fails_closed_without_replacing_nodejs()
     test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope()
+    test_new_manager_state_directory_is_private_despite_host_home_mode()
     test_failed_install_rolls_back_only_this_attempt_and_restores_prior_settings()
     print("Installer runtime and rollback regression tests passed.")
 
