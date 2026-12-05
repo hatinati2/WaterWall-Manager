@@ -58,7 +58,7 @@ The installer asks for a TCP port, one admin username and one password (hidden i
 
 This installs the Manager panel service only; it does not install or alter WaterWall, existing tunnels, or ports 80/443. A live VPS acceptance test is still outstanding.
 
-## Access recovery and uninstall
+## Access recovery, upgrade and uninstall testing
 
 On an existing server, fetch and run the current upgrader from `main`. This is important for older installations whose local upgrade script may not contain the latest permission and rollback fixes:
 
@@ -80,26 +80,59 @@ sudo bash /opt/waterwall-manager/source/scripts/recover-access.sh reset-password
 
 The password reset prompts securely, preserves the panel URL and username, and invalidates existing login sessions. It cannot reveal the old password.
 
-Preview Manager removal without changing anything:
+### Test the uninstaller
+
+The uninstaller's destructive acceptance tests run in CI on a disposable GitHub-hosted Ubuntu runner. They cover dry-run behavior, both state-retention modes, backup failures, rollback, Manager-owned Core preservation and protection of unrelated resources. This verifies the scripted scenarios; it does not replace acceptance on a separate disposable VPS.
+
+**Use a disposable Ubuntu VPS or a restorable provider snapshot for the real uninstall test. Do not run an apply command on a production Manager host just to test it.** Even though the uninstaller does not alter WaterWall tunnels, a successful uninstall stops and removes the Manager panel service.
+
+First, preview the default application-only removal. This is read-only:
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run
 ```
 
-Remove only the Manager application while preserving its account, panel settings and state:
+You can also preview the more destructive state-removal mode without making changes:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --dry-run --remove-state
+```
+
+For the first real test, use **keep-state**. It removes the Manager application and its systemd unit, but preserves the Manager settings, state, service account and group. It also creates and verifies a private pre-uninstall backup:
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --keep-state --confirm-manager-only
 ```
 
-Remove the Manager application and its active state/settings too (the mandatory pre-uninstall backup is still retained):
+After a successful run, verify the expected Manager-only result:
+
+```bash
+sudo test ! -e /opt/waterwall-manager && echo "Manager application removed"
+sudo test ! -e /etc/systemd/system/waterwall-manager.service && echo "Manager unit removed"
+sudo test -d /etc/waterwall-manager && echo "Manager settings preserved"
+sudo test -d /var/lib/waterwall-manager && echo "Manager state preserved"
+sudo ls -lh /var/backups/waterwall-manager/
+```
+
+To test the reinstall path after the keep-state test, run the official installer on that disposable host:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
+```
+
+The installer reuses the existing dedicated Manager account and preserved state only when their ownership and identity checks pass. It prompts for panel setup again and writes new panel settings.
+
+**Only on a disposable VPS**, you can additionally test the full state-removal mode. It removes the active Manager settings/state and the dedicated account/group, but deliberately retains the verified pre-uninstall archive:
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --apply --remove-state --confirm-manager-only --confirm-remove-state
 ```
 
-See [Access recovery](docs/ACCESS-RECOVERY.md) and [Uninstall](docs/UNINSTALL.md) before running these commands. Uninstall never removes WaterWall Core or its tunnel configurations.
+The backup directory is root-owned and mode `0700`, but its archives are **not encrypted** and can contain secrets and private keys. Do not upload them to tickets or public storage. Existing archives are never deleted by the uninstaller.
 
+The uninstaller does not stop, restart, reconfigure or inspect unrelated WaterWall services, binaries, tunnel configs, ports or firewall rules. A Manager-owned Core runtime is preserved. See [Safe Manager uninstall](docs/UNINSTALL.md) and [Core lifecycle](docs/CORE-LIFECYCLE.md) for the exact scope.
+
+See [Access recovery](docs/ACCESS-RECOVERY.md), [Safe Manager uninstall](docs/UNINSTALL.md) and [Safe Manager application upgrade](docs/UPGRADE.md) before running these commands.
 ## Check the installed panel
 
 Run these commands on the server to verify the Manager API and identify the source revision currently installed.
