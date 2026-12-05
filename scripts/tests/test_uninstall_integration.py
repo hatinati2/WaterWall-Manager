@@ -163,7 +163,7 @@ case "$1" in
     [[ "$5" == waterwall-manager.service ]] || exit 94
     case "$3" in
       FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
-      DropInPaths) printf '%s\n' "\${WM_DROPIN_PATH:-}";;
+      DropInPaths) printf '%s\n' "${WM_DROPIN_PATH:-}";;
       *) exit 91;;
     esac
     ;;
