@@ -1,9 +1,7 @@
-from __future__ import annotations
-
-from pathlib import Path
+import pathlib
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def test_agent_listener_systemd_unit_is_opt_in_and_sandboxed():
