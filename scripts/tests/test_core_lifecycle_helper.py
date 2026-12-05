@@ -992,7 +992,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 calls.append(arguments)
                 return subprocess.CompletedProcess(["systemctl", *arguments], 0, "", "")
 
-            def fake_backup(_backup_root, _install_id):
+            def fake_backup(_backup_root, _install_id, _current_version):
                 backup.write_bytes(b"verified-core-backup")
                 return backup
 
@@ -1064,7 +1064,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     )
                 return subprocess.CompletedProcess(["systemctl", *arguments], 0, "", "")
 
-            def fake_backup(_backup_root, _install_id):
+            def fake_backup(_backup_root, _install_id, _current_version):
                 backup.write_bytes(b"verified-core-backup")
                 return backup
 
