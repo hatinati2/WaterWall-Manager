@@ -150,6 +150,7 @@ def test_socket_and_root_service_are_private_and_confined() -> None:
     assert "SocketMode=0600" in socket_unit
     assert "Accept=yes" in socket_unit
     assert "MaxConnections=4" in socket_unit
+    assert "RemoveOnStop=true" in socket_unit
     assert "User=root" in service_unit
     assert "StandardInput=socket" in service_unit
     assert "StandardOutput=socket" in service_unit
