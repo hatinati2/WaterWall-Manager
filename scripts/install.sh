@@ -39,6 +39,7 @@ INSTALL_ENV_FILE_PREEXISTED=0
 INSTALL_ENV_BACKUP=""
 INSTALL_ROLLBACK_DIR=""
 INSTALL_MANAGER_SERVICE_INSTALL_STARTED=0
+INSTALL_CORE_HELPER_SETUP_STARTED=0
 INSTALL_AGENT_UNIT_PREEXISTED=0
 INSTALL_CORE_ASSETS_PREEXISTED=0
 INSTALL_CORE_SOCKET_WAS_ENABLED=0
@@ -122,7 +123,7 @@ cleanup_on_error() {
       wm_remove_created_asset "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper@.service" \
         "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP" || status=1
       changed_systemd=1
-    elif (( INSTALL_CORE_ASSETS_PREEXISTED == 1 )) \
+    elif (( INSTALL_CORE_ASSETS_PREEXISTED == 1 && INSTALL_CORE_HELPER_SETUP_STARTED == 1 )) \
       && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
       # Preserve the helper and restore only the socket state observed before
       # this install attempt. The socket belongs exclusively to this Manager.
@@ -143,7 +144,9 @@ cleanup_on_error() {
     fi
 
     if [[ -n "$INSTALL_ENV_BACKUP" && -f "$INSTALL_ENV_BACKUP" ]]; then
-      install -d -o root -g root -m 0700 "$ENV_DIR" || status=1
+      if [[ ! -d "$ENV_DIR" || -L "$ENV_DIR" ]]; then
+        install -d -o root -g root -m 0700 "$ENV_DIR" || status=1
+      fi
       cp -a -- "$INSTALL_ENV_BACKUP" "$ENV_FILE" || status=1
     elif (( INSTALL_ENV_FILE_PREEXISTED == 0 )) \
       && [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
@@ -387,6 +390,7 @@ wm_prompt_panel_install_settings || die "Panel setup was not completed."
 wm_write_admin_environment "$ENV_FILE"
 
 log "Installing the restricted Manager-owned Core helper."
+INSTALL_CORE_HELPER_SETUP_STARTED=1
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
 log "Installing the optional Agent listener unit (disabled by default)."
