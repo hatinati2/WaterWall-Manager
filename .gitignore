@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+backend/build/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
