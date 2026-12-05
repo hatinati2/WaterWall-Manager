@@ -234,7 +234,7 @@ def test_verify_rejects_public_mode_for_unlisted_state_path(tmp_path):
         manifest = json.loads(manifest_stream.read())
         record = next(item for item in manifest["entries"] if item["path"] == "state/.bashrc")
         record["path"] = "state/exposed.txt"
-        manifest_data = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n").encode()
+        manifest_data = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\n").encode()
         manifest_info = tarfile.TarInfo("manifest.json")
         manifest_info.mode = 0o600
         manifest_info.size = len(manifest_data)
