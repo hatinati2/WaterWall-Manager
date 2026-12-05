@@ -90,11 +90,16 @@ git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || die "The installed source has an unexpected Git remote."
 local_changes="$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=normal)"
 if [[ -n "$local_changes" ]]; then
+  local_changes_to_review=()
   while IFS= read -r change; do
     # npm install in earlier installer releases generated this untracked file.
-    [[ "$change" == "?? frontend/package-lock.json" ]] \
-      || die "The installed source contains local changes; preserve or review them before upgrading."
+    [[ "$change" == "?? frontend/package-lock.json" ]] || local_changes_to_review+=("$change")
   done <<<"$local_changes"
+  if (( ${#local_changes_to_review[@]} > 0 )); then
+    log "Local changes detected; no files have been modified. Review these paths first:"
+    printf '  %s\n' "${local_changes_to_review[@]}" >&2
+    die "The installed source contains local changes; preserve or review them before upgrading."
+  fi
 fi
 if [[ -e "$SOURCE_DIR/frontend/package-lock.json" ]]; then
   [[ -f "$SOURCE_DIR/frontend/package-lock.json" && ! -L "$SOURCE_DIR/frontend/package-lock.json" ]] \
