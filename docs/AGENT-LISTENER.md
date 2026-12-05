@@ -44,9 +44,9 @@ The only allowed fields are enabled and local_role. Use enabled=false to revoke 
 
 All panel routes retain the Manager's existing administrator-session and CSRF protections.
 
-## Explicit manual invocation (development / controlled deployment only)
+## Explicit manual invocation (controlled deployment; foreground process)
 
-The CLI is installed as waterwall-manager-agent-server, but the listener is not started by the installer, panel service or upgrade. It has no systemd unit and makes no firewall changes. Start it only under the Manager service account, on a private/VPN bind address, after peer enrollment, certificate provisioning and per-role permission have been completed.
+The CLI is installed as waterwall-manager-agent-server, but the listener is not started by the installer, panel service or upgrade. It has no systemd unit and makes no firewall changes. Start it only under the Manager service account, on a private/VPN bind address, after peer enrollment, certificate provisioning and per-role permission have been completed. The receiving Manager's TLS server certificate and private Agent CA are created/reused by this command from its private state. Enrollment and certificate issue/transfer are available through the `waterwall-manager-agent-enroll` CLI; see [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md) for the full manual sequence.
 
 Example syntax:
 

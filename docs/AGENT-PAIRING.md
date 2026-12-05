@@ -2,8 +2,16 @@
 
 ## Status
 
-The current implementation provides local cryptographic and persistent registry primitives plus authenticated administrator API routes for invitation issuance and peer administration. The authenticated frontend peer-management page is available under Servers. It includes TLS 1.3 mutual-authentication context builders, short-lived CA-signed Agent client-certificate issuance for approved registry identities, strict certificate URI/EKU binding and durable request replay checks as library primitives. A Manager-owned Ed25519 CA is provisioned on first explicit use and reused from private state storage. A Manager TLS server identity can be selected as either a private-CA/self-signed leaf or an imported externally issued domain certificate. A single helper assembles the Manager TLS 1.3 server context and always requires an Agent client certificate; the Manager's private Agent CA remains the independent issuer/trust anchor for Agent client identities. In domain mode Agents use their system public CA store for the Manager certificate; in private-CA mode they must separately trust the Manager CA. This is still only context construction: it does not expose an Agent enrollment endpoint, network listener, Agent daemon, remote RPC or a running TLS transport. See [Manager/Agent TLS certificate choices](AGENT-TLS-CERTIFICATES.md). No host is enrolled or connected by merging this code.
+The repository includes a complete local pairing registry and administrator-controlled pairing UI under **Servers**. The receiving Manager can create a short-lived one-use invitation; the initiating host creates an Ed25519 keypair locally and signs proof-of-possession bound to that Manager ID and invitation. The new `waterwall-manager-agent-enroll` CLI makes this workflow usable without an enrollment network endpoint:
 
+- `identity create` creates the initiating Agent's private key once under the local Manager state directory.
+- `prepare` creates a mode-0600 enrollment request using the one-time token and local signature. The request contains only the public key and proof, never the private key.
+- `accept` consumes the request on the receiving Manager and creates a `pending_approval` peer.
+- After an administrator explicitly approves the peer and grants the exact local endpoint role, `issue-certificate` issues a short-lived Agent client certificate and exports only public certificate/CA trust material for secure out-of-band transfer.
+
+The optional standalone Agent listener and the two-host deployment coordinator are also implemented. The listener requires TLS 1.3 mTLS, validates the exact approved Agent URI identity and replay state, and exposes read-only inspection plus owner-bound deployment operations. The Tunnel Builder can coordinate Prepare, Commit, Verify, server-first activation, TCP health checks and compensating rollback across one local Manager and exactly one remote Manager.
+
+This does **not** make enrollment or certificate delivery automatic. Pairing requests and public trust/certificate files must be transferred through an independently authenticated channel (for example SSH/SCP); the listener must be explicitly started on the receiving Manager, and no firewall rule or persistent Agent systemd service is created. See [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md) and [Agent listener](AGENT-LISTENER.md).
 ## Manager identity and storage
 
 - The Manager receives a stable UUID stored in the Agent registry database.
@@ -37,13 +45,10 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 - Registry listing exposes the peer ID, fingerprint, display name, status and timestamps, but never returns raw public key bytes.
 - Agent enrollment does not create another panel administrator; the panel remains single-admin.
 
-## Not yet implemented
+## Remaining work
 
-- A remote Agent enrollment endpoint; the current enrollment proof verification remains a local registry operation.
-- Backup and rotation of the Manager Agent CA, Manager server-certificate renewal/rotation, and trust distribution to Agents when using the private-CA server mode. Both server certificate modes are local library primitives only; domain certificate issuance/ACME challenge handling, an administrator endpoint, UI and automated renewal have not been added.
-- Distributing the public CA trust certificate securely to Agents; wiring the TLS contexts into a dedicated listener and outbound Agent connector, with connection limits, rate limits and operational shutdown handling.
-- Agent daemon packaging, restricted systemd unit and local capability sandbox.
-- Typed request dispatch from the protocol-v1 parser to existing local read-only inspection functions.
-- Any write/deployment or service lifecycle operations.
-
-The current panel is HTTP-only, but this does not relax the Agent transport requirement: Agent communication must use authenticated encryption and must never downgrade to plaintext. The current implementation deliberately exposes no network enrollment or Agent listener. A future listener must use these TLS contexts and replay checks, load only service-owned certificate material, and pass the live handshake/revocation integration tests before any port is opened.
+- Add a dedicated, sandboxed systemd service for the Agent listener, with explicit enablement, bounded lifecycle and ownership-verified install/upgrade/uninstall handling. It must remain opt-in and must not open firewall ports automatically.
+- Automate enrollment request delivery and public certificate/CA trust distribution without exposing private keys or weakening independent identity verification.
+- Back up and rotate the Manager Agent CA; provide deliberate Agent certificate renewal/recovery and Manager server-certificate renewal/rotation.
+- Add a guided UI for the local bootstrap and remote peer profile instead of relying on the CLI and manual secure file transfer.
+- Complete disposable-host live mTLS/listener and two-host deployment acceptance tests, including disconnect/rollback recovery.
