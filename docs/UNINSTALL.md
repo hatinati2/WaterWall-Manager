@@ -84,7 +84,9 @@ Backup archives are **not encrypted**. They contain the administrator password h
 
 ## Validation boundary
 
-The uninstaller is a Manager-only operation. CI validates shell syntax and the CLI safety/confirmation behavior; it does not run the uninstall against a live host. A controlled disposable staging-host acceptance remains separate from Production. No Production system is operated by this change.
+The uninstaller is a Manager-only operation. CI checks shell syntax and CLI safety/confirmation behavior, and also runs destructive acceptance scenarios on a disposable GitHub-hosted Ubuntu runner. The integration suite creates a fixture using the real Manager paths, substitutes a stateful `systemctl` test double, and exercises dry runs, both state-retention modes, backup creation/verification failures, rollback after a mid-uninstall failure, Manager-owned Core preservation/removal, and unmanaged-resource sentinels. The test refuses to run outside a Linux GitHub Actions runner and refuses to overwrite pre-existing fixture paths.
+
+This CI acceptance is not a substitute for a separate, controlled staging-host acceptance using a disposable VPS. No Production system is operated by CI or by this change.
 
 ## Manager-owned Core runtime
 
