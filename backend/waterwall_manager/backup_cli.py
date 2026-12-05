@@ -601,10 +601,11 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                         if mode & 0o037 or mode & 0o600 != 0o600:
                             raise BackupError("The archived Manager environment has unsafe permissions.")
                     else:
+                        member_parts = PurePosixPath(member_path).parts
                         allow_home_skeleton = (
-                            len(member_path.parts) == 2
-                            and member_path.parts[0] == "state"
-                            and member_path.parts[1] in USER_HOME_SKELETON_FILES
+                            len(member_parts) == 2
+                            and member_parts[0] == "state"
+                            and member_parts[1] in USER_HOME_SKELETON_FILES
                             and mode == 0o644
                         )
                         if (
