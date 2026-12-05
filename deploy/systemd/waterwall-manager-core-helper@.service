@@ -1,6 +1,7 @@
 [Unit]
 Description=WaterWall Manager Core privileged helper request
 PartOf=waterwall-manager-core-helper.socket
+CollectMode=inactive-or-failed
 
 [Service]
 Type=exec
