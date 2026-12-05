@@ -262,6 +262,44 @@ if [[ -e /var/lib/waterwall-manager-backups || -L /var/lib/waterwall-manager-bac
     || die "The existing Manager backup directory ownership or permissions are unexpected."
 fi
 
+# Snapshot pre-existing Manager data and helper ownership before package installation,
+# frontend build or interactive input can fail. The rollback trap must never mistake
+# retained state from an earlier --keep-state uninstall for newly created files.
+if [[ -e "$ENV_DIR" || -L "$ENV_DIR" ]]; then
+  INSTALL_ENV_DIR_PREEXISTED=1
+  [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is not a real directory."
+  [[ "$(stat -c '%u' "$ENV_DIR")" == "0" ]] || die "The Manager settings directory is not root-owned."
+fi
+if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
+  INSTALL_ENV_FILE_PREEXISTED=1
+  [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is not a regular file."
+  [[ "$(stat -c '%u' "$ENV_FILE")" == "0" ]] || die "The Manager environment file is not root-owned."
+  INSTALL_ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-install.XXXXXX)"
+  chmod 0700 "$INSTALL_ROLLBACK_DIR"
+  cp -a -- "$ENV_FILE" "$INSTALL_ROLLBACK_DIR/manager.env"
+  chmod 0600 "$INSTALL_ROLLBACK_DIR/manager.env"
+  INSTALL_ENV_BACKUP="$INSTALL_ROLLBACK_DIR/manager.env"
+fi
+
+if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
+  INSTALL_LIBEXEC_DIR_PREEXISTED=1
+fi
+for path in "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" \
+  "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP"; do
+  if [[ -e "$path" || -L "$path" ]]; then
+    INSTALL_CORE_ASSETS_PREEXISTED=1
+  fi
+done
+if (( INSTALL_CORE_ASSETS_PREEXISTED == 1 )) \
+  && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
+  systemctl is-enabled --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ENABLED=1 || true
+  systemctl is-active --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ACTIVE=1 || true
+fi
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
+    || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+  INSTALL_AGENT_UNIT_PREEXISTED=1
+fi
+
 log "Installing required Ubuntu packages (this does not modify existing Hiddify or WaterWall services)."
 export DEBIAN_FRONTEND=noninteractive
 
@@ -340,22 +378,6 @@ else
     --create-home --shell /usr/sbin/nologin waterwall-manager
 fi
 
-if [[ -e "$ENV_DIR" || -L "$ENV_DIR" ]]; then
-  [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is not a real directory."
-  [[ "$(stat -c '%u' "$ENV_DIR")" == "0" ]] || die "The Manager settings directory is not root-owned."
-  INSTALL_ENV_DIR_PREEXISTED=1
-fi
-if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
-  [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is not a regular file."
-  [[ "$(stat -c '%u' "$ENV_FILE")" == "0" ]] || die "The Manager environment file is not root-owned."
-  INSTALL_ENV_FILE_PREEXISTED=1
-  INSTALL_ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-install.XXXXXX)"
-  chmod 0700 "$INSTALL_ROLLBACK_DIR"
-  cp -a -- "$ENV_FILE" "$INSTALL_ROLLBACK_DIR/manager.env"
-  chmod 0600 "$INSTALL_ROLLBACK_DIR/manager.env"
-  INSTALL_ENV_BACKUP="$INSTALL_ROLLBACK_DIR/manager.env"
-fi
-
 log "Choose panel port and set the one administrator account."
 # shellcheck source=lib/panel-port.sh
 source "$SOURCE_DIR/scripts/lib/panel-port.sh"
@@ -364,25 +386,9 @@ source "$SOURCE_DIR/scripts/lib/admin-setup.sh"
 wm_prompt_panel_install_settings || die "Panel setup was not completed."
 wm_write_admin_environment "$ENV_FILE"
 
-INSTALL_LIBEXEC_DIR_PREEXISTED=0
-[[ ! -d /usr/local/libexec ]] || INSTALL_LIBEXEC_DIR_PREEXISTED=1
-for path in "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" \
-  "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP"; do
-  if [[ -e "$path" || -L "$path" ]]; then
-    INSTALL_CORE_ASSETS_PREEXISTED=1
-  fi
-done
-if (( INSTALL_CORE_ASSETS_PREEXISTED == 1 ))   && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
-  systemctl is-enabled --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ENABLED=1 || true
-  systemctl is-active --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ACTIVE=1 || true
-fi
-
 log "Installing the restricted Manager-owned Core helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
-if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE"     || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
-  INSTALL_AGENT_UNIT_PREEXISTED=1
-fi
 log "Installing the optional Agent listener unit (disabled by default)."
 bash "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh"
 
