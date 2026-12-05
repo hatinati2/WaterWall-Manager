@@ -9,6 +9,8 @@ from importlib.machinery import SourceFileLoader
 import json
 import os
 import subprocess
+import socket
+from types import SimpleNamespace
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -75,6 +77,34 @@ def test_bridge_rejects_oversized_and_malformed_requests() -> None:
         else:
             raise AssertionError("malformed or oversized request was accepted")
 
+
+
+def test_bridge_reads_peer_uid_from_unix_socket_credentials(monkeypatch) -> None:
+    if not hasattr(socket, "SO_PEERCRED"):
+        raise AssertionError("Linux SO_PEERCRED support is required")
+    client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        monkeypatch.setattr(bridge.sys, "stdin", SimpleNamespace(fileno=lambda: server.fileno()))
+        assert bridge._peer_uid() == os.getuid()
+    finally:
+        client.close()
+        server.close()
+
+
+def test_bridge_limits_private_tokens_to_fixed_size() -> None:
+    oversized_token = "A" * 129
+    raw = request(
+        ["discard-prepared-config", "--candidate-id",
+         "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+         "--deployment-id", "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"],
+        oversized_token,
+    )
+    try:
+        bridge._validate_request(raw)
+    except bridge.BridgeError as exc:
+        assert exc.code == "invalid_helper_request"
+    else:
+        raise AssertionError("oversized one-time token was accepted")
 
 def test_bridge_checks_peer_uid_before_executing_helper() -> None:
     with patch.object(bridge, "_verify_helper_integrity") as verify_integrity, patch.object(
@@ -178,6 +208,8 @@ if __name__ == "__main__":
     test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments()
     test_bridge_rejects_oversized_and_malformed_requests()
     test_bridge_checks_peer_uid_before_executing_helper()
+    test_bridge_reads_peer_uid_from_unix_socket_credentials()
+    test_bridge_limits_private_tokens_to_fixed_size()
     test_bridge_verifies_root_owned_helper_and_integrity_stamp()
     test_bridge_runs_only_the_root_owned_helper_without_a_shell()
     test_socket_and_root_service_are_private_and_confined()
