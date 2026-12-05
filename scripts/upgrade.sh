@@ -279,13 +279,6 @@ log "Fetching the latest Manager source from ${REPOSITORY_BRANCH}."
   umask 022
   git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"
 )
-AGENT_UNIT_ROLLBACK_DIR="$STAGE_ROOT/agent-listener-rollback"
-mkdir -p -m 0700 "$AGENT_UNIT_ROLLBACK_DIR"
-if (( AGENT_UNIT_WAS_PRESENT == 1 )); then
-  cp -a -- "$AGENT_SERVICE_FILE" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service"
-  cp -a -- "$AGENT_SERVICE_STAMP" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service.sha256"
-fi
-
 if (( PRESERVE_BACKEND_BUILD == 1 )); then
   log "Preserving the generated backend/build directory in the upgraded checkout."
   [[ ! -e "$STAGE_SOURCE/backend/build" && ! -L "$STAGE_SOURCE/backend/build" ]] \
@@ -309,6 +302,13 @@ if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" ]]; then
   [[ -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
     || die "The optional Agent listener ownership stamp is missing or unsafe."
   AGENT_UNIT_WAS_PRESENT=1
+fi
+
+AGENT_UNIT_ROLLBACK_DIR="$STAGE_ROOT/agent-listener-rollback"
+mkdir -p -m 0700 "$AGENT_UNIT_ROLLBACK_DIR"
+if (( AGENT_UNIT_WAS_PRESENT == 1 )); then
+  cp -a -- "$AGENT_SERVICE_FILE" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service"
+  cp -a -- "$AGENT_SERVICE_STAMP" "$AGENT_UNIT_ROLLBACK_DIR/waterwall-manager-agent.service.sha256"
 fi
 
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
