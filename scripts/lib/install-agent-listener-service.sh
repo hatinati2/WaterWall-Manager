@@ -55,12 +55,16 @@ fi
 UNIT_PRESENT=0
 if [[ -e "$UNIT_PATH" || -L "$UNIT_PATH" ]]; then
   [[ -f "$UNIT_PATH" && ! -L "$UNIT_PATH" ]] || die "An unexpected file occupies $UNIT_PATH."
-  [[ -f "$UNIT_STAMP" && ! -L "$UNIT_STAMP" ]]     || die "The Agent listener ownership stamp is missing or unsafe."
-  [[ "$(stat -c '%u:%a' "$UNIT_PATH")" == "0:644" ]]     || die "The Agent listener unit ownership or mode is unexpected."
-  [[ "$(stat -c '%u:%a' "$UNIT_STAMP")" == "0:644" ]]     || die "The Agent listener stamp ownership or mode is unexpected."
+  [[ -f "$UNIT_STAMP" && ! -L "$UNIT_STAMP" ]] \
+    || die "The Agent listener ownership stamp is missing or unsafe."
+  [[ "$(stat -c '%u:%a' "$UNIT_PATH")" == "0:644" ]] \
+    || die "The Agent listener unit ownership or mode is unexpected."
+  [[ "$(stat -c '%u:%a' "$UNIT_STAMP")" == "0:644" ]] \
+    || die "The Agent listener stamp ownership or mode is unexpected."
   installed_hash="$(sha256sum "$UNIT_PATH" | awk '{print $1}')"
   IFS= read -r recorded_hash < "$UNIT_STAMP"
-  [[ "$installed_hash" == "$recorded_hash" ]]     || die "The installed Agent listener unit differs from its ownership stamp."
+  [[ "$installed_hash" == "$recorded_hash" ]] \
+    || die "The installed Agent listener unit differs from its ownership stamp."
   UNIT_PRESENT=1
 elif [[ -e "$UNIT_STAMP" || -L "$UNIT_STAMP" ]]; then
   die "An Agent listener ownership stamp exists without its unit."
@@ -68,10 +72,14 @@ fi
 
 if [[ "$MODE" == "--check" ]]; then
   if (( UNIT_PRESENT == 1 )); then
-    fragment_path="$(systemctl show -p FragmentPath --value "$UNIT_NAME" 2>/dev/null)"       || die "Cannot determine the Agent listener systemd unit path."
-    [[ "$fragment_path" == "$UNIT_PATH" ]]       || die "systemd resolves the Agent listener from an unexpected unit path."
-    dropin_paths="$(systemctl show -p DropInPaths --value "$UNIT_NAME" 2>/dev/null)"       || die "Cannot determine Agent listener systemd drop-in paths."
-    [[ -z "$dropin_paths" ]]       || die "Agent listener systemd drop-ins exist; review them manually before upgrade."
+    fragment_path="$(systemctl show -p FragmentPath --value "$UNIT_NAME" 2>/dev/null )" \
+      || die "Cannot determine the Agent listener systemd unit path."
+    [[ "$fragment_path" == "$UNIT_PATH" ]] \
+      || die "systemd resolves the Agent listener from an unexpected unit path."
+    dropin_paths="$(systemctl show -p DropInPaths --value "$UNIT_NAME" 2>/dev/null )" \
+      || die "Cannot determine Agent listener systemd drop-in paths."
+    [[ -z "$dropin_paths" ]] \
+      || die "Agent listener systemd drop-ins exist; review them manually before upgrade."
   fi
   printf '[WaterWall Manager Agent listener] Existing unit ownership is safe to refresh.\n'
   exit 0
