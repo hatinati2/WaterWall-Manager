@@ -174,7 +174,7 @@ esac
         self._write(self.test_state / "enabled", b"enabled")
         self._write(self.test_state / "systemctl.log", b"")
         self._write(self.temp_root / "bash-env",
-                    b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }\n')
+                    b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }')
 
     def _create_manager_account(self) -> None:
         result = run([
