@@ -198,7 +198,8 @@ def _outgoing_exchange_path(state_directory: Path, exchange_id: str) -> Path:
         raise AgentPairingError("The pairing exchange ID is invalid.") from None
     if canonical_exchange_id != exchange_id:
         raise AgentPairingError("The pairing exchange ID must be canonical.")
-    root = _ensure_private_directory(state_directory / "agent-pairing" / "outgoing")
+    pairing_root = _ensure_private_directory(state_directory / "agent-pairing")
+    root = _ensure_private_directory(pairing_root / "outgoing")
     return root / f"{canonical_exchange_id}.json"
 
 
