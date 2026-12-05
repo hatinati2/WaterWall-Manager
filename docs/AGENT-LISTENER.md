@@ -2,7 +2,7 @@
 
 ## Scope
 
-The optional standalone TCP listener accepts two separate authenticated operation families:
+The optional Agent listener systemd service accepts two separate authenticated operation families:
 
 1. Agent protocol v1: read-only host and Manager-owned Core inspection.
 2. Deployment protocol v1: role-scoped Prepare/Cancel plus owner-bound Commit, Verify, Activate, Health and Rollback.
@@ -44,11 +44,33 @@ The only allowed fields are enabled and local_role. Use enabled=false to revoke 
 
 All panel routes retain the Manager's existing administrator-session and CSRF protections.
 
-## Explicit manual invocation (controlled deployment; foreground process)
+## Opt-in persistent systemd listener
 
-The CLI is installed as waterwall-manager-agent-server, but the listener is not started by the installer, panel service or upgrade. It has no systemd unit and makes no firewall changes. Start it only under the Manager service account, on a private/VPN bind address, after peer enrollment, certificate provisioning and per-role permission have been completed. The receiving Manager's TLS server certificate and private Agent CA are created/reused by this command from its private state. Enrollment and certificate issue/transfer are available through the `waterwall-manager-agent-enroll` CLI; see [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md) for the full manual sequence.
+The Manager installer and upgrader install the fixed `waterwall-manager-agent.service` systemd unit, but deliberately leave it **disabled and inactive**. No listener is started and no firewall rule is created automatically. The unit runs as `waterwall-manager`, uses the private Manager state directory, and applies a systemd security sandbox. It reads only the fixed mode-0600 `/var/lib/waterwall-manager/agent-listener.json` configuration.
 
-Example syntax:
+After enrollment, certificate provisioning and the exact per-role deployment grant are complete, create the listener configuration on the receiving Manager. Prefer a private/VPN address for the bind:
+
+    sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
+      /opt/waterwall-manager/venv/bin/waterwall-manager-agent-server \
+      --write-config \
+      --listen-host 10.0.0.10 \
+      --listen-port 24786 \
+      --ip-address 203.0.113.10
+
+For a DNS TLS identity, use `--dns-name manager.example.test` instead of `--ip-address`. The chosen IP/DNS name must be the same identity the initiating peer profile uses as its TLS server name. The command stores no credential material and does not start the service.
+
+After explicitly allowing only the initiating server's source IP (or the VPN peer) to reach this port in the provider/network firewall, enable and start the listener:
+
+    sudo systemctl enable --now waterwall-manager-agent.service
+    sudo systemctl is-active waterwall-manager-agent.service
+
+It now survives SSH logout and will start on boot while enabled. To stop it and disable automatic startup:
+
+    sudo systemctl disable --now waterwall-manager-agent.service
+
+To change an existing private listener configuration, stop the unit first and then explicitly replace the config with `--write-config --replace-config`. Never bind to a public interface without restricting the source addresses at the network firewall.
+
+The original foreground CLI remains available for controlled development/testing:
 
     WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
       waterwall-manager-agent-server \
@@ -56,7 +78,7 @@ Example syntax:
       --listen-port 24786 \
       --ip-address 203.0.113.10
 
-Replace the example bind address and TLS SAN with the actual private interface and certificate name. Do not expose the listener on a public interface without a separate network/firewall review.
+Enrollment and certificate issue/transfer remain manual and out-of-band; see [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md).
 
 ## Manager-initiated outbound prepare
 
@@ -84,8 +106,8 @@ See AGENT-OUTBOUND-PEERS.md and AGENT-DEPLOYMENT-PREPARE.md.
 - Enrollment/pairing and certificate delivery are not automated; approved Agent identities and their private credentials must already be provisioned securely.
 - The remote Agent client certificate must be issued for the exact enrolled Agent URI identity by the receiving Manager's Agent CA. Its matching private key must stay on the initiating Manager in the private peer profile.
 - For private server TLS, provision the remote Manager's server CA separately from the Agent client certificate issuer. System-trust server certificates are also supported with hostname verification.
-- There is no persistent autonomous Agent daemon, automatic trust distribution, CA backup/rotation, certificate renewal, or ACME issuance workflow.
-- The listener remains an explicit standalone process. No firewall rule or service unit is created automatically.
+- The opt-in systemd listener is local to one Manager; enrollment, public certificate/CA transfer, trust distribution, CA backup/rotation and certificate renewal are still manual.
+- The systemd unit is installed disabled/inactive. An administrator must create the private listener config, restrict the network path, and explicitly enable/start it; no firewall rule is changed automatically.
 - Health probes confirm TCP reachability only; they do not send application payloads or prove higher-layer protocol success.
 - A network partition can prevent immediate compensation on a remote peer; that state remains explicitly visible and retryable.
-- Automatic enrollment, certificate trust distribution, CA backup/rotation and a persistent autonomous Agent process remain unimplemented.
+- Automated enrollment/trust distribution, CA backup/rotation, certificate renewal, and a long-running outbound Agent daemon remain unimplemented.
