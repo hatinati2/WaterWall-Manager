@@ -114,7 +114,7 @@ required_packages=(
 if (( NODE_RUNTIME_READY == 0 )); then
   required_packages+=(nodejs)
 fi
-apt-get install -y --no-install-recommends "${required_packages[@]}"
+apt-get install -y --no-upgrade --no-install-recommends "${required_packages[@]}"
 
 # Ubuntu packages Node.js and npm separately, while NodeSource's nodejs
 # package conflicts with Ubuntu's npm package and already provides npm.
@@ -124,7 +124,7 @@ if ! command -v npm >/dev/null 2>&1 || ! npm --version >/dev/null 2>&1; then
   if [[ "$nodejs_package_version" == *nodesource* ]]; then
     die "The existing NodeSource Node.js package does not expose npm on PATH. Refusing to install Ubuntu's conflicting npm package or alter the existing Node.js runtime."
   fi
-  apt-get install -y --no-install-recommends npm
+  apt-get install -y --no-upgrade --no-install-recommends npm
 fi
 
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
