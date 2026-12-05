@@ -66,7 +66,7 @@ def test_failed_install_rolls_back_only_this_attempt_and_restores_prior_settings
     assert 'cp -a -- "$INSTALL_ENV_BACKUP" "$ENV_FILE"' in script
     assert "userdel --remove waterwall-manager" in script
     assert "wm_remove_created_asset" in script
-    assert "cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"" in script
+    assert 'cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"' in script
     assert "Shared OS packages, Hiddify files/services/ports, firewall rules and unrelated WaterWall tunnels were left untouched." in script
     assert "apt-get remove" not in script
     assert "apt-get autoremove" not in script
