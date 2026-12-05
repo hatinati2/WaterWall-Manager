@@ -103,22 +103,22 @@ if [[ -n "$local_changes" ]]; then
   done <<<"$local_changes"
   if (( ${#local_changes_to_review[@]} > 0 )); then
     log "Local changes detected; no files have been modified. Review these paths first:"
-    printf '  %s\\n' "${local_changes_to_review[@]}" >&2
+    printf '  %s\n' "${local_changes_to_review[@]}" >&2
     die "The installed source contains local changes; preserve or review them before upgrading."
   fi
 fi
 if (( PRESERVE_BACKEND_BUILD == 1 )); then
   BACKEND_BUILD_DIR="$SOURCE_DIR/backend/build"
-  [[ -d "$BACKEND_BUILD_DIR" && ! -L "$BACKEND_BUILD_DIR" ]] \\
+  [[ -d "$BACKEND_BUILD_DIR" && ! -L "$BACKEND_BUILD_DIR" ]] \
     || die "The generated backend build path is not a real directory."
-  [[ "$(stat -c '%u' "$BACKEND_BUILD_DIR")" == "0" ]] \\
+  [[ "$(stat -c '%u' "$BACKEND_BUILD_DIR")" == "0" ]] \
     || die "The generated backend build directory is not root-owned; review it before upgrading."
-  unsafe_build_entry="$(find "$BACKEND_BUILD_DIR" -mindepth 1 \\
-    \\( -type l -o ! -type d -a ! -type f \\) -print -quit)"
-  [[ -z "$unsafe_build_entry" ]] \\
+  unsafe_build_entry="$(find "$BACKEND_BUILD_DIR" -mindepth 1 \
+    \( -type l -o ! -type d -a ! -type f \) -print -quit)"
+  [[ -z "$unsafe_build_entry" ]] \
     || die "The generated backend build directory contains a symlink or special file; review it manually."
   unowned_build_entry="$(find "$BACKEND_BUILD_DIR" ! -user root -print -quit)"
-  [[ -z "$unowned_build_entry" ]] \\
+  [[ -z "$unowned_build_entry" ]] \
     || die "The generated backend build directory contains non-root-owned files; review it manually."
 fi
 if [[ -e "$SOURCE_DIR/frontend/package-lock.json" ]]; then
@@ -239,7 +239,7 @@ log "Fetching the latest Manager source from ${REPOSITORY_BRANCH}."
 )
 if (( PRESERVE_BACKEND_BUILD == 1 )); then
   log "Preserving the generated backend/build directory in the upgraded checkout."
-  [[ ! -e "$STAGE_SOURCE/backend/build" && ! -L "$STAGE_SOURCE/backend/build" ]] \\
+  [[ ! -e "$STAGE_SOURCE/backend/build" && ! -L "$STAGE_SOURCE/backend/build" ]] \
     || die "The staged checkout already contains backend/build; refusing to overwrite it."
   cp -a -- "$SOURCE_DIR/backend/build" "$STAGE_SOURCE/backend/build"
 fi
