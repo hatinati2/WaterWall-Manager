@@ -58,6 +58,11 @@ Dry run:
   sudo bash scripts/uninstall.sh
   sudo bash scripts/uninstall.sh --dry-run --remove-all
 
+Recover an interrupted install that never registered waterwall-manager.service:
+  sudo bash scripts/uninstall.sh --dry-run --recover-partial-install
+  sudo bash scripts/uninstall.sh --apply --recover-partial-install --remove-state \
+    --confirm-manager-only --confirm-remove-state
+
 Remove the application and service, preserving Manager state and account:
   sudo bash scripts/uninstall.sh --apply --keep-state --confirm-manager-only
 
@@ -91,6 +96,8 @@ CONFIRM_REMOVE_ALL=0
 PURGE_BACKUPS=0
 CONFIRM_PURGE_BACKUPS=0
 DRY_RUN_REQUESTED=0
+RECOVER_PARTIAL_INSTALL=0
+PARTIAL_INSTALL=0
 
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
@@ -112,6 +119,7 @@ while [[ "$#" -gt 0 ]]; do
       MODE="full"
       MODE_SELECTED=1
       ;;
+    --recover-partial-install) RECOVER_PARTIAL_INSTALL=1 ;;
     --confirm-manager-only) CONFIRM_MANAGER=1 ;;
     --confirm-remove-state) CONFIRM_REMOVE_STATE=1 ;;
     --confirm-remove-all) CONFIRM_REMOVE_ALL=1 ;;
@@ -121,6 +129,10 @@ while [[ "$#" -gt 0 ]]; do
   esac
   shift
 done
+
+if (( RECOVER_PARTIAL_INSTALL == 1 )) && [[ "$MODE" == "full" ]]; then
+  die "--recover-partial-install handles the panel only; it never removes a Core runtime."
+fi
 
 if (( APPLY == 1 )); then
   (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state, --remove-state or --remove-all mode."
@@ -162,45 +174,60 @@ done
 [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is missing or is a symlink."
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is missing or is a symlink."
 [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]] || die "The Manager state directory is missing or is a symlink."
-[[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] || die "The installed Manager systemd unit is missing or is a symlink."
 [[ ! -e "$SERVICE_FILE.d" && ! -L "$SERVICE_FILE.d" ]] \
   || die "Manager systemd drop-ins exist; review them manually before uninstall."
-fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)" \
-  || die "Cannot determine the loaded Manager systemd unit path."
-[[ "$fragment_path" == "$SERVICE_FILE" ]] || die "systemd resolves the Manager service from an unexpected unit path."
-dropin_paths="$(systemctl show -p DropInPaths --value "$SERVICE_NAME" 2>/dev/null)" \
-  || die "Cannot determine Manager systemd drop-in paths."
-[[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
+if [[ -e "$SERVICE_FILE" || -L "$SERVICE_FILE" ]]; then
+  (( RECOVER_PARTIAL_INSTALL == 0 )) \
+    || die "The Manager service unit exists; use the standard uninstall mode without --recover-partial-install."
+  [[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] || die "The installed Manager systemd unit is missing or is a symlink."
+  fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)" \
+    || die "Cannot determine the loaded Manager systemd unit path."
+  [[ "$fragment_path" == "$SERVICE_FILE" ]] || die "systemd resolves the Manager service from an unexpected unit path."
+  dropin_paths="$(systemctl show -p DropInPaths --value "$SERVICE_NAME" 2>/dev/null)" \
+    || die "Cannot determine Manager systemd drop-in paths."
+  [[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
+else
+  (( RECOVER_PARTIAL_INSTALL == 1 )) \
+    || die "The Manager service unit is absent. Use --recover-partial-install to inspect and remove an interrupted installation."
+  PARTIAL_INSTALL=1
+  if fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)"; then
+    [[ -z "$fragment_path" ]] \
+      || die "A Manager service resolves from $fragment_path; refusing partial-install recovery."
+  fi
+fi
 
 for path in "$INSTALL_ROOT" "$SOURCE_DIR" "$VENV_DIR"; do
   [[ "$(stat -c '%u' "$path")" == "0" ]] || die "$path is not owned by root."
 done
-[[ "$(stat -c '%u:%a' "$SERVICE_FILE")" == "0:644" ]] || die "Unexpected systemd unit ownership or mode."
+if (( PARTIAL_INSTALL == 0 )); then
+  [[ "$(stat -c '%u:%a' "$SERVICE_FILE")" == "0:644" ]] || die "Unexpected systemd unit ownership or mode."
 
-# Refuse to remove a service unit unless it matches the standard Manager contract.
-grep -Fqx "User=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd User setting."
-grep -Fqx "Group=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd Group setting."
-grep -Fqx "WorkingDirectory=$SOURCE_DIR/backend" "$SERVICE_FILE" || die "Unexpected systemd WorkingDirectory."
-grep -Fqx "EnvironmentFile=$ENV_FILE" "$SERVICE_FILE" || die "Unexpected systemd EnvironmentFile."
-grep -Fqx "Environment=WATERWALL_MANAGER_FRONTEND_DIR=$SOURCE_DIR/frontend/dist" "$SERVICE_FILE" \
-  || die "Unexpected systemd frontend path."
-grep -Fqx "Environment=WATERWALL_MANAGER_STATE_DIR=$STATE_DIR" "$SERVICE_FILE" \
-  || die "Unexpected systemd state path."
-grep -Fqx "ExecStart=$VENV_DIR/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
-  || die "Unexpected systemd ExecStart."
+  # Refuse to remove a service unit unless it matches the standard Manager contract.
+  grep -Fqx "User=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd User setting."
+  grep -Fqx "Group=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd Group setting."
+  grep -Fqx "WorkingDirectory=$SOURCE_DIR/backend" "$SERVICE_FILE" || die "Unexpected systemd WorkingDirectory."
+  grep -Fqx "EnvironmentFile=$ENV_FILE" "$SERVICE_FILE" || die "Unexpected systemd EnvironmentFile."
+  grep -Fqx "Environment=WATERWALL_MANAGER_FRONTEND_DIR=$SOURCE_DIR/frontend/dist" "$SERVICE_FILE" \
+    || die "Unexpected systemd frontend path."
+  grep -Fqx "Environment=WATERWALL_MANAGER_STATE_DIR=$STATE_DIR" "$SERVICE_FILE" \
+    || die "Unexpected systemd state path."
+  grep -Fqx "ExecStart=$VENV_DIR/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
+    || die "Unexpected systemd ExecStart."
+fi
 source_state_directories="$(grep -E '^StateDirectory=' "$SOURCE_DIR/deploy/systemd/waterwall-manager.service")" \
   || die "The Manager source unit has no StateDirectory setting."
 [[ "$source_state_directories" == "StateDirectory=waterwall-manager waterwall-manager-backups" ]] \
   || die "The checked-out Manager unit has an unexpected StateDirectory setting."
-actual_state_directories="$(grep -E '^StateDirectory=' "$SERVICE_FILE")" \
-  || die "Unexpected systemd StateDirectory."
-# Accept the two released Manager layouts: the earlier unit created only the
-# Manager state directory; newer releases also declare the backup directory.
-# Every other unit line is checked against the current Manager unit below.
-case "$actual_state_directories" in
-  "StateDirectory=waterwall-manager"|"StateDirectory=waterwall-manager waterwall-manager-backups") ;;
-  *) die "Unexpected systemd StateDirectory." ;;
-esac
+if (( PARTIAL_INSTALL == 0 )); then
+  actual_state_directories="$(grep -E '^StateDirectory=' "$SERVICE_FILE")" \
+    || die "Unexpected systemd StateDirectory."
+  # Accept the two released Manager layouts: the earlier unit created only the
+  # Manager state directory; newer releases also declare the backup directory.
+  case "$actual_state_directories" in
+    "StateDirectory=waterwall-manager"|"StateDirectory=waterwall-manager waterwall-manager-backups") ;;
+    *) die "Unexpected systemd StateDirectory." ;;
+  esac
+fi
 
 wm_user_record="$(getent passwd waterwall-manager)" || die "The Manager service account is missing."
 IFS=: read -r wm_user _ wm_uid wm_gid _ wm_home wm_shell <<<"$wm_user_record"
@@ -217,12 +244,29 @@ IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
 [[ "$(id -G waterwall-manager)" == "$wm_gid" ]] || die "The Manager account belongs to unexpected supplementary groups."
 [[ "$(stat -c '%u:%g:%a' "$STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
   || die "The Manager state directory ownership or permissions are unexpected."
-[[ "$(stat -c '%u:%g:%a' "$ENV_DIR")" == "0:$wm_gid:750" ]] \
-  || die "The Manager settings directory ownership or permissions are unexpected."
-[[ "$(stat -c '%u:%g' "$ENV_FILE")" == "0:$wm_gid" ]] \
-  || die "The Manager environment file ownership is unexpected."
+env_dir_identity="$(stat -c '%u:%g:%a' "$ENV_DIR")"
+if (( PARTIAL_INSTALL == 1 )); then
+  [[ "$env_dir_identity" == "0:0:700" || "$env_dir_identity" == "0:$wm_gid:750" ]] \
+    || die "The partial Manager settings directory ownership or permissions are unexpected."
+else
+  [[ "$env_dir_identity" == "0:$wm_gid:750" ]] \
+    || die "The Manager settings directory ownership or permissions are unexpected."
+fi
+env_file_identity="$(stat -c '%u:%g' "$ENV_FILE")"
+if (( PARTIAL_INSTALL == 1 )); then
+  [[ "$env_file_identity" == "0:0" || "$env_file_identity" == "0:$wm_gid" ]] \
+    || die "The partial Manager environment file ownership is unexpected."
+else
+  [[ "$env_file_identity" == "0:$wm_gid" ]] \
+    || die "The Manager environment file ownership is unexpected."
+fi
 env_mode="$(stat -c '%a' "$ENV_FILE")"
-[[ "$env_mode" == "600" || "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
+if (( PARTIAL_INSTALL == 1 )); then
+  [[ "$env_mode" == "600" || "$env_mode" == "640" ]] \
+    || die "The partial Manager environment file mode is unexpected."
+else
+  [[ "$env_mode" == "640" ]] || die "The Manager environment file mode is unexpected."
+fi
 
 # Validate only the helper integration installed by this Manager. Full removal
 # additionally requires its ownership-verified Core uninstall operation.
@@ -355,14 +399,16 @@ fi
 # Environment directive introduced with Manager backups. Normalize those two
 # supported compatibility differences, then require every remaining line to
 # match the checked-out unit exactly.
-cmp -s \
-  <(sed -e '/^StateDirectory=/d' \
-        -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
-        "$SERVICE_FILE") \
-  <(sed -e '/^StateDirectory=/d' \
-        -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
-        "$SOURCE_DIR/deploy/systemd/waterwall-manager.service") \
-  || die "The installed systemd unit differs from the supported Manager unit layouts; review it manually."
+if (( PARTIAL_INSTALL == 0 )); then
+  cmp -s \
+    <(sed -e '/^StateDirectory=/d' \
+          -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
+          "$SERVICE_FILE") \
+    <(sed -e '/^StateDirectory=/d' \
+          -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
+          "$SOURCE_DIR/deploy/systemd/waterwall-manager.service") \
+    || die "The installed systemd unit differs from the supported Manager unit layouts; review it manually."
+fi
 
 shopt -s nullglob dotglob
 for entry in "$INSTALL_ROOT"/*; do
@@ -380,8 +426,10 @@ fi
 
 WAS_ACTIVE=0
 WAS_ENABLED=0
-if systemctl is-active --quiet "$SERVICE_NAME"; then WAS_ACTIVE=1; fi
-if systemctl is-enabled --quiet "$SERVICE_NAME"; then WAS_ENABLED=1; fi
+if (( PARTIAL_INSTALL == 0 )); then
+  if systemctl is-active --quiet "$SERVICE_NAME"; then WAS_ACTIVE=1; fi
+  if systemctl is-enabled --quiet "$SERVICE_NAME"; then WAS_ENABLED=1; fi
+fi
 
 if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
   [[ -f "$CORE_HELPER" && ! -L "$CORE_HELPER" && -x "$CORE_HELPER" ]] \
@@ -390,9 +438,17 @@ if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
     || die "The Manager-owned Core runtime failed ownership verification; nothing was removed."
 fi
 
-log "Validated standard installation:"
+if (( PARTIAL_INSTALL == 1 )); then
+  log "Validated interrupted Manager installation (the panel service was never registered):"
+else
+  log "Validated standard installation:"
+fi
 log "  Application: $INSTALL_ROOT"
-log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
+if (( PARTIAL_INSTALL == 1 )); then
+  log "  Service: absent (no Manager panel service will be stopped or removed)"
+else
+  log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
+fi
 if (( AGENT_SERVICE_PRESENT == 1 )); then
   log "  Agent listener: $AGENT_SERVICE_NAME (active=$AGENT_SERVICE_WAS_ACTIVE, enabled=$AGENT_SERVICE_WAS_ENABLED)"
 else
@@ -555,7 +611,9 @@ if (( PURGE_BACKUPS == 1 )); then
 fi
 [[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
 
-cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
+if (( PARTIAL_INSTALL == 0 )); then
+  cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
+fi
 if (( AGENT_SERVICE_PRESENT == 1 )); then
   cp -a "$AGENT_SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager-agent.service"
   cp -a "$AGENT_SERVICE_STAMP" "$ROLLBACK_DIR/waterwall-manager-agent.service.sha256"
@@ -568,7 +626,7 @@ if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then
     die "Could not stop the Manager-owned Agent listener; no files were changed."
   fi
 fi
-if (( WAS_ACTIVE == 1 )); then
+if (( PARTIAL_INSTALL == 0 && WAS_ACTIVE == 1 )); then
   log "Stopping only $SERVICE_NAME."
   if ! systemctl stop "$SERVICE_NAME"; then
     if ! systemctl is-active --quiet "$SERVICE_NAME"; then
@@ -595,14 +653,16 @@ if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
 fi
 
 CHANGES_STARTED=1
-log "Disabling only $SERVICE_NAME."
-if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
-  if (( WAS_ACTIVE == 1 )); then
-    systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
-    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+if (( PARTIAL_INSTALL == 0 )); then
+  log "Disabling only $SERVICE_NAME."
+  if ! systemctl disable "$SERVICE_NAME" >/dev/null; then
+    if (( WAS_ACTIVE == 1 )); then
+      systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+      systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    die "Could not disable $SERVICE_NAME; no installation files were removed."
   fi
-  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
-  die "Could not disable $SERVICE_NAME; no installation files were removed."
 fi
 
 if (( AGENT_SERVICE_PRESENT == 1 )); then
@@ -631,7 +691,7 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$STATE_DIR" "$STATE_ROLLBACK"
   mv "$ENV_DIR" "$ENV_ROLLBACK"
 fi
-rm "$SERVICE_FILE"
+rm -f -- "$SERVICE_FILE"
 if (( AGENT_SERVICE_PRESENT == 1 )); then
   rm -f -- "$AGENT_SERVICE_FILE" "$AGENT_SERVICE_STAMP"
 fi
