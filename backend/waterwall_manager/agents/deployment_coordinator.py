@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import hashlib
 import json
 import os
 import secrets
@@ -49,7 +50,8 @@ _RECORD_NAME = "record.bin"
 _RECORD_PREFIX = b"WWM-DEPLOYMENT-RECORD-V1\x00"
 _MAX_RECORD_BYTES = 256 * 1024
 _DEPLOYMENT_LOCK_WAIT_SECONDS = 90.0
-_DEPLOYMENT_LOCK_PREFIX = ".deployment-"
+_DEPLOYMENT_LOCK_SLOTS = 64
+_DEPLOYMENT_LOCK_PREFIX = ".deployment-lock-"
 
 
 class AgentDeploymentCoordinatorError(ValueError):
@@ -60,9 +62,21 @@ class AgentPeerConnectionError(ValueError):
     """Raised when an authenticated, framed outbound Agent exchange fails."""
 
 
+def _deployment_lock_path(state_root: Path, deployment_id: str) -> Path:
+    """Map a deployment UUID to one of a fixed number of lock-file slots.
+
+    Hash-based striping bounds filesystem growth. Independent deployments that
+    collide on a slot may serialize, but their records and capabilities remain
+    isolated by deployment UUID.
+    """
+    digest = hashlib.sha256(deployment_id.encode("ascii")).digest()
+    slot = int.from_bytes(digest[:8], "big") % _DEPLOYMENT_LOCK_SLOTS
+    return state_root / f"{_DEPLOYMENT_LOCK_PREFIX}{slot:02x}.lock"
+
+
 def _open_deployment_lock(state_root: Path, deployment_id: str) -> int:
-    """Open one owner-only lock file for a single deployment UUID."""
-    path = state_root / f"{_DEPLOYMENT_LOCK_PREFIX}{deployment_id}.lock"
+    """Open an owner-only lock file from the bounded deployment lock table."""
+    path = _deployment_lock_path(state_root, deployment_id)
     try:
         descriptor = os.open(
             path,
