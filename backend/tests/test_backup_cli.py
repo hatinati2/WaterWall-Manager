@@ -137,7 +137,36 @@ def test_create_refuses_symlink_in_manager_state(tmp_path):
         )
 
 
-def test_create_refuses_permissive_state_file(tmp_path):
+def test_create_backs_up_only_known_user_home_skeleton_files_at_state_root(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    skeleton = {
+        ".bash_logout": b"logout-default",
+        ".bashrc": b"bashrc-default",
+        ".cloud-locale-test.skip": b"locale-default",
+        ".profile": b"profile-default",
+    }
+    for name, content in skeleton.items():
+        path = state / name
+        path.write_bytes(content)
+        os.chmod(path, 0o644)
+
+    output = output_dir / "home-skeleton.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=output)
+    verified = verify_backup(output)
+
+    assert verified["status"] == "verified"
+    with tarfile.open(output, "r:gz") as archive:
+        members = {member.name: member for member in archive.getmembers()}
+        for name, content in skeleton.items():
+            member = members[f"state/{name}"]
+            assert member.isfile()
+            assert member.mode == 0o644
+            stream = archive.extractfile(member)
+            assert stream is not None
+            assert stream.read() == content
+
+
+def test_create_still_rejects_permissive_non_skeleton_state_files(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
     exposed = state / "exposed.txt"
     exposed.write_text("not-private")
@@ -148,6 +177,21 @@ def test_create_refuses_permissive_state_file(tmp_path):
             state_dir=state,
             env_file=env_file,
             output=output_dir / "permissive.tar.gz",
+        )
+
+
+def test_create_rejects_home_skeleton_names_outside_state_root(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    nested = private_dir(state / "nested")
+    exposed = nested / ".bashrc"
+    exposed.write_text("not-private")
+    os.chmod(exposed, 0o644)
+
+    with pytest.raises(BackupError, match="unsafe ownership or permissions"):
+        create_backup(
+            state_dir=state,
+            env_file=env_file,
+            output=output_dir / "nested-skeleton.tar.gz",
         )
 
 
