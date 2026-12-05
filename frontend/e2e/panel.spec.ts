@@ -233,7 +233,7 @@ test("Tunnel Builder rejects invalid imports without replacing the current draft
   await expect(editor).toHaveValue(originalDraft);
 });
 
-test("Agent registry renders local fixture data without enabling remote transport", async ({ page }) => {
+test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ page }) => {
   await signIn(page);
 
   await page.route("**/api/agents", async (route) => {
@@ -256,21 +256,55 @@ test("Agent registry renders local fixture data without enabling remote transpor
       }),
     });
   });
-
-  await navigate(page, "Servers");
-  await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
-  await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
-  await expect(page.locator(".agent-transport-note").getByText("Mutually authenticated Agent transport.", { exact: true })).toBeVisible();
-  await expect(page.locator(".agent-transport-note")).toContainText("exact Manager-owned candidate IDs");
-
+  const invitationBundle = {
+    format: "waterwall-manager-invitation",
+    version: 1,
+    manager_id: "browser-smoke-manager",
+    token: "wwm1." + "A".repeat(43),
+    created_at: Math.floor(Date.now() / 1000),
+    expires_at: Math.floor(Date.now() / 1000) + 600,
+    listener: { host: "198.51.100.10", port: 24786, server_name: "198.51.100.10" },
+    endpoint_role: "server",
+  };
   const invitationRequest = page.waitForRequest(
     (request) =>
       request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
   );
-  await page.getByRole("button", { name: "Create invitation" }).click();
+  await page.route("**/api/agents/pairing-invitations", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.ttl_seconds).toBe(600);
+    expect(body.listener).toMatchObject({
+      listen_host: "0.0.0.0",
+      listen_port: 24786,
+      endpoint_role: "server",
+    });
+    expect(body.listener.advertised_host).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        token: invitationBundle.token,
+        manager_id: invitationBundle.manager_id,
+        created_at: invitationBundle.created_at,
+        expires_at: invitationBundle.expires_at,
+        bundle: invitationBundle,
+        listener: invitationBundle.listener,
+        listener_active: true,
+      }),
+    });
+  });
+
+  await navigate(page, "Servers");
+  await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
+  await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
+  await expect(page.locator(".agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
+  await expect(page.locator(".agent-transport-note")).toContainText("Agent private keys remain local");
+
+  await page.getByRole("button", { name: "Prepare listener and create invitation" }).click();
   const request = await invitationRequest;
   expect(request.headers()["x-csrf-token"]).toBeTruthy();
-  await expect(page.getByLabel("One-time pairing token")).toHaveValue(/\S+/);
+  await expect(page.getByText("Copy this invitation bundle to the other Manager")).toBeVisible();
+  await expect(page.locator(".agent-bundle-output textarea").first()).toContainText("waterwall-manager-invitation");
 });
 
 test("WaterWall Core installs the latest Manager-owned binary with a simple flow", async ({ page }) => {
