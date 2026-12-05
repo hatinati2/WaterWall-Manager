@@ -24,6 +24,9 @@ ENV_DIR = Path("/etc/waterwall-manager")
 ENV_FILE = ENV_DIR / "manager.env"
 STATE_DIR = Path("/var/lib/waterwall-manager")
 SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager.service")
+AGENT_SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager-agent.service")
+AGENT_SERVICE_STAMP = Path("/usr/local/libexec/waterwall-manager-agent.service.sha256")
+AGENT_UNIT_CONTENT = (ROOT / "deploy/systemd/waterwall-manager-agent.service").read_bytes()
 BACKUP_ROOT = Path("/var/backups/waterwall-manager")
 CORE_HELPER = Path("/usr/local/libexec/waterwall-manager-core")
 CORE_HELPER_STAMP = Path("/usr/local/libexec/waterwall-manager-core.sha256")
@@ -78,8 +81,9 @@ def group_exists() -> bool:
 
 
 class HostFixture:
-    def __init__(self, *, with_core_runtime: bool) -> None:
+    def __init__(self, *, with_core_runtime: bool, with_agent_listener: bool = False) -> None:
         self.with_core_runtime = with_core_runtime
+        self.with_agent_listener = with_agent_listener
         self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/tmp"))
         self.mock_bin = self.temp_root / "bin"
         self.test_state = self.temp_root / "state"
@@ -124,6 +128,7 @@ class HostFixture:
 
         targets = [
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
@@ -144,25 +149,66 @@ set -Eeuo pipefail
 printf '%s\n' "$*" >> "$WM_SYSTEMCTL_LOG"
 case "$1" in
   show)
-    [[ "$5" == waterwall-manager.service ]] || exit 94
-    case "$3" in
-      FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
-      DropInPaths) printf '\n';;
-      *) exit 91;;
+    case "$5" in
+      waterwall-manager.service)
+        case "$3" in
+          FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
+          DropInPaths) printf '\n';;
+          *) exit 91;;
+        esac
+        ;;
+      waterwall-manager-agent.service)
+        case "$3" in
+          FragmentPath) printf '%s\n' "$WM_AGENT_UNIT";;
+          DropInPaths) printf '\n';;
+          *) exit 91;;
+        esac
+        ;;
+      *) exit 94;;
     esac
     ;;
-  is-active) [[ "$3" == waterwall-manager.service ]] || exit 95
-              [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
-  is-enabled) [[ "$3" == waterwall-manager.service ]] || exit 96
-               [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
-  stop) [[ "$2" == waterwall-manager.service ]] || exit 97
-        printf inactive > "$WM_ACTIVE_FILE";;
-  start) [[ "$2" == waterwall-manager.service ]] || exit 98
-         printf active > "$WM_ACTIVE_FILE";;
-  disable) [[ "$2" == waterwall-manager.service ]] || exit 99
-           printf disabled > "$WM_ENABLED_FILE";;
-  enable) [[ "$2" == waterwall-manager.service ]] || exit 100
-          printf enabled > "$WM_ENABLED_FILE";;
+  is-active)
+    case "$3" in
+      waterwall-manager.service) [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
+      waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ACTIVE_FILE")" == active ]];;
+      *) exit 95;;
+    esac
+    ;;
+  is-enabled)
+    case "$3" in
+      waterwall-manager.service) [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
+      waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ENABLED_FILE")" == enabled ]];;
+      *) exit 96;;
+    esac
+    ;;
+  stop)
+    case "$2" in
+      waterwall-manager.service) printf inactive > "$WM_ACTIVE_FILE";;
+      waterwall-manager-agent.service) printf inactive > "$WM_AGENT_ACTIVE_FILE";;
+      *) exit 97;;
+    esac
+    ;;
+  start)
+    case "$2" in
+      waterwall-manager.service) printf active > "$WM_ACTIVE_FILE";;
+      waterwall-manager-agent.service) printf active > "$WM_AGENT_ACTIVE_FILE";;
+      *) exit 98;;
+    esac
+    ;;
+  disable)
+    case "$2" in
+      waterwall-manager.service) printf disabled > "$WM_ENABLED_FILE";;
+      waterwall-manager-agent.service) printf disabled > "$WM_AGENT_ENABLED_FILE";;
+      *) exit 99;;
+    esac
+    ;;
+  enable)
+    case "$2" in
+      waterwall-manager.service) printf enabled > "$WM_ENABLED_FILE";;
+      waterwall-manager-agent.service) printf enabled > "$WM_AGENT_ENABLED_FILE";;
+      *) exit 100;;
+    esac
+    ;;
   daemon-reload)
     if [[ -n "$WM_FAIL_RELOAD_ONCE" && -f "$WM_FAIL_RELOAD_ONCE" ]]; then
       rm -f -- "$WM_FAIL_RELOAD_ONCE"
@@ -175,6 +221,14 @@ esac
         self._write(mock, script.encode(), 0o755)
         self._write(self.test_state / "active", b"active")
         self._write(self.test_state / "enabled", b"enabled")
+        self._write(
+            self.test_state / "agent-active",
+            b"active" if self.with_agent_listener else b"inactive",
+        )
+        self._write(
+            self.test_state / "agent-enabled",
+            b"enabled" if self.with_agent_listener else b"disabled",
+        )
         self._write(self.test_state / "systemctl.log", b"")
         self._write(self.temp_root / "bash-env",
                     b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }; export -f systemctl')
@@ -197,6 +251,10 @@ esac
         self._mkdir(STATE_DIR, 0o700)
 
         self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
+        self._write(
+            SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager-agent.service",
+            AGENT_UNIT_CONTENT,
+        )
         self._write(SOURCE_DIR / "backend" / "fixture.py", b"# disposable fixture\n")
         self._write(VENV_DIR / "bin" / "python", b"#!/bin/sh\nexit 0\n", 0o755)
         backup_cli = r"""#!/usr/bin/env bash
@@ -228,6 +286,10 @@ fi
         self._write(VENV_DIR / "bin" / "waterwall-manager-backup", backup_cli.encode(), 0o755)
         self._write(ENV_FILE, b"WATERWALL_MANAGER_FIXTURE=true\n", 0o640)
         self._write(SERVICE_FILE, MANAGER_UNIT)
+        if self.with_agent_listener:
+            self._write(AGENT_SERVICE_FILE, AGENT_UNIT_CONTENT)
+            agent_digest = hashlib.sha256(AGENT_UNIT_CONTENT).hexdigest().encode() + b"\n"
+            self._write(AGENT_SERVICE_STAMP, agent_digest, 0o644)
 
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
@@ -306,6 +368,9 @@ esac
         result["WM_ACTIVE_FILE"] = str(self.test_state / "active")
         result["WM_ENABLED_FILE"] = str(self.test_state / "enabled")
         result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
+        result["WM_AGENT_UNIT"] = str(AGENT_SERVICE_FILE)
+        result["WM_AGENT_ACTIVE_FILE"] = str(self.test_state / "agent-active")
+        result["WM_AGENT_ENABLED_FILE"] = str(self.test_state / "agent-enabled")
         result["WM_BACKUP_FAIL_CREATE"] = "0"
         result["WM_BACKUP_FAIL_VERIFY"] = "0"
         result["WM_BACKUP_TAR_OUTPUT"] = "0"
@@ -361,6 +426,7 @@ esac
 
         for path in (
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
@@ -402,6 +468,94 @@ def test_dry_runs_are_read_only() -> None:
                     "Dry run changed service enabled state.")
         fixture.assert_unmanaged_untouched()
 
+
+
+def test_dry_run_preserves_optional_agent_listener_unit_and_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        before_unit = AGENT_SERVICE_FILE.read_bytes()
+        before_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode == 0,
+                f"Agent listener dry run failed:\\n{result.stdout}\\n{result.stderr}")
+        require(AGENT_SERVICE_FILE.read_bytes() == before_unit,
+                "Dry run changed the Manager-owned Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == before_stamp,
+                "Dry run changed the Agent listener ownership stamp.")
+        require((fixture.test_state / "agent-active").read_text() == "active",
+                "Dry run stopped the Agent listener.")
+        require((fixture.test_state / "agent-enabled").read_text() == "enabled",
+                "Dry run disabled the Agent listener.")
+        require("Agent listener: waterwall-manager-agent.service (active=1, enabled=1)"
+                in result.stdout, "Dry run did not report the Agent listener state.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_keep_state_uninstall_stops_removes_only_agent_unit_and_preserves_agent_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        listener_config = STATE_DIR / "agent-listener.json"
+        listener_config.write_text(
+            '{"version":1,"listen_host":"10.20.0.2","listen_port":24786,'
+            '"dns_names":[],"ip_addresses":["203.0.113.20"]}\\n',
+            encoding="utf-8",
+        )
+        listener_config.chmod(0o600)
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only")
+        require(result.returncode == 0,
+                f"Agent listener keep-state uninstall failed:\\n{result.stdout}\\n{result.stderr}")
+        require(not AGENT_SERVICE_FILE.exists() and not AGENT_SERVICE_STAMP.exists(),
+                "The Manager-owned Agent unit or stamp remains after uninstall.")
+        require(listener_config.is_file() and listener_config.stat().st_mode & 0o777 == 0o600,
+                "keep-state uninstall removed or changed the private Agent listener config.")
+        require((fixture.test_state / "agent-active").read_text() == "inactive",
+                "The Agent listener was not stopped.")
+        require((fixture.test_state / "agent-enabled").read_text() == "disabled",
+                "The Agent listener was not disabled.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager-agent.service" in log
+                and "disable waterwall-manager-agent.service" in log,
+                "Uninstaller did not control only the Manager-owned Agent listener.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_uninstall_rollback_restores_agent_unit_and_previous_active_enabled_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        original_unit = AGENT_SERVICE_FILE.read_bytes()
+        original_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        fail_marker = fixture.test_state / "fail-first-daemon-reload"
+        result = fixture.uninstall(
+            "--apply",
+            "--keep-state",
+            "--confirm-manager-only",
+            WM_FAIL_RELOAD_ONCE=str(fail_marker),
+        )
+        require(result.returncode != 0,
+                "Injected Agent listener uninstall failure was not surfaced.")
+        require(AGENT_SERVICE_FILE.read_bytes() == original_unit,
+                "Rollback did not restore the exact Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == original_stamp,
+                "Rollback did not restore the Agent listener ownership stamp.")
+        require((fixture.test_state / "agent-active").read_text() == "active"
+                and (fixture.test_state / "agent-enabled").read_text() == "enabled",
+                "Rollback did not restore Agent listener active/enabled state.")
+        require("The previous Manager installation and service state were restored."
+                in result.stdout, "Uninstaller did not report successful rollback.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_uninstall_rejects_modified_agent_listener_unit_without_touching_it() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        original_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        AGENT_SERVICE_FILE.write_bytes(AGENT_UNIT_CONTENT + b"\\n# operator change\\n")
+        result = fixture.uninstall("--dry-run")
+        require(result.returncode != 0,
+                "Uninstaller accepted an Agent listener unit outside its ownership stamp.")
+        require("differs from its ownership stamp" in result.stderr,
+                "Modified Agent listener unit did not fail at the ownership boundary.")
+        require(AGENT_SERVICE_FILE.read_bytes().endswith(b"# operator change\\n"),
+                "Uninstaller modified an operator-edited Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == original_stamp,
+                "Uninstaller changed the Agent listener stamp after detecting drift.")
+        fixture.assert_unmanaged_untouched()
 
 
 def test_dry_run_accepts_supported_legacy_installed_unit() -> None:
@@ -678,6 +832,14 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
+        ("dry run preserves optional Agent listener state",
+         test_dry_run_preserves_optional_agent_listener_unit_and_state),
+        ("keep-state uninstall removes only the Agent unit and preserves its config",
+         test_keep_state_uninstall_stops_removes_only_agent_unit_and_preserves_agent_state),
+        ("Agent listener uninstall rollback restores unit and state",
+         test_uninstall_rollback_restores_agent_unit_and_previous_active_enabled_state),
+        ("modified Agent unit fails closed",
+         test_uninstall_rejects_modified_agent_listener_unit_without_touching_it),
         ("supported legacy systemd unit remains uninstallable", test_dry_run_accepts_supported_legacy_installed_unit),
         ("unexpected StateDirectory fails closed", test_dry_run_rejects_unexpected_state_directory),
         ("other systemd unit drift fails closed", test_dry_run_rejects_other_systemd_unit_drift),
