@@ -43,9 +43,10 @@ ownership of the other's local resources.
 
 ## Official release selection and integrity
 
-The Core page accepts latest or an exact semantic release tag such as v1.6.2.
-The privileged helper queries the official radkesvat/WaterWall GitHub Releases
-API and selects only these Linux assets:
+The installer and upgrader use the latest stable official release automatically
+when this Manager has no valid Core ownership record. The simple Core page uses
+the same latest stable release for a manual retry. The privileged helper queries
+the official radkesvat/WaterWall GitHub Releases API and selects only these Linux assets:
 
 | Host architecture | Official asset |
 |---|---|
@@ -66,16 +67,20 @@ reports when a restart is required.
 ## Installation and service behavior
 
 The one-line Manager installer and upgrade script provision the root-owned
-helper and a narrowly scoped sudoers entry for the waterwall-manager service
-account. They do not download WaterWall Core automatically.
+helper and a narrowly scoped sudoers entry, then install the latest official
+Core only when this Manager has no valid Core ownership record. If download or
+integrity verification fails, the Manager panel still completes its own setup
+and prints a warning; the administrator can retry with the single Install Core
+button. An already-installed Manager-owned Core version and service state are
+left unchanged during a panel upgrade. An unmanaged or ambiguous reserved path
+is never adopted or overwritten.
 
-The administrator explicitly opens WaterWall Core in the panel and selects
-latest or a pinned version. The first install creates the dedicated paths,
-the private ownership marker and waterwall-manager-core.service. It enables
-the unit for boot, but it does not start it. The unit has a
-ConditionPathExists guard and an ExecStartPre ownership/hash check. Even if a
-file is placed at the config path outside the panel, systemd startup fails
-unless its exact content hash is registered in the Manager ownership record.
+Core installation creates the dedicated paths, private ownership marker and
+waterwall-manager-core.service. It enables the unit for boot, but does not start
+it. The unit has a ConditionPathExists guard and an ExecStartPre ownership/hash
+check. Even if a file is placed at the config path outside the panel, systemd
+startup fails unless its exact content hash is registered in the Manager
+ownership record.
 
 Start and Restart are rejected until a Core configuration has been generated
 by this Manager and its exact SHA-256 is registered in the ownership record.
@@ -87,8 +92,10 @@ to the dedicated Manager-owned unit.
 The Core service currently runs as root. WaterWall protocols may require raw
 sockets, TUN devices, network capabilities, or host networking changes.
 Service startup is therefore an explicit administrator action and is blocked
-until a Manager-owned configuration is registered. Installation itself does
-not open firewall ports, change UFW, change sysctls, or start Core.
+until a Manager-owned configuration is registered. Automatic Core installation
+does not create a tunnel, open firewall ports, change UFW, change sysctls, or
+start Core. The panel shows only the install state and the next required step;
+service logs are loaded on demand and do not block installation/status display.
 
 ## Manager-generated endpoint config registration
 

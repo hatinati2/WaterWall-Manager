@@ -26,6 +26,7 @@ jobs:
           python3 scripts/tests/test_access_recovery.py
           python3 scripts/tests/test_upgrade.py
           python3 scripts/tests/test_core_lifecycle_helper.py
+          python3 scripts/tests/test_ensure_core.py
 
   uninstall-integration:
     # Uses real absolute install paths only on a disposable GitHub-hosted VM.

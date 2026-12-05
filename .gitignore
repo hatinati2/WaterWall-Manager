@@ -1,4 +1,5 @@
 # Python
+/backend/build/
 __pycache__/
 backend/build/
 *.py[cod]

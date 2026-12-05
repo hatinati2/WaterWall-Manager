@@ -38,6 +38,44 @@ def test_upgrade_script_normalizes_all_service_runtime_permissions() -> None:
     assert 'runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c' in script
 
 
+
+def test_upgrade_reports_local_changes_without_modifying_them() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    assert "local_changes_to_review=()" in script
+    assert "Local changes detected; no files have been modified. Review these paths first:" in script
+    assert "preserve or review them before upgrading" in script
+    assert '"?? frontend/package-lock.json"' in script
+
+
+
+def test_upgrade_preserves_generated_backend_build_directory() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "/backend/build/" in ignore
+    assert '"?? backend/build/"' in script
+    assert "PRESERVE_BACKEND_BUILD=1" in script
+    assert 'cp -a -- "$SOURCE_DIR/backend/build" "$STAGE_SOURCE/backend/build"' in script
+    assert "contains a symlink or special file" in script
+    assert "contains non-root-owned files" in script
+
+
+def test_gitignores_future_backend_build_artifacts() -> None:
+    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="wm-build-ignore-") as temporary:
+        root = Path(temporary)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, timeout=10)
+        (root / ".gitignore").write_text(ignore, encoding="utf-8")
+        (root / "backend" / "build").mkdir(parents=True)
+        (root / "backend" / "build" / "artifact.txt").write_text("generated\n", encoding="utf-8")
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--short", "--untracked-files=normal"],
+            text=True, capture_output=True, check=True, timeout=10,
+        )
+        assert "backend/build" not in status.stdout
+
+
+
+
 def test_upgrade_clone_restores_runtime_read_and_traverse_permissions() -> None:
     with tempfile.TemporaryDirectory(prefix="wm-upgrade-permissions-") as temporary:
         root = Path(temporary)
@@ -167,6 +205,8 @@ find "$1" -type f -exec chmod 0644 {} +
 
 if __name__ == "__main__":
     test_upgrade_script_normalizes_all_service_runtime_permissions()
+    test_upgrade_preserves_generated_backend_build_directory()
+    test_gitignores_future_backend_build_artifacts()
     test_upgrade_clone_restores_runtime_read_and_traverse_permissions()
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()

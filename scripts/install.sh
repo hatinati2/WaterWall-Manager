@@ -176,6 +176,14 @@ for _ in $(seq 1 15); do
 done
 (( healthy == 1 )) || die "The manager service did not become healthy. Check journalctl for details."
 
+log "Ensuring the official WaterWall Core is installed for this host."
+# Core remains stopped until a tunnel config created by this Manager is registered.
+# A Core download/verification failure must not leave the web panel half-installed;
+# the panel keeps its retry action and the warning is printed here.
+# shellcheck source=lib/ensure-core.sh
+source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
+wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager installation" || true
+
 # Open only the chosen Manager TCP port when UFW is already active. Never
 # enable UFW or alter any unrelated firewall rule.
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
