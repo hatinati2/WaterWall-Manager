@@ -470,6 +470,94 @@ def test_dry_runs_are_read_only() -> None:
 
 
 
+def test_dry_run_preserves_optional_agent_listener_unit_and_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        before_unit = AGENT_SERVICE_FILE.read_bytes()
+        before_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode == 0,
+                f"Agent listener dry run failed:\\n{result.stdout}\\n{result.stderr}")
+        require(AGENT_SERVICE_FILE.read_bytes() == before_unit,
+                "Dry run changed the Manager-owned Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == before_stamp,
+                "Dry run changed the Agent listener ownership stamp.")
+        require((fixture.test_state / "agent-active").read_text() == "active",
+                "Dry run stopped the Agent listener.")
+        require((fixture.test_state / "agent-enabled").read_text() == "enabled",
+                "Dry run disabled the Agent listener.")
+        require("Agent listener: waterwall-manager-agent.service (active=1, enabled=1)"
+                in result.stdout, "Dry run did not report the Agent listener state.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_keep_state_uninstall_stops_removes_only_agent_unit_and_preserves_agent_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        listener_config = STATE_DIR / "agent-listener.json"
+        listener_config.write_text(
+            '{"version":1,"listen_host":"10.20.0.2","listen_port":24786,'
+            '"dns_names":[],"ip_addresses":["203.0.113.20"]}\\n',
+            encoding="utf-8",
+        )
+        listener_config.chmod(0o600)
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only")
+        require(result.returncode == 0,
+                f"Agent listener keep-state uninstall failed:\\n{result.stdout}\\n{result.stderr}")
+        require(not AGENT_SERVICE_FILE.exists() and not AGENT_SERVICE_STAMP.exists(),
+                "The Manager-owned Agent unit or stamp remains after uninstall.")
+        require(listener_config.is_file() and listener_config.stat().st_mode & 0o777 == 0o600,
+                "keep-state uninstall removed or changed the private Agent listener config.")
+        require((fixture.test_state / "agent-active").read_text() == "inactive",
+                "The Agent listener was not stopped.")
+        require((fixture.test_state / "agent-enabled").read_text() == "disabled",
+                "The Agent listener was not disabled.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager-agent.service" in log
+                and "disable waterwall-manager-agent.service" in log,
+                "Uninstaller did not control only the Manager-owned Agent listener.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_uninstall_rollback_restores_agent_unit_and_previous_active_enabled_state() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        original_unit = AGENT_SERVICE_FILE.read_bytes()
+        original_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        fail_marker = fixture.test_state / "fail-first-daemon-reload"
+        result = fixture.uninstall(
+            "--apply",
+            "--keep-state",
+            "--confirm-manager-only",
+            WM_FAIL_RELOAD_ONCE=str(fail_marker),
+        )
+        require(result.returncode != 0,
+                "Injected Agent listener uninstall failure was not surfaced.")
+        require(AGENT_SERVICE_FILE.read_bytes() == original_unit,
+                "Rollback did not restore the exact Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == original_stamp,
+                "Rollback did not restore the Agent listener ownership stamp.")
+        require((fixture.test_state / "agent-active").read_text() == "active"
+                and (fixture.test_state / "agent-enabled").read_text() == "enabled",
+                "Rollback did not restore Agent listener active/enabled state.")
+        require("The previous Manager installation and service state were restored."
+                in result.stdout, "Uninstaller did not report successful rollback.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_uninstall_rejects_modified_agent_listener_unit_without_touching_it() -> None:
+    with HostFixture(with_core_runtime=False, with_agent_listener=True) as fixture:
+        original_stamp = AGENT_SERVICE_STAMP.read_bytes()
+        AGENT_SERVICE_FILE.write_bytes(AGENT_UNIT_CONTENT + b"\\n# operator change\\n")
+        result = fixture.uninstall("--dry-run")
+        require(result.returncode != 0,
+                "Uninstaller accepted an Agent listener unit outside its ownership stamp.")
+        require("differs from its ownership stamp" in result.stderr,
+                "Modified Agent listener unit did not fail at the ownership boundary.")
+        require(AGENT_SERVICE_FILE.read_bytes().endswith(b"# operator change\\n"),
+                "Uninstaller modified an operator-edited Agent listener unit.")
+        require(AGENT_SERVICE_STAMP.read_bytes() == original_stamp,
+                "Uninstaller changed the Agent listener stamp after detecting drift.")
+        fixture.assert_unmanaged_untouched()
+
+
 def test_dry_run_accepts_supported_legacy_installed_unit() -> None:
     with HostFixture(with_core_runtime=False) as fixture:
         legacy_unit = SERVICE_FILE.read_text(encoding="utf-8")
