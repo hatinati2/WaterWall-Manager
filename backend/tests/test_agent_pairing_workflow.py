@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import stat
+import uuid
 from pathlib import Path
 
 from waterwall_manager.agent_pairing import (
@@ -79,6 +80,20 @@ def test_two_panel_pairing_round_trip_keeps_private_key_local(tmp_path, monkeypa
         agent_id=accepted["agent_id"],
     )
     response_text = json.dumps(response_bundle)
+
+    # A response from a different Manager must not be accepted, even when it
+    # carries a certificate that is otherwise internally consistent.
+    wrong_manager_response = dict(response_bundle)
+    wrong_manager_response["manager_id"] = str(uuid.uuid4())
+    try:
+        import_connection_response_bundle(
+            origin_state,
+            response_bundle_text=json.dumps(wrong_manager_response),
+        )
+    except ValueError as exc:
+        assert "does not match" in str(exc).lower()
+    else:
+        raise AssertionError("A response from a different Manager was accepted")
     assert response_bundle["format"] == "waterwall-manager-pairing-response"
     assert "PRIVATE KEY" not in response_text
     assert "-----BEGIN CERTIFICATE-----" in response_bundle["certificate_pem"]
