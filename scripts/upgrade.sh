@@ -331,6 +331,11 @@ runuser -u waterwall-manager -- test -r "$SOURCE_DIR/frontend/dist/index.html" \
 runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c 'import waterwall_manager.server' \
   || die "The upgraded Python environment is not usable by the Manager service account."
 
+# The drop-in must be loaded before the Manager service starts: NoNewPrivileges
+# in the base unit otherwise prevents sudo from entering the restricted helper.
+log "Installing the restricted Core helper systemd bridge."
+bash "$SOURCE_DIR/scripts/lib/install-core-service-override.sh"
+
 if (( WAS_ACTIVE == 1 )); then
   log "Starting the upgraded Manager and checking its local health endpoint."
   systemctl start "$SERVICE_NAME"

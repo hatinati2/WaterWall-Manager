@@ -24,6 +24,22 @@ ENV_DIR = Path("/etc/waterwall-manager")
 ENV_FILE = ENV_DIR / "manager.env"
 STATE_DIR = Path("/var/lib/waterwall-manager")
 SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager.service")
+MANAGER_DROPIN_DIR = Path(str(SERVICE_FILE) + ".d")
+CORE_HELPER_DROPIN = MANAGER_DROPIN_DIR / "20-core-helper.conf"
+MANAGER_CORE_DROPIN = b"""# Permit the unprivileged Manager account to invoke only its restricted,
+# root-owned Core lifecycle helper through the dedicated sudoers rule.
+# The Manager process itself remains unprivileged; writable exceptions are
+# Core storage, systemd unit management and /run for the lifecycle lock.
+[Service]
+NoNewPrivileges=false
+RestrictSUIDSGID=false
+ReadWritePaths=/run
+ReadWritePaths=-/opt/waterwall-manager-core
+ReadWritePaths=-/etc/waterwall-manager-core
+ReadWritePaths=-/var/lib/waterwall-manager-core
+ReadWritePaths=-/var/log/waterwall-manager-core
+ReadWritePaths=/etc/systemd/system
+"""
 BACKUP_ROOT = Path("/var/backups/waterwall-manager")
 CORE_HELPER = Path("/usr/local/libexec/waterwall-manager-core")
 CORE_HELPER_STAMP = Path("/usr/local/libexec/waterwall-manager-core.sha256")
@@ -147,7 +163,7 @@ case "$1" in
     [[ "$5" == waterwall-manager.service ]] || exit 94
     case "$3" in
       FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
-      DropInPaths) printf '\n';;
+      DropInPaths) printf '%s\n' "${WM_DROPIN_PATH:-}";;
       *) exit 91;;
     esac
     ;;
@@ -191,12 +207,17 @@ esac
     def _create_manager_installation(self) -> None:
         self._mkdir(INSTALL_ROOT)
         self._mkdir(SOURCE_DIR / "backend")
+        self._mkdir(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service.d")
         self._mkdir(SOURCE_DIR / "deploy" / "systemd")
         self._mkdir(VENV_DIR / "bin")
         self._mkdir(ENV_DIR, 0o750)
         self._mkdir(STATE_DIR, 0o700)
 
         self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
+        self._write(
+            SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service.d" / "20-core-helper.conf",
+            MANAGER_CORE_DROPIN,
+        )
         self._write(SOURCE_DIR / "backend" / "fixture.py", b"# disposable fixture\n")
         self._write(VENV_DIR / "bin" / "python", b"#!/bin/sh\nexit 0\n", 0o755)
         backup_cli = r"""#!/usr/bin/env bash
@@ -306,6 +327,7 @@ esac
         result["WM_ACTIVE_FILE"] = str(self.test_state / "active")
         result["WM_ENABLED_FILE"] = str(self.test_state / "enabled")
         result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
+        result["WM_DROPIN_PATH"] = str(CORE_HELPER_DROPIN) if CORE_HELPER_DROPIN.is_file() else ""
         result["WM_BACKUP_FAIL_CREATE"] = "0"
         result["WM_BACKUP_FAIL_VERIFY"] = "0"
         result["WM_BACKUP_TAR_OUTPUT"] = "0"
@@ -316,6 +338,9 @@ esac
         result["WM_FAIL_RELOAD_ONCE"] = ""
         result.update(overrides)
         return result
+
+    def install_owned_core_helper_dropin(self) -> None:
+        self._write(CORE_HELPER_DROPIN, MANAGER_CORE_DROPIN)
 
     def uninstall(self, *args: str, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = self.env(**overrides)
@@ -404,6 +429,30 @@ def test_dry_runs_are_read_only() -> None:
 
 
 
+def test_dry_run_accepts_exact_owned_core_helper_dropin() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        fixture.install_owned_core_helper_dropin()
+        result = fixture.uninstall("--dry-run")
+        require(result.returncode == 0,
+                f"Owned Core helper drop-in was rejected: {result.stdout} {result.stderr}")
+        require(CORE_HELPER_DROPIN.is_file()
+                and CORE_HELPER_DROPIN.read_bytes() == MANAGER_CORE_DROPIN,
+                "Read-only dry run changed the owned Core helper drop-in.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_dry_run_rejects_unexpected_additional_manager_dropin() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        fixture.install_owned_core_helper_dropin()
+        extra = MANAGER_DROPIN_DIR / "90-operator.conf"
+        fixture._write(extra, b"[Service]\\nEnvironment=OPERATOR=keep\\n")
+        result = fixture.uninstall("--dry-run")
+        require(result.returncode != 0, "Uninstaller accepted an unrecognized Manager drop-in.")
+        require(extra.is_file() and CORE_HELPER_DROPIN.is_file(),
+                "Fail-closed drop-in validation modified operator or Manager files.")
+        fixture.assert_unmanaged_untouched()
+
+
 def test_dry_run_accepts_supported_legacy_installed_unit() -> None:
     with HostFixture(with_core_runtime=False) as fixture:
         legacy_unit = SERVICE_FILE.read_text(encoding="utf-8")
@@ -458,10 +507,13 @@ def test_dry_run_rejects_other_systemd_unit_drift() -> None:
 
 def test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
+        fixture.install_owned_core_helper_dropin()
         result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only")
         require(result.returncode == 0, f"keep-state uninstall failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists(),
                 "Application directory or Manager unit remains after successful uninstall.")
+        require(not MANAGER_DROPIN_DIR.exists(),
+                "The verified Manager Core helper systemd drop-in was not removed.")
         require(ENV_FILE.is_file() and STATE_DIR.is_dir(),
                 "keep-state mode removed Manager settings or state.")
         require(account_exists() and group_exists(),
@@ -540,6 +592,7 @@ def test_backup_verification_failure_leaves_installation_intact() -> None:
 
 def test_mid_uninstall_failure_rolls_back_application_and_service_state() -> None:
     with HostFixture(with_core_runtime=False) as fixture:
+        fixture.install_owned_core_helper_dropin()
         fail_marker = fixture.test_state / "fail-first-daemon-reload"
         result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only",
                                    WM_FAIL_RELOAD_ONCE=str(fail_marker))
@@ -547,6 +600,9 @@ def test_mid_uninstall_failure_rolls_back_application_and_service_state() -> Non
         require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file()
                 and ENV_FILE.is_file() and STATE_DIR.is_dir(),
                 "Rollback failed to restore Manager files.")
+        require(CORE_HELPER_DROPIN.is_file()
+                and CORE_HELPER_DROPIN.read_bytes() == MANAGER_CORE_DROPIN,
+                "Rollback failed to restore the exact Manager-owned Core helper drop-in.")
         require((fixture.test_state / "active").read_text() == "active"
                 and (fixture.test_state / "enabled").read_text() == "enabled",
                 "Rollback failed to restore the previous Manager service state.")
@@ -678,6 +734,8 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
+        ("exact Manager Core helper drop-in is accepted read-only", test_dry_run_accepts_exact_owned_core_helper_dropin),
+        ("unexpected additional Manager drop-in fails closed", test_dry_run_rejects_unexpected_additional_manager_dropin),
         ("supported legacy systemd unit remains uninstallable", test_dry_run_accepts_supported_legacy_installed_unit),
         ("unexpected StateDirectory fails closed", test_dry_run_rejects_unexpected_state_directory),
         ("other systemd unit drift fails closed", test_dry_run_rejects_other_systemd_unit_drift),
