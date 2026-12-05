@@ -29,7 +29,7 @@ CORE_HELPER_DROPIN = MANAGER_DROPIN_DIR / "20-core-helper.conf"
 MANAGER_CORE_DROPIN = b"""# Permit the unprivileged Manager account to invoke only its restricted,
 # root-owned Core lifecycle helper through the dedicated sudoers rule.
 # The Manager process itself remains unprivileged; filesystem exceptions are
-# limited to the Core paths, systemd unit directory and its fixed lifecycle lock.
+# limited to Core storage, systemd unit management and runtime/control IPC.
 [Service]
 NoNewPrivileges=false
 RestrictSUIDSGID=false
@@ -163,7 +163,7 @@ case "$1" in
     [[ "$5" == waterwall-manager.service ]] || exit 94
     case "$3" in
       FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
-      DropInPaths) printf '%s\\n' "${WM_DROPIN_PATH:-}";;
+      DropInPaths) printf '%s\n' "\${WM_DROPIN_PATH:-}";;
       *) exit 91;;
     esac
     ;;
