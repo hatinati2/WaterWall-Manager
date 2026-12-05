@@ -183,6 +183,11 @@ def test_agent_deployment_permission_requires_approved_peer_and_can_be_revoked(
     assert granted.json()["scope"] == [
         "waterwall.config.prepare",
         "waterwall.config.prepare.cancel",
+        "waterwall.config.commit",
+        "waterwall.config.verify",
+        "waterwall.config.activate",
+        "waterwall.config.health",
+        "waterwall.config.rollback",
     ]
     assert client.get(
         f"/api/agents/{peer.agent_id}/deployment-permission"
