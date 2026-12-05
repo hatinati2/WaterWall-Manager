@@ -19,6 +19,8 @@ readonly CORE_BRIDGE_STAMP="/usr/local/libexec/waterwall-manager-core-bridge.sha
 readonly CORE_HELPER_SOCKET_NAME="waterwall-manager-core-helper.socket"
 readonly CORE_HELPER_SOCKET_UNIT="/etc/systemd/system/waterwall-manager-core-helper.socket"
 readonly CORE_HELPER_SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
+readonly CORE_HELPER_SOCKET_STAMP="/usr/local/libexec/waterwall-manager-core-helper.socket.sha256"
+readonly CORE_HELPER_SERVICE_STAMP="/usr/local/libexec/waterwall-manager-core-helper@.service.sha256"
 CORE_HELPER_SOCKET_WAS_ENABLED=0
 CORE_HELPER_SOCKET_WAS_ACTIVE=0
 readonly CORE_RUNTIME_ROOT="/var/lib/waterwall-manager-core"
@@ -242,16 +244,30 @@ fi
 if [[ -e "$CORE_HELPER_SOCKET_UNIT" || -L "$CORE_HELPER_SOCKET_UNIT" ]]; then
   [[ -f "$CORE_HELPER_SOCKET_UNIT" && ! -L "$CORE_HELPER_SOCKET_UNIT" ]] || die "The Core helper socket unit path is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_HELPER_SOCKET_UNIT")" == "0:644" ]] || die "The Core helper socket unit ownership or mode is unexpected."
+  [[ -f "$CORE_HELPER_SOCKET_STAMP" && ! -L "$CORE_HELPER_SOCKET_STAMP" ]] || die "The Core helper socket unit stamp is missing or unsafe."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_SOCKET_STAMP")" == "0:644" ]] || die "The Core helper socket unit stamp ownership or mode is unexpected."
+  socket_unit_hash="$(sha256sum "$CORE_HELPER_SOCKET_UNIT" | awk '{print $1}')"
+  IFS= read -r socket_unit_stamp < "$CORE_HELPER_SOCKET_STAMP"
+  [[ "$socket_unit_hash" == "$socket_unit_stamp" ]] || die "The Core helper socket unit differs from its ownership stamp."
   cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" "$CORE_HELPER_SOCKET_UNIT" \
-    || die "The Core helper socket unit differs from its Manager-owned template."
+    || die "The Core helper socket unit differs from its current Manager-owned template."
   systemctl is-enabled --quiet "$CORE_HELPER_SOCKET_NAME" && CORE_HELPER_SOCKET_WAS_ENABLED=1 || true
   systemctl is-active --quiet "$CORE_HELPER_SOCKET_NAME" && CORE_HELPER_SOCKET_WAS_ACTIVE=1 || true
+elif [[ -e "$CORE_HELPER_SOCKET_STAMP" || -L "$CORE_HELPER_SOCKET_STAMP" ]]; then
+  die "A Core helper socket unit stamp exists without its unit."
 fi
 if [[ -e "$CORE_HELPER_SERVICE_UNIT" || -L "$CORE_HELPER_SERVICE_UNIT" ]]; then
   [[ -f "$CORE_HELPER_SERVICE_UNIT" && ! -L "$CORE_HELPER_SERVICE_UNIT" ]] || die "The Core helper service template path is unexpected."
   [[ "$(stat -c '%u:%a' "$CORE_HELPER_SERVICE_UNIT")" == "0:644" ]] || die "The Core helper service template ownership or mode is unexpected."
+  [[ -f "$CORE_HELPER_SERVICE_STAMP" && ! -L "$CORE_HELPER_SERVICE_STAMP" ]] || die "The Core helper service unit stamp is missing or unsafe."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_SERVICE_STAMP")" == "0:644" ]] || die "The Core helper service unit stamp ownership or mode is unexpected."
+  service_unit_hash="$(sha256sum "$CORE_HELPER_SERVICE_UNIT" | awk '{print $1}')"
+  IFS= read -r service_unit_stamp < "$CORE_HELPER_SERVICE_STAMP"
+  [[ "$service_unit_hash" == "$service_unit_stamp" ]] || die "The Core helper service unit differs from its ownership stamp."
   cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper@.service" "$CORE_HELPER_SERVICE_UNIT" \
-    || die "The Core helper service template differs from its Manager-owned source."
+    || die "The Core helper service template differs from its current Manager-owned source."
+elif [[ -e "$CORE_HELPER_SERVICE_STAMP" || -L "$CORE_HELPER_SERVICE_STAMP" ]]; then
+  die "A Core helper service unit stamp exists without its unit."
 fi
 
 if [[ -e "$CORE_SUDOERS" || -L "$CORE_SUDOERS" ]]; then
@@ -522,7 +538,7 @@ CHANGES_STARTED=0
 rm -f -- "$CORE_SUDOERS"
 if [[ "$MODE" == "full" || "$CORE_RUNTIME_PRESENT" -eq 0 ]]; then
   rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP" "$CORE_BRIDGE" "$CORE_BRIDGE_STAMP"
-  rm -f -- "$CORE_HELPER_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"
+  rm -f -- "$CORE_HELPER_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SOCKET_STAMP" "$CORE_HELPER_SERVICE_STAMP"
   systemctl daemon-reload || log "WARNING: systemd could not reload after removing the unused Core helper bridge units."
 fi
 
