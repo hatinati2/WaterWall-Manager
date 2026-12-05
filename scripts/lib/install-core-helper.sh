@@ -18,6 +18,8 @@ readonly SOCKET_UNIT="/etc/systemd/system/waterwall-manager-core-helper.socket"
 readonly SERVICE_UNIT_SOURCE="${REPOSITORY_ROOT}/deploy/systemd/waterwall-manager-core-helper@.service"
 readonly SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
 readonly SOCKET_NAME="waterwall-manager-core-helper.socket"
+readonly SOCKET_UNIT_STAMP="/usr/local/libexec/waterwall-manager-core-helper.socket.sha256"
+readonly SERVICE_UNIT_STAMP="/usr/local/libexec/waterwall-manager-core-helper@.service.sha256"
 readonly LEGACY_SUDOERS="/etc/sudoers.d/waterwall-manager-core"
 readonly LEGACY_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/libexec/waterwall-manager-core *"
 
@@ -35,6 +37,9 @@ done
   || die "Expected system directories are unavailable."
 
 install -d -o root -g root -m 0755 /usr/local/libexec
+[[ -d /usr/local/libexec && ! -L /usr/local/libexec ]] || die "/usr/local/libexec is not a real directory."
+[[ "$(stat -c '%u' /usr/local/libexec)" == "0" ]] || die "/usr/local/libexec is not root-owned."
+[[ "$(stat -c '%u' /etc/systemd/system)" == "0" ]] || die "/etc/systemd/system is not root-owned."
 
 install_verified_executable() {
   local source_file="$1" destination="$2" stamp="$3"
@@ -64,23 +69,42 @@ install_verified_executable() {
 }
 
 install_verified_unit() {
-  local source_file="$1" destination="$2" temporary
+  local source_file="$1" destination="$2" stamp="$3"
+  local temporary stamp_temporary source_hash installed_hash recorded_hash
   if [[ -e "$destination" || -L "$destination" ]]; then
     [[ -f "$destination" && ! -L "$destination" ]] || die "An unexpected systemd unit occupies $destination."
     [[ "$(stat -c '%u:%a' "$destination")" == "0:644" ]] || die "The systemd unit ownership or mode is unexpected: $destination"
-    cmp -s "$source_file" "$destination" || die "The existing systemd unit differs from the Manager-owned template: $destination"
-    return
+    if [[ -e "$stamp" || -L "$stamp" ]]; then
+      [[ -f "$stamp" && ! -L "$stamp" ]] || die "The systemd unit ownership stamp is unexpected: $stamp"
+      [[ "$(stat -c '%u:%a' "$stamp")" == "0:644" ]] || die "The systemd unit stamp ownership or mode is unexpected: $stamp"
+      installed_hash="$(sha256sum "$destination" | awk '{print $1}')"
+      recorded_hash="$(cat "$stamp")"
+      [[ "$installed_hash" == "$recorded_hash" ]] || die "The installed systemd unit differs from its ownership stamp: $destination"
+    else
+      # Bootstrap only an exact canonical unit from the pre-stamp installer.
+      cmp -s "$source_file" "$destination" || die "The existing systemd unit has no trusted ownership stamp: $destination"
+    fi
+  elif [[ -e "$stamp" || -L "$stamp" ]]; then
+    die "A systemd unit ownership stamp exists without its unit: $stamp"
   fi
+
   temporary="$(mktemp /etc/systemd/system/.waterwall-manager-core-helper.XXXXXX)"
   install -o root -g root -m 0644 "$source_file" "$temporary"
+  source_hash="$(sha256sum "$temporary" | awk '{print $1}')"
   mv -f -- "$temporary" "$destination"
+
+  stamp_temporary="$(mktemp /usr/local/libexec/.waterwall-manager-core-unit-stamp.XXXXXX)"
+  printf '%s\n' "$source_hash" > "$stamp_temporary"
+  chown root:root "$stamp_temporary"
+  chmod 0644 "$stamp_temporary"
+  mv -f -- "$stamp_temporary" "$stamp"
 }
 
 printf '[WaterWall Manager Core helper] Installing the verified root-owned helper and bridge.\n'
 install_verified_executable "$HELPER_SOURCE" "$HELPER_PATH" "$HELPER_STAMP"
 install_verified_executable "$BRIDGE_SOURCE" "$BRIDGE_PATH" "$BRIDGE_STAMP"
-install_verified_unit "$SOCKET_UNIT_SOURCE" "$SOCKET_UNIT"
-install_verified_unit "$SERVICE_UNIT_SOURCE" "$SERVICE_UNIT"
+install_verified_unit "$SOCKET_UNIT_SOURCE" "$SOCKET_UNIT" "$SOCKET_UNIT_STAMP"
+install_verified_unit "$SERVICE_UNIT_SOURCE" "$SERVICE_UNIT" "$SERVICE_UNIT_STAMP"
 
 # Remove only the exact legacy permission previously created by this Manager.
 # Never alter another sudoers file or a locally customized rule.
