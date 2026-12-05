@@ -1,0 +1,39 @@
+[Unit]
+Description=WaterWall Manager Agent mTLS Listener
+Documentation=https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/AGENT-LISTENER.md
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsRegular=/var/lib/waterwall-manager/agent-listener.json
+
+[Service]
+Type=simple
+User=waterwall-manager
+Group=waterwall-manager
+WorkingDirectory=/opt/waterwall-manager/source/backend
+Environment=WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/waterwall-manager/venv/bin/waterwall-manager-agent-server --config-file
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+StateDirectory=waterwall-manager
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
