@@ -829,6 +829,93 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
         fixture.assert_unmanaged_untouched()
 
 
+
+def test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        default = fixture.uninstall()
+        require(default.returncode != 0,
+                "Uninstaller accepted an unregistered partial install without explicit recovery mode.")
+        require("--recover-partial-install" in default.stderr,
+                "Unregistered installation did not direct the operator to explicit recovery mode.")
+
+        before_env = ENV_FILE.read_bytes()
+        before_socket_unit = CORE_HELPER_SOCKET_UNIT.read_bytes()
+        before_hiddify = HIDDIFY_SUDOERS.read_bytes()
+        before_manual_tunnel = MANUAL_TUNNEL_UNIT.read_bytes()
+        result = fixture.uninstall("--dry-run", "--recover-partial-install")
+        require(result.returncode == 0,
+                f"Partial-install dry run failed:\\n{result.stdout}\\n{result.stderr}")
+        require("Validated interrupted Manager installation" in result.stdout,
+                "Dry run did not identify the partial installation.")
+        require("Dry run only." in result.stdout,
+                "Partial-install recovery dry run did not remain read-only.")
+        require(INSTALL_ROOT.is_dir() and ENV_DIR.is_dir() and STATE_DIR.is_dir(),
+                "Partial-install dry run removed Manager application or state.")
+        require(not SERVICE_FILE.exists(),
+                "Partial-install dry run created a missing Manager service unit.")
+        require(ENV_FILE.read_bytes() == before_env,
+                "Partial-install dry run changed Manager settings.")
+        require(CORE_HELPER_SOCKET_UNIT.read_bytes() == before_socket_unit,
+                "Partial-install dry run changed the Core helper socket unit.")
+        require(HIDDIFY_SUDOERS.read_bytes() == before_hiddify
+                and MANUAL_TUNNEL_UNIT.read_bytes() == before_manual_tunnel,
+                "Partial-install dry run changed an unrelated host file.")
+        require(not BACKUP_ROOT.exists(),
+                "Partial-install dry run unexpectedly created a backup.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager.service" not in log
+                and "disable waterwall-manager.service" not in log,
+                "Partial-install recovery attempted to stop or disable a nonexistent Manager service.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_partial_install_recovery_removes_only_manager_owned_files() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--recover-partial-install", "--remove-state",
+            "--confirm-manager-only", "--confirm-remove-state",
+        )
+        require(result.returncode == 0,
+                f"Partial-install recovery failed:\\n{result.stdout}\\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not ENV_DIR.exists() and not STATE_DIR.exists(),
+                "Partial-install recovery left Manager application or requested state behind.")
+        require(not SERVICE_FILE.exists(),
+                "Partial-install recovery unexpectedly created or retained the Manager service unit.")
+        require(not account_exists() and not group_exists(),
+                "Partial-install recovery left the dedicated Manager account or group.")
+        require(not CORE_HELPER.exists() and not CORE_HELPER_STAMP.exists()
+                and not CORE_BRIDGE.exists() and not CORE_BRIDGE_STAMP.exists(),
+                "Partial-install recovery left the verified Manager-only helper binaries.")
+        require(not CORE_HELPER_SOCKET_UNIT.exists() and not CORE_HELPER_SOCKET_STAMP.exists()
+                and not CORE_HELPER_SERVICE_UNIT.exists() and not CORE_HELPER_SERVICE_STAMP.exists(),
+                "Partial-install recovery left the verified Manager-only helper units.")
+        archives = list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz"))
+        require(len(archives) == 1 and archives[0].is_file(),
+                "Partial-install recovery did not retain its verified Manager backup.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager.service" not in log
+                and "disable waterwall-manager.service" not in log,
+                "Partial-install recovery attempted to stop or disable a nonexistent Manager service.")
+        require("disable --now waterwall-manager-core-helper.socket" in log,
+                "Partial-install recovery did not disable only its verified Core helper socket.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_partial_install_recovery_fails_closed_on_unexpected_install_content() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        unexpected = INSTALL_ROOT / "operator-data.txt"
+        unexpected.write_text("must remain untouched\\n", encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--recover-partial-install")
+        require(result.returncode != 0,
+                "Partial-install recovery accepted an unexpected file in the install root.")
+        require(unexpected.read_text(encoding="utf-8") == "must remain untouched\\n",
+                "Rejected partial-install recovery changed unexpected operator data.")
+        require(ENV_FILE.is_file() and STATE_DIR.is_dir()
+                and CORE_HELPER_SOCKET_UNIT.is_file(),
+                "Rejected partial-install recovery modified Manager state or helper files.")
+        fixture.assert_unmanaged_untouched()
+
+
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
@@ -865,6 +952,12 @@ def main() -> None:
          test_full_uninstall_backup_purge_requires_second_confirmation),
         ("confirmed full uninstall can purge only Manager archives",
          test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirmed),
+        ("partial-install recovery dry run is explicit and read-only",
+         test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only),
+        ("partial-install recovery removes only Manager-owned files",
+         test_partial_install_recovery_removes_only_manager_owned_files),
+        ("partial-install recovery fails closed on unexpected content",
+         test_partial_install_recovery_fails_closed_on_unexpected_install_content),
     ]
     for label, test in tests:
         test()
