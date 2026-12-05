@@ -202,3 +202,107 @@ def test_peer_permission_is_bound_to_the_requested_local_role(monkeypatch, tmp_p
             denied, database_path=str(tmp_path / "agents.sqlite3")
         )
     assert calls == ["client"]
+
+
+
+@pytest.mark.parametrize(
+    ("operation", "function_name", "response_operation", "result"),
+    [
+        ("waterwall.config.commit", "commit_prepared_core_config", "waterwall.config.committed", {
+            "committed": True, "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "deployment_id": DEPLOYMENT_ID, "local_role": "server", "config_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "config_sha256": "1" * 64, "nodes_sha256": "2" * 64,
+        }),
+        ("waterwall.config.verify", "verify_core_config_deployment", "waterwall.config.verified", {
+            "verified": True, "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "deployment_id": DEPLOYMENT_ID, "local_role": "server", "phase": "committed", "service_active": False,
+        }),
+        ("waterwall.config.activate", "activate_core_config_deployment", "waterwall.config.activated", {
+            "activated": True, "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "deployment_id": DEPLOYMENT_ID, "local_role": "server", "service_active": True, "active_state": "active",
+        }),
+        ("waterwall.config.health", "probe_core_config_deployment_health", "waterwall.config.healthy", {
+            "healthy": True, "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "deployment_id": DEPLOYMENT_ID, "local_role": "server",
+            "checks": {"manager_core_service": "active",
+                       "manager_owned_listener": {"status": "accepting", "port": 9443},
+                       "tcp_target": {"status": "reachable", "port": 443}},
+        }),
+        ("waterwall.config.rollback", "rollback_core_config_deployment", "waterwall.config.rolled_back", {
+            "rolled_back": True, "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "deployment_id": DEPLOYMENT_ID, "local_role": "server", "service_active": False,
+        }),
+    ],
+)
+def test_owner_bound_apply_operations_dispatch_only_to_core_lifecycle(
+    monkeypatch, tmp_path, operation, function_name, response_operation, result
+):
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    token = "A" * 43
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": operation,
+        "candidate_id": candidate_id,
+        "local_role": "server",
+        "prepare_token": token,
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda _db, _agent, role: role == "server")
+    from waterwall_manager import core_lifecycle
+    calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        function_name,
+        lambda candidate, deployment, role, capability: calls.append(
+            (candidate, deployment, role, capability)
+        ) or result,
+    )
+
+    response = dispatch_authenticated_agent_deployment_request(
+        authenticated, database_path=str(tmp_path / "agents.sqlite3")
+    )
+    assert calls == [(candidate_id, DEPLOYMENT_ID, "server", token)]
+    assert response["operation"] == response_operation
+    assert response["candidate_id"] == candidate_id
+    assert response["local_role"] == "server"
+    assert response["result"] == result
+    assert token not in json.dumps(response)
+
+
+def test_apply_dispatch_requires_role_specific_grant(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.activate",
+        "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "prepare_token": "A" * 43,
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    calls = []
+    monkeypatch.setattr(
+        registry, "has_agent_deployment_permission",
+        lambda _db, _agent, role: calls.append(role) or role == "client",
+    )
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            authenticated, database_path=str(tmp_path / "agents.sqlite3")
+        )
+    assert calls == ["server"]

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -793,6 +794,174 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     )
             self.assertEqual(raised.exception.code, "core_running")
             self.assertFalse(staged_root.exists())
+
+
+    def test_prepared_candidate_commit_is_token_bound_and_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            extra = [
+                patch.object(helper, "HISTORY_ROOT", root / "history"),
+                patch.object(helper, "HISTORY_CORE_FILE", root / "history" / "previous-core.json"),
+                patch.object(helper, "HISTORY_NODES_FILE", root / "history" / "previous-nodes.json"),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+            ]
+            with ExitStack() as stack:
+                for item in [*patches, *extra]:
+                    stack.enter_context(item)
+                active_config.unlink()
+                active_nodes.unlink()
+                deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+                prepared = helper._prepare_config_candidate(
+                    self._prepare_graph("client"), "client", deployment_id, "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as invalid:
+                    helper._commit_prepared_config(
+                        prepared["candidate_id"], deployment_id, "client", "B" * 43,
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(invalid.exception.code, "invalid_prepare_token")
+                self.assertTrue(staged_root.is_dir())
+                self.assertFalse(active_config.exists())
+                self.assertFalse(active_nodes.exists())
+
+                committed = helper._commit_prepared_config(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    now_epoch=1800000001,
+                )
+                self.assertTrue(committed["committed"])
+                self.assertFalse(committed["already_committed"])
+                self.assertFalse(committed["service_active"])
+                self.assertEqual(committed["deployment_id"], deployment_id)
+                self.assertEqual(marker["active_deployment"]["candidate_id"], prepared["candidate_id"])
+                self.assertEqual(marker["active_deployment"]["phase"], "committed")
+                self.assertIsNone(marker["staged_candidate"])
+                self.assertFalse(staged_root.exists())
+                self.assertEqual(helper._sha256(active_config.read_bytes()), committed["config_sha256"])
+                self.assertEqual(helper._sha256(active_nodes.read_bytes()), committed["nodes_sha256"])
+
+                retry = helper._commit_prepared_config(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    now_epoch=1800000002,
+                )
+                self.assertTrue(retry["committed"])
+                self.assertTrue(retry["already_committed"])
+                self.assertEqual(retry["config_id"], committed["config_id"])
+
+                stack.enter_context(patch.object(helper, "_config_is_manager_owned", return_value=True))
+                verified = helper._verify_config_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    phase="committed",
+                )
+                self.assertTrue(verified["verified"])
+                self.assertFalse(verified["service_active"])
+
+    def test_activate_health_and_automatic_rollback_are_exact_and_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_candidate_fixture(root, marker)
+            extra = [
+                patch.object(helper, "HISTORY_ROOT", root / "history"),
+                patch.object(helper, "HISTORY_CORE_FILE", root / "history" / "previous-core.json"),
+                patch.object(helper, "HISTORY_NODES_FILE", root / "history" / "previous-nodes.json"),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+            ]
+            with ExitStack() as stack:
+                for item in [*patches, *extra]:
+                    stack.enter_context(item)
+                active_config.unlink()
+                active_nodes.unlink()
+                deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+                prepared = helper._prepare_config_candidate(
+                    self._prepare_graph("client"), "client", deployment_id, "a" * 64, 300,
+                    now_epoch=1800000000,
+                )
+                committed = helper._commit_prepared_config(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    now_epoch=1800000001,
+                )
+
+                # The activation command can be retried after a lost response.
+                stack.enter_context(patch.object(helper, "_verify_config_deployment", return_value={"verified": True}))
+                stack.enter_context(patch.object(
+                    helper, "_systemd_properties",
+                    side_effect=[
+                        {"ActiveState": "inactive"},
+                        {"ActiveState": "active", "MainPID": "123"},
+                        {"ActiveState": "active", "MainPID": "123"},
+                    ],
+                ))
+                stack.enter_context(patch.object(
+                    helper, "_systemctl",
+                    return_value=subprocess.CompletedProcess(["systemctl", "start", helper.UNIT_NAME], 0, "", ""),
+                ))
+                stack.enter_context(patch.object(helper, "_assert_listener_ports_clear"))
+                activated = helper._activate_config_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
+                )
+                self.assertTrue(activated["activated"])
+                self.assertFalse(activated.get("already_activated", False))
+                retry = helper._activate_config_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
+                )
+                self.assertTrue(retry["already_activated"])
+                self.assertEqual(marker["active_deployment"]["phase"], "active")
+
+                # Health-check reads only the stored Manager-owned graph and sends no application data.
+                target = self._prepare_graph("client")["nodes"][1]["settings"]
+                listener = self._prepare_graph("client")["nodes"][0]["settings"]
+                class FakeSocket:
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *_args):
+                        return False
+                probes = []
+                def fake_connect(address, timeout=2.0):
+                    probes.append((address, timeout))
+                    return FakeSocket()
+                stack.enter_context(patch.object(helper.socket, "create_connection", side_effect=fake_connect))
+                health = helper._probe_config_deployment_health(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
+                )
+                self.assertTrue(health["healthy"])
+                self.assertEqual(health["checks"]["manager_owned_listener"]["port"], listener["port"])
+                self.assertEqual(health["checks"]["tcp_target"]["port"], target["port"])
+                self.assertEqual(len(probes), 2)
+
+                # If the second endpoint fails later, rollback stops only this fixed Manager unit,
+                # removes this exact first deployment, and is safe to retry.
+                stack.enter_context(patch.object(helper, "_config_is_manager_owned", return_value=True))
+                stack.enter_context(patch.object(
+                    helper, "_systemd_properties",
+                    side_effect=[{"ActiveState": "active"}, {"ActiveState": "inactive"}],
+                ))
+                stop_calls = []
+                stack.enter_context(patch.object(
+                    helper, "_systemctl",
+                    side_effect=lambda args, timeout=12: (
+                        stop_calls.append(args)
+                        or subprocess.CompletedProcess(["systemctl", *args], 0, "", "")
+                    ),
+                ))
+                rolled_back = helper._rollback_config_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
+                )
+                self.assertTrue(rolled_back["rolled_back"])
+                self.assertFalse(rolled_back["service_active"])
+                self.assertEqual(stop_calls, [["stop", helper.UNIT_NAME]])
+                self.assertFalse(active_config.exists())
+                self.assertFalse(active_nodes.exists())
+                self.assertEqual(marker["committed_candidates"][0]["state"], "rolled_back")
+
+                retry_rollback = helper._rollback_config_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
+                )
+                self.assertTrue(retry_rollback["already_rolled_back"])
 
 
 if __name__ == "__main__":

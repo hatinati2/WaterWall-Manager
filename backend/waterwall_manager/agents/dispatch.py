@@ -10,6 +10,7 @@ import json
 from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import (
+    ApplyPreparedDeploymentRequest,
     CancelPreparedDeploymentRequest,
     PrepareDeploymentRequest,
     validate_prepared_deployment_receipt,
@@ -139,11 +140,12 @@ def dispatch_authenticated_agent_deployment_request(
     *,
     database_path: str,
 ) -> dict[str, Any]:
-    """Dispatch only the explicit prepare/cancel capability for this approved peer.
+    """Dispatch only the explicit owner-bound deployment capabilities for this approved peer.
 
     Local preparation is delegated to the same Manager panel validation path,
     which rebuilds both graphs and stages only this Manager's selected role.
-    No commit, service action, arbitrary path, shell or host-wide discovery exists.
+    Every write is bound to the peer's exact local role, deployment UUID, candidate UUID
+    and one-time prepare capability. No arbitrary path, shell or host-wide discovery exists.
     """
     if not isinstance(authenticated, AuthenticatedAgentDeploymentRequest):
         raise AgentDispatchError("An authenticated Agent deployment request is required.")
@@ -157,7 +159,7 @@ def dispatch_authenticated_agent_deployment_request(
 
     try:
         manager_id = get_or_create_manager_id(database_path)
-        if isinstance(authenticated.request, PrepareDeploymentRequest):
+        if isinstance(authenticated.request, (PrepareDeploymentRequest, ApplyPreparedDeploymentRequest)):
             permitted = has_agent_deployment_permission(
                 database_path,
                 authenticated.peer.agent_id,
@@ -171,7 +173,7 @@ def dispatch_authenticated_agent_deployment_request(
     except AgentRegistryError:
         raise AgentDispatchError("Agent deployment authorization is unavailable.") from None
     if not permitted:
-        raise AgentDispatchError("This Agent is not explicitly authorized for deployment preparation.")
+        raise AgentDispatchError("This Agent is not explicitly authorized for this local endpoint role.")
 
     request = authenticated.request
     if isinstance(request, PrepareDeploymentRequest):
@@ -244,6 +246,43 @@ def dispatch_authenticated_agent_deployment_request(
             "deployment_id": request.deployment_id,
             "candidate_id": request.candidate_id,
             "cancelled": True,
+        }
+    elif isinstance(request, ApplyPreparedDeploymentRequest):
+        from waterwall_manager.core_lifecycle import (
+            CoreLifecycleError,
+            activate_core_config_deployment,
+            commit_prepared_core_config,
+            probe_core_config_deployment_health,
+            rollback_core_config_deployment,
+            verify_core_config_deployment,
+        )
+
+        operations = {
+            "waterwall.config.commit": (commit_prepared_core_config, "waterwall.config.committed"),
+            "waterwall.config.verify": (verify_core_config_deployment, "waterwall.config.verified"),
+            "waterwall.config.activate": (activate_core_config_deployment, "waterwall.config.activated"),
+            "waterwall.config.health": (probe_core_config_deployment_health, "waterwall.config.healthy"),
+            "waterwall.config.rollback": (rollback_core_config_deployment, "waterwall.config.rolled_back"),
+        }
+        operation, response_operation = operations[request.operation]
+        try:
+            applied = operation(
+                request.candidate_id,
+                request.deployment_id,
+                request.local_role,
+                request.prepare_token,
+            )
+        except CoreLifecycleError:
+            raise AgentDispatchError("The exact Manager-owned deployment operation was rejected.") from None
+        response = {
+            "deployment_protocol_version": 1,
+            "manager_id": manager_id,
+            "request_id": request.request_id,
+            "operation": response_operation,
+            "deployment_id": request.deployment_id,
+            "candidate_id": request.candidate_id,
+            "local_role": request.local_role,
+            "result": applied,
         }
     else:
         raise AgentDispatchError("The Agent deployment operation is not supported.")

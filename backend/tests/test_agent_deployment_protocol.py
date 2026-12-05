@@ -244,3 +244,61 @@ def test_cancel_request_is_strict_and_token_bound() -> None:
     payload["candidate_id"] = "../candidate"
     with pytest.raises(DeploymentProtocolError):
         parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "waterwall.config.commit",
+        "waterwall.config.verify",
+        "waterwall.config.activate",
+        "waterwall.config.health",
+        "waterwall.config.rollback",
+    ],
+)
+def test_apply_request_is_strict_and_bound_to_candidate_role_and_token(operation: str) -> None:
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": operation,
+        "candidate_id": CANDIDATE_ID,
+        "local_role": "server",
+        "prepare_token": TOKEN,
+    }
+    request = parse(payload)
+    assert request.operation == operation
+    assert request.candidate_id == CANDIDATE_ID
+    assert request.local_role == "server"
+    assert request.prepare_token == TOKEN
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda p: p.update(extra="not-allowed"),
+        lambda p: p.update(candidate_id="../candidate"),
+        lambda p: p.update(local_role="host"),
+        lambda p: p.update(prepare_token="short"),
+        lambda p: p.update(operation="systemd.start"),
+        lambda p: p.update(expires_at=NOW),
+    ],
+)
+def test_apply_request_rejects_unscoped_or_invalid_capabilities(change) -> None:
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.commit",
+        "candidate_id": CANDIDATE_ID,
+        "local_role": "server",
+        "prepare_token": TOKEN,
+    }
+    change(payload)
+    with pytest.raises(DeploymentProtocolError):
+        parse(payload)

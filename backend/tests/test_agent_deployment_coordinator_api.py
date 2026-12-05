@@ -78,6 +78,111 @@ def test_two_host_prepare_api_accepts_local_role_remote_profile_and_topology(mon
     assert rejected.status_code == 422
 
 
+def test_two_host_deploy_api_runs_complete_compensating_workflow(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+    captured = []
+
+    async def fake_deploy(state_directory, **kwargs):
+        captured.append((state_directory, kwargs))
+        return {
+            "deployment_id": kwargs["deployment_id"],
+            "state": "active",
+            "topology_sha256": "a" * 64,
+            "created_at": 1_800_000_000,
+            "expires_at": 1_800_000_300,
+            "commit_performed": True,
+            "rollback_complete": False,
+            "health_checks": [
+                {"peer_type": "local", "local_role": "client", "state": "healthy",
+                 "health": {"manager_core_service": "active"}},
+                {"peer_type": "remote", "local_role": "server", "state": "healthy",
+                 "health": {"manager_core_service": "active"}},
+            ],
+            "peers": [],
+        }
+
+    monkeypatch.setattr(main, "deploy_two_host_deployment", fake_deploy)
+    body = {
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "topology": {"template": "tcp-forward"},
+        "local_role": "client",
+        "remote_profile_id": "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+    }
+    response = client.post("/api/core/config/deployment/deploy", json=body)
+    assert response.status_code == 200
+    assert response.json()["state"] == "active"
+    assert len(response.json()["health_checks"]) == 2
+    assert captured[0][0] == state
+    assert captured[0][1]["local_role"] == "client"
+    assert captured[0][1]["remote_profile_id"] == body["remote_profile_id"]
+
+    rejected = client.post(
+        "/api/core/config/deployment/deploy",
+        json={**body, "host": "attacker.example.test"},
+    )
+    assert rejected.status_code == 422
+
+
+def test_two_host_deploy_api_reports_compensating_rollback_or_incomplete_recovery(
+    monkeypatch, tmp_path
+):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+
+    async def fake_deploy(*_args, **_kwargs):
+        return {
+            "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "state": "rollback_required",
+            "failure_phase": "activate",
+            "commit_performed": True,
+            "rollback_complete": False,
+            "peers": [{"state": "rollback_required"}],
+        }
+
+    monkeypatch.setattr(main, "deploy_two_host_deployment", fake_deploy)
+    response = client.post(
+        "/api/core/config/deployment/deploy",
+        json={
+            "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "topology": {"template": "tcp-forward"},
+            "local_role": "client",
+            "remote_profile_id": "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        },
+    )
+    assert response.status_code == 503
+    assert response.json()["state"] == "rollback_required"
+
+
+def test_two_host_rollback_api_retries_only_incomplete_rollback(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+    captured = []
+
+    async def fake_rollback(state_directory, deployment_id):
+        captured.append((state_directory, deployment_id))
+        return {
+            "deployment_id": deployment_id,
+            "state": "rolled_back",
+            "rollback_complete": True,
+            "peers": [{"state": "rolled_back"}],
+        }
+
+    monkeypatch.setattr(main, "rollback_two_host_deployment", fake_rollback)
+    deployment_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    response = client.post(f"/api/core/config/deployments/{deployment_id}/rollback")
+    assert response.status_code == 200
+    assert response.json()["state"] == "rolled_back"
+    assert captured == [(state, deployment_id)]
+
+
+
 def test_two_host_prepare_api_returns_partial_failure_without_secrets(monkeypatch, tmp_path):
     state = tmp_path / "manager-state"
     state.mkdir(mode=0o700)
