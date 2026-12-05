@@ -114,14 +114,16 @@ if [[ -e "$LEGACY_SUDOERS" || -L "$LEGACY_SUDOERS" ]]; then
   [[ "$(cat "$LEGACY_SUDOERS")" == "$LEGACY_SUDOERS_RULE" ]] || die "The legacy Manager sudoers file contains an unexpected rule."
   visudo -c -f "$LEGACY_SUDOERS" >/dev/null || die "The legacy Manager sudoers rule is invalid."
 fi
+visudo -c >/dev/null || die "The system sudoers configuration is invalid; the legacy Manager rule was preserved."
 
 systemctl daemon-reload
 systemctl enable --now "$SOCKET_NAME" || die "The Manager Core helper socket could not be enabled."
 systemctl is-active --quiet "$SOCKET_NAME" || die "The Manager Core helper socket is not active."
 
+# Removing an already-validated include cannot invalidate the remaining sudoers
+# syntax. Do not run a failing global check after deleting the rollback path.
 if [[ -e "$LEGACY_SUDOERS" ]]; then
   rm -f -- "$LEGACY_SUDOERS"
-  visudo -c >/dev/null || die "The system sudoers configuration failed validation after removing the exact legacy Manager rule."
 fi
 
 printf '[WaterWall Manager Core helper] The restricted local Core helper socket is active.\n'
