@@ -62,10 +62,10 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --keep-state --confirm-manager-only
 ```
 
-This removes the Manager source/Python environment and its systemd unit, and stops/disables only waterwall-manager.service. It preserves:
+This removes the Manager source/Python environment and its Manager-owned systemd units. It stops only the optional Agent listener and waterwall-manager.service, and disables only those verified Manager-owned units. In --keep-state mode it preserves:
 
 - manager.env, including the administrator password hash and panel secrets;
-- the complete /var/lib/waterwall-manager state directory;
+- the complete /var/lib/waterwall-manager state directory, including Agent identity, outbound profiles, and private listener configuration;
 - the dedicated waterwall-manager account and primary group;
 - a Manager-owned Core runtime, if present;
 - all existing and newly created backup archives.
@@ -101,7 +101,7 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
 The operation:
 
 1. Creates and verifies a private backup of Manager settings and state.
-2. Stops and removes only waterwall-manager.service.
+2. Stops and removes only waterwall-manager.service and the optional stamped Manager-owned waterwall-manager-agent.service unit. It preserves unrelated/custom systemd units and never edits firewall rules.
 3. Asks the installed root helper to independently re-check the Core ownership marker, every recorded binary hash, the Manager-generated config hashes, the exact Core unit contents/path, and the expected directory entries.
 4. Creates a separate Core backup, stops/disables only waterwall-manager-core.service, removes its verified binary/config/state/log directories and exact systemd unit, then reloads systemd.
 5. Removes the Manager application, active data/account, restricted helper, helper stamp and Manager-specific sudoers rule.
