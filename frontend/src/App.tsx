@@ -2368,8 +2368,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
               <p>{selectedSection?.detail}</p>
             </div>
             {activePage === "Dashboard" && (
-              <button className="primary-button" disabled>
-                <GitBranch size={16} /> Create tunnel <span className="soon">COMING SOON</span>
+              <button
+                className="primary-button"
+                onClick={() => setActivePage("Tunnel Builder")}
+              >
+                <GitBranch size={16} /> Open Tunnel Builder <ArrowRight size={14} />
               </button>
             )}
           </div>
@@ -2953,7 +2956,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     <button className="module-card" key={item.title} onClick={() => setActivePage(item.title)}>
                       <div className="module-icon"><Icon size={19} /></div>
                       <div><strong>{item.title}</strong><p>{item.detail}</p></div>
-                      <span className="planned">PLANNED</span>
+
                     </button>
                   );
                 })}
