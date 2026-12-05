@@ -204,7 +204,7 @@ export default function CoreRuntimePanel() {
           {!configReady ? (
             <div className="core-runtime-config-gate">
               <AlertTriangle size={16} />
-              <span>Core نصب شده است. برای اجرای آن، ابتدا از بخش «Tunnel Builder» یک تونل بساز و تنظیمات همین سرور را با Manager ثبت کن. تا آن زمان سرویس عمداً متوقف می‌ماند.</span>
+              <span>Core نصب شده است، اما مسیر کامل ساخت و استقرار تونل در پنل هنوز آماده نیست. تا وقتی Manager یک تنظیمات معتبر و متعلق به خودش ثبت نکرده باشد، سرویس عمداً متوقف می‌ماند.</span>
             </div>
           ) : (
             <div className="core-runtime-service-card">
