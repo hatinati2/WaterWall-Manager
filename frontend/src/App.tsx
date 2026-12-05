@@ -1030,12 +1030,6 @@ type AgentPeer = {
   revoked_at: number | null;
 };
 
-type AgentInvitation = {
-  token: string;
-  manager_id: string;
-  created_at: number;
-  expires_at: number;
-};
 type AgentDeploymentPermission = {
   client_role_authorized: boolean;
   server_role_authorized: boolean;
