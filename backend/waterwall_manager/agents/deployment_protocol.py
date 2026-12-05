@@ -139,8 +139,39 @@ class CancelPreparedDeploymentRequest(_StrictModel):
         return self
 
 
+class ApplyPreparedDeploymentRequest(_StrictModel):
+    """Apply one operation to an exact prepared candidate owned by this Manager."""
+
+    deployment_protocol_version: Literal[1]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal[
+        "waterwall.config.commit",
+        "waterwall.config.verify",
+        "waterwall.config.activate",
+        "waterwall.config.health",
+        "waterwall.config.rollback",
+    ]
+    candidate_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    local_role: Literal["client", "server"]
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> ApplyPreparedDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        return self
+
+
 DeploymentRequest = Annotated[
-    PrepareDeploymentRequest | CancelPreparedDeploymentRequest,
+    PrepareDeploymentRequest | CancelPreparedDeploymentRequest | ApplyPreparedDeploymentRequest,
     Field(discriminator="operation"),
 ]
 
@@ -189,7 +220,7 @@ def parse_prepare_deployment_request(
     *,
     now_epoch: int | None = None,
 ) -> DeploymentRequest:
-    """Parse a bounded prepare/cancel request; caller must authenticate/replay-check first."""
+    """Parse a bounded deployment request; caller must authenticate/replay-check first."""
     if not isinstance(raw_message, (bytes, bytearray)):
         raise DeploymentProtocolError("Deployment messages must be UTF-8 bytes")
     if not raw_message or len(raw_message) > MAX_DEPLOYMENT_MESSAGE_BYTES:

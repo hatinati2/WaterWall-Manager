@@ -38,8 +38,13 @@ Deployment protocol v1 is not an extension of the Agent v1 read-only allowlist. 
 
 - waterwall.config.prepare: accepts a deployment UUID, request UUID, short validity window, one explicit local_role, and a strict high-level topology blueprint. It rebuilds and validates the topology locally and stages only the receiver's own Manager-owned endpoint candidate.
 - waterwall.config.prepare.cancel: cancels only the specified candidate using that candidate's one-time prepare token.
+- waterwall.config.commit: installs the exact prepared candidate into this Manager's active config slot while its dedicated Core service is stopped.
+- waterwall.config.verify: confirms the exact deployment/candidate/role and config/nodes hashes remain active and Core is stopped.
+- waterwall.config.activate: starts only this Manager's fixed Core service for that exact committed candidate.
+- waterwall.config.health: confirms this Manager-owned service and its configured TCP listener and target are reachable.
+- waterwall.config.rollback: stops only this Manager's fixed Core service and restores the previous Manager-owned generation or removes the first newly committed generation.
 
-The receiver requires the peer to be approved and to have an independent administrator grant for the exact requested local role. Ordinary pairing approval is not enough. A client-role grant does not authorize server preparation and vice versa.
+The receiver requires the peer to be approved and to have an independent administrator grant for the exact requested local role. Ordinary pairing approval is not enough. A client-role grant does not authorize server operations and vice versa. Every mutating request is also bound to the exact deployment UUID, candidate UUID, local role and one-time Prepare token.
 
 A successful Prepare response includes the receiver's Manager UUID and a strict receipt: request/deployment/candidate UUIDs, local role, topology/config/nodes hashes, Core version, prepared/expiry timestamps, and one-time token. The token is returned only over the authenticated channel. The receiver stores only its token verifier; the initiating Manager stores the one-time token only inside its owner-only AES-GCM encrypted coordinator record.
 
@@ -56,9 +61,11 @@ The coordinator reports prepared only when both the local and remote candidates 
 API surfaces:
 
 - GET /api/agents/outbound-peers
-- POST /api/core/config/deployment/prepare with exactly deployment_id, topology, local_role, and remote_profile_id
+- POST /api/core/config/deployment/prepare with exactly deployment_id, topology, local_role, and remote_profile_id (prepare-only, no activation)
+- POST /api/core/config/deployment/deploy with exactly deployment_id, topology, local_role, and remote_profile_id (complete coordinated workflow)
 - GET /api/core/config/deployments/{deployment_id}
 - POST /api/core/config/deployments/{deployment_id}/cancel
+- POST /api/core/config/deployments/{deployment_id}/rollback (retry an incomplete compensation)
 
 All remain behind the panel's administrator session and CSRF controls.
 
@@ -70,10 +77,12 @@ There is still no automatic remote enrollment endpoint, Agent daemon, background
 
 Never reuse the panel admin password, session cookie, CSRF token, secret URL path or session signing key for Agent authentication. Never downgrade Agent transport to plaintext HTTP. These are control-channel identities, not WaterWall tunnel TlsServer/TlsClient configuration; see AGENT-TLS-CERTIFICATES.md.
 
-## Ownership and future operations
+## Ownership and coordinated activation
 
-Each Manager may stage, cancel or later activate only the Core resources it created and registered itself. Missing or invalid ownership is a hard deny. The deployment coordinator must never enumerate or adopt unrelated host tunnels or target a remote resource by a name/path supplied in a request.
+Each Manager may stage, commit, verify, activate, health-check or roll back only the Core resources it created and registered itself. Missing or invalid ownership is a hard deny. Every operation is tied to the exact deployment UUID, candidate UUID, local role and one-time Prepare token. The deployment coordinator must never enumerate or adopt unrelated host tunnels or target a remote resource by a name/path supplied in a request.
 
-Commit, activation, cross-host rollback, Core service lifecycle operations, generic commands, arbitrary paths and firewall changes are not present in deployment protocol v1. They require a separate versioned contract and explicit authorization; they are not implied by Prepare.
+Commit occurs on both stopped Managers before verification and activation. The server role is activated first, then the client. Both peers must return their owner-bound service/listener/target health receipts before the coordinator reports active. A failure triggers compensating rollback for both exact candidates. Since a network partition can prevent a remote rollback acknowledgement, the system reports rollback_required and retains only that deployment's encrypted one-time capability for explicit retry; it never claims distributed atomicity while a peer is unreachable.
+
+The protocol still has no generic service lifecycle action, arbitrary shell, filesystem path, host-wide resource discovery or firewall mutation. Agent permissions do not authorize any unrelated resource.
 
 The Manager-local invitation, Ed25519 proof-of-possession and peer approval primitives are documented in AGENT-PAIRING.md.

@@ -251,7 +251,8 @@ test("Agent registry renders local fixture data without enabling remote transpor
   await navigate(page, "Servers");
   await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
   await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
-  await expect(page.locator(".agent-transport-note").getByText("Transport not enabled.", { exact: true })).toBeVisible();
+  await expect(page.locator(".agent-transport-note").getByText("Mutually authenticated Agent transport.", { exact: true })).toBeVisible();
+  await expect(page.locator(".agent-transport-note")).toContainText("exact Manager-owned candidate IDs");
 
   const invitationRequest = page.waitForRequest(
     (request) =>
