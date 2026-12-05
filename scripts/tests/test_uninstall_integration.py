@@ -301,6 +301,13 @@ set -Eeuo pipefail
 action="$1"
 shift
 if [[ "$action" == create ]]; then
+  state_dir="/var/lib/waterwall-manager"
+  state_identity="$(stat -c '%u:%g:%a' "$state_dir")"
+  manager_identity="$(id -u waterwall-manager):$(id -g waterwall-manager):700"
+  [[ "$state_identity" == "$manager_identity" ]] || {
+    printf 'fixture backup rejected unsafe state directory metadata: %s\\n' "$state_identity" >&2
+    exit 34
+  }
   output=""
   while (($#)); do
     case "$1" in
@@ -965,6 +972,34 @@ def test_partial_install_recovery_rejects_other_state_directory_modes() -> None:
         fixture.assert_unmanaged_untouched()
 
 
+def test_partial_install_backup_failure_restores_original_state_directory_mode() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--recover-partial-install", "--remove-state",
+            "--confirm-manager-only", "--confirm-remove-state",
+            WM_BACKUP_FAIL_CREATE="1",
+        )
+        require(result.returncode != 0,
+                "Partial recovery unexpectedly continued after a failed backup.")
+        require(INSTALL_ROOT.is_dir() and ENV_DIR.is_dir() and ENV_FILE.is_file()
+                and STATE_DIR.is_dir(),
+                "Failed partial backup changed Manager application or state paths.")
+        require(stat.S_IMODE(STATE_DIR.stat().st_mode) == 0o750,
+                "Failed partial backup did not restore the original 0750 state directory mode.")
+        require(account_exists() and group_exists(),
+                "Failed partial backup removed the Manager service account or group.")
+        require(not SERVICE_FILE.exists(),
+                "Failed partial backup created or retained the missing Manager service unit.")
+        require(CORE_HELPER_SOCKET_UNIT.is_file(),
+                "Failed partial backup unexpectedly removed the Manager Core helper socket.")
+        log = fixture.systemctl_log()
+        require("disable --now waterwall-manager-core-helper.socket" not in log,
+                "Failed partial backup disabled the Manager Core helper socket.")
+        require(not list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz")),
+                "Failed partial backup left an unverified archive.")
+        fixture.assert_unmanaged_untouched()
+
+
 def test_partial_install_recovery_removes_only_manager_owned_files() -> None:
     with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
         result = fixture.uninstall(
@@ -1052,6 +1087,8 @@ def main() -> None:
          test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only),
         ("partial-install recovery rejects unsafe state directory modes",
          test_partial_install_recovery_rejects_other_state_directory_modes),
+        ("partial-install backup failure restores original state directory mode",
+         test_partial_install_backup_failure_restores_original_state_directory_mode),
         ("partial-install recovery removes only Manager-owned files",
          test_partial_install_recovery_removes_only_manager_owned_files),
         ("partial-install recovery fails closed on unexpected content",
