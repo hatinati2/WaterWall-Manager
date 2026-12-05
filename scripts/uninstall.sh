@@ -128,7 +128,7 @@ else
     || die "Confirmation and purge flags are valid only with --apply."
 fi
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
-for name in systemctl git stat getent id flock cp mv rm install grep userdel groupdel awk cmp sha256sum tar; do
+for name in systemctl git stat getent id flock cp mv rm install grep sed userdel groupdel awk cmp sha256sum tar; do
   command -v "$name" >/dev/null 2>&1 || die "$name is required."
 done
 
@@ -171,12 +171,19 @@ grep -Fqx "Environment=WATERWALL_MANAGER_STATE_DIR=$STATE_DIR" "$SERVICE_FILE" \
   || die "Unexpected systemd state path."
 grep -Fqx "ExecStart=$VENV_DIR/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
   || die "Unexpected systemd ExecStart."
-expected_state_directories="$(grep -E '^StateDirectory=' "$SOURCE_DIR/deploy/systemd/waterwall-manager.service")" \
+source_state_directories="$(grep -E '^StateDirectory=' "$SOURCE_DIR/deploy/systemd/waterwall-manager.service")" \
   || die "The Manager source unit has no StateDirectory setting."
+[[ "$source_state_directories" == "StateDirectory=waterwall-manager waterwall-manager-backups" ]] \
+  || die "The checked-out Manager unit has an unexpected StateDirectory setting."
 actual_state_directories="$(grep -E '^StateDirectory=' "$SERVICE_FILE")" \
   || die "Unexpected systemd StateDirectory."
-[[ -n "$expected_state_directories" && "$actual_state_directories" == "$expected_state_directories" ]] \
-  || die "Unexpected systemd StateDirectory."
+# Accept the two released Manager layouts: the earlier unit created only the
+# Manager state directory; newer releases also declare the backup directory.
+# Every other unit line is checked against the current Manager unit below.
+case "$actual_state_directories" in
+  "StateDirectory=waterwall-manager"|"StateDirectory=waterwall-manager waterwall-manager-backups") ;;
+  *) die "Unexpected systemd StateDirectory." ;;
+esac
 
 wm_user_record="$(getent passwd waterwall-manager)" || die "The Manager service account is missing."
 IFS=: read -r wm_user _ wm_uid wm_gid _ wm_home wm_shell <<<"$wm_user_record"
@@ -244,8 +251,18 @@ if [[ -n "$local_changes" ]]; then
 fi
 [[ -f "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" ]] \
   || die "The installed source does not contain its Manager systemd unit."
-cmp -s "$SERVICE_FILE" "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" \
-  || die "The installed systemd unit differs from the checked-out Manager unit; review it manually."
+# Older official installations may lack only the backup StateDirectory and
+# Environment directive introduced with Manager backups. Normalize those two
+# supported compatibility differences, then require every remaining line to
+# match the checked-out unit exactly.
+cmp -s \
+  <(sed -e '/^StateDirectory=/d' \
+        -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
+        "$SERVICE_FILE") \
+  <(sed -e '/^StateDirectory=/d' \
+        -e '/^Environment=WATERWALL_MANAGER_BACKUP_DIR=\/var\/lib\/waterwall-manager-backups$/d' \
+        "$SOURCE_DIR/deploy/systemd/waterwall-manager.service") \
+  || die "The installed systemd unit differs from the supported Manager unit layouts; review it manually."
 
 shopt -s nullglob dotglob
 for entry in "$INSTALL_ROOT"/*; do
