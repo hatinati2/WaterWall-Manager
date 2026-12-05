@@ -320,7 +320,7 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
   await expect(page.getByRole("heading", { name: "موتور اجرای تونل" })).toBeVisible();
   await expect(page.getByText("Core هنوز نصب نشده است")).toBeVisible();
   await page.getByRole("button", { name: "نصب خودکار Core" }).click();
-  await expect(page.getByRole("status")).toContainText("installed");
+  await expect(page.getByRole("status")).toContainText("نصب شد");
   await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
   await expect(page.getByText("Core نصب شده است، اما مسیر کامل ساخت و استقرار تونل در پنل هنوز آماده نیست.")).toBeVisible();
   await expect(page.locator(".core-runtime-actions")).toHaveCount(0);
