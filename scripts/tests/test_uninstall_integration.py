@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Destructive uninstall acceptance tests, restricted to disposable GitHub runners."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+UNINSTALL = ROOT / "scripts" / "uninstall.sh"
+ACCOUNT = "waterwall-manager"
+GROUP = "waterwall-manager"
+REPOSITORY = "https://github.com/hatinati2/WaterWall-Manager.git"
+
+INSTALL_ROOT = Path("/opt/waterwall-manager")
+SOURCE_DIR = INSTALL_ROOT / "source"
+VENV_DIR = INSTALL_ROOT / "venv"
+ENV_DIR = Path("/etc/waterwall-manager")
+ENV_FILE = ENV_DIR / "manager.env"
+STATE_DIR = Path("/var/lib/waterwall-manager")
+SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager.service")
+BACKUP_ROOT = Path("/var/backups/waterwall-manager")
+CORE_HELPER = Path("/usr/local/libexec/waterwall-manager-core")
+CORE_HELPER_STAMP = Path("/usr/local/libexec/waterwall-manager-core.sha256")
+CORE_SUDOERS = Path("/etc/sudoers.d/waterwall-manager-core")
+CORE_RUNTIME_ROOT = Path("/var/lib/waterwall-manager-core")
+CORE_RUNTIME_UNIT = Path("/etc/systemd/system/waterwall-manager-core.service")
+CORE_INSTALL_ROOT = Path("/opt/waterwall-manager-core")
+UNRELATED_OPT = Path("/opt/waterwall-unmanaged-fixture")
+UNRELATED_STATE = Path("/var/lib/waterwall-unmanaged-fixture")
+UNRELATED_UNIT = Path("/etc/systemd/system/unrelated-tunnel-fixture.service")
+LOCK_FILE = Path("/run/lock/waterwall-manager-maintenance.lock")
+
+MANAGER_UNIT = f"""[Unit]
+Description=WaterWall Manager fixture
+After=network.target
+
+[Service]
+Type=simple
+User={ACCOUNT}
+Group={GROUP}
+WorkingDirectory={SOURCE_DIR}/backend
+EnvironmentFile={ENV_FILE}
+Environment=WATERWALL_MANAGER_FRONTEND_DIR={SOURCE_DIR}/frontend/dist
+Environment=WATERWALL_MANAGER_STATE_DIR={STATE_DIR}
+ExecStart={VENV_DIR}/bin/python -m waterwall_manager.server
+StateDirectory=waterwall-manager
+
+[Install]
+WantedBy=multi-user.target
+""".encode()
+
+
+def run(command: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, text=True, capture_output=True, check=False,
+                          timeout=40, env=env)
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+
+def account_exists() -> bool:
+    return run(["getent", "passwd", ACCOUNT]).returncode == 0
+
+
+def group_exists() -> bool:
+    return run(["getent", "group", GROUP]).returncode == 0
+
+
+class HostFixture:
+    def __init__(self, *, with_core_runtime: bool) -> None:
+        self.with_core_runtime = with_core_runtime
+        self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/run"))
+        self.mock_bin = self.temp_root / "bin"
+        self.test_state = self.temp_root / "state"
+        self.created_dirs: list[Path] = []
+        self.original_path = os.environ["PATH"]
+
+    def _mkdir(self, path: Path, mode: int = 0o755) -> None:
+        missing: list[Path] = []
+        current = path
+        while not current.exists():
+            missing.append(current)
+            current = current.parent
+        path.mkdir(parents=True, exist_ok=True, mode=mode)
+        for directory in reversed(missing):
+            if directory not in self.created_dirs:
+                self.created_dirs.append(directory)
+
+    def _write(self, path: Path, content: bytes, mode: int = 0o644) -> None:
+        self._mkdir(path.parent)
+        path.write_bytes(content)
+        path.chmod(mode)
+
+    def __enter__(self) -> "HostFixture":
+        self._preflight()
+        self._mkdir(self.mock_bin)
+        self._mkdir(self.test_state)
+        self._install_systemctl_double()
+        self._create_manager_account()
+        self._create_manager_installation()
+        self._create_core_integration()
+        self._create_unmanaged_sentinels()
+        return self
+
+    def _preflight(self) -> None:
+        require(os.geteuid() == 0, "Run this integration test as root.")
+        require(os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("RUNNER_OS") == "Linux",
+                "Refusing destructive tests outside a disposable Linux GitHub Actions runner.")
+        require(UNINSTALL.is_file(), f"Uninstaller not found: {UNINSTALL}")
+        require(not account_exists(), f"Refusing to reuse existing {ACCOUNT} account.")
+        require(not group_exists(), f"Refusing to reuse existing {GROUP} group.")
+
+        targets = [
+            INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
+            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT,
+            UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
+        ]
+        for target in targets:
+            require(not target.exists() and not target.is_symlink(),
+                    f"Refusing to overwrite pre-existing fixture path: {target}")
+
+        for parent in (Path("/opt"), Path("/etc"), Path("/var"), Path("/var/lib"),
+                       Path("/var/backups"), Path("/run"), Path("/run/lock")):
+            require(parent.is_dir() and not parent.is_symlink(), f"Unsafe system directory: {parent}")
+            require(parent.stat().st_uid == 0, f"System directory is not root-owned: {parent}")
+
+    def _install_systemctl_double(self) -> None:
+        mock = self.mock_bin / "systemctl"
+        script = r"""#!/usr/bin/env bash
+set -Eeuo pipefail
+printf '%s\n' "$*" >> "$WM_SYSTEMCTL_LOG"
+case "$1" in
+  show)
+    case "$3" in
+      FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
+      DropInPaths) printf '\n';;
+      *) exit 91;;
+    esac
+    ;;
+  is-active) [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
+  is-enabled) [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
+  stop) printf inactive > "$WM_ACTIVE_FILE";;
+  start) printf active > "$WM_ACTIVE_FILE";;
+  disable) printf disabled > "$WM_ENABLED_FILE";;
+  enable) printf enabled > "$WM_ENABLED_FILE";;
+  daemon-reload)
+    if [[ -n "$WM_FAIL_RELOAD_ONCE" && -f "$WM_FAIL_RELOAD_ONCE" ]]; then
+      rm -f -- "$WM_FAIL_RELOAD_ONCE"
+      exit 92
+    fi
+    ;;
+  *) printf 'Unexpected systemctl invocation: %s\n' "$*" >&2; exit 93;;
+esac
+"""
+        self._write(mock, script.encode(), 0o755)
+        self._write(self.test_state / "active", b"active")
+        self._write(self.test_state / "enabled", b"enabled")
+        self._write(self.test_state / "systemctl.log", b"")
+
+    def _create_manager_account(self) -> None:
+        result = run([
+            "useradd", "--system", "--no-create-home", "--home-dir", str(STATE_DIR),
+            "--shell", "/usr/sbin/nologin", "--user-group", ACCOUNT,
+        ])
+        require(result.returncode == 0, f"Could not create fixture service account: {result.stderr}")
+        record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
+        require(len(record) >= 7 and int(record[2]) < 1000, "Fixture account is not a system account.")
+
+    def _create_manager_installation(self) -> None:
+        self._mkdir(INSTALL_ROOT)
+        self._mkdir(SOURCE_DIR / "backend")
+        self._mkdir(SOURCE_DIR / "deploy" / "systemd")
+        self._mkdir(VENV_DIR / "bin")
+        self._mkdir(ENV_DIR, 0o750)
+        self._mkdir(STATE_DIR, 0o700)
+
+        self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
+        self._write(SOURCE_DIR / "backend" / "fixture.py", b"# disposable fixture\n")
+        self._write(VENV_DIR / "bin" / "python", b"#!/bin/sh\nexit 0\n", 0o755)
+        backup_cli = r"""#!/usr/bin/env bash
+set -Eeuo pipefail
+action="$1"
+shift
+if [[ "$action" == create ]]; then
+  output=""
+  while (($#)); do
+    case "$1" in
+      --output) output="$2"; shift 2;;
+      *) shift;;
+    esac
+  done
+  [[ "$WM_BACKUP_FAIL_CREATE" == 0 ]] || exit 31
+  [[ -n "$output" ]]
+  printf 'fixture-manager-backup\n' > "$output"
+elif [[ "$action" == verify ]]; then
+  [[ "$WM_BACKUP_FAIL_VERIFY" == 0 ]] || exit 32
+  [[ $# -ge 1 && -s "$1" ]]
+else
+  exit 33
+fi
+"""
+        self._write(VENV_DIR / "bin" / "waterwall-manager-backup", backup_cli.encode(), 0o755)
+        self._write(ENV_FILE, b"WATERWALL_MANAGER_FIXTURE=true\n", 0o640)
+        self._write(SERVICE_FILE, MANAGER_UNIT)
+
+        record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
+        uid, gid = int(record[2]), int(record[3])
+        os.chown(STATE_DIR, uid, gid)
+        os.chown(ENV_DIR, 0, gid)
+        os.chown(ENV_FILE, 0, gid)
+        os.chmod(STATE_DIR, 0o700)
+        os.chmod(ENV_DIR, 0o750)
+        os.chmod(ENV_FILE, 0o640)
+
+        init = run(["git", "init", "-q", "--initial-branch=main", str(SOURCE_DIR)])
+        require(init.returncode == 0, f"git init failed: {init.stderr}")
+        run(["git", "-C", str(SOURCE_DIR), "config", "user.name", "Uninstall Fixture"])
+        run(["git", "-C", str(SOURCE_DIR), "config", "user.email", "fixture@example.invalid"])
+        remote = run(["git", "-C", str(SOURCE_DIR), "remote", "add", "origin", REPOSITORY])
+        require(remote.returncode == 0, f"git remote setup failed: {remote.stderr}")
+        run(["git", "-C", str(SOURCE_DIR), "add", "."])
+        commit = run(["git", "-C", str(SOURCE_DIR), "commit", "-qm", "fixture installation"])
+        require(commit.returncode == 0, f"git fixture commit failed: {commit.stderr}")
+        compare = run(["cmp", "-s", str(SERVICE_FILE),
+                       str(SOURCE_DIR / "deploy/systemd/waterwall-manager.service")])
+        require(compare.returncode == 0, "Fixture systemd unit does not match installed source.")
+
+    def _create_core_integration(self) -> None:
+        helper_content = b"#!/bin/sh\n# fixture helper\nexit 0\n"
+        self._write(CORE_HELPER, helper_content, 0o750)
+        digest = hashlib.sha256(helper_content).hexdigest().encode() + b"\n"
+        self._write(CORE_HELPER_STAMP, digest, 0o644)
+        sudoers_rule = (b"waterwall-manager ALL=(root) NOPASSWD: "
+                        b"/usr/local/libexec/waterwall-manager-core *")
+        self._write(CORE_SUDOERS, sudoers_rule, 0o440)
+
+        if self.with_core_runtime:
+            self._mkdir(CORE_RUNTIME_ROOT)
+            self._write(CORE_RUNTIME_ROOT / "ownership.json", b'{"fixture":true}\n')
+            self._mkdir(CORE_INSTALL_ROOT)
+            self._write(CORE_INSTALL_ROOT / "waterwall-core", b"manager-owned-core-fixture\n", 0o755)
+            self._write(CORE_RUNTIME_UNIT, b"[Unit]\nDescription=Manager-owned Core fixture\n")
+
+    def _create_unmanaged_sentinels(self) -> None:
+        self._mkdir(UNRELATED_OPT)
+        self._write(UNRELATED_OPT / "marker.txt", b"unmanaged-opt-must-survive\n")
+        self._mkdir(UNRELATED_STATE)
+        self._write(UNRELATED_STATE / "marker.txt", b"unmanaged-state-must-survive\n")
+        self._write(UNRELATED_UNIT,
+                    b"[Unit]\nDescription=Unrelated tunnel fixture; must survive uninstall\n")
+
+    def env(self, **overrides: str) -> dict[str, str]:
+        result = os.environ.copy()
+        result["PATH"] = f"{self.mock_bin}:{self.original_path}"
+        result["WM_SYSTEMCTL_LOG"] = str(self.test_state / "systemctl.log")
+        result["WM_ACTIVE_FILE"] = str(self.test_state / "active")
+        result["WM_ENABLED_FILE"] = str(self.test_state / "enabled")
+        result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
+        result["WM_BACKUP_FAIL_CREATE"] = "0"
+        result["WM_BACKUP_FAIL_VERIFY"] = "0"
+        result["WM_FAIL_RELOAD_ONCE"] = ""
+        result.update(overrides)
+        return result
+
+    def uninstall(self, *args: str, **overrides: str) -> subprocess.CompletedProcess[str]:
+        env = self.env(**overrides)
+        fail_marker = overrides.get("WM_FAIL_RELOAD_ONCE")
+        if fail_marker:
+            Path(fail_marker).write_text("fail once\n", encoding="utf-8")
+        return run(["bash", str(UNINSTALL), *args], env=env)
+
+    def systemctl_log(self) -> str:
+        return (self.test_state / "systemctl.log").read_text(encoding="utf-8")
+
+    def assert_unmanaged_untouched(self) -> None:
+        require((UNRELATED_OPT / "marker.txt").read_bytes() == b"unmanaged-opt-must-survive\n",
+                "Unmanaged /opt sentinel was modified.")
+        require((UNRELATED_STATE / "marker.txt").read_bytes() == b"unmanaged-state-must-survive\n",
+                "Unmanaged state sentinel was modified.")
+        require(UNRELATED_UNIT.read_bytes().startswith(b"[Unit]"),
+                "Unrelated systemd unit was modified or removed.")
+        require("unrelated-tunnel-fixture.service" not in self.systemctl_log(),
+                "Uninstaller attempted to control an unrelated systemd unit.")
+
+    def cleanup(self) -> None:
+        if account_exists():
+            run(["userdel", ACCOUNT])
+        if group_exists():
+            run(["groupdel", GROUP])
+
+        for path in (
+            INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
+            CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT,
+            UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
+        ):
+            try:
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
+            except FileNotFoundError:
+                pass
+
+        for directory in reversed(self.created_dirs):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+        shutil.rmtree(self.temp_root, ignore_errors=True)
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.cleanup()
+
+
+def test_dry_runs_are_read_only() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        before_unit = SERVICE_FILE.read_bytes()
+        for args in ((), ("--dry-run", "--remove-state")):
+            result = fixture.uninstall(*args)
+            require(result.returncode == 0, f"Dry run failed:\n{result.stdout}\n{result.stderr}")
+            require("Dry run only. No service, file, account, firewall or systemd setting was changed."
+                    in result.stdout, "Dry run did not clearly report read-only behavior.")
+            require(INSTALL_ROOT.is_dir() and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                    "Dry run removed Manager files.")
+            require(SERVICE_FILE.read_bytes() == before_unit, "Dry run changed the Manager unit.")
+            require(not BACKUP_ROOT.exists(), "Dry run created a backup directory.")
+            require((fixture.test_state / "active").read_text() == "active",
+                    "Dry run changed service active state.")
+            require((fixture.test_state / "enabled").read_text() == "enabled",
+                    "Dry run changed service enabled state.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only")
+        require(result.returncode == 0, f"keep-state uninstall failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists(),
+                "Application directory or Manager unit remains after successful uninstall.")
+        require(ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "keep-state mode removed Manager settings or state.")
+        require(account_exists() and group_exists(),
+                "keep-state mode removed the Manager service account or group.")
+        archives = list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz"))
+        require(len(archives) == 1 and archives[0].read_bytes() == b"fixture-manager-backup\n",
+                "Verified pre-uninstall backup was not retained.")
+        require(stat.S_IMODE(BACKUP_ROOT.stat().st_mode) == 0o700,
+                "Backup directory is not private (0700).")
+        require(CORE_RUNTIME_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file()
+                and CORE_INSTALL_ROOT.is_dir() and CORE_HELPER.is_file()
+                and CORE_HELPER_STAMP.is_file(),
+                "Manager-owned Core runtime was not preserved.")
+        require(not CORE_SUDOERS.exists(),
+                "Manager's restricted Core sudoers permission was not removed.")
+        require((fixture.test_state / "active").read_text() == "inactive"
+                and (fixture.test_state / "enabled").read_text() == "disabled",
+                "Manager service was not stopped and disabled.")
+        require("stop waterwall-manager.service" in fixture.systemctl_log()
+                and "disable waterwall-manager.service" in fixture.systemctl_log(),
+                "Uninstaller did not target the Manager service.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_apply_remove_state_deletes_only_manager_state_and_owned_helper() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        result = fixture.uninstall("--apply", "--remove-state",
+                                   "--confirm-manager-only", "--confirm-remove-state")
+        require(result.returncode == 0, f"remove-state uninstall failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
+                and not ENV_DIR.exists() and not STATE_DIR.exists(),
+                "remove-state mode left active Manager application/state paths.")
+        require(not account_exists() and not group_exists(),
+                "remove-state mode left the dedicated Manager account or group.")
+        require(not CORE_HELPER.exists() and not CORE_HELPER_STAMP.exists()
+                and not CORE_SUDOERS.exists(),
+                "Unused Manager-only Core integration was not removed.")
+        archives = list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz"))
+        require(len(archives) == 1, "Pre-uninstall backup was not retained after state removal.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_backup_creation_failure_leaves_installation_intact() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only",
+                                   WM_BACKUP_FAIL_CREATE="1")
+        require(result.returncode != 0, "Uninstaller unexpectedly accepted a failed backup.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file()
+                and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "Backup creation failure damaged the Manager installation.")
+        require((fixture.test_state / "active").read_text() == "active",
+                "Manager service was not restarted after backup creation failure.")
+        require((fixture.test_state / "enabled").read_text() == "enabled",
+                "Backup creation failure changed the Manager enabled state.")
+        require("disable waterwall-manager.service" not in fixture.systemctl_log(),
+                "Uninstaller disabled service before backup verification.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_backup_verification_failure_leaves_installation_intact() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only",
+                                   WM_BACKUP_FAIL_VERIFY="1")
+        require(result.returncode != 0, "Uninstaller unexpectedly accepted an invalid backup.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file()
+                and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "Backup verification failure damaged the Manager installation.")
+        require((fixture.test_state / "active").read_text() == "active",
+                "Manager service was not restarted after backup verification failure.")
+        require("disable waterwall-manager.service" not in fixture.systemctl_log(),
+                "Uninstaller disabled service before backup verification.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_mid_uninstall_failure_rolls_back_application_and_service_state() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        fail_marker = fixture.test_state / "fail-first-daemon-reload"
+        result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only",
+                                   WM_FAIL_RELOAD_ONCE=str(fail_marker))
+        require(result.returncode != 0, "Injected systemd reload failure was not surfaced.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file()
+                and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "Rollback failed to restore Manager files.")
+        require((fixture.test_state / "active").read_text() == "active"
+                and (fixture.test_state / "enabled").read_text() == "enabled",
+                "Rollback failed to restore the previous Manager service state.")
+        require("The previous Manager installation and service state were restored."
+                in result.stdout, "Uninstaller did not report successful rollback.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_unexpected_install_content_fails_closed() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        unexpected = INSTALL_ROOT / "operator-data.txt"
+        unexpected.write_text("must not be deleted\n", encoding="utf-8")
+        result = fixture.uninstall("--dry-run")
+        require(result.returncode != 0, "Uninstaller accepted an unexpected install-root entry.")
+        require(unexpected.read_text(encoding="utf-8") == "must not be deleted\n",
+                "Fail-closed validation deleted unexpected operator data.")
+        require(SERVICE_FILE.is_file() and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "Fail-closed validation changed the installation.")
+        fixture.assert_unmanaged_untouched()
+
+
+def main() -> None:
+    tests = [
+        ("dry runs are read-only", test_dry_runs_are_read_only),
+        ("keep-state uninstall preserves Core runtime and unmanaged resources",
+         test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources),
+        ("remove-state uninstall removes only Manager state",
+         test_apply_remove_state_deletes_only_manager_state_and_owned_helper),
+        ("backup creation failure is non-destructive",
+         test_backup_creation_failure_leaves_installation_intact),
+        ("backup verification failure is non-destructive",
+         test_backup_verification_failure_leaves_installation_intact),
+        ("mid-uninstall failure restores previous application/service state",
+         test_mid_uninstall_failure_rolls_back_application_and_service_state),
+        ("unexpected install content is preserved (fail closed)",
+         test_unexpected_install_content_fails_closed),
+    ]
+    for label, test in tests:
+        test()
+        print(f"PASS: {label}", flush=True)
+    print("All disposable-host uninstaller acceptance tests passed.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
