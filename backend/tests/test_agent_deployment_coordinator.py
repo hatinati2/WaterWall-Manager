@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -871,3 +872,21 @@ def test_concurrent_cancel_requests_only_dispatch_each_cleanup_once(tmp_path, mo
     assert first["state"] == second["state"] == "cancelled"
     assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
     assert remote_cancel_calls == [REMOTE_CANDIDATE_ID]
+
+
+
+def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+
+    for index in range(512):
+        deployment_id = str(uuid.UUID(int=index + 1))
+        with pytest.raises(
+            AgentDeploymentCoordinatorError,
+            match="Deployment coordinator record was not found",
+        ):
+            get_two_host_deployment(local_state, deployment_id)
+
+    lock_files = tuple(local_state.glob(".deployment-lock-*.lock"))
+    assert lock_files
+    assert len(lock_files) <= coordinator._DEPLOYMENT_LOCK_SLOTS
+    assert len({path.name for path in lock_files}) == len(lock_files)
