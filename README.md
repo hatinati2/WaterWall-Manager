@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/sc
 
 The installer asks for a TCP port, one admin username and one password (hidden input + confirmation), then generates the random URL path. The panel login remains HTTP-only and single-admin; no TOTP or HTTPS step is added. The panel is HTTP-only and is served at \`http://SERVER_IP:PORT/RANDOM_PATH\`. Read [Installation](docs/INSTALLATION.md) and [Security](docs/SECURITY.md) before exposing it.
 
-This installs the Manager panel service only; it does not install or alter WaterWall, existing tunnels, or ports 80/443. A live VPS acceptance test is still outstanding.
+This installs the Manager panel and its disabled/inactive optional Agent listener unit; it does not start the Agent listener, open an Agent port, install/alter existing WaterWall tunnels, or take over ports 80/443. A live VPS acceptance test is still outstanding.
 
 ## Access recovery, upgrade and uninstall testing
 
