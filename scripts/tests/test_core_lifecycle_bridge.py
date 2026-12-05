@@ -198,6 +198,9 @@ def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
     assert "waterwall-manager-core-helper.socket" in script
     assert "waterwall-manager-core-helper@.service" in script
     assert "systemctl enable --now" in script
+    assert "SOCKET_UNIT_STAMP=" in script
+    assert "SERVICE_UNIT_STAMP=" in script
+    assert "installed systemd unit differs from its ownership stamp" in script
     assert "rm -f -- \"$LEGACY_SUDOERS\"" in script
     assert "LEGACY_SUDOERS_RULE=" in script
     assert "visudo -c -f \"$LEGACY_SUDOERS\"" in script
