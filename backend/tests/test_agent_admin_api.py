@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 
 from fastapi.testclient import TestClient
@@ -126,7 +127,7 @@ def test_panel_copy_paste_pairing_api_round_trip(tmp_path, monkeypatch):
     request_response = client.post(
         "/api/agents/pairing/start",
         json={
-            "invitation_bundle": __import__("json").dumps(invitation_bundle),
+            "invitation_bundle": json.dumps(invitation_bundle),
             "display_name": "iran-vps",
         },
     )
@@ -137,7 +138,7 @@ def test_panel_copy_paste_pairing_api_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(receiving_state))
     accepted = client.post(
         "/api/agents/pairing/accept",
-        json={"request_bundle": __import__("json").dumps(request_bundle)},
+        json={"request_bundle": json.dumps(request_bundle)},
     )
     assert accepted.status_code == 200
     agent_id = accepted.json()["agent"]["agent_id"]
@@ -155,7 +156,7 @@ def test_panel_copy_paste_pairing_api_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(origin_state))
     imported = client.post(
         "/api/agents/outbound-peers/import",
-        json={"response_bundle": __import__("json").dumps(connection_response.json())},
+        json={"response_bundle": json.dumps(connection_response.json())},
     )
     assert imported.status_code == 200
     assert imported.json()["status"] == "connected"
