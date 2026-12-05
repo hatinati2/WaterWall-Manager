@@ -18,15 +18,183 @@ readonly SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
 log() { printf '[WaterWall Manager] %s\n' "$*"; }
 die() { printf '[WaterWall Manager] ERROR: %s\n' "$*" >&2; exit 1; }
 
-cleanup_on_error() {
-  local status=$?
-  if (( status != 0 )); then
-    printf '\n[WaterWall Manager] Installation stopped (exit %s).\n' "$status" >&2
-    printf '[WaterWall Manager] No WaterWall service, existing tunnel or ports 80/443 were changed.\n' >&2
-    if [[ -f "$SERVICE_FILE" ]]; then
-      printf '[WaterWall Manager] Review manager service logs with: journalctl -u %s -n 100 --no-pager\n' "$SERVICE_NAME" >&2
+readonly AGENT_SERVICE_NAME="waterwall-manager-agent.service"
+readonly AGENT_SERVICE_FILE="/etc/systemd/system/$AGENT_SERVICE_NAME"
+readonly AGENT_SERVICE_STAMP="/usr/local/libexec/waterwall-manager-agent.service.sha256"
+readonly CORE_HELPER_PATH="/usr/local/libexec/waterwall-manager-core"
+readonly CORE_HELPER_STAMP="/usr/local/libexec/waterwall-manager-core.sha256"
+readonly CORE_BRIDGE_PATH="/usr/local/libexec/waterwall-manager-core-bridge"
+readonly CORE_BRIDGE_STAMP="/usr/local/libexec/waterwall-manager-core-bridge.sha256"
+readonly CORE_SOCKET_NAME="waterwall-manager-core-helper.socket"
+readonly CORE_SOCKET_UNIT="/etc/systemd/system/$CORE_SOCKET_NAME"
+readonly CORE_SOCKET_STAMP="/usr/local/libexec/$CORE_SOCKET_NAME.sha256"
+readonly CORE_HELPER_SERVICE_UNIT="/etc/systemd/system/waterwall-manager-core-helper@.service"
+readonly CORE_HELPER_SERVICE_STAMP="/usr/local/libexec/waterwall-manager-core-helper@.service.sha256"
+
+INSTALL_COMMITTED=0
+INSTALL_ROOT_CREATED=0
+INSTALL_ACCOUNT_CREATED=0
+INSTALL_ENV_DIR_PREEXISTED=0
+INSTALL_ENV_FILE_PREEXISTED=0
+INSTALL_ENV_BACKUP=""
+INSTALL_ROLLBACK_DIR=""
+INSTALL_MANAGER_SERVICE_INSTALL_STARTED=0
+INSTALL_AGENT_UNIT_PREEXISTED=0
+INSTALL_CORE_ASSETS_PREEXISTED=0
+INSTALL_CORE_SOCKET_WAS_ENABLED=0
+INSTALL_CORE_SOCKET_WAS_ACTIVE=0
+INSTALL_LIBEXEC_DIR_PREEXISTED=0
+INSTALL_BACKUP_STATE_PREEXISTED=0
+
+wm_remove_created_asset() {
+  local source_file="$1" destination="$2" stamp="$3"
+  local expected_hash recorded_hash
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    if [[ ! -f "$destination" || -L "$destination" ]] || ! cmp -s "$source_file" "$destination"; then
+      printf '[WaterWall Manager] Rollback preserved an unexpected file: %s\n' "$destination" >&2
+      return 0
+    fi
+    expected_hash="$(sha256sum "$destination" | awk '{print $1}')"
+    if [[ -e "$stamp" || -L "$stamp" ]]; then
+      if [[ ! -f "$stamp" || -L "$stamp" ]]; then
+        printf '[WaterWall Manager] Rollback preserved an unsafe ownership stamp: %s\n' "$stamp" >&2
+        return 0
+      fi
+      recorded_hash="$(cat "$stamp")"
+      if [[ "$recorded_hash" != "$expected_hash" ]]; then
+        printf '[WaterWall Manager] Rollback preserved an ownership stamp mismatch: %s\n' "$stamp" >&2
+        return 0
+      fi
+      rm -f -- "$stamp" "$destination" || return 1
+    else
+      rm -f -- "$destination" || return 1
+    fi
+  elif [[ -e "$stamp" || -L "$stamp" ]]; then
+    expected_hash="$(sha256sum "$source_file" | awk '{print $1}')"
+    if [[ -f "$stamp" && ! -L "$stamp" && "$(cat "$stamp")" == "$expected_hash" ]]; then
+      rm -f -- "$stamp" || return 1
+    else
+      printf '[WaterWall Manager] Rollback preserved an orphan or unexpected stamp: %s\n' "$stamp" >&2
     fi
   fi
+}
+
+cleanup_on_error() {
+  local status=$?
+  local changed_systemd=0
+  trap - EXIT
+
+  if (( status != 0 && INSTALL_COMMITTED == 0 )); then
+    printf '\n[WaterWall Manager] Installation stopped (exit %s); rolling back this attempt only.\n' "$status" >&2
+
+    if (( INSTALL_MANAGER_SERVICE_INSTALL_STARTED == 1 )) \
+      && [[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] \
+      && [[ -f "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" ]] \
+      && cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"; then
+      systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 \
+        || systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+      rm -f -- "$SERVICE_FILE" || status=1
+      changed_systemd=1
+    fi
+
+    if (( INSTALL_AGENT_UNIT_PREEXISTED == 0 )) \
+      && [[ -f "$SOURCE_DIR/deploy/systemd/waterwall-manager-agent.service" ]] \
+      && [[ -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" ]] \
+      && cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-agent.service" "$AGENT_SERVICE_FILE"; then
+      systemctl disable --now "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true
+      wm_remove_created_asset "$SOURCE_DIR/deploy/systemd/waterwall-manager-agent.service" \
+        "$AGENT_SERVICE_FILE" "$AGENT_SERVICE_STAMP" || status=1
+      changed_systemd=1
+    fi
+
+    if (( INSTALL_CORE_ASSETS_PREEXISTED == 0 )) \
+      && [[ -d "$SOURCE_DIR" && ! -L "$SOURCE_DIR" ]]; then
+      if [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]] \
+        && cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" "$CORE_SOCKET_UNIT"; then
+        systemctl disable --now "$CORE_SOCKET_NAME" >/dev/null 2>&1 || true
+      fi
+      wm_remove_created_asset "$SOURCE_DIR/scripts/libexec/waterwall-manager-core" \
+        "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" || status=1
+      wm_remove_created_asset "$SOURCE_DIR/scripts/libexec/waterwall-manager-core-bridge" \
+        "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" || status=1
+      wm_remove_created_asset "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper.socket" \
+        "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" || status=1
+      wm_remove_created_asset "$SOURCE_DIR/deploy/systemd/waterwall-manager-core-helper@.service" \
+        "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP" || status=1
+      changed_systemd=1
+    elif (( INSTALL_CORE_ASSETS_PREEXISTED == 1 )) \
+      && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
+      # Preserve the helper and restore only the socket state observed before
+      # this install attempt. The socket belongs exclusively to this Manager.
+      if (( INSTALL_CORE_SOCKET_WAS_ENABLED == 1 )); then
+        systemctl enable "$CORE_SOCKET_NAME" >/dev/null 2>&1 || status=1
+      else
+        systemctl disable "$CORE_SOCKET_NAME" >/dev/null 2>&1 || status=1
+      fi
+      if (( INSTALL_CORE_SOCKET_WAS_ACTIVE == 1 )); then
+        systemctl start "$CORE_SOCKET_NAME" >/dev/null 2>&1 || status=1
+      else
+        systemctl stop "$CORE_SOCKET_NAME" >/dev/null 2>&1 || status=1
+      fi
+    fi
+
+    if (( changed_systemd == 1 )); then
+      systemctl daemon-reload >/dev/null 2>&1 || status=1
+    fi
+
+    if [[ -n "$INSTALL_ENV_BACKUP" && -f "$INSTALL_ENV_BACKUP" ]]; then
+      install -d -o root -g root -m 0700 "$ENV_DIR" || status=1
+      cp -a -- "$INSTALL_ENV_BACKUP" "$ENV_FILE" || status=1
+    elif (( INSTALL_ENV_FILE_PREEXISTED == 0 )) \
+      && [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
+      rm -f -- "$ENV_FILE" || status=1
+    fi
+    if (( INSTALL_ENV_DIR_PREEXISTED == 0 )) && [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]]; then
+      rmdir "$ENV_DIR" 2>/dev/null || true
+    fi
+
+    if (( INSTALL_ROOT_CREATED == 1 )) && [[ -d "$INSTALL_ROOT" && ! -L "$INSTALL_ROOT" ]] \
+      && [[ "$(stat -c '%u' "$INSTALL_ROOT" 2>/dev/null || printf 'x')" == "0" ]]; then
+      rm -rf -- "$INSTALL_ROOT" || status=1
+    fi
+
+    if (( INSTALL_ACCOUNT_CREATED == 1 )) \
+      && wm_account_record="$(getent passwd waterwall-manager 2>/dev/null)"; then
+      IFS=: read -r wm_account_name _ _ _ _ wm_account_home wm_account_shell <<<"$wm_account_record"
+      if [[ "$wm_account_name" == "waterwall-manager" \
+        && "$wm_account_home" == "/var/lib/waterwall-manager" \
+        && "$wm_account_shell" == "/usr/sbin/nologin" ]]; then
+        userdel --remove waterwall-manager >/dev/null 2>&1 || {
+          printf '[WaterWall Manager] WARNING: could not remove the account created by this failed attempt.\n' >&2
+          status=1
+        }
+        if getent group waterwall-manager >/dev/null 2>&1; then
+          groupdel waterwall-manager >/dev/null 2>&1 || true
+        fi
+      else
+        printf '[WaterWall Manager] WARNING: account identity changed during install; preserving it.\n' >&2
+      fi
+    fi
+
+    if (( INSTALL_BACKUP_STATE_PREEXISTED == 0 )) \
+      && [[ -d /var/lib/waterwall-manager-backups && ! -L /var/lib/waterwall-manager-backups ]]; then
+      rmdir /var/lib/waterwall-manager-backups 2>/dev/null || true
+    fi
+    if (( INSTALL_LIBEXEC_DIR_PREEXISTED == 0 )) \
+      && [[ -d /usr/local/libexec && ! -L /usr/local/libexec ]]; then
+      rmdir /usr/local/libexec 2>/dev/null || true
+    fi
+
+    if [[ -f "$SERVICE_FILE" ]]; then
+      printf '[WaterWall Manager] WARNING: review Manager service logs with: journalctl -u %s -n 100 --no-pager\n' "$SERVICE_NAME" >&2
+    fi
+    printf '[WaterWall Manager] Shared OS packages, Hiddify files/services/ports, firewall rules and unrelated WaterWall tunnels were left untouched.\n' >&2
+  fi
+
+  if [[ -n "$INSTALL_ROLLBACK_DIR" && -d "$INSTALL_ROLLBACK_DIR" ]]; then
+    rm -rf -- "$INSTALL_ROLLBACK_DIR"
+  fi
+  exit "$status"
 }
 trap cleanup_on_error EXIT
 
@@ -46,7 +214,7 @@ source /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
 dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git getent useradd install id stat flock visudo; do
+for command_name in apt-get systemctl git getent useradd userdel groupdel install mkdir rmdir id stat flock visudo chown chmod sha256sum cmp awk; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -80,7 +248,12 @@ if wm_account_record="$(getent passwd waterwall-manager 2>/dev/null)"; then
   WM_REUSE_MANAGER_ACCOUNT=1
 fi
 
+if (( WM_REUSE_MANAGER_ACCOUNT == 0 ))   && [[ -e /var/lib/waterwall-manager || -L /var/lib/waterwall-manager ]]; then
+  die "A Manager state path exists without its dedicated account; preserving it for manual review."
+fi
+
 if [[ -e /var/lib/waterwall-manager-backups || -L /var/lib/waterwall-manager-backups ]]; then
+  INSTALL_BACKUP_STATE_PREEXISTED=1
   (( WM_REUSE_MANAGER_ACCOUNT == 1 )) \
     || die "An unexpected /var/lib/waterwall-manager-backups path already exists."
   [[ -d /var/lib/waterwall-manager-backups && ! -L /var/lib/waterwall-manager-backups ]] \
@@ -136,7 +309,8 @@ npm --version >/dev/null 2>&1 || die "npm is required to build the frontend."
 command -v bwrap >/dev/null 2>&1 || die "bubblewrap installation failed."
 
 log "Downloading WaterWall Manager source."
-install -d -o root -g root -m 0755 "$INSTALL_ROOT"
+mkdir -m 0755 -- "$INSTALL_ROOT"
+INSTALL_ROOT_CREATED=1
 git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$SOURCE_DIR"
 chown -R root:root "$SOURCE_DIR"
 chmod -R go-w "$SOURCE_DIR"
@@ -161,8 +335,25 @@ if (( WM_REUSE_MANAGER_ACCOUNT == 1 )); then
   log "Reusing the validated waterwall-manager system account and preserved state."
 else
   log "Creating the dedicated unprivileged panel account."
+  INSTALL_ACCOUNT_CREATED=1
   useradd --system --user-group --home-dir /var/lib/waterwall-manager \
     --create-home --shell /usr/sbin/nologin waterwall-manager
+fi
+
+if [[ -e "$ENV_DIR" || -L "$ENV_DIR" ]]; then
+  [[ -d "$ENV_DIR" && ! -L "$ENV_DIR" ]] || die "The Manager settings directory is not a real directory."
+  [[ "$(stat -c '%u' "$ENV_DIR")" == "0" ]] || die "The Manager settings directory is not root-owned."
+  INSTALL_ENV_DIR_PREEXISTED=1
+fi
+if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
+  [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is not a regular file."
+  [[ "$(stat -c '%u' "$ENV_FILE")" == "0" ]] || die "The Manager environment file is not root-owned."
+  INSTALL_ENV_FILE_PREEXISTED=1
+  INSTALL_ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-install.XXXXXX)"
+  chmod 0700 "$INSTALL_ROLLBACK_DIR"
+  cp -a -- "$ENV_FILE" "$INSTALL_ROLLBACK_DIR/manager.env"
+  chmod 0600 "$INSTALL_ROLLBACK_DIR/manager.env"
+  INSTALL_ENV_BACKUP="$INSTALL_ROLLBACK_DIR/manager.env"
 fi
 
 log "Choose panel port and set the one administrator account."
@@ -173,9 +364,25 @@ source "$SOURCE_DIR/scripts/lib/admin-setup.sh"
 wm_prompt_panel_install_settings || die "Panel setup was not completed."
 wm_write_admin_environment "$ENV_FILE"
 
+INSTALL_LIBEXEC_DIR_PREEXISTED=0
+[[ ! -d /usr/local/libexec ]] || INSTALL_LIBEXEC_DIR_PREEXISTED=1
+for path in "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" \
+  "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP"; do
+  if [[ -e "$path" || -L "$path" ]]; then
+    INSTALL_CORE_ASSETS_PREEXISTED=1
+  fi
+done
+if (( INSTALL_CORE_ASSETS_PREEXISTED == 1 ))   && [[ -f "$CORE_SOCKET_UNIT" && ! -L "$CORE_SOCKET_UNIT" ]]; then
+  systemctl is-enabled --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ENABLED=1 || true
+  systemctl is-active --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ACTIVE=1 || true
+fi
+
 log "Installing the restricted Manager-owned Core helper."
 bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE"     || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+  INSTALL_AGENT_UNIT_PREEXISTED=1
+fi
 log "Installing the optional Agent listener unit (disabled by default)."
 bash "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh"
 
@@ -186,6 +393,7 @@ chmod 0750 "$ENV_DIR"
 chmod 0640 "$ENV_FILE"
 
 log "Installing only the WaterWall Manager systemd unit."
+INSTALL_MANAGER_SERVICE_INSTALL_STARTED=1
 install -o root -g root -m 0644 \
   "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"
 systemctl daemon-reload
@@ -223,7 +431,11 @@ else
   log "UFW is not active; no firewall settings were changed."
 fi
 
+INSTALL_COMMITTED=1
 trap - EXIT
+if [[ -n "$INSTALL_ROLLBACK_DIR" && -d "$INSTALL_ROLLBACK_DIR" ]]; then
+  rm -rf -- "$INSTALL_ROLLBACK_DIR"
+fi
 printf '\n'
 log "Installation completed."
 wm_print_panel_access_details
