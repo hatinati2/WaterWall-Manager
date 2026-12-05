@@ -33,16 +33,23 @@ done
 for source_file in "$HELPER_SOURCE" "$BRIDGE_SOURCE" "$SOCKET_UNIT_SOURCE" "$SERVICE_UNIT_SOURCE"; do
   [[ -f "$source_file" && ! -L "$source_file" ]] || die "A Core helper source or unit file is missing or unsafe: $source_file"
 done
-[[ -d /usr/local && ! -L /usr/local && -d /etc/systemd/system && ! -L /etc/systemd/system ]] \
-  || die "Expected system directories are unavailable."
-[[ "$(stat -c '%u' /usr/local)" == "0" ]] || die "/usr/local is not root-owned."
-[[ "$(stat -c '%u' /etc/systemd/system)" == "0" ]] || die "/etc/systemd/system is not root-owned."
+assert_root_directory() {
+  local directory="$1" owner mode
+  [[ -d "$directory" && ! -L "$directory" ]] || die "$directory is missing or is not a real directory."
+  read -r owner mode < <(stat -c '%u %a' "$directory")
+  [[ "$owner" == "0" ]] || die "$directory is not root-owned."
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] || die "$directory has an invalid permission mode."
+  (( (8#$mode & 022) == 0 )) || die "$directory is writable by a non-root account."
+}
+
+assert_root_directory /usr/local
+assert_root_directory /etc/systemd/system
 
 if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
-  [[ -d /usr/local/libexec && ! -L /usr/local/libexec ]] || die "/usr/local/libexec is not a real directory."
-  [[ "$(stat -c '%u' /usr/local/libexec)" == "0" ]] || die "/usr/local/libexec is not root-owned."
+  assert_root_directory /usr/local/libexec
 else
   install -d -o root -g root -m 0755 /usr/local/libexec
+  assert_root_directory /usr/local/libexec
 fi
 
 install_verified_executable() {
