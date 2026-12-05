@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Root-side, one-request bridge for the Manager-owned Core lifecycle helper.
+
+The unprivileged panel can connect only through the dedicated Unix socket. The
+bridge verifies the peer UID and helper integrity, accepts a fixed command
+allow-list, and delegates to the existing root-owned helper without a shell.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import pwd
+import re
+import socket
+import stat
+import struct
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+HELPER_PATH = Path("/usr/local/libexec/waterwall-manager-core")
+HELPER_STAMP_PATH = Path("/usr/local/libexec/waterwall-manager-core.sha256")
+MAX_REQUEST_BYTES = 3 * 1024 * 1024
+MAX_INPUT_BYTES = 1024 * 1024
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+HELPER_TIMEOUT_SECONDS = 135
+VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+ACTIONS = {
+    "status",
+    "logs",
+    "install",
+    "prepare-config",
+    "discard-prepared-config",
+    "check-config-ports",
+    "register-config",
+    "commit-prepared-config",
+    "activate-deployment",
+    "verify-deployment",
+    "probe-deployment-health",
+    "rollback-deployment",
+    "rollback-config",
+    "service",
+}
+DEPLOYMENT_ACTIONS = {
+    "commit-prepared-config",
+    "activate-deployment",
+    "verify-deployment",
+    "probe-deployment-health",
+    "rollback-deployment",
+}
+CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config"}
+TOKEN_INPUT_ACTIONS = {"discard-prepared-config", *DEPLOYMENT_ACTIONS}
+
+
+class BridgeError(Exception):
+    def __init__(self, message: str, code: str = "helper_bridge_error", status: int = 503):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def _error(message: str, code: str, status: int = 503) -> dict[str, Any]:
+    return {"ok": False, "status": status, "code": code, "message": message}
+
+
+def _validate_arguments(arguments: Any) -> list[str]:
+    if not isinstance(arguments, list) or not 1 <= len(arguments) <= 16:
+        raise BridgeError("The Core helper request has invalid arguments.", "invalid_helper_request", 422)
+    if any(
+        not isinstance(item, str)
+        or not item
+        or len(item) > 4096
+        or "\x00" in item
+        or "\n" in item
+        or "\r" in item
+        for item in arguments
+    ):
+        raise BridgeError("The Core helper request has invalid arguments.", "invalid_helper_request", 422)
+
+    action = arguments[0]
+    if action not in ACTIONS:
+        raise BridgeError("The requested Core helper action is not allowed.", "invalid_helper_action", 403)
+
+    valid = False
+    if action in {"status", "rollback-config"}:
+        valid = len(arguments) == 1
+    elif action == "logs":
+        valid = (
+            len(arguments) == 3
+            and arguments[1] == "--lines"
+            and arguments[2].isascii()
+            and arguments[2].isdigit()
+            and 1 <= int(arguments[2]) <= 200
+        )
+    elif action == "install":
+        valid = (
+            len(arguments) == 3
+            and arguments[1] == "--version"
+            and VERSION_PATTERN.fullmatch(arguments[2]) is not None
+        )
+    elif action == "prepare-config":
+        valid = (
+            len(arguments) == 9
+            and arguments[1] == "--role"
+            and arguments[2] in {"client", "server"}
+            and arguments[3] == "--deployment-id"
+            and arguments[5] == "--topology-sha256"
+            and SHA256_PATTERN.fullmatch(arguments[6]) is not None
+            and arguments[7] == "--ttl-seconds"
+            and arguments[8].isascii()
+            and arguments[8].isdigit()
+            and 30 <= int(arguments[8]) <= 600
+        )
+    elif action == "discard-prepared-config":
+        valid = (
+            len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
+        )
+    elif action in {"check-config-ports", "register-config"}:
+        valid = (
+            len(arguments) == 3
+            and arguments[1] == "--role"
+            and arguments[2] in {"client", "server"}
+        )
+    elif action in DEPLOYMENT_ACTIONS:
+        valid = (
+            len(arguments) == 6
+            and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
+            and arguments[5] in {"client", "server"}
+        )
+    elif action == "service":
+        valid = len(arguments) == 2 and arguments[1] in {"start", "stop", "restart"}
+
+    if not valid:
+        raise BridgeError("The Core helper request does not match an allowed command.", "invalid_helper_request", 422)
+    return arguments
+
+
+def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
+    if not raw or len(raw) > MAX_REQUEST_BYTES or not raw.endswith(b"\n"):
+        raise BridgeError("The Core helper request is missing or too large.", "invalid_helper_request", 422)
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise BridgeError("The Core helper request is not valid UTF-8 JSON.", "invalid_helper_request", 422) from None
+    if not isinstance(document, dict) or set(document) != {"arguments", "input"}:
+        raise BridgeError("The Core helper request has an unexpected structure.", "invalid_helper_request", 422)
+
+    arguments = _validate_arguments(document["arguments"])
+    input_text = document["input"]
+    action = arguments[0]
+    if action in CONFIG_INPUT_ACTIONS or action in TOKEN_INPUT_ACTIONS:
+        if not isinstance(input_text, str):
+            raise BridgeError("The Core helper request is missing its private input payload.", "invalid_helper_request", 422)
+        input_size = len(input_text.encode("utf-8"))
+        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_INPUT_BYTES
+        if input_size > maximum:
+            raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
+    elif input_text is not None:
+        raise BridgeError("This Core helper command does not accept an input payload.", "invalid_helper_request", 422)
+    return arguments, input_text
+
+
+def _verify_helper_integrity(*, expected_owner_uid: int = 0) -> None:
+    try:
+        helper_info = HELPER_PATH.lstat()
+        stamp_info = HELPER_STAMP_PATH.lstat()
+        if (
+            not stat.S_ISREG(helper_info.st_mode)
+            or helper_info.st_uid != expected_owner_uid
+            or stat.S_IMODE(helper_info.st_mode) != 0o750
+            or helper_info.st_nlink != 1
+            or not stat.S_ISREG(stamp_info.st_mode)
+            or stamp_info.st_uid != expected_owner_uid
+            or stat.S_IMODE(stamp_info.st_mode) != 0o644
+            or stamp_info.st_nlink != 1
+        ):
+            raise BridgeError("The installed Core helper has unsafe ownership or permissions.", "helper_integrity_failed", 503)
+        expected = HELPER_STAMP_PATH.read_text(encoding="ascii").strip()
+        actual = hashlib.sha256(HELPER_PATH.read_bytes()).hexdigest()
+    except BridgeError:
+        raise
+    except (OSError, UnicodeError):
+        raise BridgeError("The installed Core helper or its integrity stamp is unavailable.", "helper_integrity_failed", 503) from None
+    if SHA256_PATTERN.fullmatch(expected) is None or not hmac.compare_digest(actual, expected):
+        raise BridgeError("The installed Core helper failed its integrity check.", "helper_integrity_failed", 503)
+
+
+def _run_helper(arguments: list[str], input_text: str | None) -> dict[str, Any]:
+    options: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "shell": False,
+        "cwd": "/",
+        "env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+        "timeout": HELPER_TIMEOUT_SECONDS,
+        "check": False,
+    }
+    if input_text is None:
+        options["stdin"] = subprocess.DEVNULL
+    else:
+        options["input"] = input_text
+
+    try:
+        completed = subprocess.run([str(HELPER_PATH), *arguments], **options)
+    except subprocess.TimeoutExpired:
+        raise BridgeError("The Manager Core helper exceeded its execution limit.", "helper_timeout", 503) from None
+    except OSError:
+        raise BridgeError("The Manager Core helper could not be started.", "helper_unavailable", 503) from None
+
+    if len(completed.stdout.encode("utf-8")) > MAX_RESPONSE_BYTES:
+        raise BridgeError("The Manager Core helper response is too large.", "helper_invalid_response", 503)
+    try:
+        response = json.loads(completed.stdout)
+    except (json.JSONDecodeError, TypeError):
+        raise BridgeError("The Manager Core helper did not return valid JSON.", "helper_invalid_response", 503) from None
+    if not isinstance(response, dict) or not isinstance(response.get("ok"), bool):
+        raise BridgeError("The Manager Core helper returned an unexpected response.", "helper_invalid_response", 503)
+    return response
+
+
+def handle_request(raw: bytes, peer_uid: int, *, expected_uid: int | None = None) -> dict[str, Any]:
+    try:
+        if expected_uid is None:
+            try:
+                expected_uid = pwd.getpwnam("waterwall-manager").pw_uid
+            except KeyError:
+                raise BridgeError("The Manager service account is unavailable.", "manager_account_missing", 503) from None
+        if peer_uid != expected_uid:
+            raise BridgeError("Only the WaterWall Manager service account may call this helper.", "access_denied", 403)
+        arguments, input_text = _validate_request(raw)
+        _verify_helper_integrity()
+        return _run_helper(arguments, input_text)
+    except BridgeError as exc:
+        return _error(str(exc), exc.code, exc.status)
+
+
+def _peer_uid() -> int:
+    if not hasattr(socket, "SO_PEERCRED"):
+        raise BridgeError("Peer credential verification is unavailable on this host.", "peer_auth_unavailable", 503)
+    try:
+        peer = socket.socket(fileno=os.dup(sys.stdin.fileno()))
+        try:
+            credentials = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        finally:
+            peer.close()
+        _pid, uid, _gid = struct.unpack("3i", credentials)
+        return uid
+    except (OSError, struct.error):
+        raise BridgeError("The Core helper could not verify the local socket peer.", "peer_auth_failed", 403) from None
+
+
+def main() -> int:
+    try:
+        peer_uid = _peer_uid()
+        raw = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
+        response = handle_request(raw, peer_uid)
+    except BridgeError as exc:
+        response = _error(str(exc), exc.code, exc.status)
+    except (OSError, RuntimeError, ValueError):
+        response = _error("The Core helper bridge failed safely.", "helper_bridge_error", 503)
+
+    sys.stdout.write(json.dumps(response, ensure_ascii=True, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
