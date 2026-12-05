@@ -224,7 +224,7 @@ source /etc/os-release
 [[ "${ID:-}" == "ubuntu" ]] || die "This installer currently supports Ubuntu 24.04 or newer only."
 dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or newer is required."
 
-for command_name in apt-get systemctl git getent useradd userdel groupdel install mkdir rmdir id stat flock visudo chown chmod sha256sum cmp awk; do
+for command_name in apt-get dpkg systemctl git getent useradd userdel groupdel install mkdir rmdir id stat flock visudo chown chmod sha256sum cmp awk; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
 
@@ -311,8 +311,24 @@ if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
   INSTALL_AGENT_UNIT_PREEXISTED=1
 fi
 
-log "Installing required Ubuntu packages (this does not modify existing Hiddify or WaterWall services)."
+log "Checking the existing Ubuntu package state before installation."
 export DEBIAN_FRONTEND=noninteractive
+
+# Used servers may already host panels, tunnels and pinned packages. Do not
+# repair a broken dpkg/apt state automatically: report it before touching any
+# package, service or application path.
+if ! dpkg_audit_output="$(dpkg --audit 2>&1)"; then
+  printf '%s\\n' "$dpkg_audit_output" >&2
+  die "dpkg could not audit the host package state. Repair it separately; WaterWall Manager made no package changes."
+fi
+if [[ -n "$dpkg_audit_output" ]]; then
+  printf '%s\\n' "$dpkg_audit_output" >&2
+  die "The host has unfinished package operations. Complete them before installing WaterWall Manager; no package changes were made."
+fi
+if ! apt_check_output="$(apt-get check 2>&1)"; then
+  printf '%s\\n' "$apt_check_output" >&2
+  die "APT reports broken dependencies. Resolve the host package state before installing WaterWall Manager; no package changes were made."
+fi
 
 # Reuse a working Node.js/npm runtime when present. Hiddify and other panels
 # may depend on the host's NodeSource package; never upgrade or replace it
@@ -323,6 +339,7 @@ if command -v node >/dev/null 2>&1; then
     || die "An existing Node.js runtime is older than 18. Refusing to replace or upgrade it automatically; no Hiddify or WaterWall service has been changed."
   NODE_RUNTIME_READY=1
 fi
+
 apt-get update
 required_packages=(
   ca-certificates
@@ -336,7 +353,11 @@ required_packages=(
 if (( NODE_RUNTIME_READY == 0 )); then
   required_packages+=(nodejs)
 fi
-apt-get install -y --no-upgrade --no-install-recommends "${required_packages[@]}"
+log "Simulating the minimal package transaction; removals and upgrades are forbidden."
+if ! apt-get -s install --no-upgrade --no-install-recommends --no-remove "${required_packages[@]}"; then
+  die "APT could not resolve the required packages without removing or upgrading existing packages. No package transaction was applied."
+fi
+apt-get install -y --no-upgrade --no-install-recommends --no-remove "${required_packages[@]}"
 
 # Ubuntu packages Node.js and npm separately, while NodeSource's nodejs
 # package conflicts with Ubuntu's npm package and already provides npm.
@@ -346,7 +367,10 @@ if ! command -v npm >/dev/null 2>&1 || ! npm --version >/dev/null 2>&1; then
   if [[ "$nodejs_package_version" == *nodesource* ]]; then
     die "The existing NodeSource Node.js package does not expose npm on PATH. Refusing to install Ubuntu's conflicting npm package or alter the existing Node.js runtime."
   fi
-  apt-get install -y --no-upgrade --no-install-recommends npm
+  if ! apt-get -s install --no-upgrade --no-install-recommends --no-remove npm; then
+    die "APT cannot add npm without removing or upgrading existing packages. The existing Node.js runtime was left unchanged."
+  fi
+  apt-get install -y --no-upgrade --no-install-recommends --no-remove npm
 fi
 
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
@@ -357,6 +381,7 @@ node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)
 npm --version >/dev/null 2>&1 || die "npm is required to build the frontend."
 command -v bwrap >/dev/null 2>&1 || die "bubblewrap installation failed."
 
+log "Existing Hiddify, WaterWall and other tunnel services are outside the install scope; only Manager-reserved paths and the explicitly selected free panel port will be used."
 log "Downloading WaterWall Manager source."
 mkdir -m 0755 -- "$INSTALL_ROOT"
 INSTALL_ROOT_CREATED=1
