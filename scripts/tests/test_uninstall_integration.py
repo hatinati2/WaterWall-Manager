@@ -174,7 +174,7 @@ esac
         self._write(self.test_state / "enabled", b"enabled")
         self._write(self.test_state / "systemctl.log", b"")
         self._write(self.temp_root / "bash-env",
-                    b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }')
+                    b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }; export -f systemctl')
 
     def _create_manager_account(self) -> None:
         result = run([
@@ -288,6 +288,19 @@ fi
         fail_marker = overrides.get("WM_FAIL_RELOAD_ONCE")
         if fail_marker:
             Path(fail_marker).write_text("fail once\n", encoding="utf-8")
+        # Verify the environment hook before invoking any destructive mode.
+        # This ensures the actual systemctl binary can never be reached by the test.
+        env["WM_MANAGER_UNIT_NAME"] = "waterwall-manager.service"
+        probe = run(
+            ["bash", "-c",
+             'type systemctl >/dev/null && systemctl show -p FragmentPath --value "$WM_MANAGER_UNIT_NAME"'],
+            env=env,
+        )
+        require(
+            probe.returncode == 0 and probe.stdout.strip() == str(SERVICE_FILE),
+            "Disposable systemctl shim is not active; refusing to run uninstaller. "
+            f"stdout={probe.stdout!r} stderr={probe.stderr!r}",
+        )
         # BASH_ENV defines systemctl as a function before the real script starts.
         return run(["bash", str(UNINSTALL), *args], env=env)
 
