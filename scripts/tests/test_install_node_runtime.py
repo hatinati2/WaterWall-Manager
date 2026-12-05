@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Regression checks for preserving an existing NodeSource runtime on Hiddify hosts."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+INSTALLER = ROOT / "scripts" / "install.sh"
+
+
+def test_installer_reuses_a_working_existing_node_and_npm_runtime() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+
+    assert "NODE_RUNTIME_READY=0" in script
+    assert "node --version" not in script.split("apt-get update", 1)[0]
+    assert "node -e 'process.exit(Number(process.versions.node.split" in script
+    assert "NODE_RUNTIME_READY=1" in script
+    assert "An existing Node.js runtime is older than 18" in script
+    assert "Refusing to replace or upgrade it automatically" in script
+
+
+def test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    package_block = re.search(
+        r"required_packages=\(.*?\n\).*?apt-get install -y --no-install-recommends "
+        r'"\$\{required_packages\[@\]\}"',
+        script,
+        flags=re.DOTALL,
+    )
+    assert package_block is not None
+    assert "nodejs" not in package_block.group(0)
+    assert "npm" not in package_block.group(0)
+    assert "required_packages+=(nodejs)" in script
+
+    npm_install = script.index('apt-get install -y --no-install-recommends npm')
+    npm_guard = script.index('if ! command -v npm', script.index("apt-get update"))
+    nodesource_guard = script.index('[[ "$nodejs_package_version" == *nodesource* ]]')
+    assert npm_guard < nodesource_guard < npm_install
+
+
+def test_node_source_conflict_fails_closed_without_replacing_nodejs() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    assert "NodeSource's nodejs" in script
+    assert "conflicts with Ubuntu's npm package" in script
+    assert "Refusing to install Ubuntu's conflicting npm package" in script
+    assert "apt-get upgrade" not in script
+    assert "apt-get dist-upgrade" not in script
+    assert "apt-get autoremove" not in script
+
+
+def test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    assert "this does not modify existing Hiddify or WaterWall services" in script
+    assert "The installer does not stop, restart, replace or reconfigure WaterWall services" in script
+    assert "take over TCP ports 80 or 443" in script
