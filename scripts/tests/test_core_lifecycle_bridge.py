@@ -52,6 +52,8 @@ def test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments() -> Non
         request(["bash", "-c", "id"]),
         request(["status", "--extra"]),
         request(["service", "enable"]),
+        request(["agent-service", "enable"]),
+        request(["agent-service", "restart"]),
         request(["uninstall"]),
         request(["verify-uninstall"]),
         request(["logs", "--lines", "999"]),
@@ -105,6 +107,73 @@ def test_bridge_limits_private_tokens_to_fixed_size() -> None:
         assert exc.code == "invalid_helper_request"
     else:
         raise AssertionError("oversized one-time token was accepted")
+
+
+def test_bridge_accepts_only_fixed_agent_listener_service_actions() -> None:
+    arguments, input_text = bridge._validate_request(request(["agent-service", "enable-start"]))
+    assert arguments == ["agent-service", "enable-start"]
+    assert input_text is None
+
+    arguments, input_text = bridge._validate_request(request(["agent-service", "status"]))
+    assert arguments == ["agent-service", "status"]
+    assert input_text is None
+
+    for action in ("enable", "restart", "reload", "../../etc/passwd"):
+        try:
+            bridge._validate_request(request(["agent-service", action]))
+        except bridge.BridgeError:
+            pass
+        else:
+            raise AssertionError(f"unsafe Agent service action was accepted: {action}")
+
+
+def test_bridge_verifies_the_manager_owned_agent_listener_unit() -> None:
+    with tempfile.TemporaryDirectory(prefix="wm-agent-unit-") as directory:
+        root = Path(directory)
+        unit = root / "waterwall-manager-agent.service"
+        stamp = root / "waterwall-manager-agent.service.sha256"
+        unit.write_text("[Service]\nExecStart=fixed\n", encoding="utf-8")
+        unit.chmod(0o644)
+        stamp.write_text(hashlib.sha256(unit.read_bytes()).hexdigest() + "\n", encoding="ascii")
+        stamp.chmod(0o644)
+        with patch.object(bridge, "AGENT_SERVICE_PATH", unit), patch.object(
+            bridge, "AGENT_SERVICE_STAMP_PATH", stamp
+        ):
+            bridge._verify_agent_service_integrity(expected_owner_uid=os.getuid())
+            unit.write_text("[Service]\nExecStart=changed\n", encoding="utf-8")
+            try:
+                bridge._verify_agent_service_integrity(expected_owner_uid=os.getuid())
+            except bridge.BridgeError as exc:
+                assert exc.code == "agent_unit_integrity_failed"
+            else:
+                raise AssertionError("modified Agent listener unit passed its integrity check")
+
+
+def test_bridge_controls_only_the_fixed_agent_listener_unit_without_a_shell() -> None:
+    captured = []
+
+    def fake_run(command, **kwargs):
+        captured.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    with patch.object(bridge, "_verify_agent_service_integrity"), patch.object(
+        bridge.subprocess, "run", fake_run
+    ):
+        response = bridge.handle_request(
+            request(["agent-service", "enable-start"]),
+            peer_uid=os.getuid(),
+            expected_uid=os.getuid(),
+        )
+
+    assert response == {"ok": True, "result": {
+        "action": "enable-start",
+        "unit": "waterwall-manager-agent.service",
+    }}
+    command, options = captured[0]
+    assert command == ["systemctl", "enable", "--now", "waterwall-manager-agent.service"]
+    assert options["shell"] is False
+    assert options["stdin"] is subprocess.DEVNULL
+    assert options["timeout"] == 20
 
 def test_bridge_checks_peer_uid_before_executing_helper() -> None:
     with patch.object(bridge, "_verify_helper_integrity") as verify_integrity, patch.object(
@@ -215,6 +284,9 @@ if __name__ == "__main__":
     test_bridge_checks_peer_uid_before_executing_helper()
     test_bridge_reads_peer_uid_from_unix_socket_credentials()
     test_bridge_limits_private_tokens_to_fixed_size()
+    test_bridge_accepts_only_fixed_agent_listener_service_actions()
+    test_bridge_verifies_the_manager_owned_agent_listener_unit()
+    test_bridge_controls_only_the_fixed_agent_listener_unit_without_a_shell()
     test_bridge_verifies_root_owned_helper_and_integrity_stamp()
     test_bridge_runs_only_the_root_owned_helper_without_a_shell()
     test_socket_and_root_service_are_private_and_confined()
