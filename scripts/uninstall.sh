@@ -284,6 +284,15 @@ fi
 if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
     || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" \
     || -e "$AGENT_SERVICE_FILE.d" || -L "$AGENT_SERVICE_FILE.d" ]]; then
+  for parent in /usr /usr/local /usr/local/libexec /etc/systemd /etc/systemd/system; do
+    [[ -d "$parent" && ! -L "$parent" ]] \
+      || die "Agent listener parent directory $parent is missing or unsafe."
+    [[ "$(stat -c '%u' "$parent")" == "0" ]] \
+      || die "Agent listener parent directory $parent is not root-owned."
+    parent_mode="$(stat -c '%a' "$parent")"
+    (( (8#$parent_mode & 022) == 0 )) \
+      || die "Agent listener parent directory $parent is writable by a non-root account."
+  done
   [[ -f "$AGENT_SERVICE_FILE" && ! -L "$AGENT_SERVICE_FILE" ]] \
     || die "The optional Agent listener unit path is missing or unsafe."
   [[ -f "$AGENT_SERVICE_STAMP" && ! -L "$AGENT_SERVICE_STAMP" ]] \
