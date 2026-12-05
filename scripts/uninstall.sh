@@ -171,7 +171,12 @@ grep -Fqx "Environment=WATERWALL_MANAGER_STATE_DIR=$STATE_DIR" "$SERVICE_FILE" \
   || die "Unexpected systemd state path."
 grep -Fqx "ExecStart=$VENV_DIR/bin/python -m waterwall_manager.server" "$SERVICE_FILE" \
   || die "Unexpected systemd ExecStart."
-grep -Fqx "StateDirectory=waterwall-manager" "$SERVICE_FILE" || die "Unexpected systemd StateDirectory."
+expected_state_directories="$(grep -E '^StateDirectory=' "$SOURCE_DIR/deploy/systemd/waterwall-manager.service")" \
+  || die "The Manager source unit has no StateDirectory setting."
+actual_state_directories="$(grep -E '^StateDirectory=' "$SERVICE_FILE")" \
+  || die "Unexpected systemd StateDirectory."
+[[ -n "$expected_state_directories" && "$actual_state_directories" == "$expected_state_directories" ]] \
+  || die "Unexpected systemd StateDirectory."
 
 wm_user_record="$(getent passwd waterwall-manager)" || die "The Manager service account is missing."
 IFS=: read -r wm_user _ wm_uid wm_gid _ wm_home wm_shell <<<"$wm_user_record"
