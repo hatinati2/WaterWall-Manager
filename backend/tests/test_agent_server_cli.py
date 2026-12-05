@@ -93,12 +93,12 @@ def test_explicit_replacement_updates_only_a_valid_private_config(
 @pytest.mark.parametrize(
     "payload",
     [
-        '{"version": 1, "version": 1, "listen_host": "127.0.0.1", '
-        '"listen_port": 24786, "dns_names": ["node.example"], "ip_addresses": []}',
-        '{"version": 1, "listen_host": "127.0.0.1", "listen_port": true, '
-        '"dns_names": ["node.example"], "ip_addresses": []}',
-        '{"version": 1, "listen_host": "127.0.0.1", "listen_port": 24786, '
-        '"dns_names": [], "ip_addresses": [], "extra": true}',
+        ('{"version": 1, "version": 1, "listen_host": "127.0.0.1", '
+         '"listen_port": 24786, "dns_names": ["node.example"], "ip_addresses": []}'),
+        ('{"version": 1, "listen_host": "127.0.0.1", "listen_port": true, '
+         '"dns_names": ["node.example"], "ip_addresses": []}'),
+        ('{"version": 1, "listen_host": "127.0.0.1", "listen_port": 24786, '
+         '"dns_names": [], "ip_addresses": [], "extra": true}'),
     ],
 )
 def test_private_config_rejects_duplicate_keys_invalid_types_and_unknown_fields(
