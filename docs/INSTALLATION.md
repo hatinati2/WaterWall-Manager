@@ -38,7 +38,6 @@ The installer:
 - Stores panel settings in \`/etc/waterwall-manager/manager.env\`, owned by root and readable only by the Manager service group.
 - Installs and starts only \`waterwall-manager.service\`.
 - Installs the optional `waterwall-manager-agent.service` unit in a disabled/inactive state. It is not started until an administrator configures the private listener settings and explicitly enables it; no Agent firewall port is opened.
-- Installs the optional `waterwall-manager-agent.service` unit in a disabled/inactive state. It is not started until an administrator configures the private listener settings and explicitly enables it; no Agent firewall port is opened.
 - Checks the health endpoint locally before declaring success.
 - If UFW is already active, adds an allow rule for the selected Manager port only.
 
