@@ -87,6 +87,13 @@ All endpoints remain protected by the panel's administrator session and CSRF con
 - POST /api/core/config/deployment/prepare: exact JSON fields deployment_id, topology, local_role, remote_profile_id.
 - GET /api/core/config/deployments/{deployment_id}: non-secret status for one deployment.
 - POST /api/core/config/deployments/{deployment_id}/cancel: cancel the recorded local and remote candidates.
+- POST /api/core/config/deployments/{deployment_id}/recovery-peer: explicitly bind a renewed profile to retry cleanup for the same pinned remote Manager/Agent identity and endpoint. Only remote_profile_id is accepted.
+
+## Certificate renewal and cleanup recovery
+
+A remote profile may be rebound only for a deployment with a known, unexpired remote candidate receipt and token. Provision a new immutable profile locally first. The replacement must preserve the captured remote Manager UUID, Agent UUID, enrolled Ed25519 public-key fingerprint, remote role, host, port and TLS hostname. This permits renewal of the certificate under the same Agent key and an operator-verified server CA rotation, without adopting a new Agent or destination.
+
+The recovery endpoint changes only the profile ID used by a later Cancel retry. It never changes topology, candidate IDs or tokens and never authorizes Prepare, Commit or activation. Unknown remote outcomes without a known receipt cannot be rebound and remain bounded by automatic candidate expiry. Agent key replacement and endpoint changes are denied.
 
 ## Hard ownership boundary
 

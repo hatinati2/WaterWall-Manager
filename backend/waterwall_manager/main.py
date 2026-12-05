@@ -14,6 +14,7 @@ from waterwall_manager.agents.deployment_coordinator import (
     cancel_two_host_deployment,
     get_two_host_deployment,
     prepare_two_host_deployment,
+    rebind_two_host_deployment_profile,
 )
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
@@ -886,6 +887,30 @@ def manager_core_deployment_status(deployment_id: str) -> dict[str, Any]:
         return get_two_host_deployment(_manager_state_directory(), deployment_id)
     except AgentDeploymentCoordinatorError:
         raise HTTPException(status_code=404, detail="Deployment coordinator record was not found or is invalid.") from None
+
+
+@app.post("/api/core/config/deployments/{deployment_id}/recovery-peer", tags=["core"])
+def manager_core_deployment_recovery_peer(
+    deployment_id: str,
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach a renewed, identity-equivalent peer profile for exact cleanup retry."""
+    if set(body) != {"remote_profile_id"} or not isinstance(body.get("remote_profile_id"), str):
+        raise HTTPException(
+            status_code=422,
+            detail="Only remote_profile_id is accepted.",
+        )
+    try:
+        return rebind_two_host_deployment_profile(
+            _manager_state_directory(),
+            deployment_id,
+            body["remote_profile_id"],
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Replacement peer profile does not match the deployment recovery binding.",
+        ) from None
 
 
 @app.post("/api/core/config/deployments/{deployment_id}/cancel", tags=["core"], response_model=None)
