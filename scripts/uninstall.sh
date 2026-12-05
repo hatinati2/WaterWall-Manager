@@ -63,9 +63,9 @@ Every apply creates a private verified Manager backup. Full removal also creates
 a separate verified backup of the Manager-owned Core runtime. Archives are NOT
 encrypted and may contain configs, credentials and private keys.
 
-Full removal stops and removes only waterwall-manager.service and, when its
-ownership record, binary hashes, config hashes and fixed systemd unit verify,
-waterwall-manager-core.service plus its dedicated binary/config/state/log paths.
+Removal disables only waterwall-manager.service and the Manager-owned local
+Core helper socket. Full removal also removes waterwall-manager-core.service
+and its dedicated binary/config/state/log paths after ownership verification.
 Unmanaged WaterWall services, binaries, configs, listeners and tunnels are never
 adopted or modified. Shared OS packages, UFW/cloud firewall rules, and unrelated
 systemd units are intentionally left untouched.
@@ -345,6 +345,9 @@ if [[ "$MODE" == "full" ]]; then
   log "  Unmanaged WaterWall services, configs, listeners and tunnels: untouched."
 else
   log "  WaterWall Core runtime: preserved; only the panel application is removed."
+fi
+if [[ -f "$CORE_HELPER_SOCKET_UNIT" ]]; then
+  log "  Core helper socket: disable only the Manager-owned local socket."
 fi
 
 if (( APPLY == 0 )); then
