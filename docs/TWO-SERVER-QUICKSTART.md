@@ -18,6 +18,14 @@ curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/sc
 
 نصب‌کننده فقط سرویس Manager و Core متعلق به همان نصب را آماده می‌کند. سرویس Core تا زمان ثبت تنظیم معتبر توسط همان Manager متوقف می‌ماند. هیچ WaterWall نصب‌شده یا تونل دستی به مالکیت Manager منتقل نمی‌شود.
 
+اگر Manager روی سرور آغازگر یا سرور دوم از قبل نصب شده است، بعد از انتشار این قابلیت روی `main`، روی هر سرور موجود آن را به‌روز کنید تا CLI جدید و APIهای هماهنگ‌سازی روی هر دو طرف در دسترس باشند:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
+```
+
+این ارتقا برای Manager از backup استفاده می‌کند و نسخه/وضعیت Core نصب‌شده را تغییر نمی‌دهد. تا پایان آماده‌سازی دو طرف، Core را دستی Start نکنید.
+
 ## ۱. ساخت درخواست هویت روی سرور آغازگر
 
 در پنل سرور مقابل (سرور دوم)، به بخش **Servers** بروید و یک دعوت‌نامه یک‌بارمصرف بسازید. مقدار `Manager ID` و token را در اختیار داشته باشید. token فقط یک بار نشان داده می‌شود و حداکثر ۱۰ دقیقه اعتبار دارد.
