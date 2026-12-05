@@ -85,7 +85,7 @@ def test_invalid_status_fails_closed_without_installing() -> None:
     result, calls = run_bootstrap('{"ok":false,"code":"ownership_conflict"}')
     assert result.returncode != 0
     assert calls == ""
-    assert "ownership could not be verified" in result.stderr.lower()
+    assert "core status response was invalid" in result.stderr.lower()
 
 
 def test_failed_core_download_is_nonzero_but_does_not_run_other_actions() -> None:
