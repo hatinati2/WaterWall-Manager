@@ -160,15 +160,15 @@ def test_cancel_dispatch_uses_only_candidate_id_and_one_time_token(monkeypatch, 
     calls = []
     monkeypatch.setattr(
         "waterwall_manager.core_lifecycle.discard_prepared_core_config",
-        lambda candidate, capability: calls.append((candidate, capability))
-        or {"candidate_id": candidate, "discarded": True},
+        lambda candidate, deployment, capability: calls.append((candidate, deployment, capability))
+        or {"candidate_id": candidate, "deployment_id": deployment, "discarded": True},
     )
 
     response = dispatch_authenticated_agent_deployment_request(
         authenticated, database_path=str(tmp_path / "agents.sqlite3")
     )
 
-    assert calls == [(candidate_id, token)]
+    assert calls == [(candidate_id, DEPLOYMENT_ID, token)]
     assert response["operation"] == "waterwall.config.prepare.cancelled"
     assert response["candidate_id"] == candidate_id
     assert "prepare_token" not in response

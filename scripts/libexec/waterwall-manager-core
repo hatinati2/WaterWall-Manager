@@ -6,6 +6,7 @@ binary, configuration, listener, service, firewall rule, or port.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import io
@@ -27,6 +28,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,8 @@ MAX_NODE_CONFIG_BYTES = 1024 * 1024
 MAX_CONFIG_NODES = 256
 MIN_PREPARE_TTL_SECONDS = 30
 MAX_PREPARE_TTL_SECONDS = 600
+MAX_CANCELLED_CANDIDATE_TOMBSTONES = 16
+CANCELLED_CANDIDATE_TOMBSTONE_TTL_SECONDS = 1800
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
@@ -310,6 +314,11 @@ def _atomic_write(path: Path, content: bytes, mode: int) -> None:
             os.fsync(stream.fileno())
         os.chown(temp_path, 0, 0)
         os.replace(temp_path, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     except Exception:
         try:
             temp_path.unlink()
@@ -335,6 +344,7 @@ def _new_installation_marker() -> dict[str, Any]:
         "config_registered_at": None,
         "previous_config": None,
         "staged_candidate": None,
+        "cancelled_candidates": [],
     }
 
 
@@ -1184,12 +1194,178 @@ def _prepare_config_candidate(
     }
 
 
-def _discard_prepared_config(candidate_id: str, prepare_token: str) -> dict[str, Any]:
+def _cancelled_candidate_tombstones(marker: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate the bounded owner-marker history used for idempotent Cancel retries."""
+    raw = marker.get("cancelled_candidates", [])
+    if not isinstance(raw, list) or len(raw) > MAX_CANCELLED_CANDIDATE_TOMBSTONES:
+        raise HelperError("The cancelled-candidate ownership history is invalid.", 409, "ownership_conflict")
+    expected_fields = {
+        "candidate_id", "deployment_id", "prepare_token_sha256", "cancelled_at",
+        "expires_at", "cleanup_pending", "config_sha256", "nodes_sha256", "install_id",
+    }
+    validated: list[dict[str, Any]] = []
+    for item in raw:
+        if (
+            not isinstance(item, dict)
+            or set(item) != expected_fields
+            or type(item.get("cancelled_at")) is not int
+            or type(item.get("expires_at")) is not int
+            or item["expires_at"] != item["cancelled_at"] + CANCELLED_CANDIDATE_TOMBSTONE_TTL_SECONDS
+            or type(item.get("cleanup_pending")) is not bool
+            or item.get("install_id") != marker.get("install_id")
+            or any(
+                not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field])
+                for field in ("prepare_token_sha256", "config_sha256", "nodes_sha256")
+            )
+        ):
+            raise HelperError("The cancelled-candidate ownership history is invalid.", 409, "ownership_conflict")
+        for field in ("candidate_id", "deployment_id"):
+            try:
+                if str(uuid.UUID(item[field])) != item[field]:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise HelperError("The cancelled-candidate identity is invalid.", 409, "ownership_conflict") from None
+        validated.append(item)
+    return validated
+
+
+def _cleanup_cancelled_candidate_stage(tombstone: dict[str, Any]) -> None:
+    """Finish deletion only for the two fixed files hash-bound before cancellation."""
+    if not _path_exists(STAGED_ROOT):
+        return
+    if not _candidate_directory_secure(STAGED_ROOT):
+        raise HelperError("The cancelled candidate staging directory is unsafe.", 409, "ownership_conflict")
+    try:
+        entries = {item.name for item in STAGED_ROOT.iterdir()}
+    except OSError:
+        raise HelperError("The cancelled candidate staging directory cannot be verified.", 409, "staged_candidate_cleanup_failed") from None
+    expected = {
+        STAGED_CORE_FILE.name: (STAGED_CORE_FILE, tombstone["config_sha256"]),
+        STAGED_NODES_FILE.name: (STAGED_NODES_FILE, tombstone["nodes_sha256"]),
+    }
+    if not entries.issubset(expected):
+        raise HelperError("The cancelled candidate staging directory contains unexpected entries.", 409, "ownership_conflict")
+    for name in sorted(entries):
+        path, expected_hash = expected[name]
+        if not _candidate_file_secure(path):
+            raise HelperError("A cancelled candidate staging file is unsafe.", 409, "ownership_conflict")
+        try:
+            payload = path.read_bytes()
+        except OSError:
+            raise HelperError("A cancelled candidate staging file cannot be verified.", 409, "staged_candidate_cleanup_failed") from None
+        if _sha256(payload) != expected_hash:
+            raise HelperError("A cancelled candidate staging file no longer matches its ownership receipt.", 409, "ownership_conflict")
+    try:
+        for name in sorted(entries):
+            expected[name][0].unlink()
+        STAGED_ROOT.rmdir()
+    except OSError:
+        raise HelperError(
+            "The cancelled candidate is invalidated, but its fixed staging files could not be fully removed. Retry the same cancellation to finish cleanup.",
+            503,
+            "staged_candidate_cleanup_failed",
+        ) from None
+
+
+def _discard_prepared_config(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
     _verify_layout(marker)
-    return _remove_staged_candidate(marker, candidate_id=candidate_id, prepare_token=prepare_token)
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if type(now_epoch) is not int or now_epoch < 0:
+        raise HelperError("The cancellation clock is invalid.", 503, "invalid_clock")
+    for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+
+    history = _cancelled_candidate_tombstones(marker)
+    history = [
+        item for item in history
+        if item["cleanup_pending"] or item["expires_at"] > now_epoch
+    ]
+    marker["cancelled_candidates"] = history
+    matching = [
+        item for item in history
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id
+    ]
+    if len(matching) > 1:
+        raise HelperError("The cancelled-candidate ownership history is ambiguous.", 409, "ownership_conflict")
+    if matching:
+        tombstone = matching[0]
+        if not hmac.compare_digest(supplied_hash, tombstone["prepare_token_sha256"]):
+            raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+        if tombstone["cleanup_pending"]:
+            _cleanup_cancelled_candidate_stage(tombstone)
+            tombstone["cleanup_pending"] = False
+            _save_owner(marker)
+        return {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "discarded": True,
+            "already_discarded": True,
+            "expired": False,
+        }
+
+    descriptor = _verify_staged_candidate(marker, candidate_id=candidate_id, now_epoch=now_epoch)
+    if descriptor["deployment_id"] != deployment_id:
+        raise HelperError("The candidate belongs to a different deployment.", 409, "deployment_mismatch")
+    if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+        raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+
+    if len(history) >= MAX_CANCELLED_CANDIDATE_TOMBSTONES:
+        pending_items = [item for item in history if item["cleanup_pending"]]
+        completed_items = [item for item in history if not item["cleanup_pending"]]
+        available = MAX_CANCELLED_CANDIDATE_TOMBSTONES - len(pending_items) - 1
+        history = pending_items + (completed_items[-available:] if available else [])
+    if len(history) >= MAX_CANCELLED_CANDIDATE_TOMBSTONES:
+        raise HelperError("The cancelled-candidate history is full; no candidate was changed.", 503, "cancel_history_full")
+
+    tombstone = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "prepare_token_sha256": supplied_hash,
+        "cancelled_at": now_epoch,
+        "expires_at": now_epoch + CANCELLED_CANDIDATE_TOMBSTONE_TTL_SECONDS,
+        "cleanup_pending": True,
+        "config_sha256": descriptor["config_sha256"],
+        "nodes_sha256": descriptor["nodes_sha256"],
+        "install_id": marker["install_id"],
+    }
+    marker_copy = json.loads(json.dumps(marker))
+    history.append(tombstone)
+    marker["cancelled_candidates"] = history
+    marker["staged_candidate"] = None
+    try:
+        _save_owner(marker)
+    except Exception:
+        marker.clear()
+        marker.update(marker_copy)
+        raise
+
+    _cleanup_cancelled_candidate_stage(tombstone)
+    tombstone["cleanup_pending"] = False
+    _save_owner(marker)
+    return {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "discarded": True,
+        "already_discarded": False,
+        "expired": descriptor["expires_at"] <= now_epoch,
+    }
 
 
 def _register_config(document: Any, role: str) -> dict[str, Any]:
@@ -1582,7 +1758,7 @@ def _logs(lines: int) -> dict[str, Any]:
     return {"available": True, "lines": [_redact_log_line(line) for line in output], "message": None}
 
 
-def _run_cli(arguments: list[str]) -> None:
+def _run_cli_unlocked(arguments: list[str]) -> None:
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         _fail("The Core lifecycle helper must be run through its restricted root permission.", 403, "root_required")
     if not arguments:
@@ -1621,15 +1797,16 @@ def _run_cli(arguments: list[str]) -> None:
             ))
         elif (
             action == "discard-prepared-config"
-            and len(arguments) == 3
+            and len(arguments) == 5
             and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
         ):
             raw_token = sys.stdin.buffer.read(128)
             try:
                 prepare_token = raw_token.decode("ascii")
             except UnicodeDecodeError:
                 raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
-            _ok(_discard_prepared_config(arguments[2], prepare_token))
+            _ok(_discard_prepared_config(arguments[2], arguments[4], prepare_token))
         elif action in {"check-config-ports", "register-config"} and len(arguments) == 3 and arguments[1] == "--role" and arguments[2] in {"client", "server"}:
             raw_config = sys.stdin.buffer.read(MAX_NODE_CONFIG_BYTES + 1)
             if len(raw_config) > MAX_NODE_CONFIG_BYTES:
@@ -1669,6 +1846,66 @@ def _run_cli(arguments: list[str]) -> None:
         _fail(str(exc), exc.status, exc.code)
     except (OSError, RuntimeError, ValueError, zipfile.BadZipFile):
         _fail("The Core lifecycle operation failed safely. Existing unmanaged WaterWall resources were not changed.")
+
+
+
+@contextmanager
+def _manager_state_lock():
+    """Serialize Manager-owned Core mutations across helper processes."""
+    lock_directory = Path("/run/lock")
+    lock_path = lock_directory / "waterwall-manager-core.lifecycle.lock"
+    lock_fd = None
+    try:
+        directory_info = lock_directory.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_uid != 0:
+            raise HelperError("The Manager Core lifecycle lock directory is unsafe.", 409, "ownership_conflict")
+        lock_fd = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+        lock_info = os.fstat(lock_fd)
+        if (
+            not stat.S_ISREG(lock_info.st_mode)
+            or lock_info.st_uid != 0
+            or stat.S_IMODE(lock_info.st_mode) != 0o600
+            or lock_info.st_nlink != 1
+            or lock_path.resolve(strict=True) != lock_path
+        ):
+            raise HelperError("The Manager Core lifecycle lock file is unsafe.", 409, "ownership_conflict")
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        yield
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("The Manager Core lifecycle lock could not be acquired safely.", 503, "lifecycle_lock_unavailable") from None
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_fd)
+
+
+def _run_cli(arguments: list[str]) -> None:
+    mutating_actions = {
+        "install",
+        "prepare-config",
+        "discard-prepared-config",
+        "register-config",
+        "rollback-config",
+        "service",
+    }
+    if arguments and arguments[0] in mutating_actions:
+        try:
+            with _manager_state_lock():
+                _run_cli_unlocked(arguments)
+        except HelperError as exc:
+            _fail(str(exc), exc.status, exc.code)
+        except (OSError, RuntimeError, ValueError, zipfile.BadZipFile):
+            _fail("The Core lifecycle operation failed safely. Existing unmanaged WaterWall resources were not changed.")
+        return
+    _run_cli_unlocked(arguments)
 
 
 if __name__ == "__main__":

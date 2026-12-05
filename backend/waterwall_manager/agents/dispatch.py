@@ -223,10 +223,18 @@ def dispatch_authenticated_agent_deployment_request(
         )
 
         try:
-            discarded = discard_prepared_core_config(request.candidate_id, request.prepare_token)
+            discarded = discard_prepared_core_config(
+                request.candidate_id,
+                request.deployment_id,
+                request.prepare_token,
+            )
         except CoreLifecycleError:
             raise AgentDispatchError("The local Manager rejected candidate cancellation.") from None
-        if discarded.get("discarded") is not True or discarded.get("candidate_id") != request.candidate_id:
+        if (
+            discarded.get("discarded") is not True
+            or discarded.get("candidate_id") != request.candidate_id
+            or discarded.get("deployment_id") != request.deployment_id
+        ):
             raise AgentDispatchError("The local Manager returned an invalid cancellation receipt.")
         response = {
             "deployment_protocol_version": 1,

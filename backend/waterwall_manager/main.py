@@ -833,15 +833,21 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/core/config/prepare/cancel", tags=["core"])
 def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
-    """Discard exactly one candidate using its ID and one-time prepare capability."""
-    if set(body) != {"candidate_id", "prepare_token"}:
+    """Discard exactly one candidate using its deployment, ID and one-time capability."""
+    if set(body) != {"deployment_id", "candidate_id", "prepare_token"}:
         raise HTTPException(
             status_code=422,
-            detail="Only candidate_id and prepare_token fields are accepted.",
+            detail="Only deployment_id, candidate_id and prepare_token fields are accepted.",
         )
+    deployment_id = body.get("deployment_id")
     candidate_id = body.get("candidate_id")
     prepare_token = body.get("prepare_token")
-    return _core_api_call(discard_prepared_core_config, candidate_id, prepare_token)
+    return _core_api_call(
+        discard_prepared_core_config,
+        candidate_id,
+        deployment_id,
+        prepare_token,
+    )
 
 
 
