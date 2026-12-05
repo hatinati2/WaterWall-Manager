@@ -108,7 +108,7 @@ done
 if (( APPLY == 1 )); then
   (( MODE_SELECTED == 1 )) || die "Applying uninstall requires an explicit --keep-state, --remove-state or --remove-all mode."
   (( CONFIRM_MANAGER == 1 )) || die "Applying uninstall requires --confirm-manager-only."
-  if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
+  if [[ "$MODE" == "remove" ]]; then
     (( CONFIRM_REMOVE_STATE == 1 )) || die "Removing state requires --confirm-remove-state."
     (( CONFIRM_REMOVE_ALL == 0 )) || die "--confirm-remove-all is valid only with --remove-all."
   elif [[ "$MODE" == "full" ]]; then
