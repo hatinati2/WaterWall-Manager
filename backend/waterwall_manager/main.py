@@ -1,5 +1,6 @@
 import os
 import stat
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -8,12 +9,30 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agents.deployment_coordinator import (
+    AgentDeploymentCoordinatorError,
+    cancel_two_host_deployment,
+    get_two_host_deployment,
+    prepare_two_host_deployment,
+    rebind_two_host_deployment_profile,
+)
+from waterwall_manager.agents.deployment_protocol import (
+    DeploymentProtocolError,
+    topology_blueprint_sha256,
+)
+from waterwall_manager.agents.peer_profiles import (
+    AgentPeerProfileError,
+    list_outbound_agent_peer_profiles,
+    public_outbound_agent_peer_profile,
+)
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
+    has_agent_deployment_permission,
     issue_pairing_invitation,
     list_agents,
     revoke_agent,
+    set_agent_deployment_permission,
 )
 from waterwall_manager.backup_cli import BackupError
 from waterwall_manager.backup_service import (
@@ -33,6 +52,19 @@ from waterwall_manager.catalog_service import (
 )
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
 from waterwall_manager.config_inspector import inspect_service_config
+from waterwall_manager.core_lifecycle import (
+    VERSION_PATTERN,
+    CoreLifecycleError,
+    check_core_config_ports,
+    discard_prepared_core_config,
+    get_core_logs,
+    get_core_status,
+    install_core,
+    prepare_core_config_candidate,
+    register_core_config,
+    rollback_core_config,
+    run_core_service_action,
+)
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
@@ -50,7 +82,7 @@ from waterwall_manager.request_security import (
     RequestSecurityConfigurationError,
     validate_panel_request,
 )
-from waterwall_manager.runtime_probe import probe_waterwall_binary
+from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
@@ -62,9 +94,8 @@ from waterwall_manager.security_store import (
 )
 from waterwall_manager.service_cgroup_metrics import collect_service_cgroup_metrics
 from waterwall_manager.service_discovery import (
-    MAX_CUSTOM_SCAN_OFFSET,
     UNIT_NAME_PATTERN,
-    discover_waterwall_services,
+    discover_manager_core_service,
     resolve_waterwall_service_main_pid,
 )
 from waterwall_manager.service_process_metrics import collect_service_process_metrics
@@ -225,6 +256,62 @@ def revoke_agent_peer(agent_id: str) -> dict[str, Any]:
     except AgentRegistryError:
         raise HTTPException(status_code=404, detail="Agent was not found.") from None
     return {"agent": _agent_peer_payload(peer)}
+
+
+@app.get("/api/agents/outbound-peers", tags=["agents"])
+def agents_outbound_peers() -> dict[str, Any]:
+    """List only locally provisioned fixed-destination outbound peer profiles."""
+    try:
+        profiles = list_outbound_agent_peer_profiles(_manager_state_directory())
+    except AgentPeerProfileError:
+        raise HTTPException(status_code=503, detail="Outbound Agent peer profiles are unavailable.") from None
+    return {
+        "profiles": [public_outbound_agent_peer_profile(profile) for profile in profiles]
+    }
+
+
+@app.get("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
+def agent_deployment_permission(agent_id: str) -> dict[str, Any]:
+    """Report the narrow prepare-only permission for one explicitly approved Agent."""
+    try:
+        client_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "client")
+        server_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "server")
+    except AgentRegistryError:
+        raise HTTPException(status_code=503, detail="Agent deployment authorization is unavailable.") from None
+    return {
+        "agent_id": agent_id,
+        "client_role_authorized": client_authorized,
+        "server_role_authorized": server_authorized,
+        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+    }
+
+
+@app.post("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
+def agent_set_deployment_permission(agent_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Explicitly grant/revoke prepare and token-bound cancel for one Agent/local role."""
+    if (
+        set(body) != {"enabled", "local_role"}
+        or not isinstance(body.get("enabled"), bool)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+    ):
+        raise HTTPException(status_code=422, detail="Only boolean enabled and local_role client/server fields are accepted.")
+    try:
+        authorized = set_agent_deployment_permission(
+            _agent_registry_path(),
+            agent_id,
+            enabled=body["enabled"],
+            local_role=body["local_role"],
+        )
+    except AgentRegistryError as exc:
+        status_code = 404 if "not found" in str(exc).lower() else 409
+        raise HTTPException(status_code=status_code, detail="Agent deployment permission could not be changed.") from None
+    return {
+        "agent_id": agent_id,
+        "deployment_prepare_authorized": authorized,
+        "local_role": body["local_role"],
+        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+    }
 
 
 @app.get("/api/auth/status", tags=["authentication"])
@@ -499,10 +586,363 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
 
 
 
+def _core_api_call(operation, *args):
+    try:
+        return operation(*args)
+    except CoreLifecycleError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+
+
+@app.get("/api/core/status", tags=["core"])
+def manager_core_status() -> dict[str, Any]:
+    """Return status for the single, explicitly Manager-owned Core instance."""
+    return _core_api_call(get_core_status)
+
+
+@app.get("/api/core/logs", tags=["core"])
+def manager_core_logs(lines: int = Query(default=100, ge=1, le=200)) -> dict[str, Any]:
+    """Return bounded, secret-redacted logs for the dedicated Manager Core unit."""
+    return _core_api_call(get_core_logs, lines)
+
+
+@app.post("/api/core/install", tags=["core"])
+def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
+    """Install or update only the official Core in the dedicated Manager-owned path."""
+    if set(body) - {"version"}:
+        raise HTTPException(status_code=422, detail="Only the version field is accepted.")
+    version = body.get("version", "latest")
+    if not isinstance(version, str) or (version != "latest" and not VERSION_PATTERN.fullmatch(version)):
+        raise HTTPException(status_code=422, detail="Version must be 'latest' or an exact release version.")
+    return _core_api_call(install_core, version)
+
+
+
+
+@app.post("/api/core/config/register", tags=["core"])
+def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
+    """Generate, test and register only one endpoint from a Manager topology blueprint."""
+    if set(body) != {"role", "topology"}:
+        raise HTTPException(status_code=422, detail="Only role and topology fields are accepted.")
+    role = body.get("role")
+    if role not in {"client", "server"}:
+        raise HTTPException(status_code=422, detail="Role must be client or server.")
+
+    topology = body.get("topology")
+    if not isinstance(topology, dict):
+        raise HTTPException(status_code=422, detail="A topology blueprint object is required.")
+    if set(topology) - {"template", "client_endpoint", "server_endpoint", "client", "server", "encryption"}:
+        raise HTTPException(status_code=422, detail="The topology blueprint contains unsupported fields.")
+
+    shapes = {
+        "client_endpoint": ({"id", "label"}, {"id"}),
+        "server_endpoint": ({"id", "label"}, {"id"}),
+        "client": ({"listen_address", "listen_port", "remote_address", "remote_port"}, {"listen_address", "listen_port", "remote_address", "remote_port"}),
+        "server": ({"listen_address", "listen_port", "destination_address", "destination_port"}, {"listen_address", "listen_port", "destination_address", "destination_port"}),
+        "encryption": ({"password", "salt", "kdf_iterations", "algorithm"}, {"password"}),
+    }
+    for field in ("client_endpoint", "server_endpoint", "client", "server"):
+        value = topology.get(field)
+        allowed, required = shapes[field]
+        if not isinstance(value, dict) or set(value) - allowed or not required.issubset(value):
+            raise HTTPException(status_code=422, detail=f"The {field} blueprint fields are invalid.")
+    if "encryption" in topology:
+        value = topology["encryption"]
+        allowed, required = shapes["encryption"]
+        if not isinstance(value, dict) or set(value) - allowed or not required.issubset(value):
+            raise HTTPException(status_code=422, detail="The encryption blueprint fields are invalid.")
+
+    try:
+        generated = build_topology(topology)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="The topology compiler is unavailable.") from None
+    artifacts = generated.get("artifacts")
+    if generated.get("built") is not True or not isinstance(artifacts, dict):
+        raise HTTPException(status_code=422, detail="The topology blueprint did not produce two valid Manager-generated configs.")
+
+    client_artifact = artifacts.get("client")
+    server_artifact = artifacts.get("server")
+    client_config = client_artifact.get("config") if isinstance(client_artifact, dict) else None
+    server_config = server_artifact.get("config") if isinstance(server_artifact, dict) else None
+    pair_manifest = generated.get("pair_manifest")
+    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pair_manifest, list):
+        raise HTTPException(status_code=422, detail="The generated topology artifacts are incomplete.")
+
+    try:
+        pair_validation = validate_config_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": pair_manifest,
+        })
+    except PairValidationError:
+        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
+    if pair_validation.get("valid") is not True:
+        raise HTTPException(status_code=422, detail="Both generated endpoint graphs and their declared pairs must pass validation.")
+
+    selected_config = client_config if role == "client" else server_config
+    port_report = _core_api_call(check_core_config_ports, selected_config, role)
+    if port_report.get("status") != "clear":
+        conflict = port_report.get("status") == "conflict"
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "listener_conflict" if conflict else "port_check_inconclusive",
+                "message": (
+                    "One or more selected Manager-owned listener ports overlap an existing TCP listener. No config was registered."
+                    if conflict else
+                    "The selected listener ports could not be checked safely. No config was registered."
+                ),
+                "port_check": port_report,
+            },
+        )
+
+    runtime = validate_runtime_pair({
+        "client_config": client_config,
+        "server_config": server_config,
+    })
+    if runtime.get("status") != "startup_window_passed":
+        raise HTTPException(
+            status_code=409,
+            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
+        )
+
+    registration = _core_api_call(register_core_config, selected_config, role)
+    service = registration.get("status", {}).get("service", {})
+    return {
+        "registered": True,
+        "role": role,
+        "config_id": registration["config_id"],
+        "config_sha256": registration["config_sha256"],
+        "nodes_sha256": registration["nodes_sha256"],
+        "node_count": registration["node_count"],
+        "waterwall_version": runtime.get("waterwall_version"),
+        "config_ready": service.get("config_ready") is True,
+        "service_active": service.get("active_state") == "active",
+        "message": "Only this Manager's selected endpoint config was registered. The Core service was not started and no remote host or unmanaged resource was changed.",
+    }
+
+
+@app.post("/api/core/config/prepare", tags=["core"])
+def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
+    """Validate both generated graphs and stage only this Manager's selected endpoint."""
+    if set(body) != {"deployment_id", "role", "topology", "ttl_seconds"} and set(body) != {
+        "deployment_id", "role", "topology"
+    }:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, role, topology and optional ttl_seconds fields are accepted.",
+        )
+    role = body.get("role")
+    if role not in {"client", "server"}:
+        raise HTTPException(status_code=422, detail="Role must be client or server.")
+    raw_deployment_id = body.get("deployment_id")
+    try:
+        deployment_id = str(uuid.UUID(raw_deployment_id))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=422, detail="A canonical deployment UUID is required.") from None
+    if deployment_id != raw_deployment_id:
+        raise HTTPException(status_code=422, detail="A canonical lowercase deployment UUID is required.")
+    ttl_seconds = body.get("ttl_seconds", 300)
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise HTTPException(status_code=422, detail="ttl_seconds must be an integer from 30 to 600.")
+
+    topology = body.get("topology")
+    if not isinstance(topology, dict):
+        raise HTTPException(status_code=422, detail="A topology blueprint object is required.")
+    try:
+        topology_digest = topology_blueprint_sha256(topology)
+    except DeploymentProtocolError:
+        raise HTTPException(
+            status_code=422,
+            detail="The topology blueprint does not match the strict two-host prepare contract.",
+        ) from None
+
+    try:
+        generated = build_topology(topology)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="The topology compiler is unavailable.") from None
+    artifacts = generated.get("artifacts")
+    if generated.get("built") is not True or not isinstance(artifacts, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="The topology blueprint did not produce two valid Manager-generated configs.",
+        )
+    client_artifact = artifacts.get("client")
+    server_artifact = artifacts.get("server")
+    client_config = client_artifact.get("config") if isinstance(client_artifact, dict) else None
+    server_config = server_artifact.get("config") if isinstance(server_artifact, dict) else None
+    pair_manifest = generated.get("pair_manifest")
+    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pair_manifest, list):
+        raise HTTPException(status_code=422, detail="The generated topology artifacts are incomplete.")
+
+    try:
+        pair_validation = validate_config_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": pair_manifest,
+        })
+    except PairValidationError:
+        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
+    if pair_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="Both generated endpoint graphs and their declared pairs must pass validation.",
+        )
+
+    selected_config = client_config if role == "client" else server_config
+    port_report = _core_api_call(check_core_config_ports, selected_config, role)
+    if port_report.get("status") != "clear":
+        conflict = port_report.get("status") == "conflict"
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "listener_conflict" if conflict else "port_check_inconclusive",
+                "message": (
+                    "The selected endpoint listener ports overlap an existing TCP listener. No candidate was staged."
+                    if conflict else
+                    "The selected listener ports could not be checked safely. No candidate was staged."
+                ),
+                "port_check": port_report,
+            },
+        )
+
+    runtime = validate_runtime_pair({
+        "client_config": client_config,
+        "server_config": server_config,
+    })
+    if runtime.get("status") != "startup_window_passed":
+        raise HTTPException(
+            status_code=409,
+            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
+        )
+
+    candidate = _core_api_call(
+        prepare_core_config_candidate,
+        selected_config,
+        role,
+        deployment_id,
+        topology_digest,
+        ttl_seconds,
+    )
+    return {
+        "prepared": True,
+        "operation": "waterwall.config.prepared",
+        **candidate,
+        "message": "Only this Manager's local endpoint candidate was staged and hash-bound. The active config, Core service state and unmanaged host resources were not changed.",
+    }
+
+
+@app.post("/api/core/config/prepare/cancel", tags=["core"])
+def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
+    """Discard exactly one candidate using its ID and one-time prepare capability."""
+    if set(body) != {"candidate_id", "prepare_token"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only candidate_id and prepare_token fields are accepted.",
+        )
+    candidate_id = body.get("candidate_id")
+    prepare_token = body.get("prepare_token")
+    return _core_api_call(discard_prepared_core_config, candidate_id, prepare_token)
+
+
+
+
+@app.post("/api/core/config/deployment/prepare", tags=["core"], response_model=None)
+async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
+    """Prepare this Manager's local endpoint and one explicitly configured remote endpoint."""
+    if set(body) != {"deployment_id", "topology", "local_role", "remote_profile_id"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, topology, local_role and remote_profile_id are accepted.",
+        )
+    if (
+        not isinstance(body.get("deployment_id"), str)
+        or not isinstance(body.get("remote_profile_id"), str)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+        or not isinstance(body.get("topology"), dict)
+    ):
+        raise HTTPException(status_code=422, detail="Deployment identifiers, role and topology have invalid types.")
+    try:
+        result = await prepare_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id=body["deployment_id"],
+            topology=body["topology"],
+            local_role=body["local_role"],
+            remote_profile_id=body["remote_profile_id"],
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host preparation was rejected by local validation or peer configuration.",
+        ) from None
+    if result.get("state") != "prepared":
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.get("/api/core/config/deployments/{deployment_id}", tags=["core"])
+def manager_core_deployment_status(deployment_id: str) -> dict[str, Any]:
+    """Return non-secret status for one encrypted two-host deployment record."""
+    try:
+        return get_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=404, detail="Deployment coordinator record was not found or is invalid.") from None
+
+
+@app.post("/api/core/config/deployments/{deployment_id}/recovery-peer", tags=["core"])
+def manager_core_deployment_recovery_peer(
+    deployment_id: str,
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach a renewed, identity-equivalent peer profile for exact cleanup retry."""
+    if set(body) != {"remote_profile_id"} or not isinstance(body.get("remote_profile_id"), str):
+        raise HTTPException(
+            status_code=422,
+            detail="Only remote_profile_id is accepted.",
+        )
+    try:
+        return rebind_two_host_deployment_profile(
+            _manager_state_directory(),
+            deployment_id,
+            body["remote_profile_id"],
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Replacement peer profile does not match the deployment recovery binding.",
+        ) from None
+
+
+@app.post("/api/core/config/deployments/{deployment_id}/cancel", tags=["core"], response_model=None)
+async def manager_core_deployment_cancel(deployment_id: str) -> Any:
+    """Cancel only candidates recorded for this deployment using their encrypted one-time tokens."""
+    try:
+        result = await cancel_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=409, detail="Deployment cancellation could not be completed safely.") from None
+    if result.get("cleanup_required"):
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.post("/api/core/config/rollback", tags=["core"])
+def manager_core_config_rollback() -> dict[str, Any]:
+    """Restore the immediately previous config generation owned by this Manager."""
+    return _core_api_call(rollback_core_config)
+
+
+@app.post("/api/core/service/{action}", tags=["core"])
+def manager_core_service_action(action: str) -> dict[str, Any]:
+    """Control only waterwall-manager-core.service after ownership verification."""
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(status_code=422, detail="Unsupported Core service action.")
+    return _core_api_call(run_core_service_action, action)
+
+
 @app.post("/api/runtime/probe", tags=["runtime"])
 def runtime_probe() -> dict[str, Any]:
-    """Probe the local WaterWall executable using only its documented --version option."""
-    return probe_waterwall_binary()
+    """Probe only the binary registered to this Manager; unmanaged installs are out of scope."""
+    return probe_manager_owned_waterwall_binary()
 
 
 
@@ -519,11 +959,9 @@ def runtime_host_metrics() -> dict[str, Any]:
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
-def runtime_services(
-    custom_offset: int = Query(0, ge=0, le=MAX_CUSTOM_SCAN_OFFSET),
-) -> dict[str, Any]:
-    """Discover WaterWall systemd units using bounded, read-only metadata pages."""
-    return discover_waterwall_services(custom_offset=custom_offset)
+def runtime_services() -> dict[str, Any]:
+    """Expose only the systemd service proven to be owned by this Manager."""
+    return discover_manager_core_service()
 
 
 @app.get("/api/runtime/services/metrics", tags=["runtime"])
@@ -532,7 +970,7 @@ def runtime_service_metrics(unit: str = Query(..., min_length=1, max_length=255)
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item
@@ -555,11 +993,22 @@ def runtime_service_process_metrics(
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
+    discovery = discover_manager_core_service()
+    service = next(
+        (
+            item for item in discovery.get("services", [])
+            if item.get("unit") == unit and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="The requested service is not owned by this Manager.")
+
     pid, reason, verified = resolve_waterwall_service_main_pid(unit)
     if not verified:
         raise HTTPException(
             status_code=404,
-            detail="The requested service could not be verified as WaterWall.",
+            detail="The requested Manager-owned service could not be verified.",
         )
     return collect_service_process_metrics(pid, unavailable_reason=reason)
 
@@ -570,7 +1019,7 @@ def runtime_service_config(unit: str = Query(..., min_length=1, max_length=255))
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item
@@ -591,7 +1040,7 @@ def runtime_service_ports(unit: str = Query(..., min_length=1, max_length=255)) 
     if not UNIT_NAME_PATTERN.fullmatch(unit):
         raise HTTPException(status_code=400, detail="A valid systemd service unit is required.")
 
-    discovery = discover_waterwall_services()
+    discovery = discover_manager_core_service()
     service = next(
         (
             item

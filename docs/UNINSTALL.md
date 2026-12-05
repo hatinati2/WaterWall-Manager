@@ -85,3 +85,20 @@ Backup archives are **not encrypted**. They contain the administrator password h
 ## Validation boundary
 
 The uninstaller is a Manager-only operation. CI validates shell syntax and the CLI safety/confirmation behavior; it does not run the uninstall against a live host. A controlled disposable staging-host acceptance remains separate from Production. No Production system is operated by this change.
+
+## Manager-owned Core runtime
+
+If the optional WaterWall Core page was used to install a Manager-owned Core,
+uninstall preserves its versioned binary, dedicated systemd unit, registered
+configuration, and running/boot state. The restricted root helper and its
+integrity stamp are retained because systemd uses the helper to verify the
+registered Core configuration before starting it at boot. The Manager account's
+sudoers permission is removed, so the web panel can no longer control that
+runtime until the Manager is reinstalled. If no Manager-owned Core runtime
+exists, the unused helper and stamp are removed as well.
+
+This behavior applies only to /opt/waterwall-manager-core,
+waterwall-manager-core.service and the helper installed by this Manager.
+Existing unrelated WaterWall services and configs are never inspected or
+changed. See [Core lifecycle](CORE-LIFECYCLE.md).
+

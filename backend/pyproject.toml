@@ -9,6 +9,8 @@ description = "Per-server management control plane for WaterWall"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1.0",
+  # FastAPI 0.165.x uses the pre-1.46 positional OpenTelemetry logger API.
+  "opentelemetry-api>=1.44,<1.46",
   "uvicorn[standard]>=0.30,<1.0",
   "pydantic-settings>=2.4,<3.0",
   "jsonschema>=4.23,<5.0",
@@ -18,6 +20,7 @@ dependencies = [
 [project.scripts]
 waterwall-manager-agent-cert = "waterwall_manager.agent_cert_cli:main"
 waterwall-manager-agent-server = "waterwall_manager.agent_server_cli:main"
+waterwall-manager-agent-peer = "waterwall_manager.agent_peer_cli:main"
 waterwall-manager-backup = "waterwall_manager.backup_cli:main"
 
 [project.optional-dependencies]

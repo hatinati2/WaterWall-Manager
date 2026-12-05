@@ -263,6 +263,67 @@ test("Agent registry renders local fixture data without enabling remote transpor
   await expect(page.getByLabel("One-time pairing token")).toHaveValue(/\S+/);
 });
 
+test("WaterWall Core installs only the Manager-owned binary and gates service start without a managed config", async ({ page }) => {
+  let installed = false;
+  const statusPayload = () => ({
+    installed,
+    ownership: installed ? "manager_owned" : "not_installed",
+    architecture: "amd64",
+    version: installed ? "v1.6.2" : null,
+    install_path: installed ? "/opt/waterwall-manager-core/current/Waterwall" : null,
+    service: {
+      unit: "waterwall-manager-core.service",
+      load_state: installed ? "loaded" : "not-found",
+      active_state: "inactive",
+      sub_state: "dead",
+      enabled: installed,
+      config_ready: false,
+      restart_required: false,
+      main_pid_available: false,
+    },
+  });
+  await page.route("**/api/core/status", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(statusPayload()),
+    });
+  });
+  await page.route("**/api/core/logs**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ available: installed, lines: ["Core log fixture: credential=[REDACTED]"], message: null }),
+    });
+  });
+  await page.route("**/api/core/install", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    expect(await route.request().postDataJSON()).toEqual({ version: "v1.6.2" });
+    installed = true;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(statusPayload()),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "WaterWall Core");
+  await expect(page.getByRole("heading", { name: "WaterWall Core installation & service" })).toBeVisible();
+  await expect(page.getByText("Strict ownership boundary", { exact: true })).toBeVisible();
+  await page.getByLabel("Release version").fill("v1.6.2");
+  await page.getByRole("button", { name: "Install Core" }).click();
+  await expect(page.getByRole("status")).toContainText("installed");
+  await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
+  await expect(page.getByText("No Manager-created Core configuration is registered yet.")).toBeVisible();
+  const serviceActions = page.locator(".core-runtime-actions");
+  await expect(serviceActions.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await expect(serviceActions.getByRole("button", { name: "Restart", exact: true })).toBeDisabled();
+  await expect(serviceActions.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
+  await expect(page.getByLabel("WaterWall Core service logs")).toContainText("credential=[REDACTED]");
+});
+
 test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {
   allowExpectedHttpFailure(page, "/api/auth/login", 401);
   await page.getByLabel("Username").fill(ADMIN_USERNAME);

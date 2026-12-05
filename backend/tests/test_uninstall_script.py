@@ -50,3 +50,22 @@ def test_uninstaller_rejects_unknown_options_before_host_checks():
 
     assert result.returncode != 0
     assert "Unexpected argument" in result.stderr
+
+
+
+def test_uninstall_removes_only_the_core_helper_permission_and_preserves_core_runtime() -> None:
+    script = (Path(__file__).parents[2] / "scripts" / "uninstall.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'readonly CORE_HELPER="/usr/local/libexec/waterwall-manager-core"' in script
+    assert 'readonly CORE_SUDOERS="/etc/sudoers.d/waterwall-manager-core"' in script
+    assert 'rm -f -- "$CORE_SUDOERS"' in script
+    assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
+    assert 'rm -f -- "$CORE_HELPER" "$CORE_HELPER_STAMP"' in script
+    # The helper is removed only when no Manager-owned Core runtime remains.
+    assert 'if (( CORE_RUNTIME_PRESENT == 0 )); then' in script
+    assert "Core binary and service remain untouched" in script
+    assert "its binary, dedicated systemd unit, config and running state are preserved" in script
+    assert 'rm -rf -- "/opt/waterwall-manager-core"' not in script
+    assert 'systemctl stop waterwall-manager-core.service' not in script

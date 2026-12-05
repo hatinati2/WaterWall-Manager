@@ -39,23 +39,40 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a root-only Manager-only uninstall command with dry-run, explicit state retention/removal, verified pre-uninstall backup and service-account safeguards.
 
 ## Phase 2 — host/runtime management
-- [x] Discover a local WaterWall binary and probe its version using the documented `--version` option.
-- [x] Discover matching systemd services and inspect unit state, executable path, config argument and working directory without executing `ExecStart`.
-- [x] Scan a bounded set of additional system service units and detect custom-named services from WaterWall executable/config metadata without exposing command arguments.
-- [x] Add 64-unit continuation pages for custom-named service discovery and expose systemd template/instance metadata, retaining escaped instance names.
-- Capability probing for installed/custom builds (version probe alone does not establish node support).
-- [x] Run each endpoint config in a disposable, networkless bubblewrap namespace; no unsandboxed fallback. The result confirms only startup-window behavior, not peer connectivity.
-- [x] Protect runtime probe and isolated runtime validation endpoints with the single-admin secret path, session authentication and CSRF checks.
-- [ ] Perform the isolated runtime acceptance procedure on a separate staging host with the exact installed WaterWall build; record only the tested node types and version.
-- [x] Add read-only WaterWall config inspection with no-follow file opens, directory confinement, JSON/size/count limits and an allowlist-only secret-redacted response.
-- [x] Run graph/reference-schema validation on inspected node JSON files and return only redacted validity/error counts.
-- [x] Add a read-only host/Manager resource snapshot from procfs and cgroup v2 (RAM, load, uptime, Manager cgroup quota/current memory, process RSS/threads/fds); manual refresh only.
-- [x] Compare configured TcpListener/UdpListener ports with read-only procfs socket tables; report observed/not-observed/partial without binding sockets or attributing owners.
-- [x] Read cgroup-v2 resource counters for the exact systemd-discovered WaterWall service ControlGroup (CPU quota/usage/throttling, memory current/peak/events, task count/limit); no process enumeration.
-- [x] Show allowlisted systemd sandbox/isolation properties for discovered WaterWall units (NoNewPrivileges, ProtectSystem/Home, PrivateTmp/Devices, kernel protections and related controls) without assigning a security score.
-- [x] Add point-in-time metrics for the exact systemd MainPID of a verified WaterWall service from fixed procfs stat/status/io files; no process enumeration, PID/command exposure or privilege escalation.
-- Safe service lifecycle, live redacted logs, and precise port ownership/conflict detection.
-- Preserve unmanaged services/configs.
+
+- [x] Scope public WaterWall binary probing, service discovery, config
+  inspection, service metrics and listener-port observation to the Core
+  ownership marker of the local Manager. Broad host-wide discovery is not
+  exposed through Manager APIs.
+- [x] Install/update official WaterWall Core releases for amd64 and arm64 with
+  GitHub-published SHA-256 verification, ZIP/ELF validation and side-by-side
+  version storage.
+- [x] Create the dedicated waterwall-manager-core.service unit and restricted
+  root helper; expose Start/Stop/Restart controls, bounded status and
+  secret-redacted journal logs in the panel.
+- [x] Enforce exclusive tunnel ownership: never discover, adopt, change or
+  stop WaterWall binaries, services, configs, ports or firewall rules that
+  were not created and registered by this Manager.
+- [x] Retain isolated networkless startup-window validation without invoking
+  a config against the live host or using an unsandboxed fallback.
+- [x] Return on-demand, version-bound node-type evidence for submitted graphs
+  that reach the isolated startup marker; this is not an exhaustive or
+  per-node capability inventory.
+- [x] Generate each local endpoint graph from the Manager Tunnel Builder,
+  isolated-test both endpoint graphs against the exact locally owned Core build,
+  and register only the explicitly selected role with config UUID, provenance
+  and hashes for both staged files. Registration never starts Core or deploys
+  to a remote host.
+- [x] Add read-only TCP listener conflict diagnostics scoped to only the
+  selected Manager-generated bind addresses/ports; fail closed when the
+  listener tables or bind addresses cannot be verified. Recheck in the
+  systemd ExecStartPre guard.
+- [x] Retain the immediately previous hash-verified Manager-owned config
+  generation and provide stopped-service rollback/toggle; reject corrupt or
+  unowned history and re-check ports before restoring.
+- [ ] Perform the isolated runtime acceptance procedure on a separate
+  staging host with the exact installed WaterWall build; record only the
+  tested node types and version.
 
 ## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
@@ -128,9 +145,16 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Stage a separate public-only Manager Agent CA trust certificate and assemble a TLS 1.3 mTLS server context requiring client certificates; no listener or Agent trust distribution.
 - [x] Add an alternative import path for externally issued Manager certificate chains and matching keys; validate DNS and IP SAN identities and verify chain signatures against the system trusted CA store. No ACME issuance or renewal automation.
 - [x] Add a local-only, one-time Manager-Agent certificate provisioning command for private-CA or externally issued public certificates, with DNS/IP SANs, strict file permissions and non-secret identity metadata. It does not start a listener.
-- Back up and rotate the Manager CA; renew/rotate the Manager server certificate; distribute trust to Agents; wire the contexts into a dedicated outbound Agent connector and Manager listener; and apply connection/rate limits.
-- Multi-host prepare/commit/verify deployment and rollback.
-- Cross-host connectivity tests and partial-failure recovery.
+- [x] Add local-only fixed-destination outbound peer profiles with immutable profile IDs, TLS hostname/trust pinning, enrolled Agent certificate identity binding, private key storage and a local provisioning/list CLI. The panel API accepts only profile IDs and exposes safe metadata. See [Outbound Manager peer profiles](AGENT-OUTBOUND-PEERS.md).
+- [x] Add an on-demand outbound TLS 1.3 mTLS client that connects to one explicitly configured remote Manager; there is no autonomous Agent daemon, generic transport target, or automatic firewall rule.
+- [x] Connect the inbound Agent listener to separate strict protocol families: read-only Agent v1 and role-scoped deployment v1 Prepare/Cancel. Deployment writes require a distinct per-peer administrator grant for the exact local endpoint role.
+- [x] Add the one-local/one-remote deployment coordinator: the initiating Manager stages its own endpoint through its local ownership boundary, then asks exactly one opposite-role remote Manager to stage its own endpoint over mTLS.
+- [x] Verify Manager identities, request IDs, deployment UUID, opposite roles, canonical topology digest, distinct candidate IDs, matching Core versions and candidate expiry before reporting the pair prepared.
+- [x] Store local and remote one-time prepare tokens only in a private AES-GCM encrypted coordinator record; support exact candidate cancellation, retryable cleanup, and explicit unknown remote outcomes bounded by remote candidate expiry.
+- [x] Add tests for mTLS Prepare/Cancel, role and peer authorization, identity mismatch, partial preparation, cancellation recovery, profile tampering, profile destination constraints and API secret redaction.
+- [x] Add an explicit recovery-only profile rebind for known remote candidates after client-certificate renewal or operator-verified TLS server CA rotation; pin Manager/Agent identity, enrolled key, role and exact endpoint.
+- Back up and rotate the Manager Agent CA; automate remote enrollment, trust distribution and the long-running Agent connection lifecycle. Certificate renewal/recovery remains an explicit operator action, not an automatic trust update.
+- Multi-host Commit/verify/activation and cross-host rollback require a separate explicit authorization phase; they are not part of Prepare.
 - Multiple independent tunnels per host.
 
 ## Phase 6 — monitoring and operations

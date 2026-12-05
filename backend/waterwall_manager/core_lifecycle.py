@@ -1,0 +1,281 @@
+"""Safe client for the root-owned Manager Core lifecycle helper."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from typing import Any
+
+HELPER_PATH = "/usr/local/libexec/waterwall-manager-core"
+SUDO_PATHS = ("/usr/bin/sudo", "/bin/sudo")
+COMMAND_TIMEOUT_SECONDS = 120
+VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
+
+
+class CoreLifecycleError(Exception):
+    """A bounded error from the dedicated Manager Core helper."""
+
+    def __init__(self, message: str, status_code: int = 503, code: str = "core_unavailable"):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+
+
+def _sudo_path() -> str:
+    for candidate in SUDO_PATHS:
+        try:
+            with open(candidate, "rb"):
+                return candidate
+        except OSError:
+            continue
+    raise CoreLifecycleError("The restricted Core management helper is not installed.", 503, "helper_missing")
+
+
+def _invoke(
+    arguments: list[str],
+    *,
+    timeout: int = COMMAND_TIMEOUT_SECONDS,
+    input_text: str | None = None,
+) -> dict[str, Any]:
+    command = [_sudo_path(), "-n", HELPER_PATH, *arguments]
+    run_options: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "shell": False,
+        "cwd": "/",
+        "env": {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+        "timeout": timeout,
+    }
+    if input_text is None:
+        run_options["stdin"] = subprocess.DEVNULL
+    else:
+        run_options["input"] = input_text
+    try:
+        completed = subprocess.run(command, check=False, **run_options)
+    except subprocess.TimeoutExpired:
+        raise CoreLifecycleError("The Core management operation exceeded its time limit.") from None
+    except OSError:
+        raise CoreLifecycleError("The restricted Core management helper could not be started.") from None
+
+    try:
+        payload = json.loads(completed.stdout)
+    except (json.JSONDecodeError, TypeError):
+        raise CoreLifecycleError("The Core management helper returned an invalid response.") from None
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("ok"), bool):
+        raise CoreLifecycleError("The Core management helper returned an invalid response.")
+    if not payload["ok"]:
+        message = payload.get("message")
+        safe_message = message if isinstance(message, str) and len(message) <= 500 else "The Core management operation failed."
+        raw_status = payload.get("status")
+        status_code = raw_status if isinstance(raw_status, int) and 400 <= raw_status <= 599 else 503
+        code = payload.get("code")
+        safe_code = code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,64}", code) else "core_operation_failed"
+        raise CoreLifecycleError(safe_message, status_code, safe_code)
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        raise CoreLifecycleError("The Core management helper returned an invalid response.")
+    return result
+
+
+def get_core_status() -> dict[str, Any]:
+    result = _invoke(["status"])
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core status response is invalid.")
+    return status
+
+
+def get_core_logs(lines: int = 100) -> dict[str, Any]:
+    if isinstance(lines, bool) or not isinstance(lines, int) or not 1 <= lines <= 200:
+        raise CoreLifecycleError("Log line count must be between 1 and 200.", 422, "invalid_log_limit")
+    result = _invoke(["logs", "--lines", str(lines)])
+    logs = result.get("logs")
+    if not isinstance(logs, dict) or not isinstance(logs.get("lines"), list):
+        raise CoreLifecycleError("The Core log response is invalid.")
+    return logs
+
+
+def install_core(version: str = "latest") -> dict[str, Any]:
+    if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
+        raise CoreLifecycleError("Use 'latest' or a version such as v1.6.2.", 422, "invalid_version")
+    result = _invoke(["install", "--version", version])
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core installation response is invalid.")
+    return status
+
+
+def run_core_service_action(action: str) -> dict[str, Any]:
+    if action not in {"start", "stop", "restart"}:
+        raise CoreLifecycleError("Unsupported Core service action.", 422, "invalid_action")
+    result = _invoke(["service", action])
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core service response is invalid.")
+    return status
+
+
+
+def register_core_config(config: dict[str, Any], role: str) -> dict[str, Any]:
+    """Register one validated, Manager-generated endpoint graph for this host only."""
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        ["register-config", "--role", role],
+        timeout=30,
+        input_text=payload,
+    )
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core config registration response is invalid.")
+    if (
+        not isinstance(result.get("config_id"), str)
+        or not isinstance(result.get("config_sha256"), str)
+        or not isinstance(result.get("nodes_sha256"), str)
+        or not isinstance(result.get("node_count"), int)
+    ):
+        raise CoreLifecycleError("The Core config registration response is incomplete.")
+    return result
+
+
+
+def _encode_generated_config(config: dict[str, Any], role: str) -> str:
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(config, dict):
+        raise CoreLifecycleError("A generated endpoint config object is required.", 422, "invalid_config")
+    try:
+        payload = json.dumps(
+            config,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError):
+        raise CoreLifecycleError("The generated endpoint config is not valid JSON.", 422, "invalid_config") from None
+    if len(payload.encode("utf-8")) > 1024 * 1024:
+        raise CoreLifecycleError("The generated endpoint config exceeds the 1 MiB limit.", 422, "config_too_large")
+    return payload
+
+
+def check_core_config_ports(config: dict[str, Any], role: str) -> dict[str, Any]:
+    """Read only the selected Manager-generated listener endpoints for conflicts."""
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        ["check-config-ports", "--role", role],
+        timeout=30,
+        input_text=payload,
+    )
+    report = result.get("port_check")
+    if not isinstance(report, dict) or report.get("status") not in {"clear", "conflict", "inconclusive"}:
+        raise CoreLifecycleError("The Core port-preflight response is invalid.")
+    if not isinstance(report.get("conflicts"), list):
+        raise CoreLifecycleError("The Core port-preflight conflict list is invalid.")
+    return report
+
+
+
+def prepare_core_config_candidate(
+    config: dict[str, Any],
+    role: str,
+    deployment_id: str,
+    topology_sha256: str,
+    ttl_seconds: int = 300,
+) -> dict[str, Any]:
+    """Stage a hash-bound candidate under this Manager's root-owned Core state only."""
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(deployment_id, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        deployment_id,
+    ):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if not isinstance(topology_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", topology_sha256):
+        raise CoreLifecycleError("A canonical topology SHA-256 digest is required.", 422, "invalid_topology_digest")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise CoreLifecycleError("Candidate lifetime must be between 30 and 600 seconds.", 422, "invalid_candidate_ttl")
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        [
+            "prepare-config",
+            "--role",
+            role,
+            "--deployment-id",
+            deployment_id,
+            "--topology-sha256",
+            topology_sha256,
+            "--ttl-seconds",
+            str(ttl_seconds),
+        ],
+        timeout=30,
+        input_text=payload,
+    )
+    required_strings = (
+        "candidate_id",
+        "deployment_id",
+        "local_role",
+        "topology_sha256",
+        "config_sha256",
+        "nodes_sha256",
+        "waterwall_version",
+        "prepare_token",
+    )
+    if any(not isinstance(result.get(field), str) for field in required_strings):
+        raise CoreLifecycleError("The prepared candidate response is incomplete.")
+    if (
+        not re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+            result["candidate_id"],
+        )
+        or result["deployment_id"] != deployment_id
+        or result["local_role"] != role
+        or result["topology_sha256"] != topology_sha256
+        or not re.fullmatch(r"[0-9a-f]{64}", result["config_sha256"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["nodes_sha256"])
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
+        or isinstance(result.get("node_count"), bool)
+        or not isinstance(result.get("node_count"), int)
+        or result["node_count"] < 1
+        or isinstance(result.get("prepared_at"), bool)
+        or not isinstance(result.get("prepared_at"), int)
+        or isinstance(result.get("expires_at"), bool)
+        or not isinstance(result.get("expires_at"), int)
+        or not result["prepared_at"] + 30 <= result["expires_at"] <= result["prepared_at"] + 600
+    ):
+        raise CoreLifecycleError("The prepared candidate response failed its integrity checks.")
+    return result
+
+
+def discard_prepared_core_config(candidate_id: str, prepare_token: str) -> dict[str, Any]:
+    """Invalidate one staged candidate using its ID and one-time capability."""
+    if not isinstance(candidate_id, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        candidate_id,
+    ):
+        raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
+        raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    result = _invoke(
+        ["discard-prepared-config", "--candidate-id", candidate_id],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if result.get("candidate_id") != candidate_id or result.get("discarded") is not True:
+        raise CoreLifecycleError("The staged candidate discard response is invalid.")
+    return result
+
+def rollback_core_config() -> dict[str, Any]:
+    """Restore only the immediately previous hash-verified config owned by this Manager."""
+    result = _invoke(["rollback-config"], timeout=30)
+    status = result.get("status")
+    if not isinstance(status, dict):
+        raise CoreLifecycleError("The Core config rollback response is invalid.")
+    if not isinstance(result.get("config_id"), str):
+        raise CoreLifecycleError("The Core config rollback response is incomplete.")
+    return result

@@ -1,0 +1,1675 @@
+#!/usr/bin/env python3
+"""Root-owned helper for one explicitly Manager-owned WaterWall Core install.
+
+It never discovers, imports, adopts, stops, or edits any other WaterWall
+binary, configuration, listener, service, firewall rule, or port.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import io
+import ipaddress
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import zipfile
+from pathlib import Path
+from typing import Any
+
+RELEASE_API = "https://api.github.com/repos/radkesvat/WaterWall"
+CORE_ROOT = Path("/opt/waterwall-manager-core")
+VERSIONS_ROOT = CORE_ROOT / "versions"
+CURRENT_LINK = CORE_ROOT / "current"
+CONFIG_ROOT = Path("/etc/waterwall-manager-core")
+CONFIG_FILE = CONFIG_ROOT / "core.json"
+RUNTIME_ROOT = Path("/var/lib/waterwall-manager-core/runtime")
+NODES_FILE = RUNTIME_ROOT / "nodes.json"
+STATE_ROOT = Path("/var/lib/waterwall-manager-core")
+STAGED_ROOT = STATE_ROOT / "staged-candidate"
+STAGED_CORE_FILE = STAGED_ROOT / "candidate-core.json"
+STAGED_NODES_FILE = STAGED_ROOT / "candidate-nodes.json"
+HISTORY_ROOT = STATE_ROOT / "config-history"
+HISTORY_CORE_FILE = HISTORY_ROOT / "previous-core.json"
+HISTORY_NODES_FILE = HISTORY_ROOT / "previous-nodes.json"
+PROC_NET_ROOT = Path("/proc/net")
+MAX_NODE_CONFIG_BYTES = 1024 * 1024
+MAX_CONFIG_NODES = 256
+MIN_PREPARE_TTL_SECONDS = 30
+MAX_PREPARE_TTL_SECONDS = 600
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
+OWNER_FILE = STATE_ROOT / "ownership.json"
+LOG_ROOT = Path("/var/log/waterwall-manager-core")
+UNIT_NAME = "waterwall-manager-core.service"
+UNIT_FILE = Path("/etc/systemd/system") / UNIT_NAME
+DOWNLOAD_TIMEOUT = 45
+HELPER_TIMEOUT = 15
+MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
+MAX_BINARY_BYTES = 20 * 1024 * 1024
+VERSION_PATTERN = re.compile(r"^v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$")
+VERSION_OUTPUT_PATTERN = re.compile(r"\b([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)\b")
+ARCH_ASSET_PREFERENCES = {
+    "amd64": ("Waterwall-linux-clang-x64.zip", "Waterwall-linux-gcc-x64.zip"),
+    "arm64": (
+        "Waterwall-linux-clang-arm64.zip",
+        "Waterwall-linux-gcc-arm64.zip",
+        "Waterwall-linux-clang-aarch64.zip",
+        "Waterwall-linux-gcc-aarch64.zip",
+    ),
+}
+MACHINE_ALIASES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+ELF_MACHINES = {"amd64": 62, "arm64": 183}
+
+UNIT_CONTENT = """[Unit]
+Description=WaterWall Core managed by WaterWall Manager
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/waterwall-manager-core/core.json
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/var/lib/waterwall-manager-core/runtime
+ExecStartPre=/usr/local/libexec/waterwall-manager-core verify-config
+ExecStart=/opt/waterwall-manager-core/current/Waterwall --config:/etc/waterwall-manager-core/core.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=1048576
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/waterwall-manager-core/runtime /var/log/waterwall-manager-core
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+class HelperError(Exception):
+    def __init__(self, message: str, status: int = 503, code: str = "core_operation_failed"):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _emit(payload: dict[str, Any], exit_code: int = 0) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True, separators=(",", ":")) + "\n")
+    raise SystemExit(exit_code)
+
+
+def _ok(result: dict[str, Any]) -> None:
+    _emit({"ok": True, "result": result})
+
+
+def _fail(message: str, status: int = 503, code: str = "core_operation_failed") -> None:
+    _emit({"ok": False, "status": status, "code": code, "message": message}, 1)
+
+
+def _arch() -> str:
+    result = MACHINE_ALIASES.get(platform.machine().strip().lower())
+    if result is None:
+        raise HelperError("This server architecture is not supported by the official Linux builds.", 422, "unsupported_architecture")
+    return result
+
+
+def _normalise_version(value: str) -> str:
+    if not isinstance(value, str) or not VERSION_PATTERN.fullmatch(value):
+        raise HelperError("Use 'latest' or a version such as v1.6.2.", 422, "invalid_version")
+    return value if value.startswith("v") else "v" + value
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_url(url: str, *, accept: str, limit: int) -> bytes:
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": accept, "User-Agent": "WaterWall-Manager-Core-Installer"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
+            if response.status != 200:
+                raise HelperError("The official WaterWall release endpoint did not return HTTP 200.")
+            final_host = urllib.parse.urlsplit(response.geturl()).hostname
+            allowed_hosts = (
+                {"api.github.com"}
+                if url.startswith("https://api.github.com/")
+                else {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+            )
+            if final_host not in allowed_hosts:
+                raise HelperError("The official release download redirected outside the allowed GitHub hosts.")
+            length = response.headers.get("Content-Length")
+            if length and (not length.isdigit() or int(length) > limit):
+                raise HelperError("The official release file exceeds the download size limit.", 422, "asset_too_large")
+            data = response.read(limit + 1)
+    except HelperError:
+        raise
+    except (OSError, urllib.error.URLError, TimeoutError):
+        raise HelperError("Could not download the official WaterWall release from GitHub.") from None
+    if len(data) > limit:
+        raise HelperError("The official release file exceeds the download size limit.", 422, "asset_too_large")
+    return data
+
+
+def _select_arch_asset(assets: list[dict[str, Any]], arch: str) -> str | None:
+    available = {
+        item.get("name")
+        for item in assets
+        if isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and item["name"].startswith("Waterwall-linux-")
+        and item["name"].endswith(".zip")
+        and "avx" not in item["name"].lower()
+        and "avx512" not in item["name"].lower()
+    }
+    for preferred in ARCH_ASSET_PREFERENCES[arch]:
+        if preferred in available:
+            return preferred
+
+    marker = ("x64", "x86_64", "amd64") if arch == "amd64" else ("arm64", "aarch64", "armv8")
+    fallback = [
+        name for name in available
+        if any(part in name.lower() for part in marker)
+    ]
+    if not fallback:
+        return None
+    # Prefer the generic Clang build, then GCC, then a deterministic name.
+    fallback.sort(key=lambda name: (0 if "clang" in name.lower() else 1 if "gcc" in name.lower() else 2, name))
+    return fallback[0]
+
+
+def _release_metadata(version: str) -> tuple[str, str, str, str, int]:
+    if version == "latest":
+        url = RELEASE_API + "/releases/latest"
+    else:
+        tag = _normalise_version(version)
+        url = RELEASE_API + "/releases/tags/" + urllib.parse.quote(tag, safe="")
+    raw = _read_url(url, accept="application/vnd.github+json", limit=2 * 1024 * 1024)
+    try:
+        release = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("GitHub returned invalid release metadata.") from None
+
+    tag = release.get("tag_name")
+    if not isinstance(tag, str) or not VERSION_PATTERN.fullmatch(tag):
+        raise HelperError("The official release has an unexpected version identifier.")
+    if release.get("draft") is True or release.get("prerelease") is True:
+        raise HelperError("Draft and prerelease WaterWall builds are not installed.")
+    if version != "latest" and tag != _normalise_version(version):
+        raise HelperError("GitHub returned a different version than the one requested.", 409, "version_mismatch")
+
+    arch = _arch()
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise HelperError("The official release does not contain a valid asset list.")
+    asset_name = _select_arch_asset(assets, arch)
+    if asset_name is None:
+        raise HelperError("The official release does not provide a generic Linux binary for this server architecture.", 422, "asset_unavailable")
+    asset = next((item for item in assets if isinstance(item, dict) and item.get("name") == asset_name), None)
+    if asset is None:
+        raise HelperError("The official release asset could not be selected safely.", 422, "asset_unavailable")
+
+    digest = asset.get("digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise HelperError("GitHub did not publish a SHA-256 digest for this asset; installation was refused.", 422, "missing_digest")
+    expected_url = f"https://github.com/radkesvat/WaterWall/releases/download/{tag}/{asset_name}"
+    if asset.get("browser_download_url") != expected_url:
+        raise HelperError("The official release asset URL did not match the expected GitHub location.", 422, "invalid_asset_url")
+    size = asset.get("size")
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0 or size > MAX_ARCHIVE_BYTES:
+        raise HelperError("The official release asset has an invalid or excessive size.", 422, "asset_too_large")
+    return tag, arch, asset_name, digest.removeprefix("sha256:"), size
+
+
+def _validate_elf(binary: bytes, arch: str) -> None:
+    if len(binary) < 64 or binary[:4] != b"\x7fELF":
+        raise HelperError("The downloaded archive does not contain a valid ELF executable.", 422, "invalid_binary")
+    if binary[4] != 2 or binary[5] != 1:
+        raise HelperError("The official binary is not a little-endian 64-bit ELF executable.", 422, "invalid_binary")
+    machine = struct.unpack_from("<H", binary, 18)[0]
+    if machine != ELF_MACHINES[arch]:
+        raise HelperError("The downloaded executable architecture does not match this server.", 422, "architecture_mismatch")
+
+
+def _extract_binary(archive: bytes, arch: str) -> bytes:
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            entries = [item for item in zipped.infolist() if not item.is_dir()]
+            if len(entries) != 1 or entries[0].filename != "Waterwall":
+                raise HelperError("The official ZIP must contain only the Waterwall executable.", 422, "unexpected_archive_contents")
+            entry = entries[0]
+            unix_mode = (entry.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(unix_mode) or entry.flag_bits & 0x1:
+                raise HelperError("The official ZIP contains an unsafe entry.", 422, "unsafe_archive")
+            if entry.file_size <= 0 or entry.file_size > MAX_BINARY_BYTES:
+                raise HelperError("The WaterWall executable exceeds the binary size limit.", 422, "binary_too_large")
+            if zipped.testzip() is not None:
+                raise HelperError("The official ZIP failed its CRC integrity check.", 422, "archive_crc_failed")
+            binary = zipped.read(entry)
+    except HelperError:
+        raise
+    except (OSError, zipfile.BadZipFile, RuntimeError):
+        raise HelperError("The official WaterWall ZIP could not be safely opened.", 422, "invalid_archive") from None
+    _validate_elf(binary, arch)
+    return binary
+
+
+def _probe_staged_binary(binary_path: Path, expected_version: str) -> None:
+    try:
+        result = subprocess.run(
+            [str(binary_path), "--version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+            cwd=str(binary_path.parent),
+            env={"PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise HelperError("The downloaded WaterWall executable did not complete its version probe.") from None
+    match = VERSION_OUTPUT_PATTERN.search((result.stdout + "\n" + result.stderr)[:4096])
+    if result.returncode != 0 or match is None or match.group(1) != expected_version.removeprefix("v"):
+        raise HelperError("The downloaded WaterWall executable did not report the requested release version.", 422, "binary_version_mismatch")
+
+
+def _path_exists(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _atomic_write(path: Path, content: bytes, mode: int) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=".wm-core-", dir=str(path.parent))
+    temp_path = Path(temporary)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chown(temp_path, 0, 0)
+        os.replace(temp_path, path)
+    except Exception:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _new_installation_marker() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "install_id": str(uuid.uuid4()),
+        "created_at": int(time.time()),
+        "unit_sha256": _sha256(UNIT_CONTENT.encode("utf-8")),
+        "versions": {},
+        "current_version": None,
+        "running_version": None,
+        "config_sha256": None,
+        "nodes_sha256": None,
+        "config_id": None,
+        "config_role": None,
+        "config_source": None,
+        "config_registered_at": None,
+        "previous_config": None,
+        "staged_candidate": None,
+    }
+
+
+def _save_owner(marker: dict[str, Any]) -> None:
+    _atomic_write(
+        OWNER_FILE,
+        json.dumps(marker, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n",
+        0o600,
+    )
+
+
+def _load_owner() -> dict[str, Any] | None:
+    if not _path_exists(STATE_ROOT):
+        return None
+    try:
+        info = STATE_ROOT.lstat()
+        marker_info = OWNER_FILE.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise HelperError("The Manager Core ownership directory is unsafe; no action was taken.", 409, "ownership_conflict")
+        if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != 0 or marker_info.st_mode & 0o077:
+            raise HelperError("The Manager Core ownership marker is unsafe; no action was taken.", 409, "ownership_conflict")
+        marker = json.loads(OWNER_FILE.read_text(encoding="utf-8"))
+    except HelperError:
+        raise
+    except (OSError, RuntimeError, json.JSONDecodeError):
+        raise HelperError("The Manager Core ownership record is missing or invalid; no action was taken.", 409, "ownership_conflict") from None
+    if not isinstance(marker, dict) or marker.get("schema_version") != 1 or not isinstance(marker.get("install_id"), str):
+        raise HelperError("The Manager Core ownership record is not recognised; no action was taken.", 409, "ownership_conflict")
+    if marker.get("unit_sha256") != _sha256(UNIT_CONTENT.encode("utf-8")):
+        raise HelperError("The Manager Core ownership record does not match this service definition.", 409, "ownership_conflict")
+    return marker
+
+
+def _ensure_owned_directory(path: Path, mode: int) -> None:
+    if _path_exists(path):
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise HelperError("A Manager Core directory has unexpected ownership or permissions.", 409, "ownership_conflict")
+        return
+    path.mkdir(mode=mode)
+    os.chown(path, 0, 0)
+    os.chmod(path, mode)
+
+
+def _ensure_unit_file(marker: dict[str, Any]) -> None:
+    expected = UNIT_CONTENT.encode("utf-8")
+    if _path_exists(UNIT_FILE):
+        info = UNIT_FILE.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
+            raise HelperError("The dedicated Manager Core systemd unit is not owned by root.", 409, "ownership_conflict")
+        if _sha256(UNIT_FILE.read_bytes()) != marker["unit_sha256"]:
+            raise HelperError("The dedicated Manager Core systemd unit was modified outside the Manager; it will not be replaced.", 409, "ownership_conflict")
+        return
+    _atomic_write(UNIT_FILE, expected, 0o644)
+
+
+def _ensure_layout(marker: dict[str, Any]) -> None:
+    _ensure_owned_directory(CORE_ROOT, 0o755)
+    _ensure_owned_directory(VERSIONS_ROOT, 0o755)
+    _ensure_owned_directory(CONFIG_ROOT, 0o750)
+    _ensure_owned_directory(RUNTIME_ROOT, 0o750)
+    _ensure_owned_directory(LOG_ROOT, 0o750)
+    _ensure_unit_file(marker)
+
+
+def _verify_directory(path: Path) -> None:
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise HelperError("A Manager Core directory has unexpected ownership or permissions.", 409, "ownership_conflict")
+
+
+def _verify_layout(marker: dict[str, Any]) -> None:
+    for path in (STATE_ROOT, CORE_ROOT, VERSIONS_ROOT, CONFIG_ROOT, RUNTIME_ROOT, LOG_ROOT):
+        try:
+            _verify_directory(path)
+        except OSError:
+            raise HelperError("The Manager-owned Core directory layout is incomplete.", 409, "managed_layout_unavailable") from None
+    try:
+        unit_info = UNIT_FILE.lstat()
+        if not stat.S_ISREG(unit_info.st_mode) or unit_info.st_uid != 0 or _sha256(UNIT_FILE.read_bytes()) != marker["unit_sha256"]:
+            raise HelperError("The dedicated Manager Core systemd unit was modified or replaced; controls are disabled.", 409, "ownership_conflict")
+        current_info = CURRENT_LINK.lstat()
+        if not stat.S_ISLNK(current_info.st_mode):
+            raise HelperError("The Manager Core current pointer is not a symlink; controls are disabled.", 409, "ownership_conflict")
+        current_target = CURRENT_LINK.resolve(strict=True)
+        version = marker.get("current_version")
+        expected_target = (VERSIONS_ROOT / str(version) / "Waterwall").resolve(strict=True)
+        if current_target != expected_target:
+            raise HelperError("The Manager Core current pointer differs from the ownership record.", 409, "ownership_conflict")
+    except HelperError:
+        raise
+    except (OSError, RuntimeError):
+        raise HelperError("The Manager-owned Core binary pointer or unit is unavailable.", 409, "managed_binary_unavailable") from None
+
+
+def _preflight_new_install() -> None:
+    occupied = [
+        path for path in (CORE_ROOT, CONFIG_ROOT, RUNTIME_ROOT, STATE_ROOT, LOG_ROOT, UNIT_FILE)
+        if _path_exists(path)
+    ]
+    if occupied:
+        raise HelperError(
+            "A reserved Manager Core path or service name is already in use. Existing WaterWall resources were left untouched.",
+            409,
+            "ownership_conflict",
+        )
+
+
+def _systemctl(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
+    path = shutil.which("systemctl", path="/usr/bin:/bin")
+    if path is None:
+        raise HelperError("systemd is unavailable on this host.")
+    try:
+        return subprocess.run(
+            [path, "--system", *args],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+            cwd="/",
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise HelperError("The dedicated Manager Core systemd operation did not complete.") from None
+
+
+def _systemd_properties() -> dict[str, str]:
+    result = _systemctl(
+        [
+            "show", UNIT_NAME, "--no-pager",
+            "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID",
+        ]
+    )
+    if result.returncode != 0:
+        return {}
+    values: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key] = value.strip()
+    return values
+
+
+def _config_is_manager_owned(marker: dict[str, Any]) -> bool:
+    expected_core_hash = marker.get("config_sha256")
+    expected_nodes_hash = marker.get("nodes_sha256")
+    config_id = marker.get("config_id")
+    if (
+        not isinstance(expected_core_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_core_hash)
+        or not isinstance(expected_nodes_hash, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected_nodes_hash)
+        or not isinstance(config_id, str)
+        or marker.get("config_role") not in {"client", "server"}
+        or marker.get("config_source") != "manager_topology_builder"
+        or not isinstance(marker.get("config_registered_at"), int)
+    ):
+        return False
+    try:
+        uuid.UUID(config_id)
+        for path, expected_hash in (
+            (CONFIG_FILE, expected_core_hash),
+            (NODES_FILE, expected_nodes_hash),
+        ):
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                return False
+            if _sha256(path.read_bytes()) != expected_hash:
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _validate_manager_generated_graph(document: Any, role: str) -> tuple[bytes, int]:
+    if role not in {"client", "server"} or not isinstance(document, dict):
+        raise HelperError("A Manager-generated endpoint graph is required.", 422, "invalid_config")
+    if set(document) != {"name", "author", "config-version", "core-minimum-version", "nodes"}:
+        raise HelperError("Only the exact Tunnel Builder config structure can be registered.", 422, "config_provenance_required")
+    if document.get("author") != "waterwall-manager" or document.get("name") != f"waterwall-topology-{role}":
+        raise HelperError("Only a graph generated by this Manager's Tunnel Builder can be registered.", 422, "config_provenance_required")
+    if document.get("config-version") != 1 or type(document.get("config-version")) is not int:
+        raise HelperError("The Manager-generated graph version is invalid.", 422, "invalid_config")
+    if document.get("core-minimum-version") != 0 or type(document.get("core-minimum-version")) is not int:
+        raise HelperError("The Manager-generated minimum Core version is invalid.", 422, "invalid_config")
+
+    nodes = document.get("nodes")
+    if not isinstance(nodes, list) or len(nodes) not in {2, 3}:
+        raise HelperError("Only the supported TCP-forward and TCP-encrypted Tunnel Builder graphs can be registered.", 422, "unsupported_generated_graph")
+
+    expected = {
+        "client": {
+            "plain": (("local-entry", "TcpListener"), ("remote-transport", "TcpConnector")),
+            "encrypted": (
+                ("local-entry", "TcpListener"),
+                ("encrypt-out", "EncryptionClient"),
+                ("remote-transport", "TcpConnector"),
+            ),
+        },
+        "server": {
+            "plain": (("remote-entry", "TcpListener"), ("local-service", "TcpConnector")),
+            "encrypted": (
+                ("remote-entry", "TcpListener"),
+                ("decrypt-in", "EncryptionServer"),
+                ("local-service", "TcpConnector"),
+            ),
+        },
+    }
+    expected_nodes = expected[role]["plain" if len(nodes) == 2 else "encrypted"]
+    if len(nodes) != len(expected_nodes):
+        raise HelperError("The Manager-generated graph shape does not match its endpoint role.", 422, "invalid_config")
+
+    seen_names: set[str] = set()
+    for index, (node, (expected_name, expected_type)) in enumerate(zip(nodes, expected_nodes, strict=True)):
+        if not isinstance(node, dict):
+            raise HelperError("The Manager-generated graph contains an invalid node.", 422, "invalid_config")
+        if node.get("name") != expected_name or node.get("type") != expected_type:
+            raise HelperError("The node sequence does not match a supported Manager Tunnel Builder template.", 422, "config_provenance_required")
+        if expected_name in seen_names:
+            raise HelperError("The Manager-generated graph contains duplicate node names.", 422, "invalid_config")
+        seen_names.add(expected_name)
+
+        is_terminal = index == len(expected_nodes) - 1
+        expected_fields = {"name", "type", "settings"} if is_terminal else {"name", "type", "settings", "next"}
+        if set(node) != expected_fields:
+            raise HelperError("A generated node contains unsupported fields or links.", 422, "config_provenance_required")
+        settings = node.get("settings")
+        if not isinstance(settings, dict):
+            raise HelperError("The Manager-generated graph contains invalid node settings.", 422, "invalid_config")
+
+        if expected_type in {"TcpListener", "TcpConnector"}:
+            if set(settings) != {"address", "port", "nodelay"}:
+                raise HelperError("The TCP node contains settings outside the supported Tunnel Builder template.", 422, "config_provenance_required")
+            address = settings.get("address")
+            port = settings.get("port")
+            if (
+                not isinstance(address, str)
+                or not address.strip()
+                or len(address) > 255
+                or any(character.isspace() or ord(character) < 32 for character in address)
+                or "/" in address
+                or type(port) is not int
+                or not 1 <= port <= 65535
+                or settings.get("nodelay") is not True
+            ):
+                raise HelperError("A generated TCP node has invalid address, port or nodelay settings.", 422, "invalid_config")
+        else:
+            if set(settings) != {
+                "password", "salt", "kdf-iterations", "algorithm", "packet-mode", "max-frame-size"
+            }:
+                raise HelperError("The Encryption node contains settings outside the supported AEAD template.", 422, "config_provenance_required")
+            password = settings.get("password")
+            salt = settings.get("salt")
+            iterations = settings.get("kdf-iterations")
+            if (
+                not isinstance(password, str)
+                or not password
+                or len(password.encode("utf-8")) > 4096
+                or not isinstance(salt, str)
+                or len(salt.encode("utf-8")) > 32
+                or type(iterations) is not int
+                or not 1 <= iterations <= 1_000_000
+                or (iterations > 1 and len(password.encode("utf-8")) > 32)
+                or settings.get("algorithm") != "chacha20-poly1305"
+                or settings.get("packet-mode") is not False
+                or settings.get("max-frame-size") != 16356
+            ):
+                raise HelperError("The generated AEAD settings are outside the supported TCP-encrypted template.", 422, "invalid_config")
+
+        if not is_terminal and node.get("next") != expected_nodes[index + 1][0]:
+            raise HelperError("The generated node links do not match the supported Tunnel Builder chain.", 422, "config_provenance_required")
+
+    try:
+        encoded = json.dumps(
+            document,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        raise HelperError("The Manager-generated graph is not valid JSON.", 422, "invalid_config") from None
+    if len(encoded) > MAX_NODE_CONFIG_BYTES:
+        raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
+    return encoded, len(nodes)
+
+
+def _decode_proc_address(value: str, family: int):
+    try:
+        raw = bytes.fromhex(value)
+        if family == 4 and len(raw) == 4:
+            return ipaddress.ip_address(raw[::-1])
+        if family == 6 and len(raw) == 16:
+            # Linux renders each 32-bit word in host byte order in procfs.
+            normalized = b"".join(raw[index:index + 4][::-1] for index in range(0, 16, 4))
+            return ipaddress.ip_address(normalized)
+    except (ValueError, TypeError):
+        pass
+    raise HelperError("The kernel listener table contains an unreadable address.", 503, "port_check_inconclusive")
+
+
+def _proc_listening_sockets(ports: set[int]) -> list[tuple[Any, int]]:
+    found: list[tuple[Any, int]] = []
+    for table_name, family in (("tcp", 4), ("tcp6", 6)):
+        path = PROC_NET_ROOT / table_name
+        try:
+            lines = path.read_text(encoding="ascii").splitlines()
+        except OSError:
+            raise HelperError("The read-only TCP listener tables are unavailable; port safety could not be confirmed.", 503, "port_check_inconclusive") from None
+        if not lines or not lines[0].lstrip().startswith("sl"):
+            raise HelperError("The read-only TCP listener table has an unexpected format.", 503, "port_check_inconclusive")
+        for line in lines[1:]:
+            fields = line.split()
+            if len(fields) < 4:
+                raise HelperError("The read-only TCP listener table has an incomplete row.", 503, "port_check_inconclusive")
+            if fields[3] != "0A":
+                continue
+            try:
+                local_address, local_port = fields[1].rsplit(":", 1)
+                port = int(local_port, 16)
+            except (ValueError, IndexError):
+                raise HelperError("The read-only TCP listener table has an invalid endpoint.", 503, "port_check_inconclusive") from None
+            if port not in ports:
+                continue
+            address = _decode_proc_address(local_address, family)
+            found.append((address, port))
+    return found
+
+
+def _addresses_overlap(left: Any, right: Any) -> str | None:
+    if left.version == right.version:
+        if left == right or left.is_unspecified or right.is_unspecified:
+            return "same_address_or_wildcard"
+        return None
+
+    ipv4 = left if left.version == 4 else right
+    ipv6 = left if left.version == 6 else right
+    mapped = ipv6.ipv4_mapped
+    if mapped is not None:
+        if mapped == ipv4 or mapped.is_unspecified or ipv4.is_unspecified:
+            return "ipv4_mapped_overlap"
+        return None
+    if ipv6.is_unspecified:
+        # The procfs table does not expose IPV6_V6ONLY for every listener.
+        # Treat :: as a possible dual-stack collision rather than assume safety.
+        return "possible_ipv4_dual_stack_overlap"
+    return None
+
+
+def _check_listener_conflicts(document: dict[str, Any]) -> dict[str, Any]:
+    nodes = document.get("nodes")
+    if not isinstance(nodes, list):
+        return {"status": "inconclusive", "conflicts": [], "message": "The selected graph has no readable nodes array."}
+
+    requested: list[dict[str, Any]] = []
+    for index, node in enumerate(nodes):
+        if not isinstance(node, dict) or node.get("type") != "TcpListener":
+            continue
+        settings = node.get("settings")
+        if not isinstance(settings, dict):
+            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener has unreadable settings."}
+        address_value = settings.get("address")
+        port = settings.get("port")
+        if type(port) is not int or not 1 <= port <= 65535:
+            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener has an invalid TCP port."}
+        if not isinstance(address_value, str):
+            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener bind address is not an IP literal."}
+        try:
+            address = ipaddress.ip_address(address_value)
+            if getattr(address, "scope_id", None):
+                raise ValueError
+        except ValueError:
+            return {
+                "status": "inconclusive",
+                "conflicts": [],
+                "message": "A listener bind address must be an IPv4 or IPv6 literal for a safe port preflight; hostnames are not resolved.",
+            }
+        requested.append({"node_index": index, "address": address, "port": port})
+
+    if not requested:
+        return {"status": "inconclusive", "conflicts": [], "message": "The selected Manager-generated graph has no TCP listeners to preflight."}
+
+    ports = {item["port"] for item in requested}
+    try:
+        occupied = _proc_listening_sockets(ports)
+    except HelperError as exc:
+        return {"status": "inconclusive", "conflicts": [], "message": str(exc), "code": exc.code}
+
+    conflicts: list[dict[str, Any]] = []
+    for position, left in enumerate(requested):
+        for right in requested[position + 1:]:
+            if left["port"] != right["port"]:
+                continue
+            overlap = _addresses_overlap(left["address"], right["address"])
+            if overlap:
+                conflicts.append({
+                    "listener_index": left["node_index"],
+                    "port": left["port"],
+                    "bind_address": left["address"].compressed,
+                    "conflict_type": "duplicate_manager_listener",
+                    "overlap": overlap,
+                })
+        for occupied_address, occupied_port in occupied:
+            if occupied_port != left["port"]:
+                continue
+            overlap = _addresses_overlap(left["address"], occupied_address)
+            if overlap:
+                conflicts.append({
+                    "listener_index": left["node_index"],
+                    "port": left["port"],
+                    "bind_address": left["address"].compressed,
+                    "conflict_type": "existing_tcp_listener",
+                    "overlap": overlap,
+                })
+                break
+
+    return {
+        "status": "conflict" if conflicts else "clear",
+        "listeners_checked": len(requested),
+        "conflicts": conflicts,
+        "message": (
+            "One or more selected Manager-owned listeners overlap an existing TCP listener or another listener in this graph."
+            if conflicts else
+            "No overlapping TCP listener was present for the selected Manager-owned bind addresses and ports at check time."
+        ),
+        "scope": "Only the selected Manager-generated TcpListener addresses and ports were matched. No process, service, unit, command line, or unrelated port inventory was collected.",
+    }
+
+
+def _config_port_preflight(document: dict[str, Any], role: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    active_state = _systemd_properties().get("ActiveState", "unknown")
+    if active_state not in {"inactive", "failed", "not-found"}:
+        raise HelperError("Stop this Manager-owned Core service before checking or changing its listener config.", 409, "core_running")
+    _validate_manager_generated_graph(document, role)
+    return _check_listener_conflicts(document)
+
+
+def _assert_listener_ports_clear(document: dict[str, Any]) -> None:
+    report = _check_listener_conflicts(document)
+    if report["status"] == "conflict":
+        first = report.get("conflicts", [{}])[0]
+        bind = first.get("bind_address")
+        port = first.get("port")
+        target = f" at {bind}:{port}" if isinstance(bind, str) and isinstance(port, int) else ""
+        raise HelperError(
+            "A selected Manager-owned TCP listener conflicts with an already listening socket or another listener in this graph"
+            + target + ". No config was written and the service was not started.",
+            409,
+            "listener_conflict",
+        )
+    if report["status"] != "clear":
+        raise HelperError(
+            report.get("message", "The selected listener ports could not be checked safely; no action was taken."),
+            409,
+            "port_check_inconclusive",
+        )
+
+def _config_descriptor(marker: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "config_id": marker.get("config_id"),
+        "config_role": marker.get("config_role"),
+        "config_source": marker.get("config_source"),
+        "config_registered_at": marker.get("config_registered_at"),
+        "config_sha256": marker.get("config_sha256"),
+        "nodes_sha256": marker.get("nodes_sha256"),
+    }
+
+
+def _history_available(marker: dict[str, Any]) -> bool:
+    previous = marker.get("previous_config")
+    if not isinstance(previous, dict):
+        return False
+    if (
+        not isinstance(previous.get("config_id"), str)
+        or previous.get("config_role") not in {"client", "server"}
+        or previous.get("config_source") != "manager_topology_builder"
+        or not isinstance(previous.get("config_registered_at"), int)
+        or not isinstance(previous.get("config_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", previous["config_sha256"])
+        or not isinstance(previous.get("nodes_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", previous["nodes_sha256"])
+    ):
+        return False
+    try:
+        uuid.UUID(previous["config_id"])
+        directory_info = HISTORY_ROOT.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_uid != 0 or directory_info.st_mode & 0o077:
+            return False
+        for path, digest in (
+            (HISTORY_CORE_FILE, previous["config_sha256"]),
+            (HISTORY_NODES_FILE, previous["nodes_sha256"]),
+        ):
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                return False
+            if _sha256(path.read_bytes()) != digest:
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _history_restore_bytes(path: Path, previous: bytes | None) -> None:
+    if previous is None:
+        if _path_exists(path):
+            path.unlink()
+    else:
+        _atomic_write(path, previous, 0o600)
+
+
+
+
+def _core_config_payload() -> bytes:
+    """Build the only Core wrapper this Manager is allowed to register or stage."""
+    core_document = {
+        "configs": ["nodes.json"],
+        "log": {
+            "path": str(LOG_ROOT).rstrip("/") + "/",
+            "core": {"loglevel": "INFO", "file": "core.log", "console": True},
+            "network": {"loglevel": "INFO", "file": "network.log", "console": True},
+            "dns": {"loglevel": "WARN", "file": "dns.log", "console": True},
+            "internal": {"loglevel": "WARN", "file": "internal.log", "console": True},
+        },
+        "misc": {
+            "workers": 1,
+            "ram-profile": "minimal",
+            "splice": False,
+            "tcp-tune": False,
+            "try-enabling-bbr": False,
+        },
+    }
+    return json.dumps(
+        core_document,
+        ensure_ascii=True,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _candidate_directory_secure(path: Path) -> bool:
+    try:
+        info = path.lstat()
+        return stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o700
+    except OSError:
+        return False
+
+
+def _candidate_file_secure(path: Path) -> bool:
+    try:
+        info = path.lstat()
+        return (
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == 0
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_nlink == 1
+        )
+    except OSError:
+        return False
+
+
+def _verify_staged_candidate(
+    marker: dict[str, Any],
+    *,
+    candidate_id: str | None = None,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Verify only the one fixed staged candidate recorded by this Manager."""
+    descriptor = marker.get("staged_candidate")
+    expected_fields = {
+        "schema_version", "candidate_id", "deployment_id", "local_role",
+        "config_source", "install_id", "waterwall_version", "topology_sha256",
+        "config_sha256", "nodes_sha256", "node_count", "prepare_token_sha256",
+        "prepared_at", "expires_at",
+    }
+    if not isinstance(descriptor, dict) or set(descriptor) != expected_fields:
+        raise HelperError("The staged candidate ownership record is missing or invalid.", 409, "staged_candidate_unavailable")
+    if (
+        type(descriptor.get("schema_version")) is not int
+        or descriptor["schema_version"] != 1
+        or descriptor.get("config_source") != "manager_topology_builder"
+        or descriptor.get("local_role") not in {"client", "server"}
+        or descriptor.get("install_id") != marker.get("install_id")
+        or descriptor.get("waterwall_version") != marker.get("current_version")
+        or not isinstance(descriptor.get("candidate_id"), str)
+        or not isinstance(descriptor.get("deployment_id"), str)
+        or any(
+            not isinstance(descriptor.get(field), str) or not SHA256_PATTERN.fullmatch(descriptor[field])
+            for field in ("topology_sha256", "config_sha256", "nodes_sha256", "prepare_token_sha256")
+        )
+        or type(descriptor.get("node_count")) is not int
+        or not 1 <= descriptor["node_count"] <= MAX_CONFIG_NODES
+        or type(descriptor.get("prepared_at")) is not int
+        or type(descriptor.get("expires_at")) is not int
+        or not MIN_PREPARE_TTL_SECONDS
+        <= descriptor["expires_at"] - descriptor["prepared_at"]
+        <= MAX_PREPARE_TTL_SECONDS
+    ):
+        raise HelperError("The staged candidate metadata does not match this Manager-owned Core.", 409, "staged_candidate_unavailable")
+    for field in ("candidate_id", "deployment_id"):
+        try:
+            if str(uuid.UUID(descriptor[field])) != descriptor[field]:
+                raise ValueError
+        except (ValueError, AttributeError):
+            raise HelperError("The staged candidate identity is invalid.", 409, "staged_candidate_unavailable") from None
+    if candidate_id is not None and not hmac.compare_digest(descriptor["candidate_id"], candidate_id):
+        raise HelperError("The staged candidate ID does not match.", 404, "candidate_not_found")
+
+    if not _candidate_directory_secure(STAGED_ROOT):
+        raise HelperError("The staged candidate directory is not root-owned and private.", 409, "ownership_conflict")
+    try:
+        entries = {item.name for item in STAGED_ROOT.iterdir()}
+    except OSError:
+        raise HelperError("The staged candidate directory cannot be verified.", 409, "staged_candidate_unavailable") from None
+    if entries != {STAGED_CORE_FILE.name, STAGED_NODES_FILE.name}:
+        raise HelperError("The staged candidate directory contains unexpected or missing entries.", 409, "ownership_conflict")
+    if not _candidate_file_secure(STAGED_CORE_FILE) or not _candidate_file_secure(STAGED_NODES_FILE):
+        raise HelperError("The staged candidate files are not root-owned private regular files.", 409, "ownership_conflict")
+    try:
+        core_payload = STAGED_CORE_FILE.read_bytes()
+        nodes_payload = STAGED_NODES_FILE.read_bytes()
+        graph = json.loads(nodes_payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The staged candidate files are unreadable.", 409, "staged_candidate_unavailable") from None
+    if (
+        _sha256(core_payload) != descriptor["config_sha256"]
+        or _sha256(nodes_payload) != descriptor["nodes_sha256"]
+        or core_payload != _core_config_payload()
+    ):
+        raise HelperError("The staged candidate hashes or fixed Core wrapper do not verify.", 409, "staged_candidate_unavailable")
+    normalized_nodes, node_count = _validate_manager_generated_graph(graph, descriptor["local_role"])
+    if normalized_nodes != nodes_payload or node_count != descriptor["node_count"]:
+        raise HelperError("The staged candidate graph no longer matches its Manager-generated template.", 409, "staged_candidate_unavailable")
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise HelperError("The staged candidate clock is invalid.", 503, "invalid_clock")
+    return descriptor
+
+
+def _staged_candidate_status(marker: dict[str, Any]) -> dict[str, Any]:
+    descriptor = marker.get("staged_candidate")
+    if descriptor is None:
+        if _path_exists(STAGED_ROOT):
+            raise HelperError("The staged candidate path exists without a matching ownership record.", 409, "ownership_conflict")
+        return {
+            "available": False, "expired": False, "candidate_id": None,
+            "deployment_id": None, "local_role": None, "prepared_at": None, "expires_at": None,
+        }
+    descriptor = _verify_staged_candidate(marker)
+    expired = descriptor["expires_at"] <= int(time.time())
+    return {
+        "available": not expired,
+        "expired": expired,
+        "candidate_id": descriptor["candidate_id"],
+        "deployment_id": descriptor["deployment_id"],
+        "local_role": descriptor["local_role"],
+        "prepared_at": descriptor["prepared_at"],
+        "expires_at": descriptor["expires_at"],
+    }
+
+
+def _remove_staged_candidate(
+    marker: dict[str, Any],
+    *,
+    candidate_id: str,
+    prepare_token: str | None = None,
+    expired_only: bool = False,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    descriptor = _verify_staged_candidate(marker, candidate_id=candidate_id, now_epoch=now_epoch)
+    now_value = int(time.time()) if now_epoch is None else now_epoch
+    if expired_only and descriptor["expires_at"] > now_value:
+        raise HelperError("The prepared candidate has not expired and cannot be auto-cleaned.", 409, "candidate_not_expired")
+    if not expired_only:
+        if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+            raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+        supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+        if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+            raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+
+    marker_copy = json.loads(json.dumps(marker))
+    marker["staged_candidate"] = None
+    try:
+        _save_owner(marker)
+    except Exception:
+        marker.clear()
+        marker.update(marker_copy)
+        raise
+    try:
+        STAGED_CORE_FILE.unlink()
+        STAGED_NODES_FILE.unlink()
+        STAGED_ROOT.rmdir()
+    except OSError:
+        raise HelperError(
+            "The candidate was invalidated, but its fixed staging files could not be fully removed. New preparation is blocked until ownership can be verified.",
+            503,
+            "staged_candidate_cleanup_failed",
+        ) from None
+    return {
+        "candidate_id": candidate_id,
+        "discarded": True,
+        "expired": descriptor["expires_at"] <= now_value,
+    }
+
+
+
+def _expire_staged_candidate(marker: dict[str, Any], *, now_epoch: int | None = None) -> None:
+    """Remove only a fully verified expired candidate; reject any live candidate or orphan."""
+    descriptor = marker.get("staged_candidate")
+    if descriptor is None:
+        if _path_exists(STAGED_ROOT):
+            raise HelperError(
+                "The staged candidate path exists without a matching ownership record.",
+                409,
+                "ownership_conflict",
+            )
+        return
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    descriptor = _verify_staged_candidate(marker, now_epoch=now_epoch)
+    if descriptor["expires_at"] > now_epoch:
+        raise HelperError(
+            "A prepared candidate already exists for this Manager. Discard it or wait for expiry before changing active Core state.",
+            409,
+            "staged_candidate_exists",
+        )
+    _remove_staged_candidate(
+        marker,
+        candidate_id=descriptor["candidate_id"],
+        expired_only=True,
+        now_epoch=now_epoch,
+    )
+
+
+def _prepare_config_candidate(
+    document: Any,
+    role: str,
+    deployment_id: str,
+    topology_sha256: str,
+    ttl_seconds: int = 300,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Stage one local Manager-owned graph without changing active config or service state."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if role not in {"client", "server"}:
+        raise HelperError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise HelperError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if not isinstance(topology_sha256, str) or not SHA256_PATTERN.fullmatch(topology_sha256):
+        raise HelperError("A canonical topology SHA-256 digest is required.", 422, "invalid_topology_digest")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not MIN_PREPARE_TTL_SECONDS <= ttl_seconds <= MAX_PREPARE_TTL_SECONDS:
+        raise HelperError("Candidate lifetime must be between 30 and 600 seconds.", 422, "invalid_candidate_ttl")
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise HelperError("The staged candidate clock is invalid.", 503, "invalid_clock")
+
+    _expire_staged_candidate(marker, now_epoch=now_epoch)
+
+    active_state = _systemd_properties().get("ActiveState", "unknown")
+    if active_state not in {"inactive", "failed", "not-found"}:
+        raise HelperError(
+            "Stop this Manager-owned Core service before preparing a candidate. Its current service state was not changed.",
+            409,
+            "core_running",
+        )
+    nodes_payload, node_count = _validate_manager_generated_graph(document, role)
+    _assert_listener_ports_clear(document)
+
+    current_version = marker.get("current_version")
+    versions = marker.get("versions")
+    if not isinstance(current_version, str) or not isinstance(versions, dict) or current_version not in versions:
+        raise HelperError("The Manager-owned Core version record is incomplete.", 409, "managed_binary_unavailable")
+    core_payload = _core_config_payload()
+    token = secrets.token_urlsafe(32)
+    prepared_at = now_epoch
+    expires_at = prepared_at + ttl_seconds
+    candidate_id = str(uuid.uuid4())
+    descriptor = {
+        "schema_version": 1,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "local_role": role,
+        "config_source": "manager_topology_builder",
+        "install_id": marker["install_id"],
+        "waterwall_version": current_version,
+        "topology_sha256": topology_sha256,
+        "config_sha256": _sha256(core_payload),
+        "nodes_sha256": _sha256(nodes_payload),
+        "node_count": node_count,
+        "prepare_token_sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "prepared_at": prepared_at,
+        "expires_at": expires_at,
+    }
+
+    created_directory = not _path_exists(STAGED_ROOT)
+    _ensure_owned_directory(STAGED_ROOT, 0o700)
+    try:
+        if not _candidate_directory_secure(STAGED_ROOT):
+            raise HelperError("The staged candidate directory is not root-owned and private.", 409, "ownership_conflict")
+        _atomic_write(STAGED_CORE_FILE, core_payload, 0o600)
+        _atomic_write(STAGED_NODES_FILE, nodes_payload, 0o600)
+        marker["staged_candidate"] = descriptor
+        _save_owner(marker)
+    except Exception:
+        marker["staged_candidate"] = None
+        for path in (STAGED_CORE_FILE, STAGED_NODES_FILE):
+            try:
+                if _path_exists(path):
+                    path.unlink()
+            except OSError:
+                pass
+        if created_directory:
+            try:
+                STAGED_ROOT.rmdir()
+            except OSError:
+                pass
+        raise
+
+    return {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "local_role": role,
+        "topology_sha256": topology_sha256,
+        "config_sha256": descriptor["config_sha256"],
+        "nodes_sha256": descriptor["nodes_sha256"],
+        "node_count": node_count,
+        "waterwall_version": current_version,
+        "prepare_token": token,
+        "prepared_at": prepared_at,
+        "expires_at": expires_at,
+    }
+
+
+def _discard_prepared_config(candidate_id: str, prepare_token: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    return _remove_staged_candidate(marker, candidate_id=candidate_id, prepare_token=prepare_token)
+
+
+def _register_config(document: Any, role: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    _expire_staged_candidate(marker)
+    active_state = _systemd_properties().get("ActiveState", "unknown")
+    if active_state not in {"inactive", "failed", "not-found"}:
+        raise HelperError("Stop this Manager-owned Core service before replacing its configuration.", 409, "core_running")
+
+    nodes_payload, node_count = _validate_manager_generated_graph(document, role)
+    existing = _path_exists(CONFIG_FILE) or _path_exists(NODES_FILE)
+    was_owned = _config_is_manager_owned(marker)
+    if existing and not was_owned:
+        raise HelperError("A reserved Core config path is occupied without a valid ownership record; it was not overwritten.", 409, "ownership_conflict")
+    if not was_owned and _path_exists(HISTORY_ROOT):
+        raise HelperError("The Manager config-history path exists without a matching ownership record; it was not reused.", 409, "ownership_conflict")
+    if was_owned:
+        if marker.get("previous_config") is None and _path_exists(HISTORY_ROOT):
+            raise HelperError("The Manager config-history directory exists without a matching previous-generation record.", 409, "ownership_conflict")
+        if marker.get("previous_config") is not None and not _history_available(marker):
+            raise HelperError("The previous Manager config generation failed its ownership/hash check; it was not overwritten.", 409, "history_unavailable")
+    _assert_listener_ports_clear(document)
+
+    old_files = {
+        CONFIG_FILE: CONFIG_FILE.read_bytes() if _path_exists(CONFIG_FILE) else None,
+        NODES_FILE: NODES_FILE.read_bytes() if _path_exists(NODES_FILE) else None,
+        HISTORY_CORE_FILE: HISTORY_CORE_FILE.read_bytes() if _path_exists(HISTORY_CORE_FILE) else None,
+        HISTORY_NODES_FILE: HISTORY_NODES_FILE.read_bytes() if _path_exists(HISTORY_NODES_FILE) else None,
+    }
+    old_marker = json.loads(json.dumps(marker))
+    history_root_preexisting = _path_exists(HISTORY_ROOT)
+    previous_descriptor = _config_descriptor(marker) if was_owned else None
+    if was_owned:
+        _ensure_owned_directory(HISTORY_ROOT, 0o700)
+    core_payload = _core_config_payload()
+    config_id = str(uuid.uuid4())
+    try:
+        if previous_descriptor is not None:
+            _atomic_write(HISTORY_CORE_FILE, old_files[CONFIG_FILE], 0o600)
+            _atomic_write(HISTORY_NODES_FILE, old_files[NODES_FILE], 0o600)
+        _atomic_write(NODES_FILE, nodes_payload, 0o600)
+        _atomic_write(CONFIG_FILE, core_payload, 0o600)
+        marker["previous_config"] = previous_descriptor
+        marker["config_sha256"] = _sha256(core_payload)
+        marker["nodes_sha256"] = _sha256(nodes_payload)
+        marker["config_id"] = config_id
+        marker["config_role"] = role
+        marker["config_source"] = "manager_topology_builder"
+        marker["config_registered_at"] = int(time.time())
+        _save_owner(marker)
+    except Exception:
+        for path, previous in old_files.items():
+            try:
+                _history_restore_bytes(path, previous)
+            except OSError:
+                pass
+        try:
+            _save_owner(old_marker)
+        except OSError:
+            pass
+        if not history_root_preexisting:
+            try:
+                HISTORY_ROOT.rmdir()
+            except OSError:
+                pass
+        raise
+
+    return {
+        "status": _status_result(marker),
+        "config_id": config_id,
+        "config_role": role,
+        "config_source": "manager_topology_builder",
+        "config_sha256": marker["config_sha256"],
+        "nodes_sha256": marker["nodes_sha256"],
+        "node_count": node_count,
+        "previous_config_available": _history_available(marker),
+    }
+
+def _rollback_config() -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    _expire_staged_candidate(marker)
+    if not _config_is_manager_owned(marker):
+        raise HelperError("The current config is not verified as owned by this Manager.", 409, "ownership_conflict")
+    if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("Stop this Manager-owned Core service before rolling back its config.", 409, "core_running")
+    if not _history_available(marker):
+        raise HelperError("No previous Manager-owned config generation is available and hash-verified.", 409, "no_previous_config")
+
+    previous = dict(marker["previous_config"])
+    try:
+        old_core = HISTORY_CORE_FILE.read_bytes()
+        old_nodes = HISTORY_NODES_FILE.read_bytes()
+        old_graph = json.loads(old_nodes.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The previous Manager-owned config generation is unreadable; no rollback was made.", 409, "history_unavailable") from None
+    _validate_manager_generated_graph(old_graph, previous["config_role"])
+    core_document = json.loads(old_core.decode("utf-8"))
+    if not isinstance(core_document, dict) or core_document.get("configs") != ["nodes.json"]:
+        raise HelperError("The previous Core wrapper does not match the Manager config layout.", 409, "history_unavailable")
+    _assert_listener_ports_clear(old_graph)
+
+    current_core = CONFIG_FILE.read_bytes()
+    current_nodes = NODES_FILE.read_bytes()
+    current_descriptor = _config_descriptor(marker)
+    old_marker = json.loads(json.dumps(marker))
+    try:
+        _atomic_write(HISTORY_CORE_FILE, current_core, 0o600)
+        _atomic_write(HISTORY_NODES_FILE, current_nodes, 0o600)
+        _atomic_write(CONFIG_FILE, old_core, 0o600)
+        _atomic_write(NODES_FILE, old_nodes, 0o600)
+        marker.update(previous)
+        marker["previous_config"] = current_descriptor
+        _save_owner(marker)
+    except Exception:
+        for path, payload in (
+            (CONFIG_FILE, current_core),
+            (NODES_FILE, current_nodes),
+            (HISTORY_CORE_FILE, old_core),
+            (HISTORY_NODES_FILE, old_nodes),
+        ):
+            try:
+                _atomic_write(path, payload, 0o600)
+            except OSError:
+                pass
+        try:
+            _save_owner(old_marker)
+        except OSError:
+            pass
+        raise
+
+    return {
+        "status": _status_result(marker),
+        "config_id": marker["config_id"],
+        "config_role": marker["config_role"],
+        "config_sha256": marker["config_sha256"],
+        "nodes_sha256": marker["nodes_sha256"],
+        "previous_config_available": _history_available(marker),
+        "message": "The previous Manager-owned config generation was restored. The Core service remains stopped.",
+    }
+
+
+def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
+    if marker is None:
+        return {
+            "installed": False,
+            "ownership": "not_installed",
+            "architecture": _arch(),
+            "version": None,
+            "install_path": None,
+            "service": {
+                "unit": UNIT_NAME,
+                "load_state": "not-found",
+                "active_state": "inactive",
+                "sub_state": "dead",
+                "enabled": False,
+                "config_ready": False,
+                "config_id": None,
+                "config_role": None,
+                "previous_config_available": False,
+                "previous_config_role": None,
+                "staged_candidate": {"available": False, "expired": False, "candidate_id": None, "deployment_id": None, "local_role": None, "prepared_at": None, "expires_at": None},
+                "restart_required": False,
+                "main_pid_available": False,
+            },
+        }
+
+    _verify_layout(marker)
+    versions = marker.get("versions")
+    current_version = marker.get("current_version")
+    if not isinstance(versions, dict) or not isinstance(current_version, str) or current_version not in versions:
+        raise HelperError("The Manager-owned Core version record is incomplete.", 409, "managed_binary_unavailable")
+    candidate = VERSIONS_ROOT / current_version / "Waterwall"
+    try:
+        info = candidate.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or not info.st_mode & 0o111:
+            raise HelperError("The Manager-owned Core binary is missing or unsafe; service controls are disabled.", 409, "managed_binary_unavailable")
+    except OSError:
+        raise HelperError("The Manager-owned Core binary is missing; service controls are disabled.", 409, "managed_binary_unavailable") from None
+
+    properties = _systemd_properties()
+    config_ready = _config_is_manager_owned(marker)
+    active_state = properties.get("ActiveState", "unknown")
+    running_version = marker.get("running_version")
+    restart_required = active_state == "active" and running_version != current_version
+    return {
+        "installed": True,
+        "ownership": "manager_owned",
+        "architecture": _arch(),
+        "version": current_version,
+        "install_path": str(CORE_ROOT / "current" / "Waterwall"),
+        "service": {
+            "unit": UNIT_NAME,
+            "load_state": properties.get("LoadState", "unknown"),
+            "active_state": active_state,
+            "sub_state": properties.get("SubState", "unknown"),
+            "enabled": properties.get("UnitFileState") == "enabled",
+            "config_ready": config_ready,
+            "config_id": marker.get("config_id") if config_ready else None,
+            "config_role": marker.get("config_role") if config_ready else None,
+            "previous_config_available": _history_available(marker) if config_ready else False,
+            "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and _history_available(marker) else None,
+            "staged_candidate": _staged_candidate_status(marker),
+            "restart_required": restart_required,
+            "main_pid_available": properties.get("MainPID", "0") not in {"", "0"},
+        },
+    }
+
+
+def _install(version: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is not None:
+        _expire_staged_candidate(marker)
+    if version != "latest":
+        _normalise_version(version)
+    tag, arch, asset_name, expected_digest, expected_size = _release_metadata(version)
+    asset_url = f"https://github.com/radkesvat/WaterWall/releases/download/{tag}/{asset_name}"
+    archive = _read_url(asset_url, accept="application/octet-stream", limit=MAX_ARCHIVE_BYTES)
+    if len(archive) != expected_size or _sha256(archive) != expected_digest:
+        raise HelperError("The downloaded WaterWall archive failed its published SHA-256 or size check.", 422, "checksum_mismatch")
+    binary = _extract_binary(archive, arch)
+    binary_digest = _sha256(binary)
+
+    if marker is None:
+        _preflight_new_install()
+        STATE_ROOT.mkdir(mode=0o700)
+        os.chown(STATE_ROOT, 0, 0)
+        os.chmod(STATE_ROOT, 0o700)
+        marker = _new_installation_marker()
+        _save_owner(marker)
+
+    _ensure_layout(marker)
+    version_dir = VERSIONS_ROOT / tag
+    recorded = marker.get("versions", {}).get(tag)
+    if _path_exists(version_dir):
+        info = version_dir.lstat()
+        binary_path = version_dir / "Waterwall"
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or not isinstance(recorded, dict):
+            raise HelperError("A version directory exists without a matching Manager ownership record.", 409, "ownership_conflict")
+        try:
+            binary_info = binary_path.lstat()
+            existing = binary_path.read_bytes()
+        except OSError:
+            raise HelperError("The recorded Core version is incomplete; it was not overwritten.", 409, "ownership_conflict") from None
+        if not stat.S_ISREG(binary_info.st_mode) or binary_info.st_uid != 0 or binary_info.st_mode & 0o022:
+            raise HelperError("The recorded Core binary has unsafe ownership or permissions.", 409, "ownership_conflict")
+        if _sha256(existing) != recorded.get("binary_sha256") or recorded.get("archive_sha256") != expected_digest:
+            raise HelperError("The recorded Core version differs from its ownership record; it was not overwritten.", 409, "ownership_conflict")
+    else:
+        stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=str(VERSIONS_ROOT)))
+        try:
+            staged_binary = stage / "Waterwall"
+            _atomic_write(staged_binary, binary, 0o755)
+            _probe_staged_binary(staged_binary, tag)
+            os.chmod(stage, 0o755)
+            os.chown(stage, 0, 0)
+            os.replace(stage, version_dir)
+        except Exception:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        marker.setdefault("versions", {})[tag] = {
+            "asset": asset_name,
+            "archive_sha256": expected_digest,
+            "binary_sha256": binary_digest,
+        }
+
+    if recorded is None:
+        marker.setdefault("versions", {})[tag] = {
+            "asset": asset_name,
+            "archive_sha256": expected_digest,
+            "binary_sha256": binary_digest,
+        }
+
+    if _path_exists(CURRENT_LINK):
+        if not CURRENT_LINK.is_symlink():
+            raise HelperError("The Manager Core current pointer is not a symlink; it was not replaced.", 409, "ownership_conflict")
+        try:
+            current_target = CURRENT_LINK.resolve(strict=True)
+            allowed_targets = {
+                (VERSIONS_ROOT / known_version / "Waterwall").resolve(strict=True)
+                for known_version in marker.get("versions", {})
+            }
+            if current_target not in allowed_targets:
+                raise HelperError("The existing Manager Core current pointer targets an unrecorded binary.", 409, "ownership_conflict")
+        except OSError:
+            raise HelperError("The existing Manager Core current pointer is broken; it was not replaced.", 409, "ownership_conflict") from None
+
+    old_version = marker.get("current_version")
+    old_link = os.readlink(CURRENT_LINK) if CURRENT_LINK.is_symlink() else None
+    marker["current_version"] = tag
+    _save_owner(marker)
+    temporary_link = CORE_ROOT / f".current-{os.getpid()}"
+    try:
+        if _path_exists(temporary_link):
+            temporary_link.unlink()
+        os.symlink(f"versions/{tag}/Waterwall", temporary_link)
+        os.replace(temporary_link, CURRENT_LINK)
+    except Exception:
+        marker["current_version"] = old_version
+        _save_owner(marker)
+        raise
+    finally:
+        if _path_exists(temporary_link):
+            temporary_link.unlink()
+
+    reload_result = _systemctl(["daemon-reload"])
+    if reload_result.returncode != 0:
+        raise HelperError("The Core binary was installed, but systemd could not reload its unit.")
+    enabled = _systemctl(["enable", UNIT_NAME])
+    if enabled.returncode != 0:
+        raise HelperError("The Core binary was installed, but systemd could not enable its dedicated unit.")
+    result = _status_result(marker)
+    result["message"] = "WaterWall Core installed. No tunnel configuration was imported or created, and the Core service was not started."
+    return result
+
+
+def _service_action(action: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if action not in {"start", "stop", "restart"}:
+        raise HelperError("Unsupported Core service action.", 422, "invalid_action")
+    if action in {"start", "restart"} and not _config_is_manager_owned(marker):
+        raise HelperError(
+            "Start is blocked because no Manager-created Core configuration is registered. Existing host configurations are never imported.",
+            409,
+            "manager_config_required",
+        )
+    if action in {"start", "restart"} and _systemd_properties().get("ActiveState", "unknown") != "active":
+        try:
+            graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise HelperError("The current Manager-owned listener graph is unavailable; start was blocked.", 409, "ownership_conflict") from None
+        _assert_listener_ports_clear(graph)
+    result = _systemctl([action, UNIT_NAME])
+    if result.returncode != 0:
+        raise HelperError("The dedicated Manager-owned Core service action failed. Check its status and logs.")
+    marker["running_version"] = marker.get("current_version") if action in {"start", "restart"} else None
+    _save_owner(marker)
+    return _status_result(marker)
+
+
+def _redact_log_line(line: str) -> str:
+    patterns = (
+        re.compile(r"(?i)(\b(?:password|passwd|secret|token|private[_ -]?key|salt)\b\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"),
+        re.compile(r"(?i)(\b(?:authorization|proxy-authorization)\s*:\s*)([^\r\n]+)"),
+    )
+    result = line
+    for pattern in patterns:
+        result = pattern.sub(r"\1[REDACTED]", result)
+    return result[:2000]
+
+
+def _logs(lines: int) -> dict[str, Any]:
+    if isinstance(lines, bool) or not isinstance(lines, int) or not 1 <= lines <= 200:
+        raise HelperError("Log line count must be between 1 and 200.", 422, "invalid_log_limit")
+    marker = _load_owner()
+    if marker is None:
+        return {"available": False, "lines": [], "message": "Manager-owned Core is not installed."}
+    _verify_layout(marker)
+    path = shutil.which("journalctl", path="/usr/bin:/bin")
+    if path is None:
+        raise HelperError("systemd journal access is unavailable.")
+    try:
+        result = subprocess.run(
+            [path, "--unit", UNIT_NAME, "--no-pager", "--output=cat", "--lines", str(lines)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+            cwd="/",
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=HELPER_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise HelperError("The dedicated Core service journal could not be read.") from None
+    if result.returncode != 0:
+        raise HelperError("The dedicated Core service journal could not be read.")
+    output = result.stdout.splitlines()[-lines:]
+    return {"available": True, "lines": [_redact_log_line(line) for line in output], "message": None}
+
+
+def _run_cli(arguments: list[str]) -> None:
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        _fail("The Core lifecycle helper must be run through its restricted root permission.", 403, "root_required")
+    if not arguments:
+        _fail("A Core lifecycle action is required.", 422, "invalid_action")
+    try:
+        action = arguments[0]
+        if action == "status" and len(arguments) == 1:
+            _ok({"status": _status_result(_load_owner())})
+        elif action == "logs" and len(arguments) == 3 and arguments[1] == "--lines" and arguments[2].isdigit():
+            _ok({"logs": _logs(int(arguments[2]))})
+        elif action == "install" and len(arguments) == 3 and arguments[1] == "--version":
+            _ok({"status": _install(arguments[2])})
+        elif (
+            action == "prepare-config"
+            and len(arguments) == 9
+            and arguments[1] == "--role"
+            and arguments[3] == "--deployment-id"
+            and arguments[5] == "--topology-sha256"
+            and arguments[7] == "--ttl-seconds"
+            and arguments[2] in {"client", "server"}
+            and arguments[8].isdigit()
+        ):
+            raw_config = sys.stdin.buffer.read(MAX_NODE_CONFIG_BYTES + 1)
+            if len(raw_config) > MAX_NODE_CONFIG_BYTES:
+                raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
+            try:
+                submitted_config = json.loads(raw_config.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The Manager-generated graph is not valid UTF-8 JSON.", 422, "invalid_config") from None
+            _ok(_prepare_config_candidate(
+                submitted_config,
+                arguments[2],
+                arguments[4],
+                arguments[6],
+                int(arguments[8]),
+            ))
+        elif (
+            action == "discard-prepared-config"
+            and len(arguments) == 3
+            and arguments[1] == "--candidate-id"
+        ):
+            raw_token = sys.stdin.buffer.read(128)
+            try:
+                prepare_token = raw_token.decode("ascii")
+            except UnicodeDecodeError:
+                raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
+            _ok(_discard_prepared_config(arguments[2], prepare_token))
+        elif action in {"check-config-ports", "register-config"} and len(arguments) == 3 and arguments[1] == "--role" and arguments[2] in {"client", "server"}:
+            raw_config = sys.stdin.buffer.read(MAX_NODE_CONFIG_BYTES + 1)
+            if len(raw_config) > MAX_NODE_CONFIG_BYTES:
+                raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
+            try:
+                submitted_config = json.loads(raw_config.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The Manager-generated graph is not valid UTF-8 JSON.", 422, "invalid_config")
+            if action == "check-config-ports":
+                _ok({"port_check": _config_port_preflight(submitted_config, arguments[2])})
+            else:
+                _ok(_register_config(submitted_config, arguments[2]))
+        elif action == "rollback-config" and len(arguments) == 1:
+            _ok(_rollback_config())
+        elif action == "verify-config" and len(arguments) == 1:
+            marker = _load_owner()
+            if marker is None:
+                raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+            _verify_layout(marker)
+            if not _config_is_manager_owned(marker):
+                raise HelperError(
+                    "The Core config is not registered as Manager-owned; startup is blocked.",
+                    409,
+                    "manager_config_required",
+                )
+            try:
+                graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                raise HelperError("The Manager-owned listener graph is unavailable; startup was blocked.", 409, "ownership_conflict") from None
+            _assert_listener_ports_clear(graph)
+            _ok({"verified": True})
+        elif action == "service" and len(arguments) == 2:
+            _ok({"status": _service_action(arguments[1])})
+        else:
+            _fail("Unsupported Core lifecycle command or arguments.", 422, "invalid_action")
+    except HelperError as exc:
+        _fail(str(exc), exc.status, exc.code)
+    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile):
+        _fail("The Core lifecycle operation failed safely. Existing unmanaged WaterWall resources were not changed.")
+
+
+if __name__ == "__main__":
+    _run_cli(sys.argv[1:])

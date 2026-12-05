@@ -186,6 +186,23 @@ def _probe_version(binary: Path) -> dict[str, Any]:
         ),
     }
 
+def probe_manager_owned_waterwall_binary() -> dict[str, Any]:
+    """Probe only the binary path confirmed by this Manager's root ownership helper."""
+    from waterwall_manager.core_lifecycle import CoreLifecycleError, get_core_status
+
+    try:
+        owned = get_core_status()
+    except CoreLifecycleError:
+        return probe_waterwall_binary(environ={}, candidates=())
+
+    if owned.get("installed") is not True or owned.get("ownership") != "manager_owned":
+        return probe_waterwall_binary(environ={}, candidates=())
+    binary_path = owned.get("install_path")
+    if binary_path != "/opt/waterwall-manager-core/current/Waterwall":
+        return probe_waterwall_binary(environ={}, candidates=())
+    return probe_waterwall_binary(environ={}, candidates=(Path(binary_path),))
+
+
 def probe_waterwall_binary(
     *,
     environ: Mapping[str, str] | None = None,
