@@ -242,8 +242,17 @@ IFS=: read -r wm_group _ wm_group_gid wm_group_members <<<"$wm_group_record"
   || die "The Manager account does not use its dedicated primary group."
 [[ -z "$wm_group_members" ]] || die "The Manager group has supplementary members; refusing to alter it."
 [[ "$(id -G waterwall-manager)" == "$wm_gid" ]] || die "The Manager account belongs to unexpected supplementary groups."
-[[ "$(stat -c '%u:%g:%a' "$STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
-  || die "The Manager state directory ownership or permissions are unexpected."
+state_dir_identity="$(stat -c '%u:%g:%a' "$STATE_DIR")"
+if (( PARTIAL_INSTALL == 1 )); then
+  # useradd --create-home may create the dedicated home with the host's
+  # HOME_MODE default (commonly 0750). Accept that one default only during
+  # partial recovery, after proving the primary group has no other members.
+  [[ "$state_dir_identity" == "$wm_uid:$wm_gid:700" || "$state_dir_identity" == "$wm_uid:$wm_gid:750" ]] \
+    || die "The partial Manager state directory ownership or permissions are unexpected."
+else
+  [[ "$state_dir_identity" == "$wm_uid:$wm_gid:700" ]] \
+    || die "The Manager state directory ownership or permissions are unexpected."
+fi
 env_dir_identity="$(stat -c '%u:%g:%a' "$ENV_DIR")"
 if (( PARTIAL_INSTALL == 1 )); then
   [[ "$env_dir_identity" == "0:0:700" || "$env_dir_identity" == "0:$wm_gid:750" ]] \
