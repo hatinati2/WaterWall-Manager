@@ -199,6 +199,7 @@ def _write_private_config(state_directory: Path, args: argparse.Namespace, *, re
 
     descriptor = -1
     temporary_path: Path | None = None
+    created_new = False
     try:
         if replace:
             descriptor, temporary_name = tempfile.mkstemp(
@@ -214,6 +215,7 @@ def _write_private_config(state_directory: Path, args: argparse.Namespace, *, re
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
                 0o600,
             )
+            created_new = True
         view = memoryview(encoded)
         while view:
             written = os.write(descriptor, view)
@@ -255,10 +257,9 @@ def _write_private_config(state_directory: Path, args: argparse.Namespace, *, re
                 temporary_path.unlink()
             except OSError:
                 pass
-        if not replace:
+        if created_new and not replace:
             try:
-                if path.is_file() and not path.is_symlink():
-                    path.unlink()
+                path.unlink()
             except OSError:
                 pass
         raise AgentListenerError("The private Agent listener config could not be stored safely.") from None
