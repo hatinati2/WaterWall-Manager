@@ -29,6 +29,10 @@ fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+readonly MANAGER_DROPIN_DIR="${SERVICE_FILE}.d"
+readonly CORE_HELPER_DROPIN="${MANAGER_DROPIN_DIR}/20-core-helper.conf"
+readonly CORE_HELPER_DROPIN_SOURCE="${SOURCE_DIR}/deploy/systemd/waterwall-manager.service.d/20-core-helper.conf"
+MANAGER_CORE_DROPIN_PRESENT=0
 readonly BACKUP_ROOT="/var/backups/waterwall-manager"
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
 
@@ -146,14 +150,40 @@ done
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || die "The Manager environment file is missing or is a symlink."
 [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" ]] || die "The Manager state directory is missing or is a symlink."
 [[ -f "$SERVICE_FILE" && ! -L "$SERVICE_FILE" ]] || die "The installed Manager systemd unit is missing or is a symlink."
-[[ ! -e "$SERVICE_FILE.d" && ! -L "$SERVICE_FILE.d" ]] \
-  || die "Manager systemd drop-ins exist; review them manually before uninstall."
+# Accept only the exact root-owned drop-in installed by this Manager version.
+# Any additional or modified operator drop-in remains outside the uninstall scope.
+if [[ -e "$MANAGER_DROPIN_DIR" || -L "$MANAGER_DROPIN_DIR" ]]; then
+  [[ -d "$MANAGER_DROPIN_DIR" && ! -L "$MANAGER_DROPIN_DIR" ]] \
+    || die "The Manager systemd drop-in path is not a real directory."
+  [[ "$(stat -c '%u:%a' "$MANAGER_DROPIN_DIR")" == "0:755" ]] \
+    || die "Unexpected Manager systemd drop-in directory ownership or mode."
+  [[ -f "$CORE_HELPER_DROPIN" && ! -L "$CORE_HELPER_DROPIN" ]] \
+    || die "An unexpected Manager systemd drop-in exists; review it manually."
+  [[ "$(stat -c '%u:%a' "$CORE_HELPER_DROPIN")" == "0:644" ]] \
+    || die "Unexpected Core helper drop-in ownership or mode."
+  [[ -f "$CORE_HELPER_DROPIN_SOURCE" && ! -L "$CORE_HELPER_DROPIN_SOURCE" ]] \
+    || die "The checked-out Core helper drop-in definition is missing or unsafe."
+  cmp -s "$CORE_HELPER_DROPIN_SOURCE" "$CORE_HELPER_DROPIN" \
+    || die "The installed Core helper drop-in differs from the official Manager definition."
+  shopt -s nullglob dotglob
+  manager_dropin_entries=( "$MANAGER_DROPIN_DIR"/* )
+  shopt -u nullglob dotglob
+  if (( ${#manager_dropin_entries[@]} != 1 )) || [[ "${manager_dropin_entries[0]:-}" != "$CORE_HELPER_DROPIN" ]]; then
+    die "Unexpected additional Manager systemd drop-in; review it manually."
+  fi
+  MANAGER_CORE_DROPIN_PRESENT=1
+fi
 fragment_path="$(systemctl show -p FragmentPath --value "$SERVICE_NAME" 2>/dev/null)" \
   || die "Cannot determine the loaded Manager systemd unit path."
 [[ "$fragment_path" == "$SERVICE_FILE" ]] || die "systemd resolves the Manager service from an unexpected unit path."
 dropin_paths="$(systemctl show -p DropInPaths --value "$SERVICE_NAME" 2>/dev/null)" \
   || die "Cannot determine Manager systemd drop-in paths."
-[[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
+if (( MANAGER_CORE_DROPIN_PRESENT == 1 )); then
+  [[ "$dropin_paths" == "$CORE_HELPER_DROPIN" ]] \
+    || die "systemd reports an unexpected Manager service drop-in layout."
+else
+  [[ -z "$dropin_paths" ]] || die "Manager systemd drop-ins exist; review them manually before uninstall."
+fi
 
 for path in "$INSTALL_ROOT" "$SOURCE_DIR" "$VENV_DIR"; do
   [[ "$(stat -c '%u' "$path")" == "0" ]] || die "$path is not owned by root."
@@ -328,6 +358,9 @@ INSTALL_ROLLBACK="/opt/.waterwall-manager-uninstall-$$"
 STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$$"
 ENV_ROLLBACK="/etc/.waterwall-manager-uninstall-$$"
 ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-uninstall.XXXXXX)"
+if (( MANAGER_CORE_DROPIN_PRESENT == 1 )); then
+  install -o root -g root -m 0644 "$CORE_HELPER_DROPIN" "$ROLLBACK_DIR/20-core-helper.conf"
+fi
 
 USER_REMOVED=0
 CHANGES_STARTED=0
@@ -349,6 +382,31 @@ restore_uninstall() {
   fi
   if [[ ! -e "$SERVICE_FILE" && -f "$ROLLBACK_DIR/waterwall-manager.service" ]]; then
     install -o root -g root -m 0644 "$ROLLBACK_DIR/waterwall-manager.service" "$SERVICE_FILE" || failed=1
+  fi
+  if (( MANAGER_CORE_DROPIN_PRESENT == 1 )); then
+    if [[ ! -e "$MANAGER_DROPIN_DIR" && ! -L "$MANAGER_DROPIN_DIR" ]]; then
+      install -d -o root -g root -m 0755 "$MANAGER_DROPIN_DIR" || failed=1
+    fi
+    if (( failed == 0 )); then
+      [[ -d "$MANAGER_DROPIN_DIR" && ! -L "$MANAGER_DROPIN_DIR" ]] \
+        && [[ "$(stat -c '%u:%a' "$MANAGER_DROPIN_DIR")" == "0:755" ]] || failed=1
+    fi
+    if (( failed == 0 )); then
+      if [[ -e "$CORE_HELPER_DROPIN" || -L "$CORE_HELPER_DROPIN" ]]; then
+        [[ -f "$CORE_HELPER_DROPIN" && ! -L "$CORE_HELPER_DROPIN" ]] \
+          && [[ "$(stat -c '%u:%a' "$CORE_HELPER_DROPIN")" == "0:644" ]] \
+          && cmp -s "$ROLLBACK_DIR/20-core-helper.conf" "$CORE_HELPER_DROPIN" || failed=1
+      else
+        shopt -s nullglob dotglob
+        manager_dropin_entries=( "$MANAGER_DROPIN_DIR"/* )
+        shopt -u nullglob dotglob
+        if (( ${#manager_dropin_entries[@]} == 0 )); then
+          install -o root -g root -m 0644 "$ROLLBACK_DIR/20-core-helper.conf" "$CORE_HELPER_DROPIN" || failed=1
+        else
+          failed=1
+        fi
+      fi
+    fi
   fi
   systemctl daemon-reload || failed=1
   if (( failed == 0 )) && (( WAS_ENABLED == 1 )); then
@@ -441,6 +499,11 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$ENV_DIR" "$ENV_ROLLBACK"
 fi
 rm "$SERVICE_FILE"
+if (( MANAGER_CORE_DROPIN_PRESENT == 1 )); then
+  log "Removing the verified Manager Core helper systemd drop-in."
+  rm -- "$CORE_HELPER_DROPIN"
+  rmdir -- "$MANAGER_DROPIN_DIR" || die "The Manager systemd drop-in directory is not empty; operator files were preserved."
+fi
 systemctl daemon-reload
 
 if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
