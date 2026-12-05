@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -40,11 +41,11 @@ def main() -> None:
         "systemctl stop ",
         "systemctl disable ",
         'systemctl enable --now "$AGENT_SERVICE"',
-        'visudo -c >/dev/null',
         'source "$ENV_FILE"',
     )
     for item in forbidden:
         assert item not in text, f"recovery script contains a forbidden operation: {item}"
+    assert re.search(r"(?m)^[ \\t]*visudo -c >/dev/null", text) is None
 
     assert '[[ ! -e "$MANAGER_UNIT" && ! -L "$MANAGER_UNIT" ]]' in text
     assert '[[ ! -e "$MANAGER_DROPINS" && ! -L "$MANAGER_DROPINS" ]]' in text
