@@ -173,6 +173,8 @@ esac
         self._write(self.test_state / "active", b"active")
         self._write(self.test_state / "enabled", b"enabled")
         self._write(self.test_state / "systemctl.log", b"")
+        self._write(self.temp_root / "bash-env",
+                    b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }\n')
 
     def _create_manager_account(self) -> None:
         result = run([
@@ -282,14 +284,12 @@ fi
     def uninstall(self, *args: str, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = self.env(**overrides)
         env["WM_SYSTEMCTL_BINARY"] = str(self.mock_bin / "systemctl")
-        env["WM_UNINSTALL_SCRIPT"] = str(UNINSTALL)
+        env["BASH_ENV"] = str(self.temp_root / "bash-env")
         fail_marker = overrides.get("WM_FAIL_RELOAD_ONCE")
         if fail_marker:
             Path(fail_marker).write_text("fail once\n", encoding="utf-8")
-        # Inject a shell function so the test double is called deterministically
-        # even when the host runner has systemctl ahead of custom PATH entries.
-        launcher = 'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }\nsource "$WM_UNINSTALL_SCRIPT" "$@"'
-        return run(["bash", "-c", launcher, "wm-uninstall-test", *args], env=env)
+        # BASH_ENV defines systemctl as a function before the real script starts.
+        return run(["bash", str(UNINSTALL), *args], env=env)
 
     def systemctl_log(self) -> str:
         return (self.test_state / "systemctl.log").read_text(encoding="utf-8")
