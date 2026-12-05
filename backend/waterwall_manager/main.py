@@ -9,6 +9,15 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.agent_pairing import (
+    AgentPairingError,
+    accept_pairing_request,
+    create_connection_response_bundle,
+    create_invitation_bundle,
+    create_pairing_request,
+    grant_incoming_pairing_role,
+    import_connection_response_bundle,
+)
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
     cancel_two_host_deployment,
@@ -223,10 +232,38 @@ def agents_list(status: str | None = Query(default=None, max_length=32)) -> dict
 
 @app.post("/api/agents/pairing-invitations", tags=["agents"])
 def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
-    """Issue a short-lived invitation; its plaintext token is returned only once."""
+    """Issue a one-use invitation and optionally prepare this Manager as its listener."""
+    if set(body) - {"ttl_seconds", "listener"}:
+        raise HTTPException(status_code=422, detail="The invitation contains unsupported fields.")
     ttl = body.get("ttl_seconds", 600)
     if isinstance(ttl, bool) or not isinstance(ttl, int) or not 30 <= ttl <= 600:
         raise HTTPException(status_code=422, detail="ttl_seconds must be between 30 and 600.")
+    listener = body.get("listener")
+    if listener is not None:
+        if not isinstance(listener, dict) or set(listener) != {
+            "listen_host", "listen_port", "advertised_host", "endpoint_role"
+        }:
+            raise HTTPException(status_code=422, detail="The listener settings are incomplete.")
+        try:
+            bundle = create_invitation_bundle(
+                _manager_state_directory(),
+                ttl_seconds=ttl,
+                listen_host=listener["listen_host"],
+                listen_port=listener["listen_port"],
+                advertised_host=listener["advertised_host"],
+                endpoint_role=listener["endpoint_role"],
+            )
+        except AgentPairingError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return {
+            "token": bundle["token"],
+            "manager_id": bundle["manager_id"],
+            "created_at": bundle["created_at"],
+            "expires_at": bundle["expires_at"],
+            "bundle": bundle,
+            "listener": bundle["listener"],
+            "listener_active": True,
+        }
     try:
         invitation = issue_pairing_invitation(_agent_registry_path(), ttl_seconds=ttl)
     except AgentRegistryError:
@@ -239,15 +276,85 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@app.post("/api/agents/pairing/start", tags=["agents"])
+def start_agent_pairing(body: dict[str, Any]) -> dict[str, Any]:
+    """Create the public, signed request bundle on the initiating Manager."""
+    if set(body) != {"invitation_bundle", "display_name"}:
+        raise HTTPException(status_code=422, detail="Provide an invitation bundle and a display name.")
+    try:
+        bundle = create_pairing_request(
+            _manager_state_directory(),
+            invitation_bundle_text=body["invitation_bundle"],
+            display_name=body["display_name"],
+        )
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"bundle": bundle}
+
+
+@app.post("/api/agents/pairing/accept", tags=["agents"])
+def accept_agent_pairing(body: dict[str, Any]) -> dict[str, Any]:
+    """Accept a signed one-use request pasted into the receiving Manager."""
+    if set(body) != {"request_bundle"}:
+        raise HTTPException(status_code=422, detail="Provide one pairing request bundle.")
+    try:
+        result = accept_pairing_request(
+            _manager_state_directory(),
+            request_bundle_text=body["request_bundle"],
+        )
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return {"agent": result}
+
+
+@app.post("/api/agents/{agent_id}/connection-bundle", tags=["agents"])
+def create_agent_connection_bundle(agent_id: str) -> dict[str, Any]:
+    """Issue the public response package after the administrator has approved the Agent."""
+    try:
+        return create_connection_response_bundle(
+            _manager_state_directory(),
+            agent_id=agent_id,
+        )
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@app.post("/api/agents/outbound-peers/import", tags=["agents"])
+def import_agent_connection_bundle(body: dict[str, Any]) -> dict[str, Any]:
+    """Install a peer profile using the local private key and pasted public response package."""
+    if set(body) != {"response_bundle"}:
+        raise HTTPException(status_code=422, detail="Provide one connection response bundle.")
+    try:
+        return import_connection_response_bundle(
+            _manager_state_directory(),
+            response_bundle_text=body["response_bundle"],
+        )
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
 @app.post("/api/agents/{agent_id}/approve", tags=["agents"])
 def approve_agent_peer(agent_id: str) -> dict[str, Any]:
-    """Approve one pending Agent identity after explicit administrator action."""
+    """Approve one pending Agent and grant only its preselected pairing endpoint role."""
     try:
         peer = approve_agent(_agent_registry_path(), agent_id)
     except AgentRegistryError as exc:
         status_code = 404 if "not found" in str(exc).lower() or "awaiting approval" in str(exc).lower() else 503
         raise HTTPException(status_code=status_code, detail="Agent could not be approved.") from None
-    return {"agent": _agent_peer_payload(peer)}
+    granted_role = None
+    permission_warning = None
+    try:
+        granted_role = grant_incoming_pairing_role(
+            _manager_state_directory(),
+            agent_id=agent_id,
+        )
+    except AgentPairingError:
+        permission_warning = "Agent approved, but its endpoint role must be granted manually."
+    return {
+        "agent": _agent_peer_payload(peer),
+        "granted_local_role": granted_role,
+        "permission_warning": permission_warning,
+    }
 
 
 @app.post("/api/agents/{agent_id}/revoke", tags=["agents"])

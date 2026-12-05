@@ -94,6 +94,74 @@ def test_agent_admin_api_approves_and_revokes_peer(tmp_path, monkeypatch):
     assert revoked.json()["agent"]["status"] == "revoked"
 
 
+
+def test_panel_copy_paste_pairing_api_round_trip(tmp_path, monkeypatch):
+    receiving_state = private_state_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.app.state, "_test_auth_bypass", True, raising=False)
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+
+    invitation_response = client.post(
+        "/api/agents/pairing-invitations",
+        json={
+            "ttl_seconds": 600,
+            "listener": {
+                "listen_host": "0.0.0.0",
+                "listen_port": 24786,
+                "advertised_host": "192.0.2.91",
+                "endpoint_role": "server",
+            },
+        },
+    )
+    assert invitation_response.status_code == 200
+    invitation_bundle = invitation_response.json()["bundle"]
+    assert invitation_response.json()["listener_active"] is True
+
+    origin_state = tmp_path / "origin"
+    origin_state.mkdir(mode=0o700)
+    os.chmod(origin_state, 0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(origin_state))
+    request_response = client.post(
+        "/api/agents/pairing/start",
+        json={
+            "invitation_bundle": __import__("json").dumps(invitation_bundle),
+            "display_name": "iran-vps",
+        },
+    )
+    assert request_response.status_code == 200
+    request_bundle = request_response.json()["bundle"]
+    assert "PRIVATE KEY" not in request_response.text
+
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(receiving_state))
+    accepted = client.post(
+        "/api/agents/pairing/accept",
+        json={"request_bundle": __import__("json").dumps(request_bundle)},
+    )
+    assert accepted.status_code == 200
+    agent_id = accepted.json()["agent"]["agent_id"]
+    assert accepted.json()["agent"]["status"] == "pending_approval"
+
+    approved = client.post(f"/api/agents/{agent_id}/approve")
+    assert approved.status_code == 200
+    assert approved.json()["granted_local_role"] == "server"
+    assert client.get(f"/api/agents/{agent_id}/deployment-permission").json()["server_role_authorized"] is True
+
+    connection_response = client.post(f"/api/agents/{agent_id}/connection-bundle")
+    assert connection_response.status_code == 200
+    assert "PRIVATE KEY" not in connection_response.text
+
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(origin_state))
+    imported = client.post(
+        "/api/agents/outbound-peers/import",
+        json={"response_bundle": __import__("json").dumps(connection_response.json())},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["status"] == "connected"
+    assert imported.json()["endpoint"]["host"] == "192.0.2.91"
+
+
 def test_agent_registry_api_fails_closed_without_private_state_dir(monkeypatch):
     monkeypatch.delenv("WATERWALL_MANAGER_STATE_DIR", raising=False)
     response = client.get("/api/agents")

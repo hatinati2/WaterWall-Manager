@@ -27,6 +27,9 @@ MAX_REQUEST_BYTES = 3 * 1024 * 1024
 MAX_INPUT_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 HELPER_TIMEOUT_SECONDS = 135
+AGENT_SERVICE_PATH = Path("/etc/systemd/system/waterwall-manager-agent.service")
+AGENT_SERVICE_STAMP_PATH = Path("/usr/local/libexec/waterwall-manager-agent.service.sha256")
+AGENT_SERVICE_NAME = "waterwall-manager-agent.service"
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
@@ -45,6 +48,7 @@ ACTIONS = {
     "rollback-deployment",
     "rollback-config",
     "service",
+    "agent-service",
 }
 DEPLOYMENT_ACTIONS = {
     "commit-prepared-config",
@@ -137,6 +141,10 @@ def _validate_arguments(arguments: Any) -> list[str]:
         )
     elif action == "service":
         valid = len(arguments) == 2 and arguments[1] in {"start", "stop", "restart"}
+    elif action == "agent-service":
+        valid = len(arguments) == 2 and arguments[1] in {
+            "enable-start", "start", "stop", "disable-stop", "status"
+        }
 
     if not valid:
         raise BridgeError("The Core helper request does not match an allowed command.", "invalid_helper_request", 422)
@@ -193,6 +201,99 @@ def _verify_helper_integrity(*, expected_owner_uid: int = 0) -> None:
         raise BridgeError("The installed Core helper failed its integrity check.", "helper_integrity_failed", 503)
 
 
+def _verify_agent_service_integrity() -> None:
+    """Verify the exact Manager-installed Agent unit before controlling it."""
+    try:
+        unit_info = AGENT_SERVICE_PATH.lstat()
+        stamp_info = AGENT_SERVICE_STAMP_PATH.lstat()
+        if (
+            not stat.S_ISREG(unit_info.st_mode)
+            or unit_info.st_uid != 0
+            or stat.S_IMODE(unit_info.st_mode) != 0o644
+            or unit_info.st_nlink != 1
+            or not stat.S_ISREG(stamp_info.st_mode)
+            or stamp_info.st_uid != 0
+            or stat.S_IMODE(stamp_info.st_mode) != 0o644
+            or stamp_info.st_nlink != 1
+        ):
+            raise BridgeError(
+                "The installed Agent listener unit has unsafe ownership or permissions.",
+                "agent_unit_integrity_failed",
+                503,
+            )
+        expected = AGENT_SERVICE_STAMP_PATH.read_text(encoding="ascii").strip()
+        actual = hashlib.sha256(AGENT_SERVICE_PATH.read_bytes()).hexdigest()
+    except BridgeError:
+        raise
+    except (OSError, UnicodeError):
+        raise BridgeError(
+            "The installed Agent listener unit or ownership stamp is unavailable.",
+            "agent_unit_integrity_failed",
+            503,
+        ) from None
+    if SHA256_PATTERN.fullmatch(expected) is None or not hmac.compare_digest(actual, expected):
+        raise BridgeError(
+            "The Agent listener unit differs from its verified Manager-owned version.",
+            "agent_unit_integrity_failed",
+            503,
+        )
+
+
+def _run_agent_service(action: str) -> dict[str, Any]:
+    """Control only the fixed, ownership-verified Manager Agent listener unit."""
+    if action == "status":
+        active = subprocess.run(
+            ["systemctl", "is-active", "--quiet", AGENT_SERVICE_NAME],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=10,
+            check=False,
+        ).returncode == 0
+        enabled = subprocess.run(
+            ["systemctl", "is-enabled", "--quiet", AGENT_SERVICE_NAME],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=10,
+            check=False,
+        ).returncode == 0
+        return {"ok": True, "result": {"active": active, "enabled": enabled}}
+
+    command = {
+        "enable-start": ["enable", "--now", AGENT_SERVICE_NAME],
+        "start": ["start", AGENT_SERVICE_NAME],
+        "stop": ["stop", AGENT_SERVICE_NAME],
+        "disable-stop": ["disable", "--now", AGENT_SERVICE_NAME],
+    }.get(action)
+    if command is None:
+        raise BridgeError("The Agent listener service action is not allowed.", "invalid_agent_service_action", 422)
+    try:
+        completed = subprocess.run(
+            ["systemctl", *command],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+            cwd="/",
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C", "LC_ALL": "C"},
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise BridgeError("The Agent listener service action could not be completed.", "agent_service_failed", 503) from None
+    if completed.returncode != 0:
+        raise BridgeError("The Manager-owned Agent listener service did not accept the requested action.", "agent_service_failed", 503)
+    return {"ok": True, "result": {"action": action, "unit": AGENT_SERVICE_NAME}}
+
+
 def _run_helper(arguments: list[str], input_text: str | None) -> dict[str, Any]:
     options: dict[str, Any] = {
         "stdout": subprocess.PIPE,
@@ -239,6 +340,9 @@ def handle_request(raw: bytes, peer_uid: int, *, expected_uid: int | None = None
         if peer_uid != expected_uid:
             raise BridgeError("Only the WaterWall Manager service account may call this helper.", "access_denied", 403)
         arguments, input_text = _validate_request(raw)
+        if arguments[0] == "agent-service":
+            _verify_agent_service_integrity()
+            return _run_agent_service(arguments[1])
         _verify_helper_integrity()
         return _run_helper(arguments, input_text)
     except BridgeError as exc:
