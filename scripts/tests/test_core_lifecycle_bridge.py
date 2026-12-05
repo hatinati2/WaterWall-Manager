@@ -93,10 +93,10 @@ def test_bridge_verifies_root_owned_helper_and_integrity_stamp() -> None:
         stamp.write_text(hashlib.sha256(helper.read_bytes()).hexdigest() + "\n", encoding="ascii")
         stamp.chmod(0o644)
         with patch.object(bridge, "HELPER_PATH", helper), patch.object(bridge, "HELPER_STAMP_PATH", stamp):
-            bridge._verify_helper_integrity()
+            bridge._verify_helper_integrity(expected_owner_uid=os.getuid())
             helper.write_text("#!/usr/bin/env python3\n# changed\n", encoding="utf-8")
             try:
-                bridge._verify_helper_integrity()
+                bridge._verify_helper_integrity(expected_owner_uid=os.getuid())
             except bridge.BridgeError as exc:
                 assert exc.code == "helper_integrity_failed"
             else:
@@ -122,7 +122,9 @@ def test_bridge_runs_only_the_root_owned_helper_without_a_shell() -> None:
 
         with patch.object(bridge, "HELPER_PATH", helper), patch.object(
             bridge, "HELPER_STAMP_PATH", stamp
-        ), patch.object(bridge.subprocess, "run", fake_run):
+        ), patch.object(bridge.subprocess, "run", fake_run), patch.object(
+            bridge, "_verify_helper_integrity"
+        ):
             response = bridge.handle_request(
                 request(["register-config", "--role", "client"], '{"nodes":[]}'),
                 peer_uid=os.getuid(),
