@@ -239,8 +239,10 @@ log "  Application: $INSTALL_ROOT"
 log "  Service: $SERVICE_NAME (active=$WAS_ACTIVE, enabled=$WAS_ENABLED)"
 if [[ "$MODE" == "keep" ]]; then
   log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
-else
+elif [[ "$MODE" == "remove" ]]; then
   log "  State action: remove $ENV_DIR, $STATE_DIR, and the service account."
+else
+  log "  State action: none (read-only dry run; no state mode selected)."
 fi
 log "  Backups: preserve all verified and existing archives in $BACKUP_ROOT."
 log "  Firewall: no UFW/cloud firewall rule will be changed."
