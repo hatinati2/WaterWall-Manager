@@ -48,6 +48,34 @@ def test_port_availability_accepts_an_unused_port() -> None:
     assert result.returncode == 0
 
 
+def test_existing_tunnel_listeners_do_not_block_a_different_panel_port() -> None:
+    listeners: list[socket.socket] = []
+    try:
+        for _ in range(2):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("0.0.0.0", 0))
+            listener.listen(1)
+            listeners.append(listener)
+
+        occupied_ports = {listener.getsockname()[1] for listener in listeners}
+        panel_probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        panel_probe.bind(("127.0.0.1", 0))
+        panel_port = panel_probe.getsockname()[1]
+        panel_probe.close()
+
+        assert panel_port not in occupied_ports
+        for port in occupied_ports:
+            result = bash_result('wm_panel_http_port_available "$1"', str(port))
+            assert result.returncode != 0
+
+        result = bash_result('wm_panel_http_port_available "$1"', str(panel_port))
+        assert result.returncode == 0
+    finally:
+        for listener in listeners:
+            listener.close()
+
+
 def test_prompt_reads_from_controlling_terminal_and_retries_invalid_values() -> None:
     pid, master_fd = pty.fork()
     if pid == 0:
