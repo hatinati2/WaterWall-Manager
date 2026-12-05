@@ -2405,9 +2405,7 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     staged = marker.get("staged_candidate")
     if staged is None:
         if _path_exists(STAGED_ROOT):
-            _staged_candidate_status(marker)
-        if _path_exists(STAGED_ROOT):
-            raise HelperError("A staged Core directory exists without a live, verifiable ownership record; nothing was removed.", 409, "ownership_conflict")
+            raise HelperError("A staged Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
     else:
         _verify_staged_candidate(marker)
 
@@ -2437,7 +2435,7 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     return {"install_id": marker["install_id"], "current_version": current_version}
 
 
-def _create_manager_core_removal_backup(backup_root: Path, install_id: str) -> Path:
+def _create_manager_core_removal_backup(backup_root: Path, install_id: str, current_version: str) -> Path:
     try:
         root_info = backup_root.lstat()
         if (
@@ -2475,7 +2473,10 @@ def _create_manager_core_removal_backup(backup_root: Path, install_id: str) -> P
                 if name.is_absolute() or ".." in name.parts:
                     raise HelperError("The Manager Core backup archive contains an unsafe path; Core was not removed.", 503, "backup_verification_failed")
                 if member.issym():
-                    if member.name != "opt/waterwall-manager-core/current" or not member.linkname.startswith("versions/") or not member.linkname.endswith("/Waterwall"):
+                    if (
+                        member.name != "opt/waterwall-manager-core/current"
+                        or member.linkname != f"versions/{current_version}/Waterwall"
+                    ):
                         raise HelperError("The Manager Core backup archive contains an unexpected symbolic link.", 503, "backup_verification_failed")
                 elif not (member.isdir() or member.isfile()):
                     raise HelperError("The Manager Core backup archive contains an unsupported file type.", 503, "backup_verification_failed")
@@ -2533,28 +2534,24 @@ def _uninstall_manager_owned_core() -> dict[str, Any]:
     active_state = properties.get("ActiveState")
     enabled_state = properties.get("UnitFileState")
 
-    backup_path = _create_manager_core_removal_backup(Path("/var/backups/waterwall-manager"), verified["install_id"])
     was_active = active_state == "active"
     was_enabled = enabled_state == "enabled"
 
     if was_active:
         stop_result = _systemctl(["stop", UNIT_NAME])
         if stop_result.returncode != 0:
-            try:
-                backup_path.unlink()
-            except OSError:
-                pass
             raise HelperError("The Manager-owned Core service could not be stopped; it was not removed.", 503, "core_stop_failed")
 
-    if was_active:
-        try:
-            backup_path.unlink()
-            backup_path = _create_manager_core_removal_backup(Path("/var/backups/waterwall-manager"), verified["install_id"])
-        except Exception:
-            restart_result = _systemctl(["start", UNIT_NAME])
-            if restart_result.returncode != 0:
-                raise HelperError("Core backup failed and the previously active service could not be restarted; no Core files were removed.", 503, "core_restore_failed") from None
-            raise
+    try:
+        backup_path = _create_manager_core_removal_backup(
+            Path("/var/backups/waterwall-manager"),
+            verified["install_id"],
+            verified["current_version"],
+        )
+    except Exception:
+        if was_active and _systemctl(["start", UNIT_NAME]).returncode != 0:
+            raise HelperError("Core backup failed and the previously active service could not be restarted; no Core files were removed.", 503, "core_restore_failed") from None
+        raise
 
     if was_enabled:
         disable_result = _systemctl(["disable", UNIT_NAME])
