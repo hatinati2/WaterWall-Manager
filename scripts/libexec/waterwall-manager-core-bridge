@@ -45,8 +45,6 @@ ACTIONS = {
     "rollback-deployment",
     "rollback-config",
     "service",
-    "verify-uninstall",
-    "uninstall",
 }
 DEPLOYMENT_ACTIONS = {
     "commit-prepared-config",
@@ -89,7 +87,7 @@ def _validate_arguments(arguments: Any) -> list[str]:
         raise BridgeError("The requested Core helper action is not allowed.", "invalid_helper_action", 403)
 
     valid = False
-    if action in {"status", "rollback-config", "verify-uninstall", "uninstall"}:
+    if action in {"status", "rollback-config"}:
         valid = len(arguments) == 1
     elif action == "logs":
         valid = (
@@ -161,7 +159,9 @@ def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
     if action in CONFIG_INPUT_ACTIONS or action in TOKEN_INPUT_ACTIONS:
         if not isinstance(input_text, str):
             raise BridgeError("The Core helper request is missing its private input payload.", "invalid_helper_request", 422)
-        if len(input_text.encode("utf-8")) > MAX_INPUT_BYTES:
+        input_size = len(input_text.encode("utf-8"))
+        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_INPUT_BYTES
+        if input_size > maximum:
             raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
     elif input_text is not None:
         raise BridgeError("This Core helper command does not accept an input payload.", "invalid_helper_request", 422)
