@@ -581,6 +581,54 @@ type RuntimePairValidation = {
   limitations?: string[];
 };
 
+
+type DeploymentPeerProfile = {
+  profile_id: string;
+  remote_manager_id: string;
+  remote_agent_id: string;
+  remote_role: "client" | "server";
+  host: string;
+  port: number;
+  server_hostname: string;
+  trust_mode: string;
+};
+
+type DeploymentPeerStatus = {
+  peer_type: "local" | "remote";
+  manager_id: string;
+  local_role: "client" | "server";
+  state: string;
+  error_code?: string | null;
+  health?: {
+    manager_core_service?: string;
+    manager_owned_listener?: { status?: string; address?: string; port?: number };
+    tcp_target?: { status?: string; address?: string; port?: number };
+  } | null;
+  rollback_result?: {
+    rolled_back?: boolean;
+    already_rolled_back?: boolean;
+    previous_config_restored?: boolean;
+    service_active?: boolean;
+  } | null;
+};
+
+type TwoHostDeploymentResult = {
+  deployment_id: string;
+  state: string;
+  commit_performed?: boolean;
+  failure_phase?: string | null;
+  failure_code?: string | null;
+  rollback_complete?: boolean | null;
+  health_checks?: Array<{
+    peer_type: string;
+    manager_id: string;
+    local_role: string;
+    state: string;
+    health: DeploymentPeerStatus["health"];
+  }>;
+  peers: DeploymentPeerStatus[];
+};
+
 const topologyInitial: TopologyDraft = {
   template: "tcp-encrypted",
   clientEndpointId: "endpoint-a",
@@ -988,6 +1036,10 @@ type AgentInvitation = {
   created_at: number;
   expires_at: number;
 };
+type AgentDeploymentPermission = {
+  client_role_authorized: boolean;
+  server_role_authorized: boolean;
+};
 
 function AgentManagement() {
   const [agents, setAgents] = useState<AgentPeer[]>([]);
@@ -1001,6 +1053,9 @@ function AgentManagement() {
   const [invitation, setInvitation] = useState<AgentInvitation | null>(null);
   const [copyFeedback, setCopyFeedback] = useState("");
   const [actingAgentId, setActingAgentId] = useState<string | null>(null);
+  const [deploymentPermissions, setDeploymentPermissions] = useState<Record<string, AgentDeploymentPermission>>({});
+  const [deploymentPermissionError, setDeploymentPermissionError] = useState("");
+  const [permissionChangingAgent, setPermissionChangingAgent] = useState<string | null>(null);
 
   async function refreshAgents() {
     setRefreshing(true);
@@ -1013,7 +1068,44 @@ function AgentManagement() {
       if (!response.ok) {
         throw new Error(payload?.detail ?? "Agent registry could not be loaded.");
       }
-      setAgents(Array.isArray(payload?.agents) ? payload.agents : []);
+      const loadedAgents = Array.isArray(payload?.agents) ? payload.agents : [];
+      setAgents(loadedAgents);
+      setDeploymentPermissionError("");
+      const permissionResults = await Promise.all(
+        loadedAgents
+          .filter((agent) => agent.status === "approved")
+          .map(async (agent) => {
+            try {
+              const permissionResponse = await panelFetch(
+                "/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission"
+              );
+              const permissionPayload = await permissionResponse.json().catch(() => null) as
+                | (AgentDeploymentPermission & { detail?: string })
+                | null;
+              if (!permissionResponse.ok || !permissionPayload) {
+                throw new Error("Deployment permission could not be read.");
+              }
+              return [agent.agent_id, {
+                client_role_authorized: permissionPayload.client_role_authorized === true,
+                server_role_authorized: permissionPayload.server_role_authorized === true,
+              }] as const;
+            } catch {
+              return [agent.agent_id, null] as const;
+            }
+          })
+      );
+      const nextPermissions: Record<string, AgentDeploymentPermission> = {};
+      let permissionFailures = 0;
+      for (const [agentId, permission] of permissionResults) {
+        if (permission) nextPermissions[agentId] = permission;
+        else permissionFailures += 1;
+      }
+      setDeploymentPermissions(nextPermissions);
+      if (permissionFailures > 0) {
+        setDeploymentPermissionError(
+          `Could not read deployment-role grants for ${permissionFailures} approved Agent(s).`
+        );
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Agent registry unavailable.");
     } finally {
@@ -1102,6 +1194,54 @@ function AgentManagement() {
     }
   }
 
+  async function updateAgentDeploymentPermission(
+    agent: AgentPeer,
+    role: "client" | "server",
+    enabled: boolean
+  ) {
+    if (agent.status !== "approved") return;
+    if (enabled && !window.confirm(
+      `Grant ${role.toUpperCase()} endpoint deployment to ${agent.display_name}? This allows Prepare, Commit, Verify, Activate, Health and owner-bound Rollback for that exact role only.`
+    )) return;
+    const busyKey = agent.agent_id + ":" + role;
+    setPermissionChangingAgent(busyKey);
+    setDeploymentPermissionError("");
+    setActionError("");
+    try {
+      const response = await panelFetch(
+        "/api/agents/" + encodeURIComponent(agent.agent_id) + "/deployment-permission",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled, local_role: role }),
+        }
+      );
+      const payload = await response.json().catch(() => null) as
+        | { deployment_prepare_authorized?: boolean; detail?: string }
+        | null;
+      if (!response.ok || typeof payload?.deployment_prepare_authorized !== "boolean") {
+        throw new Error(payload?.detail ?? "Deployment-role grant could not be changed.");
+      }
+      setDeploymentPermissions((current) => ({
+        ...current,
+        [agent.agent_id]: {
+          client_role_authorized: role === "client"
+            ? payload.deployment_prepare_authorized!
+            : current[agent.agent_id]?.client_role_authorized ?? false,
+          server_role_authorized: role === "server"
+            ? payload.deployment_prepare_authorized!
+            : current[agent.agent_id]?.server_role_authorized ?? false,
+        },
+      }));
+    } catch (requestError) {
+      setDeploymentPermissionError(
+        requestError instanceof Error ? requestError.message : "Deployment-role grant could not be changed."
+      );
+    } finally {
+      setPermissionChangingAgent(null);
+    }
+  }
+
   return (
     <section className="agent-management">
       <div className="agent-security-note">
@@ -1177,6 +1317,11 @@ function AgentManagement() {
         </button>
       </div>
 
+      {deploymentPermissionError && (
+        <div className="agent-error" role="alert">
+          <AlertTriangle size={15} /> <span>{deploymentPermissionError}</span>
+        </div>
+      )}
       {error && (
         <div className="agent-error" role="alert">
           <AlertTriangle size={15} /> <span>{error}</span>
@@ -1189,7 +1334,7 @@ function AgentManagement() {
         <div className="agent-empty-state">
           <Server size={25} />
           <strong>{statusFilter === "all" ? "No Agents registered yet" : "No Agents in this state"}</strong>
-          <p>{statusFilter === "all" ? "Create an invitation above to begin a controlled enrollment. Nothing connects until a separate secure Agent transport is implemented." : "Choose another status filter to view the remaining Agent records."}</p>
+          <p>{statusFilter === "all" ? "Create an invitation, approve the peer, grant only the needed endpoint role, then configure its fixed outbound peer profile. Only Manager-owned deployment candidates are actionable." : "Choose another status filter to view the remaining Agent records."}</p>
         </div>
       ) : (
         <div className="agent-list">
@@ -1216,6 +1361,32 @@ function AgentManagement() {
                 {agent.approved_at && <span>Approved {new Date(agent.approved_at * 1000).toLocaleString()}</span>}
                 {agent.revoked_at && <span>Revoked {new Date(agent.revoked_at * 1000).toLocaleString()}</span>}
               </div>
+              {agent.status === "approved" && (
+                <div className="agent-deployment-grants">
+                  <div>
+                    <strong>Owner-bound deployment role grants</strong>
+                    <p>Only the selected local endpoint role may be prepared, committed, activated, health-checked or rolled back by this peer. No other host resources are exposed.</p>
+                  </div>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={deploymentPermissions[agent.agent_id]?.client_role_authorized ?? false}
+                      disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":client"}
+                      onChange={(event) => void updateAgentDeploymentPermission(agent, "client", event.target.checked)}
+                    />
+                    Client endpoint
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={deploymentPermissions[agent.agent_id]?.server_role_authorized ?? false}
+                      disabled={loading || refreshing || permissionChangingAgent === agent.agent_id + ":server"}
+                      onChange={(event) => void updateAgentDeploymentPermission(agent, "server", event.target.checked)}
+                    />
+                    Server endpoint
+                  </label>
+                </div>
+              )}
               <div className="agent-card-actions">
                 {agent.status === "pending_approval" && (
                   <button className="approve-button" onClick={() => void updateAgent(agent, "approve")} disabled={actingAgentId === agent.agent_id}>
@@ -1235,7 +1406,7 @@ function AgentManagement() {
 
       <div className="agent-transport-note">
         <LockKeyhole size={15} />
-        <p><strong>Transport not enabled.</strong> Pairing tokens and approval records are ready, but this panel does not yet accept remote Agent connections. Agent traffic will remain disabled until mutually authenticated TLS, replay protection and a restricted Agent runtime are implemented.</p>
+        <p><strong>Mutually authenticated Agent transport.</strong> Approved peers communicate over TLS 1.3 with certificate identity, replay protection and explicit role grants. Deployment messages are limited to exact Manager-owned candidate IDs and one-time prepare capabilities; they cannot enumerate or manage unrelated tunnels or services.</p>
       </div>
     </section>
   );
@@ -1294,6 +1465,15 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [runtimeValidation, setRuntimeValidation] = useState<RuntimePairValidation | null>(null);
   const [runtimeValidationError, setRuntimeValidationError] = useState("");
   const [runtimeValidating, setRuntimeValidating] = useState(false);
+  const [deploymentProfiles, setDeploymentProfiles] = useState<DeploymentPeerProfile[]>([]);
+  const [deploymentProfilesLoading, setDeploymentProfilesLoading] = useState(false);
+  const [deploymentProfilesError, setDeploymentProfilesError] = useState("");
+  const [deploymentRemoteProfileId, setDeploymentRemoteProfileId] = useState("");
+  const [deploymentLocalRole, setDeploymentLocalRole] = useState<"client" | "server">("client");
+  const [deploymentBusy, setDeploymentBusy] = useState(false);
+  const [deploymentResult, setDeploymentResult] = useState<TwoHostDeploymentResult | null>(null);
+  const [deploymentMessage, setDeploymentMessage] = useState("");
+  const [deploymentError, setDeploymentError] = useState("");
   const [coreValidation, setCoreValidation] = useState<CoreValidation | null>(null);
   const [coreValidationError, setCoreValidationError] = useState("");
   const [coreValidating, setCoreValidating] = useState(false);
@@ -1353,6 +1533,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   useEffect(() => {
     if (activePage === "Backups") void refreshBackups();
   }, [activePage]);
+  useEffect(() => {
+    if (activePage === "Tunnel Builder") {
+      void refreshDeploymentProfiles();
+      void refreshDeploymentStatus();
+    }
+  }, [activePage]);
 
   async function refreshBackups() {
     setBackupError("");
@@ -1368,6 +1554,30 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setBackupError(error instanceof Error ? error.message : "Manager backups unavailable");
     } finally {
       setBackupLoading(false);
+    }
+  }
+
+  async function refreshDeploymentProfiles() {
+    setDeploymentProfilesLoading(true);
+    setDeploymentProfilesError("");
+    try {
+      const response = await panelFetch("/api/agents/outbound-peers");
+      const payload = await response.json() as { profiles?: DeploymentPeerProfile[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? `Paired Manager API returned ${response.status}`);
+      const profiles = Array.isArray(payload.profiles) ? payload.profiles : [];
+      setDeploymentProfiles(profiles);
+      const matching = profiles.filter((profile) =>
+        profile.remote_role === (deploymentLocalRole === "client" ? "server" : "client")
+      );
+      setDeploymentRemoteProfileId((current) =>
+        matching.some((profile) => profile.profile_id === current)
+          ? current
+          : matching[0]?.profile_id ?? ""
+      );
+    } catch (error) {
+      setDeploymentProfilesError(error instanceof Error ? error.message : "Paired Managers are unavailable");
+    } finally {
+      setDeploymentProfilesLoading(false);
     }
   }
 
@@ -1754,6 +1964,120 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     }
   }
 
+
+  async function refreshDeploymentStatus() {
+    let deploymentId = "";
+    try {
+      deploymentId = window.localStorage.getItem("wwm-last-two-host-deployment") ?? "";
+    } catch {
+      return;
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(deploymentId)) return;
+    try {
+      const response = await panelFetch(
+        "/api/core/config/deployments/" + encodeURIComponent(deploymentId)
+      );
+      if (response.status === 404) {
+        window.localStorage.removeItem("wwm-last-two-host-deployment");
+        return;
+      }
+      const payload = await response.json() as TwoHostDeploymentResult & { detail?: string };
+      if (!response.ok || payload.deployment_id !== deploymentId) {
+        throw new Error(payload.detail ?? "Saved deployment status could not be verified.");
+      }
+      setDeploymentResult(payload);
+      if (payload.state === "active") {
+        setDeploymentMessage("The latest two-host deployment is active. Both Manager-owned TCP health checks were recorded.");
+        setDeploymentError("");
+      } else if (payload.state === "rollback_required") {
+        setDeploymentError("The previous launch still needs rollback confirmation from one Manager. Retry the exact saved deployment below.");
+      } else if (payload.state === "rolled_back") {
+        setDeploymentError("The previous launch was rolled back on both Managers; both Core services remain stopped.");
+        setDeploymentMessage("");
+      }
+    } catch (error) {
+      setDeploymentError(error instanceof Error ? error.message : "Saved deployment status is unavailable");
+    }
+  }
+
+  async function createAndLaunchTunnel() {
+    if (!topologyBuildResult?.built || !topologyBuildRequest) return;
+    const remoteProfile = deploymentProfiles.find((profile) =>
+      profile.profile_id === deploymentRemoteProfileId
+      && profile.remote_role === (deploymentLocalRole === "client" ? "server" : "client")
+    );
+    if (!remoteProfile) {
+      setDeploymentError("Choose a paired Manager assigned to the opposite endpoint role.");
+      return;
+    }
+    const confirmation =
+      `Create and launch this two-host tunnel? This starts only the Core services owned by the two selected Managers. ` +
+      `Both services must currently be stopped. If either endpoint fails activation or TCP health checks, the Manager will attempt to stop and restore both exact deployment generations. ` +
+      `No unrelated tunnels, services or host configurations are changed.`;
+    if (!window.confirm(confirmation)) return;
+
+    setDeploymentBusy(true);
+    setDeploymentResult(null);
+    setDeploymentError("");
+    setDeploymentMessage("");
+    const deploymentId = createUuidV4();
+    try {
+      window.localStorage.setItem("wwm-last-two-host-deployment", deploymentId);
+    } catch {
+      // The server-side encrypted deployment record remains authoritative if browser storage is unavailable.
+    }
+    try {
+      const response = await panelFetch("/api/core/config/deployment/deploy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deployment_id: deploymentId,
+          topology: topologyBuildRequest,
+          local_role: deploymentLocalRole,
+          remote_profile_id: remoteProfile.profile_id,
+        }),
+      });
+      const result = await response.json() as TwoHostDeploymentResult & { detail?: string };
+      if (result && typeof result.state === "string") setDeploymentResult(result);
+      if (response.ok && result.state === "active") {
+        setDeploymentMessage("Tunnel is active on both Manager-owned endpoints. Both local TCP health checks passed.");
+      } else if (result.state === "rolled_back") {
+        setDeploymentError("The launch did not complete. Both Manager-owned endpoints were rolled back and left stopped.");
+      } else if (result.state === "rollback_required") {
+        setDeploymentError("The launch failed and one endpoint could not yet confirm rollback. Retry rollback below; no unrelated host resources were touched.");
+      } else {
+        throw new Error(result.detail ?? `Two-host deployment returned ${response.status}`);
+      }
+    } catch (error) {
+      setDeploymentError(error instanceof Error ? error.message : "Two-host tunnel deployment failed");
+      void refreshDeploymentStatus();
+    } finally {
+      setDeploymentBusy(false);
+    }
+  }
+
+  async function retryDeploymentRollback() {
+    const deploymentId = deploymentResult?.deployment_id;
+    if (!deploymentId) return;
+    setDeploymentBusy(true);
+    setDeploymentError("");
+    try {
+      const response = await panelFetch(
+        `/api/core/config/deployments/${encodeURIComponent(deploymentId)}/rollback`,
+        { method: "POST" }
+      );
+      const result = await response.json() as TwoHostDeploymentResult & { detail?: string };
+      if (result && typeof result.state === "string") setDeploymentResult(result);
+      if (!response.ok || result.state !== "rolled_back") {
+        throw new Error(result.detail ?? "The exact deployment rollback is still incomplete.");
+      }
+      setDeploymentMessage("Rollback is now confirmed on both Manager-owned endpoints. Both services remain stopped.");
+    } catch (error) {
+      setDeploymentError(error instanceof Error ? error.message : "Automatic rollback retry failed");
+    } finally {
+      setDeploymentBusy(false);
+    }
+  }
 
   async function registerTopologyRole(role: "client" | "server") {
     if (!topologyBuildResult?.built || !topologyBuildRequest) return;
@@ -2911,7 +3235,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   )}
                 </aside>
               </div>
-              <p className="core-editor-footnote">Nothing is saved or applied to the server by this page. Deployment will be enabled only after admin authentication, config ownership checks, backup and rollback are implemented.</p>
+              <p className="core-editor-footnote">This expert editor validates documented Core settings only. Coordinated two-host tunnel deployment is available in Tunnel Builder after both endpoint Managers are paired and the required role grants are configured.</p>
             </section>
           )}
 
@@ -3186,8 +3510,151 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         )}
                         <div className="runtime-validation-actions">
                           <div>
-                            <strong>Register one endpoint on this Manager</strong>
-                            <p>The Manager regenerates this saved blueprint, validates both endpoints in isolated sandboxes, and stores only the selected local graph. Repeat on the other host using that host's own Manager; this does not deploy remotely.</p>
+                            <strong>Create and launch a tunnel across two Managers</strong>
+                            <p>Prepare, Commit and verify both endpoint configs, activate the server before the client, then check each Manager-owned TCP listener and target. If a stage fails, both exact deployment generations are rolled back; an unreachable peer is shown as requiring rollback retry.</p>
+                          </div>
+                          <div className="core-editor-actions">
+                            <label>
+                              This Manager's endpoint role
+                              <select
+                                value={deploymentLocalRole}
+                                onChange={(event) => {
+                                  const nextRole = event.target.value as "client" | "server";
+                                  setDeploymentLocalRole(nextRole);
+                                  const expectedRemoteRole = nextRole === "client" ? "server" : "client";
+                                  const match = deploymentProfiles.find((profile) => profile.remote_role === expectedRemoteRole);
+                                  setDeploymentRemoteProfileId(match?.profile_id ?? "");
+                                  setDeploymentResult(null);
+                                  setDeploymentMessage("");
+                                  setDeploymentError("");
+                                }}
+                                disabled={deploymentBusy}
+                              >
+                                <option value="client">Client endpoint on this Manager</option>
+                                <option value="server">Server endpoint on this Manager</option>
+                              </select>
+                            </label>
+                            <label>
+                              Paired Manager for the {deploymentLocalRole === "client" ? "server" : "client"} endpoint
+                              <select
+                                value={deploymentRemoteProfileId}
+                                onChange={(event) => setDeploymentRemoteProfileId(event.target.value)}
+                                disabled={deploymentBusy || deploymentProfilesLoading}
+                              >
+                                <option value="">Select a paired Manager</option>
+                                {deploymentProfiles
+                                  .filter((profile) => profile.remote_role === (deploymentLocalRole === "client" ? "server" : "client"))
+                                  .map((profile) => (
+                                    <option key={profile.profile_id} value={profile.profile_id}>
+                                      {profile.remote_role} · {profile.host}:{profile.port} · {profile.profile_id.slice(0, 8)}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                            <div>
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                onClick={() => void refreshDeploymentProfiles()}
+                                disabled={deploymentBusy || deploymentProfilesLoading}
+                              >
+                                <RefreshCw size={14} /> {deploymentProfilesLoading ? "Loading paired Managers..." : "Refresh paired Managers"}
+                              </button>
+                              <button
+                                type="button"
+                                className="primary-button"
+                                onClick={() => void createAndLaunchTunnel()}
+                                disabled={
+                                  !topologyBuildResult.built
+                                  || !topologyBuildRequest
+                                  || !deploymentRemoteProfileId
+                                  || deploymentBusy
+                                  || deploymentProfilesLoading
+                                }
+                              >
+                                <Cable size={15} /> {deploymentBusy ? "Deploying and verifying both sides..." : "Create and launch tunnel"}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        {deploymentProfilesError && (
+                          <div className="validation-error">
+                            <XCircle size={16} /><div><strong>Paired Manager profiles unavailable</strong><p>{deploymentProfilesError}</p></div>
+                          </div>
+                        )}
+                        {!deploymentProfilesError && !deploymentProfilesLoading
+                          && deploymentProfiles.filter((profile) => profile.remote_role === (deploymentLocalRole === "client" ? "server" : "client")).length === 0 && (
+                            <div className="runtime-note">
+                              No paired Manager profile is configured for the opposite role. Pair and approve the remote Agent, provision its fixed outbound peer profile, and grant this Agent the exact local endpoint role before deploying.
+                            </div>
+                          )}
+                        {deploymentError && (
+                          <div className="validation-error" role="alert">
+                            <XCircle size={16} />
+                            <div>
+                              <strong>Two-host deployment did not complete</strong>
+                              <p>{deploymentError}</p>
+                              {deploymentResult?.failure_phase && <small>Failed during: {deploymentResult.failure_phase}</small>}
+                              {deploymentResult?.state === "rollback_required" && (
+                                <button
+                                  type="button"
+                                  className="secondary-button"
+                                  onClick={() => void retryDeploymentRollback()}
+                                  disabled={deploymentBusy}
+                                >
+                                  {deploymentBusy ? "Retrying rollback..." : "Retry automatic rollback"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {deploymentMessage && (
+                          <div className="runtime-report-message" role="status">
+                            <strong>{deploymentResult?.state === "active" ? "Tunnel is running" : "Deployment recovery confirmed"}</strong>
+                            <p>{deploymentMessage}</p>
+                          </div>
+                        )}
+                        {deploymentResult && (
+                          <div className="runtime-validation-report">
+                            <div className="runtime-probe-report-heading">
+                              <div>
+                                <strong>Two-host deployment status</strong>
+                                <p>Deployment {deploymentResult.deployment_id}</p>
+                              </div>
+                              <span className={`runtime-state-pill ${deploymentResult.state === "active" ? "ready" : "unknown"}`}>
+                                {deploymentResult.state.replaceAll("_", " ")}
+                              </span>
+                            </div>
+                            {deploymentResult.peers?.map((peer) => (
+                              <div className="runtime-endpoint-result" key={`${peer.peer_type}-${peer.local_role}`}>
+                                <div>
+                                  <strong>{peer.local_role === "client" ? "Client endpoint" : "Server endpoint"} · {peer.peer_type === "local" ? "This Manager" : "Paired Manager"}</strong>
+                                  <span>{peer.state.replaceAll("_", " ")}{peer.error_code ? ` · ${peer.error_code}` : ""}</span>
+                                  {peer.health?.manager_owned_listener && (
+                                    <small>
+                                      Listener: {peer.health.manager_owned_listener.status} · {peer.health.manager_owned_listener.address}:{peer.health.manager_owned_listener.port}
+                                    </small>
+                                  )}
+                                  {peer.health?.tcp_target && (
+                                    <small>
+                                      TCP target: {peer.health.tcp_target.status} · {peer.health.tcp_target.address}:{peer.health.tcp_target.port}
+                                    </small>
+                                  )}
+                                  {peer.rollback_result?.previous_config_restored && (
+                                    <small>Previous Manager-owned config generation restored</small>
+                                  )}
+                                </div>
+                                <div className={`runtime-result-status ${peer.state === "healthy" || peer.state === "rolled_back" ? "passed" : "not-passed"}`}>
+                                  {peer.state.replaceAll("_", " ")}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="runtime-validation-actions">
+                          <div>
+                            <strong>Advanced: register one endpoint only</strong>
+                            <p>This legacy single-host action stores only the selected local graph and does not launch a paired tunnel. Use the two-Manager deployment action above for coordinated launch.</p>
                           </div>
                           <div className="core-editor-actions">
                             <button
@@ -3242,7 +3709,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     )}
                   </aside>
                 </div>
-                <p className="core-editor-footnote">The TCP-forward template carries plaintext between endpoints; the AEAD template encrypts that path. The endpoint address used by the client is separate from the server's local bind address. Nothing is saved or deployed.</p>
+                <p className="core-editor-footnote">The TCP-forward template carries plaintext between endpoints; the AEAD template encrypts that path. The endpoint address used by the client is separate from the server's local bind address. Nothing is committed until you select a paired Manager and explicitly choose Create and launch tunnel.</p>
               </div>
 
                             <div className="graph-summary">
@@ -3755,6 +4222,21 @@ function formatBackupBytes(bytes: number): string {
     unitIndex += 1;
   }
   return `${value.toFixed(1)} ${units[unitIndex]}`;
+}
+
+function createUuidV4(): string {
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join("-");
 }
 
 function panelBasePath(): string {

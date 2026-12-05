@@ -12,9 +12,11 @@ from waterwall_manager import auth as admin_auth
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
     cancel_two_host_deployment,
+    deploy_two_host_deployment,
     get_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
+    rollback_two_host_deployment,
 )
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
@@ -272,7 +274,7 @@ def agents_outbound_peers() -> dict[str, Any]:
 
 @app.get("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
 def agent_deployment_permission(agent_id: str) -> dict[str, Any]:
-    """Report the narrow prepare-only permission for one explicitly approved Agent."""
+    """Report exact local endpoint-role permissions for one explicitly approved Agent."""
     try:
         client_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "client")
         server_authorized = has_agent_deployment_permission(_agent_registry_path(), agent_id, "server")
@@ -282,13 +284,21 @@ def agent_deployment_permission(agent_id: str) -> dict[str, Any]:
         "agent_id": agent_id,
         "client_role_authorized": client_authorized,
         "server_role_authorized": server_authorized,
-        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+        "scope": [
+            "waterwall.config.prepare",
+            "waterwall.config.prepare.cancel",
+            "waterwall.config.commit",
+            "waterwall.config.verify",
+            "waterwall.config.activate",
+            "waterwall.config.health",
+            "waterwall.config.rollback",
+        ],
     }
 
 
 @app.post("/api/agents/{agent_id}/deployment-permission", tags=["agents"])
 def agent_set_deployment_permission(agent_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Explicitly grant/revoke prepare and token-bound cancel for one Agent/local role."""
+    """Explicitly grant/revoke owner-bound two-host deployment operations for one Agent/local role."""
     if (
         set(body) != {"enabled", "local_role"}
         or not isinstance(body.get("enabled"), bool)
@@ -310,7 +320,15 @@ def agent_set_deployment_permission(agent_id: str, body: dict[str, Any]) -> dict
         "agent_id": agent_id,
         "deployment_prepare_authorized": authorized,
         "local_role": body["local_role"],
-        "scope": ["waterwall.config.prepare", "waterwall.config.prepare.cancel"],
+        "scope": [
+            "waterwall.config.prepare",
+            "waterwall.config.prepare.cancel",
+            "waterwall.config.commit",
+            "waterwall.config.verify",
+            "waterwall.config.activate",
+            "waterwall.config.health",
+            "waterwall.config.rollback",
+        ],
     }
 
 
@@ -886,6 +904,44 @@ async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
     return result
 
 
+@app.post("/api/core/config/deployment/deploy", tags=["core"], response_model=None)
+async def manager_core_deployment_deploy(body: dict[str, Any]) -> Any:
+    """Prepare and coordinate commit, verification, activation and health for two owned endpoints."""
+    if set(body) != {"deployment_id", "topology", "local_role", "remote_profile_id"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, topology, local_role and remote_profile_id are accepted.",
+        )
+    if (
+        not isinstance(body.get("deployment_id"), str)
+        or not isinstance(body.get("remote_profile_id"), str)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+        or not isinstance(body.get("topology"), dict)
+    ):
+        raise HTTPException(status_code=422, detail="Deployment identifiers, role and topology have invalid types.")
+    try:
+        result = await deploy_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id=body["deployment_id"],
+            topology=body["topology"],
+            local_role=body["local_role"],
+            remote_profile_id=body["remote_profile_id"],
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="The two-host deployment could not be completed safely.",
+        ) from None
+    if result.get("state") == "active":
+        return result
+    if result.get("state") == "rolled_back":
+        return JSONResponse(status_code=502, content=result)
+    if result.get("state") == "rollback_required":
+        return JSONResponse(status_code=503, content=result)
+    return JSONResponse(status_code=502, content=result)
+
+
 @app.get("/api/core/config/deployments/{deployment_id}", tags=["core"])
 def manager_core_deployment_status(deployment_id: str) -> dict[str, Any]:
     """Return non-secret status for one encrypted two-host deployment record."""
@@ -917,6 +973,22 @@ def manager_core_deployment_recovery_peer(
             status_code=409,
             detail="Replacement peer profile does not match the deployment recovery binding.",
         ) from None
+
+
+
+@app.post("/api/core/config/deployments/{deployment_id}/rollback", tags=["core"], response_model=None)
+async def manager_core_deployment_rollback(deployment_id: str) -> Any:
+    """Retry only an incomplete owner-bound compensating rollback."""
+    try:
+        result = await rollback_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="This deployment does not have a retryable incomplete rollback.",
+        ) from None
+    if result.get("state") == "rolled_back":
+        return result
+    return JSONResponse(status_code=503, content=result)
 
 
 @app.post("/api/core/config/deployments/{deployment_id}/cancel", tags=["core"], response_model=None)
