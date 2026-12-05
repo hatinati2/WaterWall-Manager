@@ -77,7 +77,7 @@ def group_exists() -> bool:
 class HostFixture:
     def __init__(self, *, with_core_runtime: bool) -> None:
         self.with_core_runtime = with_core_runtime
-        self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/run"))
+        self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/tmp"))
         self.mock_bin = self.temp_root / "bin"
         self.test_state = self.temp_root / "state"
         self.created_dirs: list[Path] = []
