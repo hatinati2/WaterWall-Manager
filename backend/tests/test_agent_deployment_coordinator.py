@@ -1020,6 +1020,246 @@ def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity
     assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, DEPLOYMENT_ID, LOCAL_TOKEN)]
 
 
+def _install_full_deployment_fakes(monkeypatch, *, fail_local_activation=False, fail_remote_rollback=False):
+    from waterwall_manager import core_lifecycle
+
+    events = []
+    calls = {"local_rollback": 0, "remote_rollback": 0}
+    local_results = {
+        "commit": lambda candidate, deployment, role: {
+            "committed": True, "candidate_id": candidate, "deployment_id": deployment,
+            "local_role": role, "config_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "config_sha256": LOCAL_CONFIG_HASH, "nodes_sha256": LOCAL_NODES_HASH,
+            "service_active": False,
+        },
+        "verify": lambda candidate, deployment, role: {
+            "verified": True, "candidate_id": candidate, "deployment_id": deployment,
+            "local_role": role, "phase": "committed", "service_active": False,
+        },
+        "activate": lambda candidate, deployment, role: {
+            "activated": True, "candidate_id": candidate, "deployment_id": deployment,
+            "local_role": role, "service_active": True, "active_state": "active",
+        },
+        "health": lambda candidate, deployment, role: {
+            "healthy": True, "candidate_id": candidate, "deployment_id": deployment,
+            "local_role": role,
+            "checks": {
+                "manager_core_service": "active",
+                "manager_owned_listener": {"status": "accepting", "port": 1080},
+                "tcp_target": {"status": "reachable", "port": 9443},
+            },
+        },
+        "rollback": lambda candidate, deployment, role: {
+            "rolled_back": True, "candidate_id": candidate, "deployment_id": deployment,
+            "local_role": role, "service_active": False,
+            "previous_config_restored": False,
+        },
+    }
+
+    def local_action(action):
+        def run(candidate, deployment, role, token):
+            events.append(("local", action, role))
+            if action == "activate" and fail_local_activation:
+                raise RuntimeError("simulated Core start failure")
+            if action == "rollback":
+                calls["local_rollback"] += 1
+            return local_results[action](candidate, deployment, role)
+        return run
+
+    monkeypatch.setattr(core_lifecycle, "commit_prepared_core_config", local_action("commit"))
+    monkeypatch.setattr(core_lifecycle, "verify_core_config_deployment", local_action("verify"))
+    monkeypatch.setattr(core_lifecycle, "activate_core_config_deployment", local_action("activate"))
+    monkeypatch.setattr(core_lifecycle, "probe_core_config_deployment_health", local_action("health"))
+    monkeypatch.setattr(core_lifecycle, "rollback_core_config_deployment", local_action("rollback"))
+
+    response_operations = {
+        "waterwall.config.commit": "waterwall.config.committed",
+        "waterwall.config.verify": "waterwall.config.verified",
+        "waterwall.config.activate": "waterwall.config.activated",
+        "waterwall.config.health": "waterwall.config.healthy",
+        "waterwall.config.rollback": "waterwall.config.rolled_back",
+    }
+
+    async def exchange(profile, payload, *, timeout_seconds=20.0):
+        operation = payload["operation"]
+        events.append(("remote", operation, payload.get("local_role")))
+        if operation == "waterwall.config.prepare":
+            now = int(datetime.now(UTC).timestamp())
+            return {
+                "deployment_protocol_version": 1,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.config.prepared",
+                "receipt": {
+                    "deployment_protocol_version": 1,
+                    "request_id": payload["request_id"],
+                    "deployment_id": payload["deployment_id"],
+                    "candidate_id": REMOTE_CANDIDATE_ID,
+                    "operation": "waterwall.config.prepared",
+                    "local_role": profile.local_role,
+                    "topology_sha256": topology_blueprint_sha256(TOPOLOGY),
+                    "config_sha256": REMOTE_CONFIG_HASH,
+                    "nodes_sha256": REMOTE_NODES_HASH,
+                    "waterwall_version": "1.6.96",
+                    "prepare_token": REMOTE_TOKEN,
+                    "prepared_at": now,
+                    "expires_at": now + 300,
+                },
+            }
+        if operation == "waterwall.config.rollback":
+            calls["remote_rollback"] += 1
+            if fail_remote_rollback and calls["remote_rollback"] == 1:
+                raise AgentPeerConnectionError("simulated rollback response outage")
+        if operation not in response_operations:
+            raise AssertionError(f"unexpected operation: {operation}")
+        candidate = payload["candidate_id"]
+        deployment = payload["deployment_id"]
+        role = payload["local_role"]
+        if operation == "waterwall.config.commit":
+            result = {
+                "committed": True, "candidate_id": candidate, "deployment_id": deployment,
+                "local_role": role, "config_id": "a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+                "config_sha256": REMOTE_CONFIG_HASH, "nodes_sha256": REMOTE_NODES_HASH,
+                "service_active": False,
+            }
+        elif operation == "waterwall.config.verify":
+            result = {
+                "verified": True, "candidate_id": candidate, "deployment_id": deployment,
+                "local_role": role, "phase": "committed", "service_active": False,
+            }
+        elif operation == "waterwall.config.activate":
+            result = {
+                "activated": True, "candidate_id": candidate, "deployment_id": deployment,
+                "local_role": role, "service_active": True,
+            }
+        elif operation == "waterwall.config.health":
+            result = {
+                "healthy": True, "candidate_id": candidate, "deployment_id": deployment,
+                "local_role": role,
+                "checks": {
+                    "manager_core_service": "active",
+                    "manager_owned_listener": {"status": "accepting", "port": 9443},
+                    "tcp_target": {"status": "reachable", "port": 443},
+                },
+            }
+        else:
+            result = {
+                "rolled_back": True, "candidate_id": candidate, "deployment_id": deployment,
+                "local_role": role, "service_active": False,
+                "previous_config_restored": False,
+            }
+        return {
+            "deployment_protocol_version": 1,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": response_operations[operation],
+            "deployment_id": deployment,
+            "candidate_id": candidate,
+            "local_role": role,
+            "result": result,
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange)
+    return events, calls
+
+
+def test_full_two_host_deployment_commits_verifies_activates_and_health_checks_both_managers(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, _remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    events, _calls = _install_full_deployment_fakes(monkeypatch)
+
+    result = asyncio.run(coordinator.deploy_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+
+    assert result["state"] == "active"
+    assert result["commit_performed"] is True
+    assert len(result["health_checks"]) == 2
+    assert {peer["state"] for peer in result["peers"]} == {"healthy"}
+    assert all(peer["health"]["manager_core_service"] == "active" for peer in result["peers"])
+    assert all("prepare_token" not in json.dumps(peer) for peer in result["peers"])
+    remote_server_activation = events.index(("remote", "waterwall.config.activate", "server"))
+    local_client_activation = events.index(("local", "activate", "client"))
+    assert remote_server_activation < local_client_activation
+    assert ("remote", "waterwall.config.commit", "server") in events
+    assert ("local", "verify", "client") in events
+    assert profile.remote_manager_id != result["local_manager_id"]
+
+
+def test_activation_failure_automatically_rolls_back_both_exact_candidates(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    events, calls = _install_full_deployment_fakes(
+        monkeypatch, fail_local_activation=True
+    )
+
+    result = asyncio.run(coordinator.deploy_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+
+    assert result["state"] == "rolled_back"
+    assert result["failure_phase"] == "activate"
+    assert result["rollback_complete"] is True
+    assert {peer["state"] for peer in result["peers"]} == {"rolled_back"}
+    assert calls["local_rollback"] == 1
+    assert calls["remote_rollback"] == 1
+    assert events.index(("remote", "waterwall.config.activate", "server")) < events.index(("local", "activate", "client"))
+    assert events.index(("local", "rollback", "client")) < events.index(("remote", "waterwall.config.rollback", "server"))
+    assert "prepare_token" not in json.dumps(result)
+
+
+def test_incomplete_automatic_rollback_can_be_retried_without_reverting_new_candidates(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    events, calls = _install_full_deployment_fakes(
+        monkeypatch, fail_local_activation=True, fail_remote_rollback=True
+    )
+
+    failed = asyncio.run(coordinator.deploy_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert failed["state"] == "rollback_required"
+    assert failed["rollback_complete"] is False
+    assert [peer["state"] for peer in failed["peers"]].count("rollback_required") == 1
+    assert calls["local_rollback"] == 1
+    assert calls["remote_rollback"] == 1
+
+    recovered = asyncio.run(coordinator.rollback_two_host_deployment(local_state, DEPLOYMENT_ID))
+    assert recovered["state"] == "rolled_back"
+    assert recovered["rollback_complete"] is True
+    assert {peer["state"] for peer in recovered["peers"]} == {"rolled_back"}
+    assert calls["local_rollback"] == 1
+    assert calls["remote_rollback"] == 2
+
+
+
 def test_recovery_rebind_rejects_unknown_remote_outcomes(tmp_path, monkeypatch):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")

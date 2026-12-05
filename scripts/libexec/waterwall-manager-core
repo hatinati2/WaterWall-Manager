@@ -17,6 +17,7 @@ import platform
 import re
 import secrets
 import shutil
+import socket
 import stat
 import struct
 import subprocess
@@ -54,6 +55,8 @@ MIN_PREPARE_TTL_SECONDS = 30
 MAX_PREPARE_TTL_SECONDS = 600
 MAX_CANCELLED_CANDIDATE_TOMBSTONES = 16
 CANCELLED_CANDIDATE_TOMBSTONE_TTL_SECONDS = 1800
+MAX_COMMITTED_CANDIDATE_TOMBSTONES = 16
+COMMITTED_CANDIDATE_TOMBSTONE_TTL_SECONDS = 1800
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
@@ -345,6 +348,8 @@ def _new_installation_marker() -> dict[str, Any]:
         "previous_config": None,
         "staged_candidate": None,
         "cancelled_candidates": [],
+        "committed_candidates": [],
+        "active_deployment": None,
     }
 
 
@@ -998,7 +1003,15 @@ def _staged_candidate_status(marker: dict[str, Any]) -> dict[str, Any]:
     descriptor = marker.get("staged_candidate")
     if descriptor is None:
         if _path_exists(STAGED_ROOT):
-            raise HelperError("The staged candidate path exists without a matching ownership record.", 409, "ownership_conflict")
+            pending = [
+                item for item in _committed_candidate_tombstones(marker)
+                if item["cleanup_pending"]
+            ]
+            if len(pending) != 1:
+                raise HelperError("The staged candidate path exists without a matching Manager ownership record.", 409, "ownership_conflict")
+            _cleanup_committed_candidate_stage(pending[0])
+            pending[0]["cleanup_pending"] = False
+            _save_owner(marker)
         return {
             "available": False, "expired": False, "candidate_id": None,
             "deployment_id": None, "local_role": None, "prepared_at": None, "expires_at": None,
@@ -1367,6 +1380,589 @@ def _discard_prepared_config(
         "expired": descriptor["expires_at"] <= now_epoch,
     }
 
+
+
+def _committed_candidate_tombstones(marker: dict[str, Any]) -> list[dict[str, Any]]:
+    history = marker.get("committed_candidates", [])
+    if not isinstance(history, list) or len(history) > MAX_COMMITTED_CANDIDATE_TOMBSTONES:
+        raise HelperError("The committed candidate ownership history is invalid.", 409, "ownership_conflict")
+    expected = {
+        "candidate_id", "deployment_id", "local_role", "prepare_token_sha256",
+        "committed_at", "expires_at", "cleanup_pending", "config_id",
+        "config_sha256", "nodes_sha256", "topology_sha256", "install_id",
+        "had_previous_config", "state", "activated_at", "rolled_back_at",
+    }
+    for item in history:
+        if (
+            not isinstance(item, dict)
+            or set(item) != expected
+            or item.get("local_role") not in {"client", "server"}
+            or item.get("install_id") != marker.get("install_id")
+            or item.get("state") not in {"committed", "active", "rolled_back", "superseded"}
+            or type(item.get("cleanup_pending")) is not bool
+            or type(item.get("had_previous_config")) is not bool
+            or type(item.get("committed_at")) is not int
+            or type(item.get("expires_at")) is not int
+            or item["expires_at"] <= item["committed_at"]
+            or any(
+                not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field])
+                for field in ("prepare_token_sha256", "config_sha256", "nodes_sha256", "topology_sha256")
+            )
+            or not isinstance(item.get("candidate_id"), str)
+            or not isinstance(item.get("deployment_id"), str)
+            or not isinstance(item.get("config_id"), str)
+        ):
+            raise HelperError("A committed candidate ownership record is invalid.", 409, "ownership_conflict")
+    return history
+
+
+def _cleanup_committed_candidate_stage(tombstone: dict[str, Any]) -> None:
+    if not _path_exists(STAGED_ROOT):
+        return
+    if not _candidate_directory_secure(STAGED_ROOT):
+        raise HelperError("The committed candidate staging directory is unsafe.", 409, "ownership_conflict")
+    try:
+        entries = {item.name for item in STAGED_ROOT.iterdir()}
+        allowed = {STAGED_CORE_FILE.name, STAGED_NODES_FILE.name}
+        if not entries.issubset(allowed):
+            raise HelperError("The committed candidate staging inventory changed.", 409, "ownership_conflict")
+        for path, digest in (
+            (STAGED_CORE_FILE, tombstone["config_sha256"]),
+            (STAGED_NODES_FILE, tombstone["nodes_sha256"]),
+        ):
+            if path.name not in entries:
+                continue
+            if not _candidate_file_secure(path) or _sha256(path.read_bytes()) != digest:
+                raise HelperError("A committed candidate staging file failed its ownership/hash check.", 409, "ownership_conflict")
+            path.unlink()
+        STAGED_ROOT.rmdir()
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("Committed candidate staging cleanup is incomplete.", 503, "staged_candidate_cleanup_failed") from None
+
+
+def _matching_committed_candidate(
+    marker: dict[str, Any],
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+) -> dict[str, Any] | None:
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    matches = [
+        item for item in _committed_candidate_tombstones(marker)
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id
+    ]
+    if len(matches) > 1:
+        raise HelperError("The committed candidate identity is ambiguous.", 409, "ownership_conflict")
+    if not matches:
+        return None
+    item = matches[0]
+    if not hmac.compare_digest(supplied_hash, item["prepare_token_sha256"]):
+        raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+    if item["cleanup_pending"]:
+        _cleanup_committed_candidate_stage(item)
+        item["cleanup_pending"] = False
+        _save_owner(marker)
+    return item
+
+
+def _commit_prepared_config(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Commit exactly one staged Manager-owned candidate without starting Core."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if type(now_epoch) is not int or now_epoch < 0:
+        raise HelperError("The commit clock is invalid.", 503, "invalid_clock")
+    for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
+    if role not in {"client", "server"}:
+        raise HelperError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+
+    existing = _matching_committed_candidate(marker, candidate_id, deployment_id, prepare_token)
+    if existing is not None:
+        if existing["local_role"] != role:
+            raise HelperError("The committed candidate role does not match.", 409, "deployment_mismatch")
+        if existing["state"] in {"rolled_back", "superseded"}:
+            raise HelperError("This exact deployment is no longer the current Manager-owned generation.", 409, "deployment_superseded")
+        return {
+            "committed": True, "already_committed": True,
+            "candidate_id": candidate_id, "deployment_id": deployment_id,
+            "local_role": role, "config_id": existing["config_id"],
+            "config_sha256": existing["config_sha256"], "nodes_sha256": existing["nodes_sha256"],
+            "service_active": _systemd_properties().get("ActiveState") == "active",
+            "state": existing["state"],
+        }
+
+    descriptor = _verify_staged_candidate(marker, candidate_id=candidate_id, now_epoch=now_epoch)
+    if descriptor["deployment_id"] != deployment_id or descriptor["local_role"] != role:
+        raise HelperError("The staged candidate identity or role does not match.", 409, "deployment_mismatch")
+    if descriptor["expires_at"] <= now_epoch:
+        raise HelperError("The prepared candidate has expired.", 409, "candidate_expired")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+        raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+    if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service must be stopped before Commit.", 409, "core_running")
+
+    existing_files = _path_exists(CONFIG_FILE) or _path_exists(NODES_FILE)
+    was_owned = _config_is_manager_owned(marker)
+    if existing_files and not was_owned:
+        raise HelperError("A reserved Core config path is occupied without Manager ownership; it was not overwritten.", 409, "ownership_conflict")
+    if not was_owned and _path_exists(HISTORY_ROOT):
+        raise HelperError("The config-history path exists without a matching ownership record; it was not reused.", 409, "ownership_conflict")
+    if was_owned:
+        if marker.get("previous_config") is None and _path_exists(HISTORY_ROOT):
+            raise HelperError("The config-history directory exists without a matching previous generation.", 409, "ownership_conflict")
+        if marker.get("previous_config") is not None and not _history_available(marker):
+            raise HelperError("The previous Manager config failed its ownership/hash check.", 409, "history_unavailable")
+
+    try:
+        core_payload = STAGED_CORE_FILE.read_bytes()
+        nodes_payload = STAGED_NODES_FILE.read_bytes()
+        graph = json.loads(nodes_payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The staged candidate files are unavailable.", 409, "staged_candidate_unavailable") from None
+    if _sha256(core_payload) != descriptor["config_sha256"] or _sha256(nodes_payload) != descriptor["nodes_sha256"]:
+        raise HelperError("The staged candidate hashes no longer verify.", 409, "staged_candidate_unavailable")
+    _validate_manager_generated_graph(graph, role)
+    _assert_listener_ports_clear(graph)
+
+    # Work on detached records. Do not mutate the loaded ownership marker
+    # until both fixed config files and the new marker are ready to persist.
+    history = [dict(item) for item in _committed_candidate_tombstones(marker)]
+    previous_active = marker.get("active_deployment")
+    if isinstance(previous_active, dict):
+        for item in history:
+            if (
+                item.get("candidate_id") == previous_active.get("candidate_id")
+                and item.get("deployment_id") == previous_active.get("deployment_id")
+                and item.get("state") == "active"
+            ):
+                item["state"] = "superseded"
+    history = [
+        item for item in history
+        if item["expires_at"] > now_epoch or item["state"] == "active" or item["cleanup_pending"]
+    ]
+    if len(history) >= MAX_COMMITTED_CANDIDATE_TOMBSTONES:
+        raise HelperError("The bounded committed-candidate history is full; no config was changed.", 503, "commit_history_full")
+
+    old_files = {
+        CONFIG_FILE: CONFIG_FILE.read_bytes() if _path_exists(CONFIG_FILE) else None,
+        NODES_FILE: NODES_FILE.read_bytes() if _path_exists(NODES_FILE) else None,
+        HISTORY_CORE_FILE: HISTORY_CORE_FILE.read_bytes() if _path_exists(HISTORY_CORE_FILE) else None,
+        HISTORY_NODES_FILE: HISTORY_NODES_FILE.read_bytes() if _path_exists(HISTORY_NODES_FILE) else None,
+    }
+    old_marker = json.loads(json.dumps(marker))
+    history_root_preexisting = _path_exists(HISTORY_ROOT)
+    previous_descriptor = _config_descriptor(marker) if was_owned else None
+    if was_owned:
+        _ensure_owned_directory(HISTORY_ROOT, 0o700)
+
+    token_hash = descriptor["prepare_token_sha256"]
+    config_id = str(uuid.uuid4())
+    tombstone = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "local_role": role,
+        "prepare_token_sha256": token_hash,
+        "committed_at": now_epoch,
+        "expires_at": now_epoch + COMMITTED_CANDIDATE_TOMBSTONE_TTL_SECONDS,
+        "cleanup_pending": True,
+        "config_id": config_id,
+        "config_sha256": descriptor["config_sha256"],
+        "nodes_sha256": descriptor["nodes_sha256"],
+        "topology_sha256": descriptor["topology_sha256"],
+        "install_id": marker["install_id"],
+        "had_previous_config": was_owned,
+        "state": "committed",
+        "activated_at": None,
+        "rolled_back_at": None,
+    }
+    try:
+        if previous_descriptor is not None:
+            _atomic_write(HISTORY_CORE_FILE, old_files[CONFIG_FILE], 0o600)
+            _atomic_write(HISTORY_NODES_FILE, old_files[NODES_FILE], 0o600)
+        _atomic_write(NODES_FILE, nodes_payload, 0o600)
+        _atomic_write(CONFIG_FILE, core_payload, 0o600)
+        marker["previous_config"] = previous_descriptor
+        marker["config_sha256"] = descriptor["config_sha256"]
+        marker["nodes_sha256"] = descriptor["nodes_sha256"]
+        marker["config_id"] = config_id
+        marker["config_role"] = role
+        marker["config_source"] = "manager_topology_builder"
+        marker["config_registered_at"] = now_epoch
+        marker["active_deployment"] = {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "local_role": role,
+            "topology_sha256": descriptor["topology_sha256"],
+            "config_sha256": descriptor["config_sha256"],
+            "nodes_sha256": descriptor["nodes_sha256"],
+            "config_id": config_id,
+            "phase": "committed",
+        }
+        marker["staged_candidate"] = None
+        marker["committed_candidates"] = history + [tombstone]
+        _save_owner(marker)
+    except Exception:
+        for path, previous in old_files.items():
+            try:
+                _history_restore_bytes(path, previous)
+            except OSError:
+                pass
+        try:
+            marker.clear()
+            marker.update(old_marker)
+            _save_owner(marker)
+        except OSError:
+            pass
+        if not history_root_preexisting:
+            try:
+                HISTORY_ROOT.rmdir()
+            except OSError:
+                pass
+        raise
+
+    try:
+        _cleanup_committed_candidate_stage(tombstone)
+        tombstone["cleanup_pending"] = False
+        _save_owner(marker)
+    except (OSError, HelperError):
+        # The committed marker remains authoritative. Exact Commit retry performs cleanup.
+        tombstone["cleanup_pending"] = True
+
+    return {
+        "committed": True, "already_committed": False,
+        "candidate_id": candidate_id, "deployment_id": deployment_id,
+        "local_role": role, "config_id": config_id,
+        "config_sha256": descriptor["config_sha256"],
+        "nodes_sha256": descriptor["nodes_sha256"],
+        "service_active": False, "state": "committed",
+        "cleanup_pending": tombstone["cleanup_pending"],
+    }
+
+
+def _verify_config_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    *,
+    phase: str,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    tombstone = _matching_committed_candidate(marker, candidate_id, deployment_id, prepare_token)
+    if tombstone is None:
+        raise HelperError("No matching committed candidate belongs to this Manager.", 404, "candidate_not_found")
+    if tombstone["state"] == "rolled_back":
+        raise HelperError("This deployment has already been rolled back.", 409, "deployment_rolled_back")
+    active = marker.get("active_deployment")
+    if (
+        not isinstance(active, dict)
+        or active.get("candidate_id") != candidate_id
+        or active.get("deployment_id") != deployment_id
+        or active.get("local_role") != role
+        or active.get("config_id") != tombstone["config_id"]
+        or active.get("config_sha256") != tombstone["config_sha256"]
+        or active.get("nodes_sha256") != tombstone["nodes_sha256"]
+        or marker.get("config_role") != role
+        or marker.get("config_id") != tombstone["config_id"]
+        or marker.get("config_sha256") != tombstone["config_sha256"]
+        or marker.get("nodes_sha256") != tombstone["nodes_sha256"]
+        or not _config_is_manager_owned(marker)
+    ):
+        raise HelperError("The active config does not match this exact Manager-owned deployment.", 409, "ownership_conflict")
+    properties = _systemd_properties()
+    active_state = properties.get("ActiveState", "unknown")
+    if phase == "committed" and active_state not in {"inactive", "failed", "not-found"}:
+        raise HelperError("A Core service became active before the two-host activation barrier.", 409, "unexpected_activation")
+    if phase == "active" and (
+        active_state != "active" or properties.get("MainPID", "0") in {"", "0"}
+        or marker.get("running_version") != marker.get("current_version")
+    ):
+        raise HelperError("The exact Manager-owned Core service is not running.", 409, "core_not_active")
+    if active.get("phase") not in ({"committed"} if phase == "committed" else {"active"}):
+        raise HelperError("The Manager deployment phase does not match the requested verification.", 409, "deployment_phase_mismatch")
+    return {
+        "verified": True, "candidate_id": candidate_id,
+        "deployment_id": deployment_id, "local_role": role,
+        "config_id": tombstone["config_id"], "phase": phase,
+        "service_active": active_state == "active",
+    }
+
+
+def _activate_config_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Start only the dedicated Manager Core service for this exact committed candidate."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    tombstone = _matching_committed_candidate(marker, candidate_id, deployment_id, prepare_token)
+    if tombstone is None or tombstone["local_role"] != role:
+        raise HelperError("No matching committed candidate belongs to this Manager.", 404, "candidate_not_found")
+    if tombstone["state"] == "rolled_back":
+        raise HelperError("This deployment has already been rolled back.", 409, "deployment_rolled_back")
+    if tombstone["state"] == "active":
+        properties = _systemd_properties()
+        active = marker.get("active_deployment")
+        if (
+            properties.get("ActiveState") == "active"
+            and properties.get("MainPID", "0") not in {"", "0"}
+            and isinstance(active, dict)
+            and active.get("candidate_id") == candidate_id
+            and active.get("deployment_id") == deployment_id
+            and active.get("local_role") == role
+            and active.get("phase") == "active"
+        ):
+            return {
+                "activated": True, "already_activated": True,
+                "candidate_id": candidate_id, "deployment_id": deployment_id,
+                "local_role": role, "service_active": True,
+                "active_state": properties.get("ActiveState"),
+            }
+        raise HelperError("The exact Manager-owned deployment is not active after a prior activation.", 409, "core_not_active")
+    _verify_config_deployment(candidate_id, deployment_id, role, prepare_token, phase="committed")
+    if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service is not stopped at activation.", 409, "core_running")
+    try:
+        graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise HelperError("The Manager-owned listener graph is unavailable; activation was blocked.", 409, "ownership_conflict") from None
+    _assert_listener_ports_clear(graph)
+    result = _systemctl(["start", UNIT_NAME])
+    if result.returncode != 0:
+        raise HelperError("The dedicated Manager-owned Core service failed to start.", 503, "activation_failed")
+    properties = _systemd_properties()
+    if properties.get("ActiveState") != "active" or properties.get("MainPID", "0") in {"", "0"}:
+        raise HelperError("The dedicated Manager-owned Core service did not reach active state.", 503, "activation_failed")
+    marker["running_version"] = marker.get("current_version")
+    active = marker.get("active_deployment")
+    if not isinstance(active, dict) or active.get("deployment_id") != deployment_id or active.get("candidate_id") != candidate_id:
+        raise HelperError("The active Manager deployment changed during activation.", 409, "ownership_conflict")
+    active["phase"] = "active"
+    active["activated_at"] = int(time.time())
+    for item in _committed_candidate_tombstones(marker):
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id:
+            item["state"] = "active"
+            item["activated_at"] = active["activated_at"]
+    _save_owner(marker)
+    return {
+        "activated": True, "candidate_id": candidate_id,
+        "deployment_id": deployment_id, "local_role": role,
+        "service_active": True, "active_state": properties.get("ActiveState"),
+    }
+
+
+def _probe_config_deployment_health(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Health-check the exact Manager-owned service, its listener and its TCP target."""
+    _verify_config_deployment(candidate_id, deployment_id, role, prepare_token, phase="active")
+    try:
+        graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise HelperError("The Manager-owned listener graph is unavailable for health checks.", 409, "health_check_failed") from None
+    nodes = graph.get("nodes") if isinstance(graph, dict) else None
+    listener = next((node for node in nodes or [] if isinstance(node, dict) and node.get("type") == "TcpListener"), None)
+    connector = next((node for node in nodes or [] if isinstance(node, dict) and node.get("type") == "TcpConnector"), None)
+    if not isinstance(listener, dict) or not isinstance(connector, dict):
+        raise HelperError("The committed Manager graph does not contain its expected TCP endpoints.", 409, "health_check_failed")
+    listen_settings = listener.get("settings", {})
+    target_settings = connector.get("settings", {})
+    listen_address = listen_settings.get("address")
+    listen_port = listen_settings.get("port")
+    target_address = target_settings.get("address")
+    target_port = target_settings.get("port")
+    if (
+        not isinstance(listen_address, str) or type(listen_port) is not int
+        or not isinstance(target_address, str) or type(target_port) is not int
+    ):
+        raise HelperError("The committed Manager TCP endpoint settings are incomplete.", 409, "health_check_failed")
+
+    local_probe_address = listen_address
+    try:
+        parsed = ipaddress.ip_address(listen_address)
+        if parsed.is_unspecified:
+            local_probe_address = "::1" if parsed.version == 6 else "127.0.0.1"
+    except ValueError:
+        raise HelperError("The Manager listener address is not a literal IP address.", 409, "health_check_failed") from None
+
+    def tcp_probe(host: str, port: int) -> bool:
+        try:
+            with socket.create_connection((host, port), timeout=2.0):
+                return True
+        except OSError:
+            return False
+
+    listener_ready = False
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        if tcp_probe(local_probe_address, listen_port):
+            listener_ready = True
+            break
+        time.sleep(0.2)
+    if not listener_ready:
+        raise HelperError("The Manager-owned Core service is active but its configured TCP listener is not accepting connections.", 503, "health_check_failed")
+    target_ready = tcp_probe(target_address, target_port)
+    if not target_ready:
+        target_label = "remote endpoint" if role == "client" else "final destination"
+        raise HelperError(f"The configured {target_label} TCP target is not reachable from this Manager host.", 503, "health_check_failed")
+    return {
+        "healthy": True,
+        "deployment_id": deployment_id,
+        "candidate_id": candidate_id,
+        "local_role": role,
+        "checks": {
+            "manager_core_service": "active",
+            "manager_owned_listener": {"status": "accepting", "address": local_probe_address, "port": listen_port},
+            "tcp_target": {"status": "reachable", "address": target_address, "port": target_port},
+        },
+        "scope": "TCP reachability checks only; no application payload was sent.",
+    }
+
+
+def _rollback_config_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Stop/restore only the exact committed Manager deployment, or cancel its staged candidate."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    tombstone = _matching_committed_candidate(marker, candidate_id, deployment_id, prepare_token)
+    if tombstone is None:
+        staged = marker.get("staged_candidate")
+        if (
+            isinstance(staged, dict)
+            and staged.get("candidate_id") == candidate_id
+            and staged.get("deployment_id") == deployment_id
+            and staged.get("local_role") == role
+        ):
+            discarded = _discard_prepared_config(candidate_id, deployment_id, prepare_token)
+            return {
+                "rolled_back": True, "already_rolled_back": False,
+                "candidate_id": candidate_id, "deployment_id": deployment_id,
+                "local_role": role, "discarded_uncommitted_candidate": discarded.get("discarded") is True,
+                "service_active": False,
+            }
+        raise HelperError("No staged or committed candidate matches this exact deployment.", 404, "candidate_not_found")
+    if tombstone["local_role"] != role:
+        raise HelperError("The deployment role does not match the committed candidate.", 409, "deployment_mismatch")
+    if tombstone["state"] == "rolled_back":
+        return {
+            "rolled_back": True, "already_rolled_back": True,
+            "candidate_id": candidate_id, "deployment_id": deployment_id,
+            "local_role": role, "service_active": False,
+        }
+
+    active = marker.get("active_deployment")
+    if (
+        not isinstance(active, dict)
+        or active.get("candidate_id") != candidate_id
+        or active.get("deployment_id") != deployment_id
+        or marker.get("config_id") != tombstone["config_id"]
+        or marker.get("config_sha256") != tombstone["config_sha256"]
+        or marker.get("nodes_sha256") != tombstone["nodes_sha256"]
+        or not _config_is_manager_owned(marker)
+    ):
+        raise HelperError("A newer or different config is active; this rollback cannot touch it.", 409, "ownership_conflict")
+
+    service_state = _systemd_properties().get("ActiveState", "unknown")
+    if service_state not in {"inactive", "failed", "not-found"}:
+        # The unit is fixed and Manager-owned; stop it even when systemd reports
+        # activating/deactivating rather than active. Never rewrite its config
+        # while this unit may still be starting or stopping.
+        stopped = _systemctl(["stop", UNIT_NAME])
+        if stopped.returncode != 0 or _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+            raise HelperError("The exact Manager-owned Core service could not be stopped for rollback.", 503, "rollback_failed")
+    marker["running_version"] = None
+
+    if tombstone["had_previous_config"]:
+        if not _history_available(marker):
+            raise HelperError("The previous Manager-owned generation is not hash-verified; rollback was blocked.", 409, "history_unavailable")
+        _rollback_config()
+        marker = _load_owner()
+        if marker is None:
+            raise HelperError("The Manager ownership record disappeared during rollback.", 409, "ownership_conflict")
+    else:
+        if marker.get("previous_config") is not None or _path_exists(HISTORY_ROOT):
+            raise HelperError("Unexpected config history exists; automatic rollback was blocked.", 409, "history_unavailable")
+        old_core = CONFIG_FILE.read_bytes()
+        old_nodes = NODES_FILE.read_bytes()
+        old_marker = json.loads(json.dumps(marker))
+        try:
+            CONFIG_FILE.unlink()
+            NODES_FILE.unlink()
+            for parent in {CONFIG_FILE.parent, NODES_FILE.parent}:
+                directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            marker["config_sha256"] = None
+            marker["nodes_sha256"] = None
+            marker["config_id"] = None
+            marker["config_role"] = None
+            marker["config_source"] = None
+            marker["config_registered_at"] = None
+            marker["previous_config"] = None
+        except Exception:
+            try:
+                _atomic_write(CONFIG_FILE, old_core, 0o600)
+                _atomic_write(NODES_FILE, old_nodes, 0o600)
+                marker.clear()
+                marker.update(old_marker)
+                _save_owner(marker)
+            except OSError:
+                pass
+            raise
+    marker["running_version"] = None
+    marker["active_deployment"] = None
+    tombstone = next(
+        item for item in _committed_candidate_tombstones(marker)
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id
+    )
+    tombstone["state"] = "rolled_back"
+    tombstone["rolled_back_at"] = int(time.time())
+    _save_owner(marker)
+    return {
+        "rolled_back": True, "already_rolled_back": False,
+        "candidate_id": candidate_id, "deployment_id": deployment_id,
+        "local_role": role, "service_active": False,
+        "previous_config_restored": tombstone["had_previous_config"],
+    }
 
 def _register_config(document: Any, role: str) -> dict[str, Any]:
     marker = _load_owner()
@@ -1819,6 +2415,33 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 _ok({"port_check": _config_port_preflight(submitted_config, arguments[2])})
             else:
                 _ok(_register_config(submitted_config, arguments[2]))
+        elif action in {"commit-prepared-config", "activate-deployment", "verify-deployment", "probe-deployment-health", "rollback-deployment"}:
+            if (
+                len(arguments) != 6
+                or arguments[1] != "--candidate-id"
+                or arguments[3] != "--deployment-id"
+            ):
+                raise HelperError("Deployment command arguments are invalid.", 422, "invalid_action")
+            candidate_id = arguments[2]
+            deployment_id = arguments[4]
+            role = arguments[5]
+            if role not in {"client", "server"}:
+                raise HelperError("Deployment role must be client or server.", 422, "invalid_config_role")
+            raw_token = sys.stdin.buffer.read(128)
+            try:
+                prepare_token = raw_token.decode("ascii")
+            except UnicodeDecodeError:
+                raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
+            if action == "commit-prepared-config":
+                _ok(_commit_prepared_config(candidate_id, deployment_id, role, prepare_token))
+            elif action == "activate-deployment":
+                _ok(_activate_config_deployment(candidate_id, deployment_id, role, prepare_token))
+            elif action == "verify-deployment":
+                _ok(_verify_config_deployment(candidate_id, deployment_id, role, prepare_token, phase="committed"))
+            elif action == "probe-deployment-health":
+                _ok(_probe_config_deployment_health(candidate_id, deployment_id, role, prepare_token))
+            else:
+                _ok(_rollback_config_deployment(candidate_id, deployment_id, role, prepare_token))
         elif action == "rollback-config" and len(arguments) == 1:
             _ok(_rollback_config())
         elif action == "verify-config" and len(arguments) == 1:
@@ -1898,6 +2521,11 @@ def _run_cli(arguments: list[str]) -> None:
         "prepare-config",
         "discard-prepared-config",
         "register-config",
+        "commit-prepared-config",
+        "activate-deployment",
+        "verify-deployment",
+        "probe-deployment-health",
+        "rollback-deployment",
         "rollback-config",
         "service",
     }

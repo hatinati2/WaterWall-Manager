@@ -1,17 +1,17 @@
-# Agent mTLS listener and Manager-to-Manager prepare
+# Agent mTLS listener and coordinated two-host deployment
 
 ## Scope
 
 The optional standalone TCP listener accepts two separate authenticated operation families:
 
 1. Agent protocol v1: read-only host and Manager-owned Core inspection.
-2. Deployment protocol v1: only role-scoped waterwall.config.prepare and token-bound waterwall.config.prepare.cancel.
+2. Deployment protocol v1: role-scoped Prepare/Cancel plus owner-bound Commit, Verify, Activate, Health and Rollback.
 
-Both families require TLS 1.3 mutual authentication. The listener verifies the TLS client certificate against an approved Agent registry identity, checks the exact Agent URI SAN, and durably rejects replayed request IDs. Deployment operations additionally require a separately granted, revocable permission for the exact local endpoint role (client or server). Approval of an Agent alone never authorizes deployment preparation.
+Both families require TLS 1.3 mutual authentication. The listener verifies the TLS client certificate against an approved Agent registry identity, checks the exact Agent URI SAN, and durably rejects replayed request IDs. Every deployment operation additionally requires a separately granted, revocable permission for the exact local endpoint role (client or server). Approval of an Agent alone never authorizes deployment.
 
-The deployment receiver delegates Prepare to the same local Manager Core lifecycle boundary used by the panel. It validates the strict topology blueprint, rebuilds both endpoint graphs, validates the pair, checks only the selected local endpoint's listener ports, runs isolated startup validation, and stages only a short-lived candidate owned by this Manager. Cancel accepts only the candidate UUID and its one-time preparation token. It cannot activate Core.
+The deployment receiver delegates Prepare to the same local Manager Core lifecycle boundary used by the panel. It validates the strict topology blueprint, rebuilds both endpoint graphs, validates the pair, checks only the selected local endpoint's listener ports, runs isolated startup validation, and stages only a short-lived candidate owned by this Manager. Subsequent Commit, Verify, Activate, Health and Rollback operations must present the exact deployment UUID, candidate UUID, local role and one-time Prepare token.
 
-The listener exposes no generic command, shell, arbitrary path, service/PID, firewall, commit, start, stop, restart, or host-wide resource discovery operation. It never imports or adopts tunnels that were not created and registered by this Manager.
+The listener exposes no generic command, shell, arbitrary path, caller-selected service/PID, firewall operation or host-wide resource discovery. Commit and activation can reach only the Manager's fixed Core config paths and dedicated waterwall-manager-core.service unit through exact owner-bound candidate operations. It never imports or adopts tunnels that were not created and registered by this Manager.
 
 ## Protocol framing and resource limits
 
@@ -40,7 +40,7 @@ Exact body:
       "local_role": "server"
     }
 
-The only allowed fields are enabled and local_role. Use enabled=false to revoke that exact role. The read endpoint returns client_role_authorized and server_role_authorized separately. A server grant cannot prepare the client graph.
+The only allowed fields are enabled and local_role. Use enabled=false to revoke that exact role. The read endpoint returns client_role_authorized and server_role_authorized separately. A server grant cannot operate on a client candidate.
 
 All panel routes retain the Manager's existing administrator-session and CSRF protections.
 
@@ -67,13 +67,15 @@ A local administrator provisions the outbound profile with waterwall-manager-age
 The panel coordinator exposes:
 
 - GET /api/agents/outbound-peers: safe metadata for the exact locally provisioned profiles.
-- POST /api/core/config/deployment/prepare: prepare this Manager's selected local role and the one opposite-role remote profile.
+- POST /api/core/config/deployment/prepare: prepare-only path; it does not activate either endpoint.
+- POST /api/core/config/deployment/deploy: complete coordinated Prepare, Commit, Verify, server-first activation, per-peer TCP health checks and compensating Rollback.
 - GET /api/core/config/deployments/{deployment_id}: non-secret status for one deployment.
-- POST /api/core/config/deployments/{deployment_id}/cancel: cancel the exact local and remote candidates recorded for that deployment.
+- POST /api/core/config/deployments/{deployment_id}/cancel: cancel exact prepared candidates before Commit.
+- POST /api/core/config/deployments/{deployment_id}/rollback: retry only an incomplete exact deployment rollback.
 
 Both candidate receipts must match the deployment UUID and canonical topology digest, identify opposite roles and distinct candidate IDs, and report the same Core version. A timeout or invalid remote identity is reported as an unknown outcome, not a confirmed failure. Any known candidate is cancelled with its one-time token; an unknown remote candidate is bounded by the receiver's automatic candidate expiry. Cleanup failures are retained in an encrypted local record for retry.
 
-Prepare never changes active config/history or starts/stops/restarts Core. There is no Commit operation in this protocol step.
+The prepare-only endpoint never changes active config/history or starts/stops/restarts Core. The deploy endpoint commits both exact candidates while stopped, verifies ownership and hashes on both peers, activates the server before the client, and probes the Manager-owned service/listener/target on both endpoints. A failure triggers reverse-order compensating rollback. If the remote peer cannot be reached, the initiating panel reports rollback_required and offers a retry for the same deployment instead of claiming distributed atomicity.
 
 See AGENT-OUTBOUND-PEERS.md and AGENT-DEPLOYMENT-PREPARE.md.
 
@@ -84,4 +86,6 @@ See AGENT-OUTBOUND-PEERS.md and AGENT-DEPLOYMENT-PREPARE.md.
 - For private server TLS, provision the remote Manager's server CA separately from the Agent client certificate issuer. System-trust server certificates are also supported with hostname verification.
 - There is no persistent autonomous Agent daemon, automatic trust distribution, CA backup/rotation, certificate renewal, or ACME issuance workflow.
 - The listener remains an explicit standalone process. No firewall rule or service unit is created automatically.
-- Commit, activation, rollback across hosts and Core service actions are not part of deployment protocol v1.
+- Health probes confirm TCP reachability only; they do not send application payloads or prove higher-layer protocol success.
+- A network partition can prevent immediate compensation on a remote peer; that state remains explicitly visible and retryable.
+- Automatic enrollment, certificate trust distribution, CA backup/rotation and a persistent autonomous Agent process remain unimplemented.

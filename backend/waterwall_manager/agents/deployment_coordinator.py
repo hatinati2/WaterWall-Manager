@@ -663,6 +663,9 @@ def _public_record(record: dict[str, Any]) -> dict[str, Any]:
             "outcome_expires_at": item.get("outcome_expires_at"),
             "receipt": public_receipt,
             "error_code": item.get("error_code"),
+            "health": item.get("health"),
+            "commit_result": item.get("commit_result"),
+            "rollback_result": item.get("rollback_result"),
         })
     unknown_peers = [
         {
@@ -691,6 +694,21 @@ def _public_record(record: dict[str, Any]) -> dict[str, Any]:
         "unknown_peer_outcomes": unknown_peers,
         "unknown_remote_outcomes": unknown_remote,
         "pair_error": record.get("pair_error"),
+        "commit_performed": record.get("commit_performed", False),
+        "failure_phase": record.get("failure_phase"),
+        "failure_code": record.get("failure_code"),
+        "rollback_complete": record.get("rollback_complete"),
+        "health_checks": [
+            {
+                "peer_type": item.get("peer_type"),
+                "manager_id": item.get("manager_id"),
+                "local_role": item.get("local_role"),
+                "state": item.get("state"),
+                "health": item.get("health"),
+            }
+            for item in record.get("peers", [])
+            if item.get("health") is not None
+        ],
         "profile_rebindings": [
             {
                 "from_profile_id": item.get("from_profile_id"),
@@ -1130,6 +1148,450 @@ async def prepare_two_host_deployment(
             remote_profile_id=remote_profile_id,
             timeout_seconds=timeout_seconds,
         )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+
+
+_DEPLOYMENT_ACTIONS = {
+    "commit": ("waterwall.config.commit", "waterwall.config.committed"),
+    "verify": ("waterwall.config.verify", "waterwall.config.verified"),
+    "activate": ("waterwall.config.activate", "waterwall.config.activated"),
+    "health": ("waterwall.config.health", "waterwall.config.healthy"),
+    "rollback": ("waterwall.config.rollback", "waterwall.config.rolled_back"),
+}
+
+
+def _deployment_action_payload(
+    deployment_id: str,
+    receipt: dict[str, Any],
+    role: str,
+    action: str,
+) -> dict[str, Any]:
+    operation = _DEPLOYMENT_ACTIONS[action][0]
+    now = int(time.time())
+    return {
+        "deployment_protocol_version": 1,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": operation,
+        "candidate_id": receipt["candidate_id"],
+        "local_role": role,
+        "prepare_token": receipt["prepare_token"],
+    }
+
+
+def _apply_local_deployment_action(
+    receipt: dict[str, Any],
+    deployment_id: str,
+    role: str,
+    action: str,
+) -> dict[str, Any]:
+    from waterwall_manager.core_lifecycle import (
+        activate_core_config_deployment,
+        commit_prepared_core_config,
+        probe_core_config_deployment_health,
+        rollback_core_config_deployment,
+        verify_core_config_deployment,
+    )
+
+    operations = {
+        "commit": commit_prepared_core_config,
+        "verify": verify_core_config_deployment,
+        "activate": activate_core_config_deployment,
+        "health": probe_core_config_deployment_health,
+        "rollback": rollback_core_config_deployment,
+    }
+    try:
+        result = operations[action](
+            receipt["candidate_id"],
+            deployment_id,
+            role,
+            receipt["prepare_token"],
+        )
+    except Exception as exc:
+        # Lifecycle wrappers expose only bounded, non-secret errors. Do not retain
+        # their text in the encrypted record or return it to a remote peer.
+        if isinstance(exc, AgentDeploymentCoordinatorError):
+            raise
+        raise AgentDeploymentCoordinatorError(f"Local {action} operation failed") from None
+    if not isinstance(result, dict):
+        raise AgentDeploymentCoordinatorError(f"Local {action} receipt is invalid")
+    return result
+
+
+async def _apply_remote_deployment_action(
+    profile: OutboundAgentPeerProfile,
+    receipt: dict[str, Any],
+    deployment_id: str,
+    role: str,
+    action: str,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    payload = _deployment_action_payload(deployment_id, receipt, role, action)
+    response = await exchange_deployment_request(
+        profile,
+        payload,
+        timeout_seconds=timeout_seconds,
+    )
+    expected_operation = _DEPLOYMENT_ACTIONS[action][1]
+    expected_fields = {
+        "deployment_protocol_version", "manager_id", "request_id", "operation",
+        "deployment_id", "candidate_id", "local_role", "result",
+    }
+    if (
+        set(response) != expected_fields
+        or response.get("deployment_protocol_version") != 1
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != payload["request_id"]
+        or response.get("operation") != expected_operation
+        or response.get("deployment_id") != deployment_id
+        or response.get("candidate_id") != receipt["candidate_id"]
+        or response.get("local_role") != role
+        or not isinstance(response.get("result"), dict)
+    ):
+        raise AgentDeploymentCoordinatorError(f"Remote {action} receipt did not match this deployment")
+    return response["result"]
+
+
+async def _apply_deployment_peer_action(
+    state_root: Path,
+    record: dict[str, Any],
+    peer: dict[str, Any],
+    action: str,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    receipt = peer.get("receipt")
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("prepare_token"), str):
+        raise AgentDeploymentCoordinatorError("Deployment peer has no live one-time capability")
+    if receipt.get("deployment_id") != record.get("deployment_id"):
+        raise AgentDeploymentCoordinatorError("Deployment peer receipt identity changed")
+    role = peer.get("local_role")
+    if role not in {"client", "server"} or receipt.get("local_role") != role:
+        raise AgentDeploymentCoordinatorError("Deployment peer role binding changed")
+
+    if peer.get("peer_type") == "local":
+        if peer.get("manager_id") != record.get("local_manager_id"):
+            raise AgentDeploymentCoordinatorError("Local Manager identity changed")
+        return await asyncio.to_thread(
+            _apply_local_deployment_action,
+            receipt,
+            record["deployment_id"],
+            role,
+            action,
+        )
+
+    if peer.get("peer_type") != "remote":
+        raise AgentDeploymentCoordinatorError("Deployment peer type is invalid")
+    try:
+        profile = load_outbound_agent_peer_profile(
+            state_root,
+            peer.get("profile_id", ""),
+        )
+    except AgentPeerProfileError:
+        raise AgentDeploymentCoordinatorError("The fixed outbound peer profile is unavailable") from None
+    if (
+        profile.remote_manager_id != peer.get("manager_id")
+        or profile.remote_agent_id != peer.get("remote_agent_id")
+        or profile.local_role != role
+        or (
+            peer.get("profile_binding") is not None
+            and not _profile_matches_binding(profile, peer.get("profile_binding"))
+        )
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager identity or fixed peer destination changed")
+    return await _apply_remote_deployment_action(
+        profile,
+        receipt,
+        record["deployment_id"],
+        role,
+        action,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+async def _rollback_deployment_locked(
+    state_root: Path,
+    record: dict[str, Any],
+    *,
+    timeout_seconds: float,
+) -> bool:
+    """Compensate in reverse activation order using only each exact candidate capability."""
+    complete = True
+    peers = sorted(
+        record.get("peers", []),
+        key=lambda item: 0 if item.get("local_role") == "client" else 1,
+    )
+    for peer in peers:
+        receipt = peer.get("receipt")
+        if not isinstance(receipt, dict) or not receipt.get("prepare_token"):
+            if peer.get("state") in {"outcome_unknown", "request_pending"}:
+                peer["state"] = "rollback_required"
+                peer["error_code"] = "candidate_outcome_unknown"
+                complete = False
+            continue
+        peer["state"] = "rolling_back"
+        _persist_record(state_root, record["deployment_id"], record, create=False)
+        try:
+            result = await _apply_deployment_peer_action(
+                state_root,
+                record,
+                peer,
+                "rollback",
+                timeout_seconds=timeout_seconds,
+            )
+        except (AgentDeploymentCoordinatorError, AgentPeerConnectionError, AgentPeerProfileError):
+            peer["state"] = "rollback_required"
+            peer["error_code"] = "owner_bound_rollback_failed"
+            complete = False
+        else:
+            peer["rollback_result"] = {
+                "rolled_back": result.get("rolled_back") is True,
+                "already_rolled_back": result.get("already_rolled_back") is True,
+                "discarded_uncommitted_candidate": result.get("discarded_uncommitted_candidate") is True,
+                "previous_config_restored": result.get("previous_config_restored") is True,
+                "service_active": result.get("service_active") is True,
+            }
+            if result.get("rolled_back") is not True or result.get("service_active") is not False:
+                peer["state"] = "rollback_required"
+                peer["error_code"] = "rollback_receipt_invalid"
+                complete = False
+            else:
+                peer["state"] = "rolled_back"
+                peer["error_code"] = None
+                receipt.pop("prepare_token", None)
+        _persist_record(state_root, record["deployment_id"], record, create=False)
+    record["rollback_complete"] = complete
+    record["state"] = "rolled_back" if complete else "rollback_required"
+    _persist_record(state_root, record["deployment_id"], record, create=False)
+    return complete
+
+
+async def _deploy_two_host_deployment_locked(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    topology: dict[str, object],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Prepare, commit, verify, activate and health-check one exact two-host tunnel."""
+    state_root = _state_root(state_directory)
+    prepared = await _prepare_two_host_deployment_locked(
+        state_directory,
+        deployment_id=deployment_id,
+        topology=topology,
+        local_role=local_role,
+        remote_profile_id=remote_profile_id,
+        timeout_seconds=timeout_seconds,
+    )
+    if prepared.get("state") != "prepared":
+        return {**prepared, "commit_performed": False, "rollback_complete": False}
+    record = _load_record(state_root, deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Deployment record belongs to a different local Manager")
+    peers = record.get("peers")
+    now = int(time.time())
+    if not isinstance(peers, list) or len(peers) != 2:
+        raise AgentDeploymentCoordinatorError("Deployment does not contain exactly two Manager-owned peers")
+    for peer in peers:
+        receipt = peer.get("receipt") if isinstance(peer, dict) else None
+        if (
+            peer.get("state") != "prepared"
+            or not isinstance(receipt, dict)
+            or not isinstance(receipt.get("prepare_token"), str)
+            or receipt.get("expires_at", 0) <= now
+            or receipt.get("deployment_id") != deployment_id
+            or receipt.get("topology_sha256") != record.get("topology_sha256")
+        ):
+            raise AgentDeploymentCoordinatorError("Both Manager-owned endpoints must be prepared and unexpired")
+    if {peer.get("local_role") for peer in peers} != {"client", "server"}:
+        raise AgentDeploymentCoordinatorError("Deployment roles are not an exact client/server pair")
+
+    record["commit_performed"] = False
+    record["rollback_complete"] = None
+    record["state"] = "committing"
+    _persist_record(state_root, deployment_id, record, create=False)
+
+    phase = "commit"
+    try:
+        # Commit each staged graph while both dedicated Core services are stopped.
+        # The marker is written before cleanup, so an exact retry is idempotent.
+        for peer in peers:
+            peer["state"] = "committing"
+            _persist_record(state_root, deployment_id, record, create=False)
+            result = await _apply_deployment_peer_action(
+                state_root, record, peer, "commit", timeout_seconds=timeout_seconds
+            )
+            peer["commit_result"] = {
+                "committed": result.get("committed") is True,
+                "already_committed": result.get("already_committed") is True,
+                "config_id": result.get("config_id"),
+                "config_sha256": result.get("config_sha256"),
+                "nodes_sha256": result.get("nodes_sha256"),
+            }
+            if result.get("committed") is not True or result.get("service_active") is not False:
+                raise AgentDeploymentCoordinatorError("A Manager-owned endpoint did not commit while stopped")
+            peer["state"] = "committed"
+            record["commit_performed"] = True
+            _persist_record(state_root, deployment_id, record, create=False)
+
+        record["state"] = "committed"
+        _persist_record(state_root, deployment_id, record, create=False)
+
+        phase = "verify"
+        for peer in peers:
+            peer["state"] = "verifying"
+            _persist_record(state_root, deployment_id, record, create=False)
+            result = await _apply_deployment_peer_action(
+                state_root, record, peer, "verify", timeout_seconds=timeout_seconds
+            )
+            if (
+                result.get("verified") is not True
+                or result.get("deployment_id") != deployment_id
+                or result.get("candidate_id") != peer["receipt"]["candidate_id"]
+                or result.get("local_role") != peer["local_role"]
+                or result.get("phase") != "committed"
+                or result.get("service_active") is not False
+            ):
+                raise AgentDeploymentCoordinatorError("A committed endpoint failed owner/hash verification")
+            peer["state"] = "verified"
+            _persist_record(state_root, deployment_id, record, create=False)
+
+        record["state"] = "verified"
+        _persist_record(state_root, deployment_id, record, create=False)
+
+        phase = "activate"
+        # Open the server listener before starting the client connector.
+        activation_order = sorted(peers, key=lambda item: 0 if item["local_role"] == "server" else 1)
+        for peer in activation_order:
+            peer["state"] = "activating"
+            _persist_record(state_root, deployment_id, record, create=False)
+            result = await _apply_deployment_peer_action(
+                state_root, record, peer, "activate", timeout_seconds=timeout_seconds
+            )
+            if (
+                result.get("activated") is not True
+                or result.get("deployment_id") != deployment_id
+                or result.get("candidate_id") != peer["receipt"]["candidate_id"]
+                or result.get("local_role") != peer["local_role"]
+                or result.get("service_active") is not True
+            ):
+                raise AgentDeploymentCoordinatorError("A Manager-owned endpoint failed activation")
+            peer["state"] = "active"
+            _persist_record(state_root, deployment_id, record, create=False)
+
+        phase = "health"
+        for peer in activation_order:
+            peer["state"] = "checking_health"
+            _persist_record(state_root, deployment_id, record, create=False)
+            result = await _apply_deployment_peer_action(
+                state_root, record, peer, "health", timeout_seconds=timeout_seconds
+            )
+            if (
+                result.get("healthy") is not True
+                or result.get("deployment_id") != deployment_id
+                or result.get("candidate_id") != peer["receipt"]["candidate_id"]
+                or result.get("local_role") != peer["local_role"]
+            ):
+                raise AgentDeploymentCoordinatorError("An activated endpoint failed its TCP health checks")
+            peer["health"] = result.get("checks")
+            peer["state"] = "healthy"
+            _persist_record(state_root, deployment_id, record, create=False)
+
+        for peer in peers:
+            receipt = peer.get("receipt")
+            if isinstance(receipt, dict):
+                receipt.pop("prepare_token", None)
+        record["state"] = "active"
+        record["rollback_complete"] = False
+        _persist_record(state_root, deployment_id, record, create=False)
+        return _public_record(record)
+    except Exception:
+        # Any unexpected failure after Commit begins is also a reason to compensate;
+        # never leave the first activated endpoint running just because an error
+        # escaped a narrower network/lifecycle exception type.
+        record["failure_phase"] = phase
+        record["failure_code"] = f"{phase}_failed"
+        record["state"] = "rollback_in_progress"
+        _persist_record(state_root, deployment_id, record, create=False)
+        await _rollback_deployment_locked(
+            state_root,
+            record,
+            timeout_seconds=timeout_seconds,
+        )
+        return _public_record(record)
+
+
+async def deploy_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    topology: dict[str, object],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Serialize a full two-host deployment and its compensating rollback."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = await _acquire_deployment_lock_async(state_root, canonical_deployment_id)
+    try:
+        return await _deploy_two_host_deployment_locked(
+            state_directory,
+            deployment_id=canonical_deployment_id,
+            topology=topology,
+            local_role=local_role,
+            remote_profile_id=remote_profile_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+
+async def rollback_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    """Retry a previously incomplete automatic rollback for one deployment only."""
+    state_root = _state_root(state_directory)
+    try:
+        canonical_deployment_id = str(uuid.UUID(deployment_id))
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical UUID") from None
+    if canonical_deployment_id != deployment_id:
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
+    lock_fd = await _acquire_deployment_lock_async(state_root, canonical_deployment_id)
+    try:
+        record = _load_record(state_root, canonical_deployment_id)
+        if _local_manager_id(state_root) != record.get("local_manager_id"):
+            raise AgentDeploymentCoordinatorError("Deployment record belongs to a different local Manager")
+        if record.get("state") == "rolled_back":
+            return _public_record(record)
+        if record.get("state") != "rollback_required":
+            raise AgentDeploymentCoordinatorError("Only an incomplete automatic rollback can be retried")
+        record["state"] = "rollback_in_progress"
+        _persist_record(state_root, canonical_deployment_id, record, create=False)
+        await _rollback_deployment_locked(
+            state_root,
+            record,
+            timeout_seconds=timeout_seconds,
+        )
+        return _public_record(record)
     finally:
         _release_deployment_lock(lock_fd)
 

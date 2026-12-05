@@ -32,7 +32,7 @@ The repository has implemented the local Manager panel, single-admin authenticat
 - a typed, bounded, read-only Agent protocol parser and local dispatcher that maps authenticated requests to existing inspectors, verifies unit names against local discovery, and caps response size;
 - an optional standalone inbound TLS 1.3 mTLS listener that checks approved peer identity, enforces replay protection, dispatches one length-prefixed request per connection, and applies connection/response limits. It is started only through the explicit Agent server CLI; it is not started by panel installation or upgrade.
 
-These are security and inbound read-only transport foundations, not a working multi-host control plane. There is not yet a remote enrollment endpoint, Agent outbound connector/daemon, automated trust/certificate distribution, or complete peer connection lifecycle. The current Manager continues to perform its bounded read-only local inspections directly. No host is remotely enrolled or connected by installing or upgrading the current Manager.
+The repository now includes a restricted two-host deployment control plane in addition to the inbound read-only transport. Remote enrollment, certificate trust distribution, autonomous Agent daemon/heartbeat and automatic CA backup/rotation remain explicit operator tasks; installing or upgrading the Manager does not remotely enroll a host, start the Agent listener, or alter peer firewall rules.
 
 ## Components and intended responsibilities
 
@@ -40,7 +40,7 @@ These are security and inbound read-only transport foundations, not a working mu
 - **Local WaterWall runtime:** the actual WaterWall executable, configs and systemd service on that same host.
 - **Peer Agent:** a restricted process on a participating host that authenticates to its paired Manager and exposes only versioned allowlisted operations. It must not expose arbitrary shell execution or caller-selected filesystem paths.
 - **Peer registry:** host identity, public-key fingerprint, approval and revocation state, owned by each Manager.
-- **Tunnel orchestration:** future prepare/commit/verify coordination across the exact selected hosts, with visible partial-failure and rollback state.
+- **Tunnel orchestration:** one local and one fixed-profile remote Manager coordinate Prepare, Commit, Verify, ordered activation, TCP health checks and compensating Rollback for the exact two Manager-owned endpoint candidates.
 
 ## Agent protocol and safety boundary
 
@@ -56,20 +56,22 @@ Before enabling a peer for production use or shipping the outbound Agent daemon,
 5. bounded connections, message/response sizes, timeouts, audit events and graceful shutdown;
 6. live integration tests for valid, unapproved, revoked, expired and replayed peers.
 
-## Future multi-host tunnel deployment
+## Two-host tunnel deployment
 
-Cross-host deployment must be a separate, explicitly authorized workflow:
-1. Build an immutable plan for every selected host and identify each host by its enrolled cryptographic identity.
-2. Check local binary version, node capabilities, paths, permissions and port conflicts independently on every host.
-3. Stage candidate configuration in a private host-local directory.
-4. Validate JSON schema and graph semantics, then use only a runtime validation mode verified for that exact WaterWall build.
-5. Back up only Manager-owned files and atomically replace only the intended managed files.
-6. Apply service changes only to the exact approved WaterWall unit on that host.
-7. Verify process state, listeners and end-to-end tunnel health.
-8. Report each host's prepare, commit and verify result; never hide partial success.
-9. On failure, execute the predeclared rollback for affected hosts and report rollback outcome.
+The Tunnel Builder's 'Create and launch tunnel' workflow coordinates exactly two Managers. The initiating Manager prepares its locally owned endpoint and dispatches Prepare to one fixed outbound peer profile assigned the opposite local role. Both peers validate the same topology digest and exact Core version before the coordinator proceeds.
 
-No cross-host write/deployment or service lifecycle action is currently enabled.
+The Commit/activation barrier is:
+1. Commit both staged candidates while each dedicated Manager Core service is stopped; persist the previous Manager-owned generation and a one-time-token-bound commit tombstone.
+2. Verify each candidate's Manager ownership marker, generation UUID, config/nodes hashes and stopped service state.
+3. Activate the server-role Manager first, then the client-role Manager, using only each peer's fixed waterwall-manager-core.service unit.
+4. Health-check both services, their exact configured Manager-owned TCP listeners and their TCP targets. This probe confirms TCP reachability only; it does not send an application payload or prove application-level protocol success.
+
+Any failure after Commit begins triggers compensating rollback for both exact candidates in reverse activation order. Rollback stops only the dedicated Manager-owned Core service, restores only the previous verified Manager config generation (or removes the first newly committed Manager config), and leaves it stopped. If a peer is unavailable, the coordinator reports rollback_required and retains its exact encrypted capability for a retry. This is a two-phase commit with compensating activation/rollback, not a mathematical distributed atomic transaction: a network partition can prevent immediate rollback confirmation on the unreachable host and is surfaced rather than hidden.
+
+Each peer's operation must be authorized for the exact local endpoint role and bound to the deployment UUID, candidate UUID and one-time Prepare token. No shell, arbitrary paths, resource enumeration, other services, manual tunnels, or firewall changes are part of the workflow. The initiating Manager selects an already provisioned fixed outbound profile; the web UI cannot enter or override the remote host, port, TLS hostname, identities or certificate paths.
+
+
+The current two-host workflow supports the TCP-forward and TCP+AEAD topology blueprints. Each peer independently checks its exact installed Core version, graph/runtime validation and selected Manager-owned listener ports. The workflow does not claim general support for every documented node or application-layer protocol. Separate staging-host acceptance against the exact supported WaterWall build remains a release prerequisite.
 
 ## Node catalog and versioning
 

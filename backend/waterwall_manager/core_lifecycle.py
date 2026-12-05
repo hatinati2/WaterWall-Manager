@@ -283,6 +283,139 @@ def discard_prepared_core_config(
         raise CoreLifecycleError("The staged candidate discard response is invalid.")
     return result
 
+
+def _deployment_capability(candidate_id: str, deployment_id: str, role: str, prepare_token: str) -> list[str]:
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(candidate_id, str) or not re.fullmatch(uuid_pattern, candidate_id):
+        raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
+        raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    return [candidate_id, deployment_id, role, prepare_token]
+
+
+def commit_prepared_core_config(
+    candidate_id: str, deployment_id: str, role: str, prepare_token: str
+) -> dict[str, Any]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    result = _invoke(
+        ["commit-prepared-config", "--candidate-id", candidate_id, "--deployment-id", deployment_id, role],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("committed") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or not isinstance(result.get("config_id"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("config_sha256", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("nodes_sha256", ""))
+    ):
+        raise CoreLifecycleError("The Manager Core candidate Commit receipt is invalid.")
+    return result
+
+
+def verify_core_config_deployment(
+    candidate_id: str, deployment_id: str, role: str, prepare_token: str
+) -> dict[str, Any]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    result = _invoke(
+        ["verify-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, role],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("verified") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("phase") != "committed"
+        or result.get("service_active") is not False
+    ):
+        raise CoreLifecycleError("The committed Manager Core deployment failed verification.")
+    return result
+
+
+def activate_core_config_deployment(
+    candidate_id: str, deployment_id: str, role: str, prepare_token: str
+) -> dict[str, Any]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    result = _invoke(
+        ["activate-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, role],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("activated") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("service_active") is not True
+        or result.get("active_state") != "active"
+    ):
+        raise CoreLifecycleError("The Manager Core deployment did not activate.")
+    return result
+
+
+def probe_core_config_deployment_health(
+    candidate_id: str, deployment_id: str, role: str, prepare_token: str
+) -> dict[str, Any]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    result = _invoke(
+        ["probe-deployment-health", "--candidate-id", candidate_id, "--deployment-id", deployment_id, role],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    checks = result.get("checks")
+    if (
+        result.get("healthy") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or not isinstance(checks, dict)
+        or checks.get("manager_core_service") != "active"
+        or not isinstance(checks.get("manager_owned_listener"), dict)
+        or checks["manager_owned_listener"].get("status") != "accepting"
+        or not isinstance(checks.get("tcp_target"), dict)
+        or checks["tcp_target"].get("status") != "reachable"
+    ):
+        raise CoreLifecycleError("The Manager Core deployment health check did not pass.", 503, "health_check_failed")
+    return result
+
+
+def rollback_core_config_deployment(
+    candidate_id: str, deployment_id: str, role: str, prepare_token: str
+) -> dict[str, Any]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    result = _invoke(
+        ["rollback-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, role],
+        timeout=45,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("rolled_back") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("service_active") is not False
+    ):
+        raise CoreLifecycleError("The Manager Core deployment rollback receipt is invalid.")
+    return result
+
 def rollback_core_config() -> dict[str, Any]:
     """Restore only the immediately previous hash-verified config owned by this Manager."""
     result = _invoke(["rollback-config"], timeout=30)
