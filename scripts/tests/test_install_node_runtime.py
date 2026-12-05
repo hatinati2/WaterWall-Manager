@@ -75,7 +75,7 @@ def test_all_apt_install_transactions_forbid_removing_or_upgrading_packages() ->
 
 def test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
-    assert "this does not modify existing Hiddify or WaterWall services" in script
+    assert "Existing Hiddify, WaterWall and other tunnel services are outside the install scope" in script
     assert "Shared OS packages, Hiddify files/services/ports, firewall rules and unrelated WaterWall tunnels were left untouched." in script
     assert "systemctl stop hiddify" not in script
     assert "systemctl restart hiddify" not in script
