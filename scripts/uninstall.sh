@@ -99,6 +99,7 @@ DRY_RUN_REQUESTED=0
 RECOVER_PARTIAL_INSTALL=0
 STATE_DIR_MODE_CHANGED=0
 STATE_DIR_ORIGINAL_MODE=""
+declare -a STATE_HOME_SKELETON_FILES_CHANGED=()
 PARTIAL_INSTALL=0
 
 while [[ "$#" -gt 0 ]]; do
@@ -508,6 +509,45 @@ USER_REMOVED=0
 CHANGES_STARTED=0
 KEEP_ROLLBACK=0
 
+restore_partial_state_permissions() {
+  local target_dir="$1"
+  local failed=0
+  local name path identity
+
+  for name in "${STATE_HOME_SKELETON_FILES_CHANGED[@]}"; do
+    path="$target_dir/$name"
+    identity="$(stat -c '%u:%g:%a:%h' "$path" 2>/dev/null || printf 'x')"
+    if [[ "$identity" == "$wm_uid:$wm_gid:600:1" ]]; then
+      chmod 0644 "$path" || {
+        log "ERROR: could not restore default home file permissions: $path."
+        failed=1
+      }
+    elif [[ "$identity" != "$wm_uid:$wm_gid:644:1" ]]; then
+      log "ERROR: default home file metadata changed unexpectedly; preserving $path."
+      failed=1
+    fi
+  done
+
+  if (( STATE_DIR_MODE_CHANGED == 1 )); then
+    if [[ "$(stat -c '%u:%g:%a' "$target_dir" 2>/dev/null || printf 'x')" == "$wm_uid:$wm_gid:700" ]]; then
+      chmod "$STATE_DIR_ORIGINAL_MODE" "$target_dir" || {
+        log "ERROR: could not restore the previous Manager state directory mode: $target_dir."
+        failed=1
+      }
+    else
+      log "ERROR: Manager state directory changed unexpectedly; preserving $target_dir."
+      failed=1
+    fi
+  fi
+
+  if (( failed == 0 )); then
+    STATE_HOME_SKELETON_FILES_CHANGED=()
+    STATE_DIR_MODE_CHANGED=0
+    return 0
+  fi
+  return 1
+}
+
 restore_uninstall() {
   local failed=0
   log "Restoring the pre-uninstall Manager application state."
@@ -591,21 +631,17 @@ cleanup() {
   if (( status != 0 )) && (( CHANGES_STARTED == 1 )) && (( USER_REMOVED == 0 )); then
     restore_uninstall || status=1
   fi
-  if (( status != 0 && STATE_DIR_MODE_CHANGED == 1 )); then
+  if (( status != 0 )) && (( STATE_DIR_MODE_CHANGED == 1 || ${#STATE_HOME_SKELETON_FILES_CHANGED[@]} > 0 )); then
     if [[ ! -d "$state_restore_path" && -d "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" ]]; then
       state_restore_path="$STATE_ROLLBACK"
     fi
     if [[ -d "$state_restore_path" && ! -L "$state_restore_path" ]] \
       && [[ "$(stat -c '%u:%g:%a' "$state_restore_path" 2>/dev/null || printf 'x')" == "$wm_uid:$wm_gid:700" ]]; then
-      chmod "$STATE_DIR_ORIGINAL_MODE" "$state_restore_path" || {
-        log "ERROR: could not restore the previous Manager state directory mode; inspect $state_restore_path."
-        status=1
-      }
+      restore_partial_state_permissions "$state_restore_path" || status=1
     else
       log "ERROR: Manager state directory changed unexpectedly; preserving it without changing permissions."
       status=1
     fi
-    STATE_DIR_MODE_CHANGED=0
   fi
   if [[ -n "$ROLLBACK_DIR" && -d "$ROLLBACK_DIR" ]] && (( KEEP_ROLLBACK == 0 )); then
     rm -rf -- "$ROLLBACK_DIR"
@@ -668,13 +704,13 @@ if (( PARTIAL_INSTALL == 0 && WAS_ACTIVE == 1 )); then
 fi
 
 # Older interrupted installs may have inherited the host's HOME_MODE=0750.
-# The Manager backup format intentionally requires private 0700 state
-# directories. Narrow permissions only after the account/group identity and
-# exact 0750 mode above have been validated; restore the prior mode on failure.
+# Secure that exact Manager-owned directory and its known useradd skeleton files
+# for compatibility with the already-installed private backup utility. The
+# original modes are restored on any failure (and for --keep-state after backup).
 if (( PARTIAL_INSTALL == 1 )); then
   state_dir_mode="$(stat -c '%a' "$STATE_DIR")"
+  STATE_DIR_ORIGINAL_MODE="$state_dir_mode"
   if [[ "$state_dir_mode" == "750" ]]; then
-    STATE_DIR_ORIGINAL_MODE="$state_dir_mode"
     if ! chmod 0700 "$STATE_DIR"; then
       die "Could not secure the verified Manager state directory for backup; no files were removed."
     fi
@@ -683,6 +719,25 @@ if (( PARTIAL_INSTALL == 1 )); then
       || die "The Manager state directory changed unexpectedly while securing it for backup."
     log "Restricted the verified Manager state directory to mode 0700 for the private backup."
   fi
+
+  for name in .bash_logout .bashrc .cloud-locale-test.skip .profile; do
+    path="$STATE_DIR/$name"
+    if [[ -e "$path" || -L "$path" ]]; then
+      [[ -f "$path" && ! -L "$path" ]] \
+        || die "A Manager home skeleton path is not a regular file: $path."
+      file_identity="$(stat -c '%u:%g:%a:%h' "$path")"
+      if [[ "$file_identity" == "$wm_uid:$wm_gid:644:1" ]]; then
+        STATE_HOME_SKELETON_FILES_CHANGED+=( "$name" )
+        chmod 0600 "$path" \
+          || die "Could not restrict the verified Manager home file for backup: $path."
+        [[ "$(stat -c '%u:%g:%a:%h' "$path")" == "$wm_uid:$wm_gid:600:1" ]] \
+          || die "The Manager home file changed unexpectedly while securing it for backup: $path."
+        log "Restricted default Manager home file $name to mode 0600 for the private backup."
+      elif [[ "$file_identity" != "$wm_uid:$wm_gid:600:1" ]]; then
+        die "A Manager home skeleton file has unexpected ownership, permissions or link count: $path."
+      fi
+    fi
+  done
 fi
 
 log "Creating and verifying the mandatory Manager-only backup."
@@ -696,6 +751,12 @@ if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
   if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
   if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
   die "Pre-uninstall backup verification failed; the installation was not removed."
+fi
+if (( PARTIAL_INSTALL == 1 )) && [[ "$MODE" == "keep" ]] \
+  && (( STATE_DIR_MODE_CHANGED == 1 || ${#STATE_HOME_SKELETON_FILES_CHANGED[@]} > 0 )); then
+  log "Restoring original Manager state permissions because --keep-state was selected."
+  restore_partial_state_permissions "$STATE_DIR" \
+    || die "Could not restore the original Manager state permissions after backup verification."
 fi
 
 CHANGES_STARTED=1
