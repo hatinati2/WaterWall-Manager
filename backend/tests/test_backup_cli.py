@@ -218,6 +218,36 @@ def test_create_refuses_public_backup_directory(tmp_path):
         )
 
 
+def test_verify_rejects_public_mode_for_unlisted_state_path(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    skeleton = state / ".bashrc"
+    skeleton.write_bytes(b"known default")
+    os.chmod(skeleton, 0o644)
+    original = output_dir / "allowed-skeleton.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=original)
+    modified = output_dir / "unlisted-public-file.tar.gz"
+
+    with tarfile.open(original, "r:gz") as source, tarfile.open(modified, "w:gz") as target:
+        manifest_member = source.getmember("manifest.json")
+        manifest_stream = source.extractfile(manifest_member)
+        assert manifest_stream is not None
+        manifest = json.loads(manifest_stream.read())
+        record = next(item for item in manifest["entries"] if item["path"] == "state/.bashrc")
+        record["path"] = "state/exposed.txt"
+        manifest_data = (json.dumps(manifest, sort_keys=True, separators=(",", ":")) + "\\n").encode()
+        manifest_info = tarfile.TarInfo("manifest.json")
+        manifest_info.mode = 0o600
+        manifest_info.size = len(manifest_data)
+        target.addfile(manifest_info, io.BytesIO(manifest_data))
+        for member in source.getmembers()[1:]:
+            stream = source.extractfile(member) if member.isreg() else None
+            target.addfile(member, stream)
+    os.chmod(modified, 0o600)
+
+    with pytest.raises(BackupError, match="archived Manager state file has unsafe permissions"):
+        verify_backup(modified)
+
+
 def test_verify_rejects_modified_archive_content(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
     original = output_dir / "original.tar.gz"
