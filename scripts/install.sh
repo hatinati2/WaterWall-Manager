@@ -387,6 +387,12 @@ else
   INSTALL_ACCOUNT_CREATED=1
   useradd --system --user-group --home-dir /var/lib/waterwall-manager \
     --create-home --shell /usr/sbin/nologin waterwall-manager
+  # Do not rely on the host's HOME_MODE default for the private Manager state.
+  manager_uid="$(id -u waterwall-manager)"
+  manager_gid="$(id -g waterwall-manager)"
+  chmod 0700 /var/lib/waterwall-manager
+  [[ "$(stat -c '%u:%g:%a' /var/lib/waterwall-manager)" == "$manager_uid:$manager_gid:700" ]] \
+    || die "The new Manager state directory ownership or permissions are unexpected."
 fi
 
 log "Choose panel port and set the one administrator account."

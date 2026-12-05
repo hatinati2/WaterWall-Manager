@@ -280,7 +280,7 @@ esac
         self._mkdir(SOURCE_DIR / "deploy" / "systemd")
         self._mkdir(VENV_DIR / "bin")
         self._mkdir(ENV_DIR, 0o700 if self.partial_install else 0o750)
-        self._mkdir(STATE_DIR, 0o700)
+        self._mkdir(STATE_DIR, 0o750 if self.partial_install else 0o700)
 
         self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
         if self.partial_install:
@@ -335,7 +335,8 @@ fi
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
         os.chown(STATE_DIR, uid, gid)
-        os.chmod(STATE_DIR, 0o700)
+        # Match the 0750 HOME_MODE default observed on affected Ubuntu hosts.
+        os.chmod(STATE_DIR, 0o750 if self.partial_install else 0o700)
         if self.partial_install:
             os.chown(ENV_DIR, 0, 0)
             os.chown(ENV_FILE, 0, 0)
@@ -915,6 +916,9 @@ def test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_onl
 
         before_env = ENV_FILE.read_bytes()
         before_socket_unit = CORE_HELPER_SOCKET_UNIT.read_bytes()
+        before_state_mode = stat.S_IMODE(STATE_DIR.stat().st_mode)
+        require(before_state_mode == 0o750,
+                "Partial-install fixture does not model useradd's 0750 home mode.")
         before_hiddify = HIDDIFY_SUDOERS.read_bytes()
         before_manual_tunnel = MANUAL_TUNNEL_UNIT.read_bytes()
         result = fixture.uninstall("--dry-run", "--recover-partial-install")
@@ -930,6 +934,8 @@ def test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_onl
                 "Partial-install dry run created a missing Manager service unit.")
         require(ENV_FILE.read_bytes() == before_env,
                 "Partial-install dry run changed Manager settings.")
+        require(stat.S_IMODE(STATE_DIR.stat().st_mode) == before_state_mode,
+                "Partial-install dry run changed the Manager state directory mode.")
         require(CORE_HELPER_SOCKET_UNIT.read_bytes() == before_socket_unit,
                 "Partial-install dry run changed the Core helper socket unit.")
         require(HIDDIFY_SUDOERS.read_bytes() == before_hiddify
@@ -941,6 +947,21 @@ def test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_onl
         require("stop waterwall-manager.service" not in log
                 and "disable waterwall-manager.service" not in log,
                 "Partial-install recovery attempted to stop or disable a nonexistent Manager service.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_partial_install_recovery_rejects_other_state_directory_modes() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        STATE_DIR.chmod(0o755)
+        result = fixture.uninstall("--dry-run", "--recover-partial-install")
+        require(result.returncode != 0,
+                "Partial-install recovery accepted an unsafe 0755 state directory.")
+        require("state directory ownership or permissions are unexpected" in result.stderr,
+                f"Unexpected rejection reason: {result.stderr}")
+        require(INSTALL_ROOT.is_dir() and ENV_FILE.is_file() and STATE_DIR.is_dir(),
+                "Rejected recovery changed Manager application or state paths.")
+        require(not SERVICE_FILE.exists(),
+                "Rejected recovery created a missing Manager service unit.")
         fixture.assert_unmanaged_untouched()
 
 
@@ -1029,6 +1050,8 @@ def main() -> None:
          test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirmed),
         ("partial-install recovery dry run is explicit and read-only",
          test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only),
+        ("partial-install recovery rejects unsafe state directory modes",
+         test_partial_install_recovery_rejects_other_state_directory_modes),
         ("partial-install recovery removes only Manager-owned files",
          test_partial_install_recovery_removes_only_manager_owned_files),
         ("partial-install recovery fails closed on unexpected content",
