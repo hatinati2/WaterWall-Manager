@@ -1,0 +1,13 @@
+[Unit]
+Description=WaterWall Manager Core privileged helper socket
+
+[Socket]
+ListenStream=/run/waterwall-manager-core-helper.sock
+SocketUser=waterwall-manager
+SocketGroup=waterwall-manager
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target
