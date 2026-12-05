@@ -50,6 +50,7 @@ WorkingDirectory={SOURCE_DIR}/backend
 EnvironmentFile={ENV_FILE}
 Environment=WATERWALL_MANAGER_FRONTEND_DIR={SOURCE_DIR}/frontend/dist
 Environment=WATERWALL_MANAGER_STATE_DIR={STATE_DIR}
+Environment=WATERWALL_MANAGER_BACKUP_DIR=/var/lib/waterwall-manager-backups
 ExecStart={VENV_DIR}/bin/python -m waterwall_manager.server
 StateDirectory=waterwall-manager waterwall-manager-backups
 
@@ -402,6 +403,59 @@ def test_dry_runs_are_read_only() -> None:
         fixture.assert_unmanaged_untouched()
 
 
+
+def test_dry_run_accepts_supported_legacy_installed_unit() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        legacy_unit = SERVICE_FILE.read_text(encoding="utf-8")
+        legacy_unit = legacy_unit.replace(
+            "Environment=WATERWALL_MANAGER_BACKUP_DIR=/var/lib/waterwall-manager-backups\\n", ""
+        )
+        legacy_unit = legacy_unit.replace(
+            "StateDirectory=waterwall-manager waterwall-manager-backups\\n",
+            "StateDirectory=waterwall-manager\\n",
+        )
+        SERVICE_FILE.write_text(legacy_unit, encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode == 0,
+                f"Supported legacy Manager unit was rejected:\\n{result.stdout}\\n{result.stderr}")
+        require("Dry run only." in result.stdout, "Legacy unit did not reach read-only dry-run completion.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir(),
+                "Legacy-unit dry run changed Manager files.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_dry_run_rejects_unexpected_state_directory() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        unit = SERVICE_FILE.read_text(encoding="utf-8").replace(
+            "StateDirectory=waterwall-manager waterwall-manager-backups",
+            "StateDirectory=unmanaged-waterwall-state",
+        )
+        SERVICE_FILE.write_text(unit, encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode != 0, "Uninstaller accepted an unrecognized StateDirectory.")
+        require("Unexpected systemd StateDirectory." in result.stderr,
+                "Unrecognized StateDirectory did not fail at the ownership boundary.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir(),
+                "Rejected StateDirectory changed Manager files.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_dry_run_rejects_other_systemd_unit_drift() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        unit = SERVICE_FILE.read_text(encoding="utf-8").replace(
+            "[Install]", "ReadWritePaths=/unrelated\\n\\n[Install]"
+        )
+        SERVICE_FILE.write_text(unit, encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode != 0, "Uninstaller accepted an unrelated systemd unit modification.")
+        require("supported Manager unit layouts" in result.stderr,
+                "Unrelated unit drift did not fail exact normalized comparison.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir(),
+                "Rejected systemd unit drift changed Manager files.")
+        fixture.assert_unmanaged_untouched()
+
+
+
 def test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
         result = fixture.uninstall("--apply", "--keep-state", "--confirm-manager-only")
@@ -624,6 +678,9 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
+        ("supported legacy systemd unit remains uninstallable", test_dry_run_accepts_supported_legacy_installed_unit),
+        ("unexpected StateDirectory fails closed", test_dry_run_rejects_unexpected_state_directory),
+        ("other systemd unit drift fails closed", test_dry_run_rejects_other_systemd_unit_drift),
         ("keep-state uninstall preserves Core runtime and unmanaged resources",
          test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources),
         ("remove-state uninstall removes only Manager state",
