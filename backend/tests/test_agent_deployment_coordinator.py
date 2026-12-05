@@ -1015,7 +1015,7 @@ def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity
     assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
 
 
-def test_recovery_rebind_rejects_unknown_remote_outcomes_and_expired_tokens(tmp_path, monkeypatch):
+def test_recovery_rebind_rejects_unknown_remote_outcomes(tmp_path, monkeypatch):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     get_or_create_manager_id(local_state / "agents.sqlite3")
@@ -1025,6 +1025,7 @@ def test_recovery_rebind_rejects_unknown_remote_outcomes_and_expired_tokens(tmp_
         local_role="client",
     )
     _local_prepare_stub(monkeypatch)
+    local_cancel_calls = _install_local_cancel(monkeypatch)
     _fake_transport(monkeypatch, prepare_error=AgentPeerConnectionError("network timeout"))
     result = asyncio.run(prepare_two_host_deployment(
         local_state,
@@ -1034,6 +1035,7 @@ def test_recovery_rebind_rejects_unknown_remote_outcomes_and_expired_tokens(tmp_
         remote_profile_id=PROFILE_ID,
     ))
     assert result["state"] == "partial_outcome_unknown"
+    assert local_cancel_calls == [(LOCAL_CANDIDATE_ID, LOCAL_TOKEN)]
     replacement_ca_key, replacement_ca_name, replacement_ca_pem = _create_ca()
     agent_private_key = identity_data["agent_private_key"]
     renewed_certificate = _signed_agent_certificate(
@@ -1061,6 +1063,30 @@ def test_recovery_rebind_rejects_unknown_remote_outcomes_and_expired_tokens(tmp_
     )
     with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
         rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, replacement.profile_id)
+
+
+
+
+
+def test_recovery_rebind_rejects_expired_remote_tokens(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+    prepared = asyncio.run(prepare_two_host_deployment(
+        local_state,
+        deployment_id=DEPLOYMENT_ID,
+        topology=TOPOLOGY,
+        local_role="client",
+        remote_profile_id=PROFILE_ID,
+    ))
+    assert prepared["state"] == "prepared"
+
+    monkeypatch.setattr(coordinator.time, "time", lambda: 4_000_000_000)
+    with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
+        rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, PROFILE_ID)
 
 
 def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
