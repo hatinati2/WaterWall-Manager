@@ -20,6 +20,7 @@ def test_uninstaller_help_describes_manager_only_scope():
     assert result.returncode == 0
     assert "Default operation is a read-only dry run" in result.stdout
     assert "waterwall-manager.service" in result.stdout
+    assert "waterwall-manager-agent.service" in result.stdout
     assert "UFW/cloud firewall rules" in result.stdout
     assert "archives are not" in result.stdout.lower()
     assert "encrypted" in result.stdout.lower()
