@@ -125,7 +125,10 @@ if [[ -e "$LEGACY_SUDOERS" || -L "$LEGACY_SUDOERS" ]]; then
   [[ "$(cat "$LEGACY_SUDOERS")" == "$LEGACY_SUDOERS_RULE" ]] || die "The legacy Manager sudoers file contains an unexpected rule."
   visudo -c -f "$LEGACY_SUDOERS" >/dev/null || die "The legacy Manager sudoers rule is invalid."
 fi
-# This installer does not modify global sudoers configuration. Validate only the exact\n# legacy Manager rule above, when present; unrelated host entries (for example,\n# a pre-existing Hiddify sudoers file) must not block Manager systemd setup.
+# This installer does not modify global sudoers configuration.
+# Validate only the exact legacy Manager rule above, when present.
+# Unrelated host entries (for example, a pre-existing Hiddify sudoers file)
+# must not block Manager systemd setup.
 
 systemctl daemon-reload
 systemctl enable --now "$SOCKET_NAME" || die "The Manager Core helper socket could not be enabled."

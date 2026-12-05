@@ -53,5 +53,37 @@ def test_node_source_conflict_fails_closed_without_replacing_nodejs() -> None:
 def test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
     assert "this does not modify existing Hiddify or WaterWall services" in script
-    assert "The installer does not stop, restart, replace or reconfigure WaterWall services" in script
-    assert "take over TCP ports 80 or 443" in script
+    assert "Shared OS packages, Hiddify files/services/ports, firewall rules and unrelated WaterWall tunnels were left untouched." in script
+    assert "systemctl stop hiddify" not in script
+    assert "systemctl restart hiddify" not in script
+    assert "apt-get remove" not in script
+    assert "apt-get autoremove" not in script
+
+
+def test_failed_install_rolls_back_only_this_attempt_and_restores_prior_settings() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    assert "trap cleanup_on_error EXIT" in script
+    assert "INSTALL_COMMITTED=1" in script
+    assert "rolling back this attempt only" in script
+    assert "INSTALL_ROOT_CREATED=1" in script
+    assert "INSTALL_ACCOUNT_CREATED=1" in script
+    assert 'cp -a -- "$INSTALL_ENV_BACKUP" "$ENV_FILE"' in script
+    assert "userdel --remove waterwall-manager" in script
+    assert "wm_remove_created_asset" in script
+    assert 'cmp -s "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"' in script
+    assert "Shared OS packages, Hiddify files/services/ports, firewall rules and unrelated WaterWall tunnels were left untouched." in script
+    assert "apt-get remove" not in script
+    assert "apt-get autoremove" not in script
+
+
+def main() -> None:
+    test_installer_reuses_a_working_existing_node_and_npm_runtime()
+    test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction()
+    test_node_source_conflict_fails_closed_without_replacing_nodejs()
+    test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope()
+    test_failed_install_rolls_back_only_this_attempt_and_restores_prior_settings()
+    print("Installer runtime and rollback regression tests passed.")
+
+
+if __name__ == "__main__":
+    main()

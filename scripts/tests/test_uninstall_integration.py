@@ -30,7 +30,18 @@ AGENT_UNIT_CONTENT = (ROOT / "deploy/systemd/waterwall-manager-agent.service").r
 BACKUP_ROOT = Path("/var/backups/waterwall-manager")
 CORE_HELPER = Path("/usr/local/libexec/waterwall-manager-core")
 CORE_HELPER_STAMP = Path("/usr/local/libexec/waterwall-manager-core.sha256")
+CORE_BRIDGE = Path("/usr/local/libexec/waterwall-manager-core-bridge")
+CORE_BRIDGE_STAMP = Path("/usr/local/libexec/waterwall-manager-core-bridge.sha256")
+CORE_HELPER_SOCKET_UNIT = Path("/etc/systemd/system/waterwall-manager-core-helper.socket")
+CORE_HELPER_SOCKET_STAMP = Path("/usr/local/libexec/waterwall-manager-core-helper.socket.sha256")
+CORE_HELPER_SERVICE_UNIT = Path("/etc/systemd/system/waterwall-manager-core-helper@.service")
+CORE_HELPER_SERVICE_STAMP = Path("/usr/local/libexec/waterwall-manager-core-helper@.service.sha256")
+CORE_HELPER_SOCKET_SOURCE = (ROOT / "deploy/systemd/waterwall-manager-core-helper.socket").read_bytes()
+CORE_HELPER_SERVICE_SOURCE = (ROOT / "deploy/systemd/waterwall-manager-core-helper@.service").read_bytes()
+CORE_BRIDGE_SOURCE = (ROOT / "scripts/libexec/waterwall-manager-core-bridge").read_bytes()
 CORE_SUDOERS = Path("/etc/sudoers.d/waterwall-manager-core")
+HIDDIFY_SUDOERS = Path("/etc/sudoers.d/hiddify")
+MANUAL_TUNNEL_UNIT = Path("/etc/systemd/system/waterwall-telegram-proxy-manual.service")
 CORE_RUNTIME_ROOT = Path("/var/lib/waterwall-manager-core")
 CORE_RUNTIME_UNIT = Path("/etc/systemd/system/waterwall-manager-core.service")
 CORE_INSTALL_ROOT = Path("/opt/waterwall-manager-core")
@@ -81,9 +92,11 @@ def group_exists() -> bool:
 
 
 class HostFixture:
-    def __init__(self, *, with_core_runtime: bool, with_agent_listener: bool = False) -> None:
+    def __init__(self, *, with_core_runtime: bool, with_agent_listener: bool = False,
+                 partial_install: bool = False) -> None:
         self.with_core_runtime = with_core_runtime
         self.with_agent_listener = with_agent_listener
+        self.partial_install = partial_install
         self.temp_root = Path(tempfile.mkdtemp(prefix="wm-uninstall-acceptance-", dir="/tmp"))
         self.mock_bin = self.temp_root / "bin"
         self.test_state = self.temp_root / "state"
@@ -129,7 +142,9 @@ class HostFixture:
         targets = [
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
-            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
+            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_BRIDGE, CORE_BRIDGE_STAMP,
+            CORE_HELPER_SOCKET_UNIT, CORE_HELPER_SOCKET_STAMP, CORE_HELPER_SERVICE_UNIT,
+            CORE_HELPER_SERVICE_STAMP, CORE_SUDOERS, HIDDIFY_SUDOERS, MANUAL_TUNNEL_UNIT,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
         ]
@@ -147,10 +162,15 @@ class HostFixture:
         script = r"""#!/usr/bin/env bash
 set -Eeuo pipefail
 printf '%s\n' "$*" >> "$WM_SYSTEMCTL_LOG"
+if [[ "$1" == "__wm-test-probe" ]]; then
+  printf 'fixture-systemctl-shim\n'
+  exit 0
+fi
 case "$1" in
   show)
     case "$5" in
       waterwall-manager.service)
+        [[ "$WM_PARTIAL_INSTALL" == "1" ]] && exit 90
         case "$3" in
           FragmentPath) printf '%s\n' "$WM_MANAGER_UNIT";;
           DropInPaths) printf '\n';;
@@ -171,6 +191,7 @@ case "$1" in
     case "$3" in
       waterwall-manager.service) [[ "$(cat "$WM_ACTIVE_FILE")" == active ]];;
       waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ACTIVE_FILE")" == active ]];;
+      waterwall-manager-core-helper.socket) [[ "$(cat "$WM_CORE_SOCKET_ACTIVE_FILE")" == active ]];;
       *) exit 95;;
     esac
     ;;
@@ -178,6 +199,7 @@ case "$1" in
     case "$3" in
       waterwall-manager.service) [[ "$(cat "$WM_ENABLED_FILE")" == enabled ]];;
       waterwall-manager-agent.service) [[ "$(cat "$WM_AGENT_ENABLED_FILE")" == enabled ]];;
+      waterwall-manager-core-helper.socket) [[ "$(cat "$WM_CORE_SOCKET_ENABLED_FILE")" == enabled ]];;
       *) exit 96;;
     esac
     ;;
@@ -185,6 +207,7 @@ case "$1" in
     case "$2" in
       waterwall-manager.service) printf inactive > "$WM_ACTIVE_FILE";;
       waterwall-manager-agent.service) printf inactive > "$WM_AGENT_ACTIVE_FILE";;
+      waterwall-manager-core-helper.socket) printf inactive > "$WM_CORE_SOCKET_ACTIVE_FILE";;
       *) exit 97;;
     esac
     ;;
@@ -192,13 +215,19 @@ case "$1" in
     case "$2" in
       waterwall-manager.service) printf active > "$WM_ACTIVE_FILE";;
       waterwall-manager-agent.service) printf active > "$WM_AGENT_ACTIVE_FILE";;
+      waterwall-manager-core-helper.socket) printf active > "$WM_CORE_SOCKET_ACTIVE_FILE";;
       *) exit 98;;
     esac
     ;;
   disable)
-    case "$2" in
+    target="${@: -1}"
+    case "$target" in
       waterwall-manager.service) printf disabled > "$WM_ENABLED_FILE";;
       waterwall-manager-agent.service) printf disabled > "$WM_AGENT_ENABLED_FILE";;
+      waterwall-manager-core-helper.socket)
+        printf disabled > "$WM_CORE_SOCKET_ENABLED_FILE"
+        [[ " $* " == *" --now "* ]] && printf inactive > "$WM_CORE_SOCKET_ACTIVE_FILE"
+        ;;
       *) exit 99;;
     esac
     ;;
@@ -206,6 +235,7 @@ case "$1" in
     case "$2" in
       waterwall-manager.service) printf enabled > "$WM_ENABLED_FILE";;
       waterwall-manager-agent.service) printf enabled > "$WM_AGENT_ENABLED_FILE";;
+      waterwall-manager-core-helper.socket) printf enabled > "$WM_CORE_SOCKET_ENABLED_FILE";;
       *) exit 100;;
     esac
     ;;
@@ -230,6 +260,8 @@ esac
             b"enabled" if self.with_agent_listener else b"disabled",
         )
         self._write(self.test_state / "systemctl.log", b"")
+        self._write(self.test_state / "core-socket-active", b"inactive")
+        self._write(self.test_state / "core-socket-enabled", b"disabled")
         self._write(self.temp_root / "bash-env",
                     b'systemctl() { "$WM_SYSTEMCTL_BINARY" "$@"; }; export -f systemctl')
 
@@ -247,10 +279,17 @@ esac
         self._mkdir(SOURCE_DIR / "backend")
         self._mkdir(SOURCE_DIR / "deploy" / "systemd")
         self._mkdir(VENV_DIR / "bin")
-        self._mkdir(ENV_DIR, 0o750)
+        self._mkdir(ENV_DIR, 0o700 if self.partial_install else 0o750)
         self._mkdir(STATE_DIR, 0o700)
 
         self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager.service", MANAGER_UNIT)
+        if self.partial_install:
+            self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager-core-helper.socket",
+                        CORE_HELPER_SOCKET_SOURCE)
+            self._write(SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager-core-helper@.service",
+                        CORE_HELPER_SERVICE_SOURCE)
+            self._write(SOURCE_DIR / "scripts" / "libexec" / "waterwall-manager-core-bridge",
+                        CORE_BRIDGE_SOURCE, 0o755)
         self._write(
             SOURCE_DIR / "deploy" / "systemd" / "waterwall-manager-agent.service",
             AGENT_UNIT_CONTENT,
@@ -284,8 +323,10 @@ else
 fi
 """
         self._write(VENV_DIR / "bin" / "waterwall-manager-backup", backup_cli.encode(), 0o755)
-        self._write(ENV_FILE, b"WATERWALL_MANAGER_FIXTURE=true\n", 0o640)
-        self._write(SERVICE_FILE, MANAGER_UNIT)
+        self._write(ENV_FILE, b"WATERWALL_MANAGER_FIXTURE=true\n",
+                    0o600 if self.partial_install else 0o640)
+        if not self.partial_install:
+            self._write(SERVICE_FILE, MANAGER_UNIT)
         if self.with_agent_listener:
             self._write(AGENT_SERVICE_FILE, AGENT_UNIT_CONTENT)
             agent_digest = hashlib.sha256(AGENT_UNIT_CONTENT).hexdigest().encode() + b"\n"
@@ -294,11 +335,17 @@ fi
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
         os.chown(STATE_DIR, uid, gid)
-        os.chown(ENV_DIR, 0, gid)
-        os.chown(ENV_FILE, 0, gid)
         os.chmod(STATE_DIR, 0o700)
-        os.chmod(ENV_DIR, 0o750)
-        os.chmod(ENV_FILE, 0o640)
+        if self.partial_install:
+            os.chown(ENV_DIR, 0, 0)
+            os.chown(ENV_FILE, 0, 0)
+            os.chmod(ENV_DIR, 0o700)
+            os.chmod(ENV_FILE, 0o600)
+        else:
+            os.chown(ENV_DIR, 0, gid)
+            os.chown(ENV_FILE, 0, gid)
+            os.chmod(ENV_DIR, 0o750)
+            os.chmod(ENV_FILE, 0o640)
 
         init = run(["git", "init", "-q", "--initial-branch=main", str(SOURCE_DIR)])
         require(init.returncode == 0, f"git init failed: {init.stderr}")
@@ -309,9 +356,10 @@ fi
         run(["git", "-C", str(SOURCE_DIR), "add", "."])
         commit = run(["git", "-C", str(SOURCE_DIR), "commit", "-qm", "fixture installation"])
         require(commit.returncode == 0, f"git fixture commit failed: {commit.stderr}")
-        compare = run(["cmp", "-s", str(SERVICE_FILE),
-                       str(SOURCE_DIR / "deploy/systemd/waterwall-manager.service")])
-        require(compare.returncode == 0, "Fixture systemd unit does not match installed source.")
+        if not self.partial_install:
+            compare = run(["cmp", "-s", str(SERVICE_FILE),
+                           str(SOURCE_DIR / "deploy/systemd/waterwall-manager.service")])
+            require(compare.returncode == 0, "Fixture systemd unit does not match installed source.")
 
     def _create_core_integration(self) -> None:
         helper_script = r"""#!/usr/bin/env bash
@@ -340,7 +388,18 @@ esac
         self._write(CORE_HELPER_STAMP, digest, 0o644)
         sudoers_rule = (b"waterwall-manager ALL=(root) NOPASSWD: "
                         b"/usr/local/libexec/waterwall-manager-core *")
-        self._write(CORE_SUDOERS, sudoers_rule, 0o440)
+        if self.partial_install:
+            bridge_digest = hashlib.sha256(CORE_BRIDGE_SOURCE).hexdigest().encode() + b"\n"
+            socket_digest = hashlib.sha256(CORE_HELPER_SOCKET_SOURCE).hexdigest().encode() + b"\n"
+            service_digest = hashlib.sha256(CORE_HELPER_SERVICE_SOURCE).hexdigest().encode() + b"\n"
+            self._write(CORE_BRIDGE, CORE_BRIDGE_SOURCE, 0o750)
+            self._write(CORE_BRIDGE_STAMP, bridge_digest, 0o644)
+            self._write(CORE_HELPER_SOCKET_UNIT, CORE_HELPER_SOCKET_SOURCE, 0o644)
+            self._write(CORE_HELPER_SOCKET_STAMP, socket_digest, 0o644)
+            self._write(CORE_HELPER_SERVICE_UNIT, CORE_HELPER_SERVICE_SOURCE, 0o644)
+            self._write(CORE_HELPER_SERVICE_STAMP, service_digest, 0o644)
+        else:
+            self._write(CORE_SUDOERS, sudoers_rule, 0o440)
 
         if self.with_core_runtime:
             self._mkdir(CORE_RUNTIME_ROOT)
@@ -354,6 +413,12 @@ esac
             self._write(CORE_RUNTIME_UNIT, b"[Unit]\nDescription=Manager-owned Core fixture\n")
 
     def _create_unmanaged_sentinels(self) -> None:
+        self._mkdir(HIDDIFY_SUDOERS.parent)
+        self._write(HIDDIFY_SUDOERS, b"# hiddify fixture; deliberately mode 0644\n", 0o644)
+        self._write(
+            MANUAL_TUNNEL_UNIT,
+            b"[Unit]\nDescription=Manual Telegram WaterWall tunnel on 7590 and 7591\n",
+        )
         self._mkdir(UNRELATED_OPT)
         self._write(UNRELATED_OPT / "marker.txt", b"unmanaged-opt-must-survive\n")
         self._mkdir(UNRELATED_STATE)
@@ -369,6 +434,9 @@ esac
         result["WM_ENABLED_FILE"] = str(self.test_state / "enabled")
         result["WM_MANAGER_UNIT"] = str(SERVICE_FILE)
         result["WM_AGENT_UNIT"] = str(AGENT_SERVICE_FILE)
+        result["WM_PARTIAL_INSTALL"] = "1" if self.partial_install else "0"
+        result["WM_CORE_SOCKET_ACTIVE_FILE"] = str(self.test_state / "core-socket-active")
+        result["WM_CORE_SOCKET_ENABLED_FILE"] = str(self.test_state / "core-socket-enabled")
         result["WM_AGENT_ACTIVE_FILE"] = str(self.test_state / "agent-active")
         result["WM_AGENT_ENABLED_FILE"] = str(self.test_state / "agent-enabled")
         result["WM_BACKUP_FAIL_CREATE"] = "0"
@@ -391,14 +459,12 @@ esac
             Path(fail_marker).write_text("fail once\n", encoding="utf-8")
         # Verify the environment hook before invoking any destructive mode.
         # This ensures the actual systemctl binary can never be reached by the test.
-        env["WM_MANAGER_UNIT_NAME"] = "waterwall-manager.service"
         probe = run(
-            ["bash", "-c",
-             'type systemctl >/dev/null && systemctl show -p FragmentPath --value "$WM_MANAGER_UNIT_NAME"'],
+            ["bash", "-c", 'type systemctl >/dev/null && systemctl __wm-test-probe'],
             env=env,
         )
         require(
-            probe.returncode == 0 and probe.stdout.strip() == str(SERVICE_FILE),
+            probe.returncode == 0 and probe.stdout.strip() == "fixture-systemctl-shim",
             "Disposable systemctl shim is not active; refusing to run uninstaller. "
             f"stdout={probe.stdout!r} stderr={probe.stderr!r}",
         )
@@ -415,7 +481,14 @@ esac
                 "Unmanaged state sentinel was modified.")
         require(UNRELATED_UNIT.read_bytes().startswith(b"[Unit]"),
                 "Unrelated systemd unit was modified or removed.")
-        require("unrelated-tunnel-fixture.service" not in self.systemctl_log(),
+        require(HIDDIFY_SUDOERS.read_bytes().startswith(b"# hiddify fixture"),
+                "Hiddify sudoers content was modified or removed.")
+        require(stat.S_IMODE(HIDDIFY_SUDOERS.stat().st_mode) == 0o644,
+                "Hiddify sudoers permissions were changed.")
+        require(MANUAL_TUNNEL_UNIT.read_bytes().startswith(b"[Unit]"),
+                "The manually managed Telegram tunnel unit was modified or removed.")
+        require("unrelated-tunnel-fixture.service" not in self.systemctl_log()
+                and "waterwall-telegram-proxy-manual.service" not in self.systemctl_log(),
                 "Uninstaller attempted to control an unrelated systemd unit.")
 
     def cleanup(self) -> None:
@@ -427,7 +500,9 @@ esac
         for path in (
             INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
-            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_SUDOERS,
+            BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_BRIDGE, CORE_BRIDGE_STAMP,
+            CORE_HELPER_SOCKET_UNIT, CORE_HELPER_SOCKET_STAMP, CORE_HELPER_SERVICE_UNIT,
+            CORE_HELPER_SERVICE_STAMP, CORE_SUDOERS, HIDDIFY_SUDOERS, MANUAL_TUNNEL_UNIT,
             CORE_RUNTIME_ROOT, CORE_RUNTIME_UNIT, CORE_INSTALL_ROOT, CORE_CONFIG_ROOT, CORE_LOG_ROOT,
             UNRELATED_OPT, UNRELATED_STATE, UNRELATED_UNIT, LOCK_FILE,
         ):
@@ -829,6 +904,93 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
         fixture.assert_unmanaged_untouched()
 
 
+
+def test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        default = fixture.uninstall()
+        require(default.returncode != 0,
+                "Uninstaller accepted an unregistered partial install without explicit recovery mode.")
+        require("--recover-partial-install" in default.stderr,
+                "Unregistered installation did not direct the operator to explicit recovery mode.")
+
+        before_env = ENV_FILE.read_bytes()
+        before_socket_unit = CORE_HELPER_SOCKET_UNIT.read_bytes()
+        before_hiddify = HIDDIFY_SUDOERS.read_bytes()
+        before_manual_tunnel = MANUAL_TUNNEL_UNIT.read_bytes()
+        result = fixture.uninstall("--dry-run", "--recover-partial-install")
+        require(result.returncode == 0,
+                f"Partial-install dry run failed:\\n{result.stdout}\\n{result.stderr}")
+        require("Validated interrupted Manager installation" in result.stdout,
+                "Dry run did not identify the partial installation.")
+        require("Dry run only." in result.stdout,
+                "Partial-install recovery dry run did not remain read-only.")
+        require(INSTALL_ROOT.is_dir() and ENV_DIR.is_dir() and STATE_DIR.is_dir(),
+                "Partial-install dry run removed Manager application or state.")
+        require(not SERVICE_FILE.exists(),
+                "Partial-install dry run created a missing Manager service unit.")
+        require(ENV_FILE.read_bytes() == before_env,
+                "Partial-install dry run changed Manager settings.")
+        require(CORE_HELPER_SOCKET_UNIT.read_bytes() == before_socket_unit,
+                "Partial-install dry run changed the Core helper socket unit.")
+        require(HIDDIFY_SUDOERS.read_bytes() == before_hiddify
+                and MANUAL_TUNNEL_UNIT.read_bytes() == before_manual_tunnel,
+                "Partial-install dry run changed an unrelated host file.")
+        require(not BACKUP_ROOT.exists(),
+                "Partial-install dry run unexpectedly created a backup.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager.service" not in log
+                and "disable waterwall-manager.service" not in log,
+                "Partial-install recovery attempted to stop or disable a nonexistent Manager service.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_partial_install_recovery_removes_only_manager_owned_files() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--recover-partial-install", "--remove-state",
+            "--confirm-manager-only", "--confirm-remove-state",
+        )
+        require(result.returncode == 0,
+                f"Partial-install recovery failed:\\n{result.stdout}\\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not ENV_DIR.exists() and not STATE_DIR.exists(),
+                "Partial-install recovery left Manager application or requested state behind.")
+        require(not SERVICE_FILE.exists(),
+                "Partial-install recovery unexpectedly created or retained the Manager service unit.")
+        require(not account_exists() and not group_exists(),
+                "Partial-install recovery left the dedicated Manager account or group.")
+        require(not CORE_HELPER.exists() and not CORE_HELPER_STAMP.exists()
+                and not CORE_BRIDGE.exists() and not CORE_BRIDGE_STAMP.exists(),
+                "Partial-install recovery left the verified Manager-only helper binaries.")
+        require(not CORE_HELPER_SOCKET_UNIT.exists() and not CORE_HELPER_SOCKET_STAMP.exists()
+                and not CORE_HELPER_SERVICE_UNIT.exists() and not CORE_HELPER_SERVICE_STAMP.exists(),
+                "Partial-install recovery left the verified Manager-only helper units.")
+        archives = list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz"))
+        require(len(archives) == 1 and archives[0].is_file(),
+                "Partial-install recovery did not retain its verified Manager backup.")
+        log = fixture.systemctl_log()
+        require("stop waterwall-manager.service" not in log
+                and "disable waterwall-manager.service" not in log,
+                "Partial-install recovery attempted to stop or disable a nonexistent Manager service.")
+        require("disable --now waterwall-manager-core-helper.socket" in log,
+                "Partial-install recovery did not disable only its verified Core helper socket.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_partial_install_recovery_fails_closed_on_unexpected_install_content() -> None:
+    with HostFixture(with_core_runtime=False, partial_install=True) as fixture:
+        unexpected = INSTALL_ROOT / "operator-data.txt"
+        unexpected.write_text("must remain untouched\\n", encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--recover-partial-install")
+        require(result.returncode != 0,
+                "Partial-install recovery accepted an unexpected file in the install root.")
+        require(unexpected.read_text(encoding="utf-8") == "must remain untouched\\n",
+                "Rejected partial-install recovery changed unexpected operator data.")
+        require(ENV_FILE.is_file() and STATE_DIR.is_dir()
+                and CORE_HELPER_SOCKET_UNIT.is_file(),
+                "Rejected partial-install recovery modified Manager state or helper files.")
+        fixture.assert_unmanaged_untouched()
+
+
 def main() -> None:
     tests = [
         ("dry runs are read-only", test_dry_runs_are_read_only),
@@ -865,6 +1027,12 @@ def main() -> None:
          test_full_uninstall_backup_purge_requires_second_confirmation),
         ("confirmed full uninstall can purge only Manager archives",
          test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirmed),
+        ("partial-install recovery dry run is explicit and read-only",
+         test_partial_install_recovery_requires_explicit_mode_and_dry_run_is_read_only),
+        ("partial-install recovery removes only Manager-owned files",
+         test_partial_install_recovery_removes_only_manager_owned_files),
+        ("partial-install recovery fails closed on unexpected content",
+         test_partial_install_recovery_fails_closed_on_unexpected_install_content),
     ]
     for label, test in tests:
         test()
