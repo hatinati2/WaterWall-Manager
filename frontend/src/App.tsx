@@ -537,6 +537,9 @@ type RuntimeEndpointResult = {
   status: string;
   exit_code: number | null;
   startup_marker_seen: boolean;
+  startup_stage?: string;
+  diagnostic_code?: string;
+  diagnostic_message?: string;
   duration_ms: number;
   output_truncated: boolean;
   message: string;
@@ -3499,6 +3502,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                   <div>
                                     <strong>{role === "client" ? "Client endpoint" : "Server endpoint"}</strong>
                                     <span>{result.message}</span>
+                                    {result.diagnostic_code && result.diagnostic_code !== "none" && (
+                                      <small>
+                                        {result.diagnostic_code.replaceAll("_", " ")}
+                                        {result.startup_stage ? ` · stage: ${result.startup_stage.replaceAll("_", " ")}` : ""}
+                                        {result.exit_code !== null ? ` · exit code: ${result.exit_code}` : ""}
+                                        {result.diagnostic_message ? ` · ${result.diagnostic_message}` : ""}
+                                      </small>
+                                    )}
                                   </div>
                                   <div className={`runtime-result-status ${result.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
                                     {result.status.replaceAll("_", " ")}
