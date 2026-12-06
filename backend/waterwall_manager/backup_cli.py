@@ -40,6 +40,8 @@ STATE_LOCKS = (
 USER_HOME_SKELETON_FILES = frozenset(
     {".bash_logout", ".bashrc", ".cloud-locale-test.skip", ".profile"}
 )
+# The CA certificate is public material; the CA private key remains mode 0600.
+PUBLIC_STATE_FILES = frozenset({"manager-ca/ca-cert.pem"})
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 
@@ -266,10 +268,14 @@ def _snapshot_state(
                 and name in USER_HOME_SKELETON_FILES
                 and stat.S_IMODE(info.st_mode) == 0o644
             )
+            allow_public_state_file = (
+                member_path.as_posix() in PUBLIC_STATE_FILES
+                and stat.S_IMODE(info.st_mode) == 0o644
+            )
             if (
                 info.st_uid != owner_uid
                 or info.st_nlink != 1
-                or (info.st_mode & 0o077 and not allow_home_skeleton)
+                or (info.st_mode & 0o077 and not (allow_home_skeleton or allow_public_state_file))
             ):
                 raise BackupError("A Manager state file has unsafe ownership or permissions.")
 
@@ -284,7 +290,7 @@ def _snapshot_state(
                 data, _ = _read_file(
                     source_path,
                     owner_uid=owner_uid,
-                    allow_exact_mode=0o644 if allow_home_skeleton else None,
+                    allow_exact_mode=0o644 if (allow_home_skeleton or allow_public_state_file) else None,
                     expected_stat=info,
                 )
             total_bytes += len(data)
@@ -608,9 +614,15 @@ def verify_backup(archive_path: str | os.PathLike[str]) -> dict[str, Any]:
                             and member_parts[1] in USER_HOME_SKELETON_FILES
                             and mode == 0o644
                         )
+                        allow_public_state_file = (
+                            len(member_parts) == 3
+                            and member_parts[0] == "state"
+                            and "/".join(member_parts[1:]) in PUBLIC_STATE_FILES
+                            and mode == 0o644
+                        )
                         if (
                             (mode & 0o077 or mode & 0o600 != 0o600)
-                            and not allow_home_skeleton
+                            and not (allow_home_skeleton or allow_public_state_file)
                         ):
                             raise BackupError("An archived Manager state file has unsafe permissions.")
                     digest = record.get("sha256")
