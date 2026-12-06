@@ -261,6 +261,57 @@ def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
         stage = "global_state_initialization"
         code = "core_worker_or_manager_init_failed"
         message = "WaterWall could not initialize its worker, pool, or mandatory manager resources."
+    elif any(
+        phrase in lowered
+        for phrase in (
+            "failed to construct wio/context/message/timer pool metadata",
+            "failed to construct buffer-pool metadata",
+            "failed to allocate worker registry",
+            "failed to allocate worker shortcut registry",
+            "failed to construct mandatory manager metadata",
+            "failed to construct master-pool metadata",
+            "worker registry size overflow",
+            "message admission could not be opened",
+        )
+    ):
+        stage = "global_state_initialization"
+        code = "core_worker_or_manager_init_failed"
+        message = "WaterWall could not initialize one of its worker, pool, or manager resources inside the sandbox."
+    elif "failed to initialize async dns resolver" in lowered:
+        stage = "global_state_initialization"
+        code = "core_dns_resolver_init_failed"
+        message = "WaterWall could not initialize a worker's asynchronous DNS resolver inside the sandbox."
+    elif any(
+        phrase in lowered
+        for phrase in (
+            "error setting ",
+            "failed to create shutdown self-pipe",
+            "failed to register shutdown self-pipe",
+            "error double signalmanagerstart",
+        )
+    ):
+        stage = "global_state_initialization"
+        code = "core_signal_manager_init_failed"
+        message = "WaterWall could not initialize its operating-system signal manager inside the sandbox."
+    elif (
+        "this waterwall binary was built for a newer x86-64 cpu" in lowered
+        or "this waterwall binary was built for a newer x86_64 cpu" in lowered
+    ):
+        stage = "cpu_feature_check"
+        code = "cpu_instruction_set_unavailable"
+        message = "The installed WaterWall binary requires CPU or operating-system instruction support that is not exposed to this process."
+    elif any(
+        phrase in lowered
+        for phrase in (
+            "invalid process arguments supplied to waterwall",
+            "invalid command-line argument",
+            "the core json input option",
+            "a version argument cannot be combined",
+        )
+    ):
+        stage = "command_line_parse"
+        code = "core_cli_arguments_rejected"
+        message = "WaterWall rejected the command-line arguments assembled by the isolated runtime validator."
     elif "lwip" in lowered and any(term in lowered for term in ("failed", "error", "unable", "could not")):
         stage = "global_state_initialization"
         code = "core_network_stack_init_failed"
