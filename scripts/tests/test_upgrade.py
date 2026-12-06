@@ -203,6 +203,18 @@ find "$1" -type f -exec chmod 0644 {} +
         assert stat.S_IMODE(asset.stat().st_mode) == 0o644
 
 
+def test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    assert 'cmp -s "$SERVICE_FILE" "$STAGE_SOURCE/deploy/systemd/waterwall-manager.service"' in script
+    assert 'cmp -s "$SERVICE_FILE" "$SOURCE_DIR/deploy/systemd/waterwall-manager.service"' in script
+    assert "differs from both the installed and staged Manager templates" in script
+    assert 'cp -a -- "$SERVICE_FILE" "$MANAGER_UNIT_ROLLBACK_FILE"' in script
+    assert "MANAGER_UNIT_WAS_UPDATED=1" in script
+    assert 'install -o root -g root -m 0644 \\\n    "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"' in script
+    assert 'install -o root -g root -m 0644 "$MANAGER_UNIT_ROLLBACK_FILE" "$SERVICE_FILE"' in script
+    assert "systemctl daemon-reload" in script
+
+
 def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> None:
     script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
     runner = """run_staged_backup_cli() {
@@ -226,4 +238,5 @@ if __name__ == "__main__":
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()
     test_upgrade_runs_backup_cli_from_staged_source_before_install_swap()
+    test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back()
     print("Upgrade regression tests passed.")
