@@ -216,6 +216,10 @@ def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
     elif "error while loading shared libraries" in lowered or "cannot open shared object file" in lowered:
         code = "missing_shared_library"
         message = "The isolated process could not load a required shared library. Check the installed Core binary and its runtime libraries."
+    elif "coresettings:" in lowered or ('core json' in lowered and "Parsing core settings complete" not in text):
+        stage = "core_settings_parse"
+        code = "core_settings_rejected"
+        message = "WaterWall rejected the temporary core settings used by the isolated validator."
     elif "failed to initialize the operating-system secure random provider" in lowered:
         stage = "global_state_initialization"
         code = "core_secure_random_init_failed"
