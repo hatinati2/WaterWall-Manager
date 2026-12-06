@@ -314,7 +314,7 @@ def test_api_rejects_non_object_configs() -> None:
 def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
     runner = tmp_path / "fake-waterwall"
     runner.write_text(
-        "#!/bin/sh\nprintf 'Core: starting workers ...\\\\n\nsleep 4\n",
+        "#!/bin/sh\nprintf 'Core: starting workers ...\\\\n'\nsleep 4\n",
         encoding="utf-8",
     )
     runner.chmod(0o700)
