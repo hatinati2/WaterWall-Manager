@@ -352,7 +352,6 @@ def test_manager_service_allows_netlink_for_bubblewrap() -> None:
     assert {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"} <= allowed_families
 
 
-
 def test_safe_runtime_diagnostic_classifies_config_parse_failure_without_echoing_logs() -> None:
     secret = "never-return-this-password"
     output = (
