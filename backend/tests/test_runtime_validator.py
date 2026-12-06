@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -86,6 +87,127 @@ def test_manager_service_allows_sandbox_namespaces_and_proc_mounts() -> None:
     allowed_families = set(family_line.partition("=")[2].split())
     assert {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"} <= allowed_families
     assert "ProtectKernelTunables=true" not in unit_text
+
+
+def test_staged_preflight_checks_full_mounts_and_binary_inside_bubblewrap(tmp_path, monkeypatch) -> None:
+    calls = []
+    binary = Path("/opt/waterwall-manager-core/releases/test/Waterwall")
+    bwrap = Path("/usr/bin/bwrap")
+    sandbox_etc = tmp_path / "sandbox-etc"
+    sandbox_etc.mkdir()
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if command[-2:] == ["--", "/usr/bin/true"]:
+            return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+        assert command[-3:] == ["--", str(binary), "--version"]
+        return subprocess.CompletedProcess(command, 0, stdout=b"Waterwall version 1.6.2\n", stderr=b"")
+
+    monkeypatch.setattr(runtime_validator.subprocess, "run", fake_run)
+
+    result = runtime_validator._run_staged_sandbox_preflight(
+        binary,
+        bwrap,
+        tmp_path,
+        sandbox_etc,
+    )
+
+    assert result is None
+    assert len(calls) == 2
+    for command in calls:
+        assert "--unshare-all" in command
+        assert "--chdir" in command
+        assert "/work" in command
+        assert str(tmp_path) in command
+        assert "/work/sandbox-etc/passwd" in command
+    assert calls[0][-2:] == ["--", "/usr/bin/true"]
+    assert calls[1][-3:] == ["--", str(binary), "--version"]
+
+
+def test_staged_preflight_classifies_bwrap_mount_failure_without_echoing_stderr(tmp_path, monkeypatch) -> None:
+    secret = "PRIVATE-MOUNT-DETAIL"
+
+    def failed_mount(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            1,
+            stdout=b"",
+            stderr=f"bwrap: Can't mount {secret}: Operation not permitted".encode(),
+        )
+
+    monkeypatch.setattr(runtime_validator.subprocess, "run", failed_mount)
+
+    result = runtime_validator._run_staged_sandbox_preflight(
+        Path("/usr/bin/Waterwall"),
+        Path("/usr/bin/bwrap"),
+        tmp_path,
+        tmp_path,
+    )
+
+    assert result is not None
+    assert result["status"] == "sandbox_execution_failed"
+    assert result["startup_stage"] == "sandbox_filesystem_preflight"
+    assert result["diagnostic_code"] == "sandbox_namespace_or_mount_denied"
+    assert secret not in json.dumps(result)
+    assert "Operation not permitted" not in json.dumps(result)
+
+
+def test_staged_preflight_reports_binary_failure_after_filesystem_passes(tmp_path, monkeypatch) -> None:
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if command[-2:] == ["--", "/usr/bin/true"]:
+            return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+        return subprocess.CompletedProcess(
+            command,
+            127,
+            stdout=b"",
+            stderr=b"error while loading shared libraries: libexample.so",
+        )
+
+    monkeypatch.setattr(runtime_validator.subprocess, "run", fake_run)
+
+    result = runtime_validator._run_staged_sandbox_preflight(
+        Path("/opt/waterwall-manager-core/releases/test/Waterwall"),
+        Path("/usr/bin/bwrap"),
+        tmp_path,
+        tmp_path,
+    )
+
+    assert result is not None
+    assert result["startup_stage"] == "sandbox_binary_preflight"
+    assert result["diagnostic_code"] == "sandbox_binary_dependency_missing"
+    assert len(calls) == 2
+    assert "libexample.so" not in json.dumps(result)
+
+
+def test_run_one_config_stops_when_staged_preflight_fails(monkeypatch) -> None:
+    failure = {
+        "status": "sandbox_execution_failed",
+        "exit_code": 1,
+        "startup_marker_seen": False,
+        "duration_ms": 10,
+        "output_truncated": False,
+        "startup_stage": "sandbox_filesystem_preflight",
+        "diagnostic_code": "sandbox_namespace_or_mount_denied",
+        "diagnostic_message": "safe failure",
+        "message": "safe failure",
+    }
+    monkeypatch.setattr(runtime_validator, "_run_staged_sandbox_preflight", lambda *_: failure)
+    monkeypatch.setattr(
+        runtime_validator,
+        "_monitor_startup",
+        lambda *_: (_ for _ in ()).throw(AssertionError("WaterWall config must not run after a failed preflight")),
+    )
+
+    result = runtime_validator._run_one_config(
+        Path("/usr/bin/Waterwall"),
+        Path("/usr/bin/bwrap"),
+        graph("staged", 1080),
+    )
+
+    assert result == failure
 
 
 def test_sandbox_does_not_run_on_non_linux(monkeypatch) -> None:
