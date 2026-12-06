@@ -19,7 +19,10 @@ Linux bubblewrap. It is not a deployment operation.
 
 The API receives two in-memory config objects, runs manager-side graph
 validation first, stages them in a private temporary directory with mode 0700
-and files mode 0600, and creates a minimal core.json for each one.
+and files mode 0600, and creates a minimal core.json for each one. Both graphs
+are exercised with this Manager's one ownership-verified local WaterWall Core
+binary; the paired remote Manager's installed Core build is not inspected by
+this validator.
 The generated core settings use one worker and disable splice, TCP tuning and
 BBR attempts. The temporary root is removed after each test.
 
@@ -31,17 +34,23 @@ read-only. Host home directories, application configuration directories and
 private key directories are not mounted. The network namespace has no host
 interfaces or routes.
 
-The validator runs only the documented config-input launch form against the
-temporary core.json. It waits for the official startup marker
-"Core: starting workers" (emitted after the node manager has started its
-configured graphs), then checks that WaterWall remains alive briefly while
-WaterWall stays alive for the observation window. The CLI does not expose a distinct positive socket-manager readiness signal. The sandbox process is then stopped and
-all temporary files are deleted. Output is bounded and not returned to the
-caller, so passwords or parser context are not echoed through the API. The API
+The validator runs the documented config-input launch form with verbose
+logging enabled, but only inside the disposable sandbox. It waits for the
+official startup marker "Core: starting workers" (emitted after the node
+manager has started its configured graphs), then checks that WaterWall remains
+alive through the observation window. The CLI does not expose a distinct
+positive socket-manager readiness signal. The sandbox process is then stopped
+and all temporary files are deleted.
+
+Captured output is bounded and never returned. Instead, the API derives a
+small allowlisted diagnostic code, a coarse startup stage and a fixed
+human-readable explanation from the output. It does not return log lines,
+paths, node names, settings, parser excerpts or credentials. The per-endpoint
+exit code is included only when WaterWall exits naturally before startup;
+validator-triggered termination does not appear as a process failure. The API
 also returns version-bound node-type evidence: only sanitized `type` labels
 from each submitted graph are listed, and an endpoint is marked as observed
-only when that combined graph passes the startup window. Config names, node
-names, settings and credentials are never included in this evidence.
+only when its combined graph passes the startup window.
 
 ## Result meanings
 

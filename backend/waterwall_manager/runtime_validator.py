@@ -183,6 +183,73 @@ def _sandbox_smoke_test(bwrap: Path, binary: Path) -> bool:
     return completed.returncode == 0
 
 
+def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
+    """Return bounded, non-sensitive failure metadata; never return WaterWall output."""
+    text = output.decode("utf-8", errors="replace")
+    lowered = text.casefold()
+
+    if STARTUP_MARKER.decode("ascii") in text:
+        stage = "socket_manager_startup"
+    elif "Core: parsing config file" in text and "complete" in text:
+        stage = "node_graph_build_or_start"
+    elif "Core: begin parsing config file" in text:
+        stage = "node_config_parse"
+    elif "Parsing core settings complete" in text:
+        stage = "node_config_load"
+    elif "Starting Waterwall version" in text:
+        stage = "core_runtime_initialization"
+    else:
+        stage = "binary_or_core_settings_initialization"
+
+    if status == "startup_window_passed":
+        code = "none"
+        message = "WaterWall reached the startup marker and passed the isolated observation window."
+    elif status == "output_limit":
+        code = "runtime_output_limit"
+        message = "WaterWall produced more diagnostic output than the validator allows; raw output was discarded."
+    elif status == "sandbox_execution_failed":
+        code = "sandbox_process_launch_failed"
+        message = "The WaterWall process could not be started inside the isolated sandbox."
+    elif status == "startup_not_confirmed":
+        code = "startup_marker_timeout"
+        message = "WaterWall stayed alive, but the startup marker was not observed before the time limit."
+    elif "error while loading shared libraries" in lowered or "cannot open shared object file" in lowered:
+        code = "missing_shared_library"
+        message = "The isolated process could not load a required shared library. Check the installed Core binary and its runtime libraries."
+    elif "json error:" in lowered or "could not parse config" in lowered or "config file" in lowered and "could not be parsed" in lowered:
+        code = "node_config_parse_failed"
+        message = "WaterWall rejected the generated node configuration while parsing it."
+    elif (
+        "unknown node type" in lowered
+        or "unsupported node type" in lowered
+        or re.search(r"node type.{0,80}(not found|unknown|unsupported)", lowered)
+        or re.search(r"(not found|unknown|unsupported).{0,80}node type", lowered)
+    ):
+        code = "node_type_unavailable"
+        message = "This installed WaterWall build did not recognize one of the node types in the generated graph."
+    elif any(term in lowered for term in ("invalid setting", "unknown setting", "required setting", "settings error")):
+        code = "node_settings_rejected"
+        message = "WaterWall rejected a setting in the generated node graph."
+    elif "layer" in lowered and any(term in lowered for term in ("incompatible", "invalid", "mismatch", "not allowed")):
+        code = "node_layer_validation_failed"
+        message = "WaterWall rejected the layer arrangement of the generated node graph."
+    elif "Core: parsing config file" in text and "complete" in text:
+        code = "node_graph_start_failed"
+        message = "WaterWall parsed the node file but failed while constructing or starting its node graph."
+    elif "Parsing core settings complete" not in text and ("core json" in lowered or "core settings" in lowered):
+        code = "core_settings_rejected"
+        message = "WaterWall rejected the temporary core settings used by the isolated validator."
+    else:
+        code = "runtime_startup_failed"
+        message = "WaterWall exited before the startup marker. The failure occurred during startup; raw logs are intentionally not exposed."
+
+    return {
+        "startup_stage": stage,
+        "diagnostic_code": code,
+        "diagnostic_message": message,
+    }
+
+
 def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(process.pid, signal.SIGKILL)
@@ -276,10 +343,11 @@ def _monitor_startup(command: list[str]) -> dict[str, Any]:
 
         return {
             "status": status,
-            "exit_code": None if status == "startup_window_passed" else process.returncode,
+            "exit_code": process.returncode if status == "runtime_exited_before_startup" else None,
             "startup_marker_seen": marker_at is not None,
             "duration_ms": round((time.monotonic() - started) * 1000),
             "output_truncated": truncated,
+            **_safe_startup_diagnostic(bytes(captured), status),
             "message": {
                 "startup_window_passed": (
                     "WaterWall reached the node-start marker and remained alive "
@@ -307,6 +375,9 @@ def _monitor_startup(command: list[str]) -> dict[str, Any]:
             "startup_marker_seen": False,
             "duration_ms": round((time.monotonic() - started) * 1000),
             "output_truncated": False,
+            "startup_stage": "sandbox_process_launch",
+            "diagnostic_code": "sandbox_process_launch_failed",
+            "diagnostic_message": "The WaterWall process could not be started inside the isolated sandbox.",
             "message": "The isolated WaterWall process could not be started.",
         }
     finally:
@@ -374,6 +445,7 @@ def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[s
             "/work",
             "--",
             str(binary),
+            "--verbose",
             "--config:/work/core.json",
         ]
         return _monitor_startup(command)
