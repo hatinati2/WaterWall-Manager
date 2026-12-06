@@ -454,6 +454,63 @@ def test_safe_runtime_diagnostic_identifies_global_state_initialization_failures
         assert raw_message not in serialized
 
 
+def test_safe_runtime_diagnostic_identifies_worker_and_signal_initialization_failures_without_logs() -> None:
+    cases = [
+        (
+            "Worker 0: failed to construct WIO/context/message/timer pool metadata",
+            "core_worker_or_manager_init_failed",
+        ),
+        (
+            "Worker 0: failed to construct buffer-pool metadata",
+            "core_worker_or_manager_init_failed",
+        ),
+        (
+            "Worker 0 failed to initialize async DNS resolver: PRIVATE-MATERIAL",
+            "core_dns_resolver_init_failed",
+        ),
+        (
+            "Worker 0: message admission could not be opened from the initialized state",
+            "core_worker_or_manager_init_failed",
+        ),
+        (
+            "Failed to create shutdown self-pipe!",
+            "core_signal_manager_init_failed",
+        ),
+        (
+            "Error setting SIGTERM signal handler",
+            "core_signal_manager_init_failed",
+        ),
+    ]
+
+    for raw_message, expected_code in cases:
+        diagnostic = runtime_validator._safe_startup_diagnostic(
+            raw_message.encode(),
+            "runtime_exited_before_startup",
+        )
+        serialized = json.dumps(diagnostic)
+        assert diagnostic["startup_stage"] == "global_state_initialization"
+        assert diagnostic["diagnostic_code"] == expected_code
+        assert "PRIVATE-MATERIAL" not in serialized
+        assert raw_message not in serialized
+
+
+def test_safe_runtime_diagnostic_identifies_cpu_and_cli_startup_guards() -> None:
+    cpu = runtime_validator._safe_startup_diagnostic(
+        b"Waterwall version 1.6.2\\nThis Waterwall binary was built for a newer x86-64 CPU than this machine/OS exposes.",
+        "runtime_exited_before_startup",
+    )
+    cli = runtime_validator._safe_startup_diagnostic(
+        b'Invalid command-line argument "secret-path"',
+        "runtime_exited_before_startup",
+    )
+
+    assert cpu["startup_stage"] == "cpu_feature_check"
+    assert cpu["diagnostic_code"] == "cpu_instruction_set_unavailable"
+    assert "secret-path" not in json.dumps(cli)
+    assert cli["startup_stage"] == "command_line_parse"
+    assert cli["diagnostic_code"] == "core_cli_arguments_rejected"
+
+
 def test_safe_runtime_diagnostic_distinguishes_empty_early_exit_from_bad_node_config() -> None:
     diagnostic = runtime_validator._safe_startup_diagnostic(
         b"",
