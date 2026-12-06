@@ -31,7 +31,7 @@ def _peer(status: str = "approved") -> AgentPeer:
     )
 
 
-def _authenticated():
+def _authenticated(*, skip_runtime_validation: bool = False):
     payload = {
         "deployment_protocol_version": 1,
         "request_id": REQUEST_ID,
@@ -58,6 +58,8 @@ def _authenticated():
             },
         },
     }
+    if skip_runtime_validation:
+        payload["skip_runtime_validation"] = True
     request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
     return AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
 
@@ -78,8 +80,9 @@ def test_approved_peer_without_explicit_deployment_grant_is_denied(monkeypatch, 
         )
 
 
+@pytest.mark.parametrize("skip_runtime_validation", [False, True])
 def test_dispatch_uses_local_prepare_boundary_and_returns_validated_minimal_receipt(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, skip_runtime_validation
 ):
     from waterwall_manager import main
     from waterwall_manager.agents import registry
@@ -101,10 +104,12 @@ def test_dispatch_uses_local_prepare_boundary_and_returns_validated_minimal_rece
     }
     monkeypatch.setattr(main, "manager_core_prepare_config", lambda body: captured.append(body) or staged)
     response = dispatch_authenticated_agent_deployment_request(
-        _authenticated(), database_path=str(tmp_path / "agents.sqlite3")
+        _authenticated(skip_runtime_validation=skip_runtime_validation),
+        database_path=str(tmp_path / "agents.sqlite3"),
     )
 
     assert captured[0]["role"] == "server"
+    assert captured[0]["skip_runtime_validation"] is skip_runtime_validation
     assert captured[0]["deployment_id"] == DEPLOYMENT_ID
     assert response["operation"] == "waterwall.config.prepared"
     assert response["receipt"]["candidate_id"] == staged["candidate_id"]

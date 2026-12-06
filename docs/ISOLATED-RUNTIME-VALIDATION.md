@@ -83,6 +83,41 @@ reachability, DNS success, external address binding, firewall access, host
 port availability, end-to-end data transfer, throughput or production readiness. Capabilities are dropped and /dev/net/tun is absent, so privileged listeners and TUN/device nodes are outside this validation profile. Because it runs without host networking, destination
 connectors must not be interpreted as connection-tested.
 
+## Optional pre-deploy runtime validation
+
+The two-host deployment endpoints
+`POST /api/core/config/deployment/prepare` and
+`POST /api/core/config/deployment/deploy` accept an optional strict boolean
+field named `skip_runtime_validation`. It defaults to `false`. The normal
+path therefore remains unchanged and still requires both generated endpoint
+graphs to pass isolated startup validation before a candidate can be staged.
+
+An administrator may explicitly set `skip_runtime_validation: true` when the
+local isolated startup test is unavailable on a supported host. This skips
+only the disposable WaterWall runtime startup check. The Manager still builds
+both endpoint configs, validates both graphs and their declared Client/Server
+pairs, checks the selected Manager-owned listener ports, stages hash-bound
+candidates, verifies both deployment receipts, commits while both services
+are stopped, activates the server before the client, performs the configured
+Manager-owned listener/target health checks, and attempts exact-generation
+rollback after a post-commit failure.
+
+The option is carried to the paired Manager only inside the authenticated,
+replay-protected mTLS Agent prepare request. The receiving Manager still
+requires an approved Agent and its explicit permission for the requested
+local endpoint role. Older protocol requests omit the field and retain the
+default `false`; an older peer that does not recognize an explicitly enabled
+field rejects the request rather than silently ignoring it.
+
+When enabled, the encrypted deployment record and public deployment status
+report `runtime_validation_skipped: true`. The UI must present this as a
+warning, not as a successful runtime validation result. A successful
+deployment and Manager health check do not prove that the entire generated
+WaterWall graph passed its isolated startup test or that application data
+flows end-to-end. Use the standalone runtime validation action when the
+sandbox becomes available. The legacy single-endpoint config registration
+path continues to require isolated runtime validation.
+
 ## API
 
 POST /api/runtime/validate-pair accepts a JSON object with client_config and

@@ -186,6 +186,7 @@ def dispatch_authenticated_agent_deployment_request(
                 "deployment_id": request.deployment_id,
                 "role": request.local_role,
                 "topology": request.topology.model_dump(mode="json"),
+                "skip_runtime_validation": request.skip_runtime_validation,
             })
         except HTTPException:
             raise AgentDispatchError("The local Manager rejected deployment preparation.") from None

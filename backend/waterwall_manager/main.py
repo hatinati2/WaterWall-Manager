@@ -718,6 +718,13 @@ def _core_api_call(operation, *args):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
+def _skip_runtime_validation_flag(body: dict[str, Any]) -> bool:
+    value = body.get("skip_runtime_validation", False)
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
+    return value
+
+
 @app.get("/api/core/status", tags=["core"])
 def manager_core_status() -> dict[str, Any]:
     """Return status for the single, explicitly Manager-owned Core instance."""
@@ -849,13 +856,14 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
 @app.post("/api/core/config/prepare", tags=["core"])
 def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
     """Validate both generated graphs and stage only this Manager's selected endpoint."""
-    if set(body) != {"deployment_id", "role", "topology", "ttl_seconds"} and set(body) != {
-        "deployment_id", "role", "topology"
-    }:
+    allowed_fields = {"deployment_id", "role", "topology", "ttl_seconds", "skip_runtime_validation"}
+    required_fields = {"deployment_id", "role", "topology"}
+    if not required_fields.issubset(body) or set(body) - allowed_fields:
         raise HTTPException(
             status_code=422,
-            detail="Only deployment_id, role, topology and optional ttl_seconds fields are accepted.",
+            detail="Only deployment_id, role, topology, optional ttl_seconds and optional skip_runtime_validation fields are accepted.",
         )
+    skip_runtime_validation = _skip_runtime_validation_flag(body)
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
@@ -930,15 +938,17 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = validate_runtime_pair({
-        "client_config": client_config,
-        "server_config": server_config,
-    })
-    if runtime.get("status") != "startup_window_passed":
-        raise HTTPException(
-            status_code=409,
-            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
-        )
+    runtime = None
+    if not skip_runtime_validation:
+        runtime = validate_runtime_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+        })
+        if runtime.get("status") != "startup_window_passed":
+            raise HTTPException(
+                status_code=409,
+                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
+            )
 
     candidate = _core_api_call(
         prepare_core_config_candidate,
@@ -952,7 +962,12 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
         "prepared": True,
         "operation": "waterwall.config.prepared",
         **candidate,
-        "message": "Only this Manager's local endpoint candidate was staged and hash-bound. The active config, Core service state and unmanaged host resources were not changed.",
+        "runtime_validation_skipped": skip_runtime_validation,
+        "message": (
+            "Only this Manager's local endpoint candidate was staged and hash-bound. Isolated WaterWall runtime validation was explicitly skipped."
+            if skip_runtime_validation
+            else "Only this Manager's local endpoint candidate was staged and hash-bound after isolated runtime validation."
+        ) + " The active config, Core service state and unmanaged host resources were not changed.",
     }
 
 
@@ -980,11 +995,13 @@ def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
 @app.post("/api/core/config/deployment/prepare", tags=["core"], response_model=None)
 async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
     """Prepare this Manager's local endpoint and one explicitly configured remote endpoint."""
-    if set(body) != {"deployment_id", "topology", "local_role", "remote_profile_id"}:
+    allowed_fields = {"deployment_id", "topology", "local_role", "remote_profile_id", "skip_runtime_validation"}
+    if not {"deployment_id", "topology", "local_role", "remote_profile_id"}.issubset(body) or set(body) - allowed_fields:
         raise HTTPException(
             status_code=422,
-            detail="Only deployment_id, topology, local_role and remote_profile_id are accepted.",
+            detail="Only deployment_id, topology, local_role, remote_profile_id and optional skip_runtime_validation are accepted.",
         )
+    skip_runtime_validation = _skip_runtime_validation_flag(body)
     if (
         not isinstance(body.get("deployment_id"), str)
         or not isinstance(body.get("remote_profile_id"), str)
@@ -1000,6 +1017,7 @@ async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
             topology=body["topology"],
             local_role=body["local_role"],
             remote_profile_id=body["remote_profile_id"],
+            skip_runtime_validation=skip_runtime_validation,
         )
     except AgentDeploymentCoordinatorError:
         raise HTTPException(
@@ -1014,11 +1032,13 @@ async def manager_core_deployment_prepare(body: dict[str, Any]) -> Any:
 @app.post("/api/core/config/deployment/deploy", tags=["core"], response_model=None)
 async def manager_core_deployment_deploy(body: dict[str, Any]) -> Any:
     """Prepare and coordinate commit, verification, activation and health for two owned endpoints."""
-    if set(body) != {"deployment_id", "topology", "local_role", "remote_profile_id"}:
+    allowed_fields = {"deployment_id", "topology", "local_role", "remote_profile_id", "skip_runtime_validation"}
+    if not {"deployment_id", "topology", "local_role", "remote_profile_id"}.issubset(body) or set(body) - allowed_fields:
         raise HTTPException(
             status_code=422,
-            detail="Only deployment_id, topology, local_role and remote_profile_id are accepted.",
+            detail="Only deployment_id, topology, local_role, remote_profile_id and optional skip_runtime_validation are accepted.",
         )
+    skip_runtime_validation = _skip_runtime_validation_flag(body)
     if (
         not isinstance(body.get("deployment_id"), str)
         or not isinstance(body.get("remote_profile_id"), str)
@@ -1034,6 +1054,7 @@ async def manager_core_deployment_deploy(body: dict[str, Any]) -> Any:
             topology=body["topology"],
             local_role=body["local_role"],
             remote_profile_id=body["remote_profile_id"],
+            skip_runtime_validation=skip_runtime_validation,
         )
     except AgentDeploymentCoordinatorError:
         raise HTTPException(
