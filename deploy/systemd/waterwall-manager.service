@@ -33,7 +33,7 @@ RestrictSUIDSGID=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 # Bubblewrap needs AF_NETLINK to configure loopback inside its private network namespace.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 LimitNOFILE=65536
 
