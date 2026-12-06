@@ -314,7 +314,7 @@ def test_api_rejects_non_object_configs() -> None:
 def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
     runner = tmp_path / "fake-waterwall"
     runner.write_text(
-        "#!/bin/sh\nprintf 'Core: starting workers ...\\\\n'\nsleep 4\n",
+        "#!/bin/sh\nprintf 'Core: starting workers ...\\\n'\nsleep 4\n",
         encoding="utf-8",
     )
     runner.chmod(0o700)
@@ -356,10 +356,10 @@ def test_manager_service_allows_netlink_for_bubblewrap() -> None:
 def test_safe_runtime_diagnostic_classifies_config_parse_failure_without_echoing_logs() -> None:
     secret = "never-return-this-password"
     output = (
-        "Starting Waterwall version 1.6.2\\n"
-        "Parsing core settings complete\\n"
-        "Core: begin parsing config file \"nodes.json\"\\n"
-        f"JSON Error: rejected input containing {secret}\\n"
+        "Starting Waterwall version 1.6.2\n"
+        "Parsing core settings complete\n"
+        "Core: begin parsing config file \"nodes.json\"\n"
+        f"JSON Error: rejected input containing {secret}\n"
     ).encode()
 
     diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
@@ -382,9 +382,9 @@ def test_safe_runtime_diagnostic_identifies_unavailable_node_type() -> None:
 
 def test_safe_runtime_diagnostic_identifies_graph_build_failure() -> None:
     output = (
-        b"Starting Waterwall version 1.6.2\\n"
-        b"Parsing core settings complete\\n"
-        b"Core: parsing config file \"nodes.json\" complete\\n"
+        b"Starting Waterwall version 1.6.2\n"
+        b"Parsing core settings complete\n"
+        b"Core: parsing config file \"nodes.json\" complete\n"
     )
 
     diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
