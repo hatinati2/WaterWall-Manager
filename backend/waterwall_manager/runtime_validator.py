@@ -62,17 +62,32 @@ def _find_bwrap() -> Path | None:
 
 
 def _system_mount_args() -> list[str]:
-    """Expose only standard read-only executable/library trees, not the host root."""
+    """Expose standard system trees while preserving merged-/usr symlink layout."""
     args: list[str] = []
     for mount_point in SYSTEM_MOUNT_POINTS:
         source = Path(mount_point)
         try:
-            resolved = source.resolve(strict=True)
-        except (OSError, RuntimeError):
+            info = source.lstat()
+        except OSError:
             continue
-        if not resolved.is_dir():
+
+        if stat.S_ISLNK(info.st_mode):
+            try:
+                link_target = os.readlink(source)
+                resolved = source.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if not resolved.is_dir():
+                continue
+            # Recreate the host symlink inside the sandbox instead of bind
+            # mounting its resolved target over the symlink path. This keeps
+            # loader paths such as /lib64 and /bin coherent on merged-/usr hosts.
+            args.extend(["--symlink", link_target, mount_point])
             continue
-        args.extend(["--ro-bind", str(resolved), mount_point])
+
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        args.extend(["--ro-bind", mount_point, mount_point])
     return args
 
 
