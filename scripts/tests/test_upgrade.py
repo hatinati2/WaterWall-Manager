@@ -210,7 +210,7 @@ def test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back() -> No
     assert 'git hash-object "$SERVICE_FILE"' in script
     assert "a207b96105cda3190850365bd7dfd790bcda110c" in script
     assert "known Manager templates" in script
-    assert "differs from both the installed and staged Manager templates" in script
+    assert "differs from both known Manager templates" in script
     assert 'cp -a -- "$SERVICE_FILE" "$MANAGER_UNIT_ROLLBACK_FILE"' in script
     assert "MANAGER_UNIT_WAS_UPDATED=1" in script
     assert 'install -o root -g root -m 0644 \\\n    "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"' in script
