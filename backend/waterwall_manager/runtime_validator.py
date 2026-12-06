@@ -216,6 +216,51 @@ def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
     elif "error while loading shared libraries" in lowered or "cannot open shared object file" in lowered:
         code = "missing_shared_library"
         message = "The isolated process could not load a required shared library. Check the installed Core binary and its runtime libraries."
+    elif "failed to initialize the operating-system secure random provider" in lowered:
+        stage = "global_state_initialization"
+        code = "core_secure_random_init_failed"
+        message = "WaterWall could not initialize its operating-system secure random provider inside the sandbox."
+    elif "failed to initialize process fast-random state" in lowered:
+        stage = "global_state_initialization"
+        code = "core_fast_random_init_failed"
+        message = "WaterWall could not initialize its process-wide fast random generator."
+    elif "failed to initialize cryptography:" in lowered:
+        stage = "global_state_initialization"
+        code = "core_crypto_backend_init_failed"
+        message = "WaterWall could not initialize its cryptographic backend. The backend's raw error detail is intentionally withheld."
+    elif "failed to initialize c-ares:" in lowered:
+        stage = "global_state_initialization"
+        code = "core_dns_library_init_failed"
+        message = "WaterWall could not initialize its DNS support library inside the sandbox."
+    elif any(
+        phrase in lowered
+        for phrase in (
+            "failed to construct internal logger",
+            "failed to construct core logger",
+            "failed to construct network logger",
+            "failed to construct dns logger",
+        )
+    ):
+        stage = "global_state_initialization"
+        code = "core_logger_init_failed"
+        message = "WaterWall could not initialize one of its process-wide loggers."
+    elif any(
+        phrase in lowered
+        for phrase in (
+            "failed to allocate worker registry",
+            "failed to construct master-pool metadata",
+            "failed to allocate worker shortcut registry",
+            "failed to create worker ",
+            "failed to construct mandatory manager metadata",
+        )
+    ):
+        stage = "global_state_initialization"
+        code = "core_worker_or_manager_init_failed"
+        message = "WaterWall could not initialize its worker, pool, or mandatory manager resources."
+    elif "lwip" in lowered and any(term in lowered for term in ("failed", "error", "unable", "could not")):
+        stage = "global_state_initialization"
+        code = "core_network_stack_init_failed"
+        message = "WaterWall could not initialize its shared TCP/IP stack inside the isolated sandbox."
     elif "json error:" in lowered or "could not parse config" in lowered or "config file" in lowered and "could not be parsed" in lowered:
         code = "node_config_parse_failed"
         message = "WaterWall rejected the generated node configuration while parsing it."
@@ -239,6 +284,9 @@ def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
     elif "Parsing core settings complete" not in text and ("core json" in lowered or "core settings" in lowered):
         code = "core_settings_rejected"
         message = "WaterWall rejected the temporary core settings used by the isolated validator."
+    elif not text.strip():
+        code = "startup_early_exit_unclassified"
+        message = "WaterWall exited before emitting a recognized startup diagnostic. This alone does not establish that the generated node config is invalid."
     else:
         code = "runtime_startup_failed"
         message = "WaterWall exited before the startup marker. The failure occurred during startup; raw logs are intentionally not exposed."
@@ -248,7 +296,6 @@ def _safe_startup_diagnostic(output: bytes, status: str) -> dict[str, str]:
         "diagnostic_code": code,
         "diagnostic_message": message,
     }
-
 
 def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
     try:
