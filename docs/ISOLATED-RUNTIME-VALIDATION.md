@@ -8,7 +8,7 @@ Linux bubblewrap. It is not a deployment operation.
 - Linux.
 - A WaterWall Core binary installed and registered by this Manager. The root
   ownership helper must verify it at the fixed path
-  `/opt/waterwall-manager-core/current/Waterwall`; conventional host paths and
+  `/opt/waterwall-manager-core/current`; conventional host paths and
   `WATERWALL_BINARY` overrides are not considered.
 - bubblewrap installed at /usr/bin/bwrap or /bin/bwrap.
 - Kernel/user-namespace support sufficient for bubblewrap's user, PID, mount
