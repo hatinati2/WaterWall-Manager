@@ -207,8 +207,65 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
     assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert result["sandbox_runtime_probe"] is None
     assert "password" not in json.dumps(evidence).lower()
     assert "settings" not in json.dumps(evidence).lower()
+
+
+def test_failed_endpoint_runs_loopback_waterwall_bootstrap_probe_in_same_sandbox(monkeypatch) -> None:
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: {
+            "status": "ready",
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.6.2"},
+        },
+    )
+    monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
+    monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
+    calls = []
+
+    def failed_endpoints_then_passed_bootstrap(binary, bwrap, config):
+        calls.append(config)
+        if config["name"] == "manager-runtime-bootstrap-probe":
+            return {
+                "status": "startup_window_passed",
+                "exit_code": None,
+                "startup_marker_seen": True,
+                "duration_ms": 1200,
+                "output_truncated": False,
+                "diagnostic_code": "none",
+                "diagnostic_message": "passed",
+                "message": "passed",
+            }
+        return {
+            "status": "runtime_exited_before_startup",
+            "exit_code": 1,
+            "startup_marker_seen": False,
+            "duration_ms": 14,
+            "output_truncated": False,
+            "diagnostic_code": "runtime_startup_failed",
+            "diagnostic_message": "safe failure",
+            "message": "failed",
+        }
+
+    monkeypatch.setattr(runtime_validator, "_run_one_config", failed_endpoints_then_passed_bootstrap)
+
+    result = runtime_validator.validate_runtime_pair(pair_body())
+
+    assert result["status"] == "rejected"
+    assert [item["name"] for item in calls] == [
+        "client",
+        "server",
+        "manager-runtime-bootstrap-probe",
+    ]
+    assert result["sandbox_runtime_probe"]["status"] == "startup_window_passed"
+    probe_nodes = result["sandbox_runtime_probe"]
+    assert "private" not in json.dumps(probe_nodes).lower()
+    bootstrap_graph = calls[2]
+    assert bootstrap_graph["nodes"][0]["settings"] == {"address": "127.0.0.1", "port": 29999}
+    assert bootstrap_graph["nodes"][1]["settings"] == {"address": "127.0.0.1", "port": 29998}
 
 
 def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) -> None:
@@ -223,7 +280,7 @@ def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) 
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
-    calls = iter(["startup_window_passed", "runtime_exited_before_startup"])
+    calls = iter(["startup_window_passed", "runtime_exited_before_startup", "startup_window_passed"])
 
     def mixed_run(*_args):
         status = next(calls)
