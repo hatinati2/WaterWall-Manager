@@ -19,7 +19,10 @@ Linux bubblewrap. It is not a deployment operation.
 
 The API receives two in-memory config objects, runs manager-side graph
 validation first, stages them in a private temporary directory with mode 0700
-and files mode 0600, and creates a minimal core.json for each one.
+and files mode 0600, and creates a minimal core.json for each one. Both graphs
+are exercised with this Manager's one ownership-verified local WaterWall Core
+binary; the paired remote Manager's installed Core build is not inspected by
+this validator.
 The generated core settings use one worker and disable splice, TCP tuning and
 BBR attempts. The temporary root is removed after each test.
 
