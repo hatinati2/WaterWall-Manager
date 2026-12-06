@@ -166,6 +166,38 @@ def test_create_backs_up_only_known_user_home_skeleton_files_at_state_root(tmp_p
             assert stream.read() == content
 
 
+
+def test_create_and_verify_allows_only_public_manager_ca_certificate_mode_0644(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    public_cert = state / "manager-ca" / "ca-cert.pem"
+    public_cert.write_bytes(b"public-manager-ca-certificate")
+    os.chmod(public_cert, 0o644)
+
+    output = output_dir / "public-ca-cert.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=output)
+    verified = verify_backup(output)
+
+    assert verified["status"] == "verified"
+    with tarfile.open(output, "r:gz") as archive:
+        member = archive.getmember("state/manager-ca/ca-cert.pem")
+        assert member.mode == 0o644
+        assert archive.extractfile(member).read() == b"public-manager-ca-certificate"
+
+
+def test_create_still_rejects_other_nested_public_state_files(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    nested = state / "manager-ca"
+    exposed = nested / "unexpected-public.pem"
+    exposed.write_text("not-public-ca-cert")
+    os.chmod(exposed, 0o644)
+
+    with pytest.raises(BackupError, match="unsafe ownership or permissions"):
+        create_backup(
+            state_dir=state,
+            env_file=env_file,
+            output=output_dir / "unexpected-public.tar.gz",
+        )
+
 def test_create_still_rejects_permissive_non_skeleton_state_files(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
     exposed = state / "exposed.txt"
