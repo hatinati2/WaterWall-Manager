@@ -186,7 +186,7 @@ def test_create_and_verify_allows_only_public_manager_ca_certificate_mode_0644(t
 
 def test_create_still_rejects_other_nested_public_state_files(tmp_path):
     state, env_file, output_dir = build_sources(tmp_path)
-    nested = private_dir(state / "manager-ca")
+    nested = state / "manager-ca"
     exposed = nested / "unexpected-public.pem"
     exposed.write_text("not-public-ca-cert")
     os.chmod(exposed, 0o644)
