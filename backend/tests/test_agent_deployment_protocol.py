@@ -97,6 +97,15 @@ def test_parse_strict_prepare_request_and_role() -> None:
     assert request.topology.encryption is not None
 
 
+def test_runtime_validation_skip_flag_defaults_off_and_requires_a_strict_boolean() -> None:
+    assert parse(request_payload()).skip_runtime_validation is False
+    assert parse(request_payload(skip_runtime_validation=True)).skip_runtime_validation is True
+
+    for invalid in (1, "true", None):
+        with pytest.raises(DeploymentProtocolError):
+            parse(request_payload(skip_runtime_validation=invalid))
+
+
 def test_plain_topology_requires_absent_encryption_settings() -> None:
     request = parse(request_payload(topology=blueprint("tcp-forward")))
 
