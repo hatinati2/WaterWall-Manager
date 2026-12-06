@@ -105,6 +105,7 @@ class PrepareDeploymentRequest(_StrictModel):
     operation: Literal["waterwall.config.prepare"]
     local_role: Literal["client", "server"]
     topology: TopologyBlueprint
+    skip_runtime_validation: bool = False
 
     @model_validator(mode="after")
     def validate_request_window(self) -> PrepareDeploymentRequest:

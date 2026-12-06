@@ -69,6 +69,7 @@ def test_two_host_prepare_api_accepts_local_role_remote_profile_and_topology(mon
     assert captured[0][0] == state
     assert captured[0][1]["local_role"] == body["local_role"]
     assert captured[0][1]["remote_profile_id"] == body["remote_profile_id"]
+    assert captured[0][1]["skip_runtime_validation"] is False
     assert "topology" in captured[0][1]
 
     rejected = client.post(
@@ -110,6 +111,7 @@ def test_two_host_deploy_api_runs_complete_compensating_workflow(monkeypatch, tm
         "topology": {"template": "tcp-forward"},
         "local_role": "client",
         "remote_profile_id": "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "skip_runtime_validation": True,
     }
     response = client.post("/api/core/config/deployment/deploy", json=body)
     assert response.status_code == 200
@@ -118,6 +120,13 @@ def test_two_host_deploy_api_runs_complete_compensating_workflow(monkeypatch, tm
     assert captured[0][0] == state
     assert captured[0][1]["local_role"] == "client"
     assert captured[0][1]["remote_profile_id"] == body["remote_profile_id"]
+    assert captured[0][1]["skip_runtime_validation"] is True
+
+    invalid_flag = client.post(
+        "/api/core/config/deployment/deploy",
+        json={**body, "skip_runtime_validation": "true"},
+    )
+    assert invalid_flag.status_code == 422
 
     rejected = client.post(
         "/api/core/config/deployment/deploy",
