@@ -801,16 +801,16 @@ async def _prepare_local_candidate(
 
     from waterwall_manager.main import manager_core_prepare_config
 
+    prepare_body = {
+        "deployment_id": deployment_id,
+        "role": local_role,
+        "topology": topology,
+    }
+    if skip_runtime_validation:
+        prepare_body["skip_runtime_validation"] = True
+
     try:
-        staged = await asyncio.to_thread(
-            manager_core_prepare_config,
-            {
-                "deployment_id": deployment_id,
-                "role": local_role,
-                "topology": topology,
-                "skip_runtime_validation": skip_runtime_validation,
-            },
-        )
+        staged = await asyncio.to_thread(manager_core_prepare_config, prepare_body)
     except HTTPException:
         raise AgentDeploymentCoordinatorError("Local Manager rejected candidate preparation") from None
     if not isinstance(staged, dict) or staged.get("prepared") is not True:
