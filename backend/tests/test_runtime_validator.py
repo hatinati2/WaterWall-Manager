@@ -408,3 +408,58 @@ def test_safe_runtime_diagnostic_has_explicit_timeout_status() -> None:
 
     assert diagnostic["diagnostic_code"] == "startup_marker_timeout"
     assert diagnostic["startup_stage"] == "binary_or_core_settings_initialization"
+
+
+def test_safe_runtime_diagnostic_identifies_global_state_initialization_failures_without_logs() -> None:
+    cases = [
+        (
+            "Failed to initialize the operating-system secure random provider",
+            "core_secure_random_init_failed",
+        ),
+        (
+            "Failed to initialize process fast-random state",
+            "core_fast_random_init_failed",
+        ),
+        (
+            "Failed to initialize cryptography: backend detail contains PRIVATE-MATERIAL",
+            "core_crypto_backend_init_failed",
+        ),
+        (
+            "Failed to initialize c-ares: backend detail contains PRIVATE-MATERIAL",
+            "core_dns_library_init_failed",
+        ),
+        (
+            "GlobalState: failed to construct internal logger",
+            "core_logger_init_failed",
+        ),
+        (
+            "GlobalState: failed to construct mandatory manager metadata",
+            "core_worker_or_manager_init_failed",
+        ),
+        (
+            "lwIP initialization failed",
+            "core_network_stack_init_failed",
+        ),
+    ]
+
+    for raw_message, expected_code in cases:
+        diagnostic = runtime_validator._safe_startup_diagnostic(
+            raw_message.encode(),
+            "runtime_exited_before_startup",
+        )
+        serialized = json.dumps(diagnostic)
+        assert diagnostic["startup_stage"] == "global_state_initialization"
+        assert diagnostic["diagnostic_code"] == expected_code
+        assert "PRIVATE-MATERIAL" not in serialized
+        assert raw_message not in serialized
+
+
+def test_safe_runtime_diagnostic_distinguishes_empty_early_exit_from_bad_node_config() -> None:
+    diagnostic = runtime_validator._safe_startup_diagnostic(
+        b"",
+        "runtime_exited_before_startup",
+    )
+
+    assert diagnostic["startup_stage"] == "binary_or_core_settings_initialization"
+    assert diagnostic["diagnostic_code"] == "startup_early_exit_unclassified"
+    assert "does not establish" in diagnostic["diagnostic_message"]
