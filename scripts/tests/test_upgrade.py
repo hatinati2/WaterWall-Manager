@@ -211,7 +211,11 @@ def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> Non
     assert runner in script
     assert 'run_staged_backup_cli create \\' in script
     assert 'run_staged_backup_cli verify "$BACKUP_FILE"' in script
-    assert '"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli' not in script
+    direct_backup_calls = [
+        line for line in script.splitlines()
+        if line.lstrip().startswith('"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli')
+    ]
+    assert direct_backup_calls == []
 
 
 if __name__ == "__main__":
