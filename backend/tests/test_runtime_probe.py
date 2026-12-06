@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from waterwall_manager import runtime_probe
+from waterwall_manager import core_lifecycle, runtime_probe
 from waterwall_manager.main import app
 from waterwall_manager.runtime_probe import probe_waterwall_binary
 
@@ -130,3 +130,57 @@ def test_runtime_probe_http_endpoint_uses_only_server_configuration(monkeypatch)
     assert response.status_code == 200
     assert response.json()["status"] == "not_found"
     assert response.json()["probe"]["attempted"] is False
+
+
+
+def test_manager_owned_probe_uses_current_symlink_as_binary_path(monkeypatch) -> None:
+    captured = {}
+
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "install_path": "/opt/waterwall-manager-core/current",
+        },
+    )
+
+    def fake_probe(*, environ, candidates):
+        captured["environ"] = environ
+        captured["candidates"] = candidates
+        return {"status": "ready", "binary": {"path": "/resolved/Waterwall"}}
+
+    monkeypatch.setattr(runtime_probe, "probe_waterwall_binary", fake_probe)
+
+    result = runtime_probe.probe_manager_owned_waterwall_binary()
+
+    assert result["status"] == "ready"
+    assert captured["environ"] == {}
+    assert len(captured["candidates"]) == 1
+    assert str(captured["candidates"][0]) == "/opt/waterwall-manager-core/current"
+
+
+def test_manager_owned_probe_fails_closed_for_unexpected_binary_path(monkeypatch) -> None:
+    captured = {}
+
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "install_path": "/tmp/untrusted/Waterwall",
+        },
+    )
+
+    def fake_probe(*, environ, candidates):
+        captured["candidates"] = candidates
+        return {"status": "not_found"}
+
+    monkeypatch.setattr(runtime_probe, "probe_waterwall_binary", fake_probe)
+
+    result = runtime_probe.probe_manager_owned_waterwall_binary()
+
+    assert result["status"] == "not_found"
+    assert captured["candidates"] == ()
