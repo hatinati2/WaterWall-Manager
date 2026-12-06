@@ -207,6 +207,7 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
     assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert result["sandbox_runtime_probe"]["status"] == "startup_window_passed"
     assert "password" not in json.dumps(evidence).lower()
     assert "settings" not in json.dumps(evidence).lower()
 
@@ -279,7 +280,7 @@ def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) 
     )
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
-    calls = iter(["startup_window_passed", "runtime_exited_before_startup"])
+    calls = iter(["startup_window_passed", "runtime_exited_before_startup", "startup_window_passed"])
 
     def mixed_run(*_args):
         status = next(calls)
