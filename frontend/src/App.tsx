@@ -3737,7 +3737,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                             {deploymentResult.runtime_validation_skipped === true && (
                               <div className="runtime-report-message">
                                 <strong>Isolated startup validation was skipped</strong>
-                                <p>Both Managers staged the configs without running WaterWall in the pre-deploy sandbox. Structural graph and endpoint-pair checks, listener-port checks, hash-bound deployment verification, activation health checks and rollback were retained. This result is not evidence that the full generated graph passed a WaterWall startup test.</p>
+                                <p>Isolated WaterWall startup validation was opted out for this deployment. Any endpoint prepared under this policy was staged without running WaterWall in the pre-deploy sandbox. Structural graph and endpoint-pair checks, listener-port checks, hash-bound deployment verification, activation health checks and rollback remain separate controls. This record is not evidence that the full generated graph passed a WaterWall startup test.</p>
                               </div>
                             )}
                             {deploymentResult.peers?.map((peer) => (
