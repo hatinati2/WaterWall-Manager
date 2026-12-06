@@ -1054,6 +1054,7 @@ async def manager_core_deployment_deploy(body: dict[str, Any]) -> Any:
             topology=body["topology"],
             local_role=body["local_role"],
             remote_profile_id=body["remote_profile_id"],
+            skip_runtime_validation=skip_runtime_validation,
         )
     except AgentDeploymentCoordinatorError:
         raise HTTPException(
