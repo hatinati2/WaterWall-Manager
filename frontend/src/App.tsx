@@ -619,6 +619,7 @@ type DeploymentPeerStatus = {
 type TwoHostDeploymentResult = {
   deployment_id: string;
   state: string;
+  runtime_validation_skipped?: boolean;
   commit_performed?: boolean;
   failure_phase?: string | null;
   failure_code?: string | null;
@@ -1515,6 +1516,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [deploymentProfilesError, setDeploymentProfilesError] = useState("");
   const [deploymentRemoteProfileId, setDeploymentRemoteProfileId] = useState("");
   const [deploymentLocalRole, setDeploymentLocalRole] = useState<"client" | "server">("client");
+  const [skipRuntimeValidationForDeployment, setSkipRuntimeValidationForDeployment] = useState(false);
   const [deploymentBusy, setDeploymentBusy] = useState(false);
   const [deploymentResult, setDeploymentResult] = useState<TwoHostDeploymentResult | null>(null);
   const [deploymentMessage, setDeploymentMessage] = useState("");
@@ -2055,10 +2057,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setDeploymentError("Choose a paired Manager assigned to the opposite endpoint role.");
       return;
     }
+    const runtimeSkipWarning = skipRuntimeValidationForDeployment
+      ? ` IMPORTANT: isolated WaterWall startup validation will be skipped on BOTH Managers. Graph/pair checks, port checks, deployment verification, health checks and rollback remain enabled, but the generated graph will not have been started in the pre-deploy sandbox.`
+      : "";
     const confirmation =
       `Create and launch this two-host tunnel? This starts only the Core services owned by the two selected Managers. ` +
       `Both services must currently be stopped. If either endpoint fails activation or TCP health checks, the Manager will attempt to stop and restore both exact deployment generations. ` +
-      `No unrelated tunnels, services or host configurations are changed.`;
+      `No unrelated tunnels, services or host configurations are changed.` +
+      runtimeSkipWarning;
     if (!window.confirm(confirmation)) return;
 
     setDeploymentBusy(true);
@@ -2080,12 +2086,17 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           topology: topologyBuildRequest,
           local_role: deploymentLocalRole,
           remote_profile_id: remoteProfile.profile_id,
+          skip_runtime_validation: skipRuntimeValidationForDeployment,
         }),
       });
       const result = await response.json() as TwoHostDeploymentResult & { detail?: string };
       if (result && typeof result.state === "string") setDeploymentResult(result);
       if (response.ok && result.state === "active") {
-        setDeploymentMessage("Tunnel is active on both Manager-owned endpoints. Both local TCP health checks passed.");
+        setDeploymentMessage(
+          result.runtime_validation_skipped === true
+            ? "Tunnel is active on both Manager-owned endpoints. Graph/pair validation, port checks and Manager health checks passed, but isolated WaterWall startup validation was skipped on both Managers."
+            : "Tunnel is active on both Manager-owned endpoints. Both local TCP health checks passed."
+        );
       } else if (result.state === "rolled_back") {
         setDeploymentError("The launch did not complete. Both Manager-owned endpoints were rolled back and left stopped.");
       } else if (result.state === "rollback_required") {
@@ -3637,6 +3648,18 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                   ))}
                               </select>
                             </label>
+                            <label className="runtime-skip-option">
+                              <input
+                                type="checkbox"
+                                checked={skipRuntimeValidationForDeployment}
+                                onChange={(event) => setSkipRuntimeValidationForDeployment(event.target.checked)}
+                                disabled={deploymentBusy}
+                              />
+                              <span>
+                                <strong>Skip isolated WaterWall startup validation on both Managers</strong>
+                                <small>Only the pre-deploy sandbox startup test is skipped. Graph, endpoint-pair, listener-port, deployment verification, live health checks and automatic rollback remain active. Use this only when the isolated runtime test is unavailable.</small>
+                              </span>
+                            </label>
                             <div>
                               <button
                                 type="button"
@@ -3711,6 +3734,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                 {deploymentResult.state.replaceAll("_", " ")}
                               </span>
                             </div>
+                            {deploymentResult.runtime_validation_skipped === true && (
+                              <div className="runtime-report-message">
+                                <strong>Isolated startup validation was skipped</strong>
+                                <p>Both Managers staged the configs without running WaterWall in the pre-deploy sandbox. Structural graph and endpoint-pair checks, listener-port checks, hash-bound deployment verification, activation health checks and rollback were retained. This result is not evidence that the full generated graph passed a WaterWall startup test.</p>
+                              </div>
+                            )}
                             {deploymentResult.peers?.map((peer) => (
                               <div className="runtime-endpoint-result" key={`${peer.peer_type}-${peer.local_role}`}>
                                 <div>
