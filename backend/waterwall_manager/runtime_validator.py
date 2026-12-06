@@ -445,6 +445,7 @@ def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[s
             "/work",
             "--",
             str(binary),
+            "--verbose",
             "--config:/work/core.json",
         ]
         return _monitor_startup(command)
