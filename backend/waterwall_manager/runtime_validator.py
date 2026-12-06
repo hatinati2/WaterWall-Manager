@@ -621,8 +621,7 @@ def _run_staged_sandbox_preflight(
         filesystem = subprocess.run(
             filesystem_command,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             cwd="/",
             env=environment,
             shell=False,
@@ -662,8 +661,7 @@ def _run_staged_sandbox_preflight(
         version = subprocess.run(
             version_command,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             cwd="/",
             env=environment,
             shell=False,
