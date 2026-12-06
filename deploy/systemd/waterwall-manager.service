@@ -26,7 +26,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ProtectKernelTunables=true
+# Bubblewrap needs a writable procfs mount in its private namespaces.
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true

@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -59,6 +60,32 @@ def test_sandbox_prefix_has_no_host_network_or_host_root_bind(tmp_path) -> None:
 def test_validator_uses_only_manager_owned_runtime_probe() -> None:
     assert hasattr(runtime_validator, "probe_manager_owned_waterwall_binary")
     assert not hasattr(runtime_validator, "probe_waterwall_binary")
+
+
+def test_system_mount_args_preserves_merged_usr_symlinks() -> None:
+    args = runtime_validator._system_mount_args()
+    for mount_point in runtime_validator.SYSTEM_MOUNT_POINTS:
+        source = Path(mount_point)
+        if source.is_symlink():
+            expected = ["--symlink", os.readlink(source), mount_point]
+            assert any(
+                args[index:index + len(expected)] == expected
+                for index in range(len(args) - len(expected) + 1)
+            ), f"{mount_point} must retain its symlink in the sandbox"
+
+
+def test_manager_service_allows_sandbox_namespaces_and_proc_mounts() -> None:
+    repository_root = Path(__file__).resolve().parents[2]
+    unit_path = repository_root / "deploy/systemd/waterwall-manager.service"
+    unit_text = unit_path.read_text(encoding="utf-8")
+    family_line = next(
+        line for line in unit_text.splitlines()
+        if line.startswith("RestrictAddressFamilies=")
+    )
+
+    allowed_families = set(family_line.partition("=")[2].split())
+    assert {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"} <= allowed_families
+    assert "ProtectKernelTunables=true" not in unit_text
 
 
 def test_sandbox_does_not_run_on_non_linux(monkeypatch) -> None:
