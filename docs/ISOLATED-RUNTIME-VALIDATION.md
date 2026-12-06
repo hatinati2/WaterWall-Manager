@@ -26,6 +26,16 @@ this validator.
 The generated core settings use one worker and disable splice, TCP tuning and
 BBR attempts. The temporary root is removed after each test.
 
+Before each config launch, the validator also runs two preflights using that
+config's exact staged /work and synthetic /etc mounts: /usr/bin/true checks
+Bubblewrap setup, then the ownership-verified WaterWall binary's documented
+--version command checks executable loading inside the sandbox. Neither
+preflight reads a tunnel graph or starts a listener. A failed preflight stops
+before config execution and returns only an allowlisted diagnostic code, stage,
+fixed message, and exit status; raw Bubblewrap or binary output is never
+returned. This separates staged-filesystem setup failures from failures that
+occur after WaterWall has successfully executed inside the same sandbox profile.
+
 Bubblewrap creates fresh user, PID, mount, network, IPC and UTS namespaces,
 drops capabilities, exposes only read-only standard program/library trees and
 the single WaterWall executable, mounts the staged config read-only, and gives
