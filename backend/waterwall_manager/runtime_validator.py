@@ -553,6 +553,35 @@ def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[s
         return _monitor_startup(command)
 
 
+def _sandbox_bootstrap_graph() -> dict[str, Any]:
+    """Build a harmless loopback-only graph to diagnose WaterWall inside bwrap.
+
+    This probe reuses _run_one_config, so it gets the same staged core.json,
+    filesystem mounts, namespaces, dropped capabilities, and startup monitor
+    as the submitted endpoint graphs. Its listener exists only in the private
+    network namespace and is never exposed on the host.
+    """
+    return {
+        "name": "manager-runtime-bootstrap-probe",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [
+            {
+                "name": "probe-listener",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 29999},
+                "next": "probe-connector",
+            },
+            {
+                "name": "probe-connector",
+                "type": "TcpConnector",
+                "settings": {"address": "127.0.0.1", "port": 29998},
+            },
+        ],
+    }
+
+
 def _safe_node_type_labels(config: dict[str, Any]) -> tuple[list[str], bool]:
     """Return bounded, non-sensitive node type labels from one validated graph."""
     types: set[str] = set()
@@ -666,6 +695,15 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
         for role in ("client", "server")
     }
     passed = all(result["status"] == "startup_window_passed" for result in results.values())
+
+    # If either submitted graph fails, run a small loopback-only graph through
+    # the exact same WaterWall + bubblewrap path. This distinguishes a general
+    # sandbox/runtime bootstrap failure from a failure specific to the endpoint
+    # graphs without weakening isolation or exposing raw WaterWall logs.
+    sandbox_runtime_probe = None
+    if not passed:
+        sandbox_runtime_probe = _run_one_config(binary, bwrap, _sandbox_bootstrap_graph())
+
     capability_probe = {
         "status": "graph_startup_observed" if passed else "not_confirmed",
         "method": "isolated_graph_startup",
@@ -703,6 +741,7 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
         },
         "waterwall_version": runtime["probe"]["version"],
         "capability_probe": capability_probe,
+        "sandbox_runtime_probe": sandbox_runtime_probe,
         "client": results["client"],
         "server": results["server"],
         "message": (
