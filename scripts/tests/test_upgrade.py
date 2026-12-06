@@ -210,7 +210,8 @@ if __name__ == "__main__":
     test_upgrade_clone_restores_runtime_read_and_traverse_permissions()
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()
-    print("Upgrade permission regression tests passed.")
+    test_upgrade_runs_backup_cli_from_staged_source_before_install_swap()
+    print("Upgrade regression tests passed.")
 
 
 def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> None:
