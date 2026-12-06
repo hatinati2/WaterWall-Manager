@@ -27,6 +27,8 @@ MAX_OUTPUT_BYTES = 64 * 1024
 MAX_REPORTED_NODE_TYPES = 256
 NODE_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}\Z")
 SANDBOX_CHECK_TIMEOUT = 3.0
+SANDBOX_PREFLIGHT_TIMEOUT = 3.0
+WATERWALL_VERSION_PATTERN = re.compile(r"\bwaterwall\s+version\s+[0-9][a-z0-9.+_-]*\b", re.IGNORECASE)
 STARTUP_TIMEOUT = 8.0
 POST_STARTUP_GRACE = 1.0
 STARTUP_MARKER = b"Core: starting workers"
@@ -536,11 +538,190 @@ def _write_stage(work_dir: Path, config: dict[str, Any]) -> Path:
     return etc
 
 
+def _sandbox_preflight_failure(
+    *,
+    stage: str,
+    code: str,
+    message: str,
+    started: float,
+    exit_code: int | None,
+) -> dict[str, Any]:
+    """Build a safe, non-passing result for a failed staged sandbox preflight."""
+    return {
+        "status": "sandbox_execution_failed",
+        "exit_code": exit_code,
+        "startup_marker_seen": False,
+        "duration_ms": round((time.monotonic() - started) * 1000),
+        "output_truncated": False,
+        "startup_stage": stage,
+        "diagnostic_code": code,
+        "diagnostic_message": message,
+        "message": message,
+    }
+
+
+def _safe_bwrap_preflight_diagnostic(output: bytes) -> tuple[str, str]:
+    """Classify Bubblewrap setup errors without returning its raw stderr."""
+    lowered = output[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace").casefold()
+    if "operation not permitted" in lowered:
+        return (
+            "sandbox_namespace_or_mount_denied",
+            "Bubblewrap could not create a required namespace or mount the staged filesystem under the current system policy.",
+        )
+    if "permission denied" in lowered:
+        return (
+            "sandbox_path_permission_denied",
+            "Bubblewrap was denied access to a required path while preparing the staged sandbox.",
+        )
+    if "no such file or directory" in lowered:
+        return (
+            "sandbox_staged_path_missing",
+            "A required executable or staged path was unavailable inside the sandbox setup.",
+        )
+    if "invalid argument" in lowered:
+        return (
+            "sandbox_namespace_or_mount_invalid",
+            "The kernel rejected an argument used to prepare the staged sandbox namespaces or mounts.",
+        )
+    return (
+        "sandbox_staged_mount_setup_failed",
+        "Bubblewrap could not prepare the staged filesystem used by runtime validation.",
+    )
+
+
+def _run_staged_sandbox_preflight(
+    binary: Path,
+    bwrap: Path,
+    work_dir: Path,
+    sandbox_etc: Path,
+) -> dict[str, Any] | None:
+    """Verify the exact staged mounts and executable inside Bubblewrap before config startup.
+
+    The first probe runs only /usr/bin/true with the same /work and synthetic /etc
+    mounts as the real validator. The second runs the ownership-verified WaterWall
+    binary's documented --version command in that same sandbox. Neither probe
+    loads a tunnel config or starts a listener.
+    """
+    prefix = [
+        *_bwrap_prefix(bwrap, binary, work_dir, sandbox_etc),
+        "--chdir",
+        "/work",
+    ]
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": "/tmp",
+        "TMPDIR": "/tmp",
+        "LANG": "C",
+        "LC_ALL": "C",
+    }
+
+    filesystem_started = time.monotonic()
+    filesystem_command = [*prefix, "--", "/usr/bin/true"]
+    try:
+        filesystem = subprocess.run(
+            filesystem_command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd="/",
+            env=environment,
+            shell=False,
+            check=False,
+            timeout=SANDBOX_PREFLIGHT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return _sandbox_preflight_failure(
+            stage="sandbox_filesystem_preflight",
+            code="sandbox_filesystem_preflight_timeout",
+            message="Bubblewrap did not finish preparing the staged filesystem within the preflight time limit.",
+            started=filesystem_started,
+            exit_code=None,
+        )
+    except (OSError, ValueError):
+        return _sandbox_preflight_failure(
+            stage="sandbox_process_launch",
+            code="sandbox_process_launch_failed",
+            message="The Bubblewrap preflight process could not be started.",
+            started=filesystem_started,
+            exit_code=None,
+        )
+
+    if filesystem.returncode != 0:
+        code, message = _safe_bwrap_preflight_diagnostic(filesystem.stderr or b"")
+        return _sandbox_preflight_failure(
+            stage="sandbox_filesystem_preflight",
+            code=code,
+            message=message,
+            started=filesystem_started,
+            exit_code=filesystem.returncode,
+        )
+
+    binary_started = time.monotonic()
+    version_command = [*prefix, "--", str(binary), "--version"]
+    try:
+        version = subprocess.run(
+            version_command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd="/",
+            env=environment,
+            shell=False,
+            check=False,
+            timeout=SANDBOX_PREFLIGHT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return _sandbox_preflight_failure(
+            stage="sandbox_binary_preflight",
+            code="sandbox_binary_preflight_timeout",
+            message="The WaterWall binary did not complete its isolated version probe within the time limit.",
+            started=binary_started,
+            exit_code=None,
+        )
+    except (OSError, ValueError):
+        return _sandbox_preflight_failure(
+            stage="sandbox_binary_preflight",
+            code="sandbox_binary_preflight_failed",
+            message="The WaterWall binary could not be started after the staged Bubblewrap filesystem preflight passed.",
+            started=binary_started,
+            exit_code=None,
+        )
+
+    version_output = (version.stdout or b"")[:MAX_OUTPUT_BYTES] + b"\n" + (version.stderr or b"")[:MAX_OUTPUT_BYTES]
+    if version.returncode != 0 or WATERWALL_VERSION_PATTERN.search(
+        version_output.decode("utf-8", errors="replace")
+    ) is None:
+        lowered = version_output.decode("utf-8", errors="replace").casefold()
+        code = (
+            "sandbox_binary_dependency_missing"
+            if "error while loading shared libraries" in lowered or "cannot open shared object file" in lowered
+            else "sandbox_binary_preflight_failed"
+        )
+        message = (
+            "The staged Bubblewrap filesystem mounted successfully, but the WaterWall binary could not load a required shared library."
+            if code == "sandbox_binary_dependency_missing"
+            else "The staged Bubblewrap filesystem mounted successfully, but the WaterWall binary did not return a valid version inside the sandbox."
+        )
+        return _sandbox_preflight_failure(
+            stage="sandbox_binary_preflight",
+            code=code,
+            message=message,
+            started=binary_started,
+            exit_code=version.returncode,
+        )
+
+    return None
+
+
 def _run_one_config(binary: Path, bwrap: Path, config: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="ww-manager-runtime-") as directory:
         work_dir = Path(directory)
         work_dir.chmod(0o700)
         sandbox_etc = _write_stage(work_dir, config)
+        preflight_failure = _run_staged_sandbox_preflight(binary, bwrap, work_dir, sandbox_etc)
+        if preflight_failure is not None:
+            return preflight_failure
+
         command = [
             *_bwrap_prefix(bwrap, binary, work_dir, sandbox_etc),
             "--chdir",
