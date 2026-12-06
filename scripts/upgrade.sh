@@ -139,6 +139,9 @@ WAS_ACTIVE=0
 AGENT_WAS_ACTIVE=0
 AGENT_UNIT_WAS_PRESENT=0
 AGENT_UNIT_ROLLBACK_DIR=""
+MANAGER_UNIT_REFRESH_REQUIRED=0
+MANAGER_UNIT_WAS_UPDATED=0
+MANAGER_UNIT_ROLLBACK_FILE=""
 SWAP_STARTED=0
 KEEP_STAGE=0
 
@@ -233,6 +236,14 @@ rollback_upgrade() {
         failed=1
       fi
     fi
+    if (( MANAGER_UNIT_WAS_UPDATED == 1 )); then
+      if [[ -n "$MANAGER_UNIT_ROLLBACK_FILE" && -f "$MANAGER_UNIT_ROLLBACK_FILE" \
+          && ! -L "$MANAGER_UNIT_ROLLBACK_FILE" ]]; then
+        install -o root -g root -m 0644 "$MANAGER_UNIT_ROLLBACK_FILE" "$SERVICE_FILE" || failed=1
+      else
+        failed=1
+      fi
+    fi
     systemctl daemon-reload || failed=1
   fi
 
@@ -289,6 +300,25 @@ readonly TARGET_COMMIT="$(git -C "$STAGE_SOURCE" rev-parse HEAD)"
 if [[ "$TARGET_COMMIT" == "$CURRENT_COMMIT" ]]; then
   log "Manager is already at ${CURRENT_COMMIT}; no upgrade is needed."
   exit 0
+fi
+
+# Refresh only an exact Manager-owned unit template. The installed template
+# must match either this checkout's known unit or the staged target unit;
+# customized or unknown units are preserved by failing closed.
+if cmp -s "$SERVICE_FILE" "$STAGE_SOURCE/deploy/systemd/waterwall-manager.service"; then
+  MANAGER_UNIT_REFRESH_REQUIRED=0
+elif cmp -s "$SERVICE_FILE" "$SOURCE_DIR/deploy/systemd/waterwall-manager.service"; then
+  MANAGER_UNIT_REFRESH_REQUIRED=1
+elif [[ "$(git hash-object "$SERVICE_FILE")" == "a207b96105cda3190850365bd7dfd790bcda110c" ]]; then
+  # Exact released template from before AF_NETLINK was added. This is safe
+  # to migrate; arbitrary local/custom unit content remains fail-closed.
+  MANAGER_UNIT_REFRESH_REQUIRED=1
+else
+  die "The installed Manager unit differs from both known Manager templates; refusing to overwrite a custom unit."
+fi
+MANAGER_UNIT_ROLLBACK_FILE="$STAGE_ROOT/waterwall-manager.service.rollback"
+if (( MANAGER_UNIT_REFRESH_REQUIRED == 1 )); then
+  cp -a -- "$SERVICE_FILE" "$MANAGER_UNIT_ROLLBACK_FILE"
 fi
 
 # Check the optional Agent unit before any live service or installation files
@@ -411,6 +441,15 @@ runuser -u waterwall-manager -- test -r "$SOURCE_DIR/frontend/dist/index.html" \
   || die "The upgraded frontend assets are not readable by the Manager service account."
 runuser -u waterwall-manager -- "$VENV_DIR/bin/python" -c 'import waterwall_manager.server' \
   || die "The upgraded Python environment is not usable by the Manager service account."
+
+if (( MANAGER_UNIT_REFRESH_REQUIRED == 1 )); then
+  log "Refreshing the exact Manager-owned systemd unit template."
+  # Set the rollback flag before installation so even a partial write is restored.
+  MANAGER_UNIT_WAS_UPDATED=1
+  install -o root -g root -m 0644 \
+    "$SOURCE_DIR/deploy/systemd/waterwall-manager.service" "$SERVICE_FILE"
+  systemctl daemon-reload
+fi
 
 if (( WAS_ACTIVE == 1 )); then
   log "Starting the upgraded Manager and checking its local health endpoint."
