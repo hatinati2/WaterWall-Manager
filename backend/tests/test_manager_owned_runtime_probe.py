@@ -25,7 +25,7 @@ def test_runtime_probe_does_not_inspect_any_binary_without_manager_ownership(mon
 
 def test_runtime_probe_uses_only_the_reserved_manager_owned_binary_path(monkeypatch) -> None:
     seen: list[tuple[object, object]] = []
-    expected = "/opt/waterwall-manager-core/current/Waterwall"
+    expected = "/opt/waterwall-manager-core/current"
     monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
         "installed": True,
         "ownership": "manager_owned",
