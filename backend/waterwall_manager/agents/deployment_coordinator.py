@@ -935,6 +935,8 @@ async def _prepare_two_host_deployment_locked(
         raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID")
     if not isinstance(topology, dict):
         raise AgentDeploymentCoordinatorError("topology must be an object")
+    if not isinstance(skip_runtime_validation, bool):
+        raise AgentDeploymentCoordinatorError("skip_runtime_validation must be a boolean")
     if (
         isinstance(timeout_seconds, bool)
         or not isinstance(timeout_seconds, (int, float))
