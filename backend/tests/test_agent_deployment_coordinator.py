@@ -1068,7 +1068,7 @@ def _install_full_deployment_fakes(monkeypatch, *, fail_local_activation=False, 
     from waterwall_manager import core_lifecycle
 
     events = []
-    calls = {"local_rollback": 0, "remote_rollback": 0}
+    calls = {"local_rollback": 0, "remote_rollback": 0, "remote_prepare_skips": []}
     local_results = {
         "commit": lambda candidate, deployment, role: {
             "committed": True, "candidate_id": candidate, "deployment_id": deployment,
@@ -1128,6 +1128,7 @@ def _install_full_deployment_fakes(monkeypatch, *, fail_local_activation=False, 
         operation = payload["operation"]
         events.append(("remote", operation, payload.get("local_role")))
         if operation == "waterwall.config.prepare":
+            calls["remote_prepare_skips"].append(payload.get("skip_runtime_validation", False))
             now = int(datetime.now(UTC).timestamp())
             return {
                 "deployment_protocol_version": 1,
@@ -1207,15 +1208,16 @@ def _install_full_deployment_fakes(monkeypatch, *, fail_local_activation=False, 
     return events, calls
 
 
+@pytest.mark.parametrize("skip_runtime_validation", [False, True])
 def test_full_two_host_deployment_commits_verifies_activates_and_health_checks_both_managers(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, skip_runtime_validation
 ):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     get_or_create_manager_id(local_state / "agents.sqlite3")
     profile, _remote = _make_remote_profile(local_state, remote_state, local_role="client")
-    _local_prepare_stub(monkeypatch)
-    events, _calls = _install_full_deployment_fakes(monkeypatch)
+    local_prepare_calls = _local_prepare_stub(monkeypatch)
+    events, calls = _install_full_deployment_fakes(monkeypatch)
 
     result = asyncio.run(coordinator.deploy_two_host_deployment(
         local_state,
@@ -1223,9 +1225,13 @@ def test_full_two_host_deployment_commits_verifies_activates_and_health_checks_b
         topology=TOPOLOGY,
         local_role="client",
         remote_profile_id=PROFILE_ID,
+        skip_runtime_validation=skip_runtime_validation,
     ))
 
     assert result["state"] == "active"
+    assert result["runtime_validation_skipped"] is skip_runtime_validation
+    assert local_prepare_calls[0].get("skip_runtime_validation", False) is skip_runtime_validation
+    assert calls["remote_prepare_skips"] == [skip_runtime_validation]
     assert result["commit_performed"] is True
     assert len(result["health_checks"]) == 2
     assert {peer["state"] for peer in result["peers"]} == {"healthy"}
