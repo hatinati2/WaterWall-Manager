@@ -350,3 +350,61 @@ def test_manager_service_allows_netlink_for_bubblewrap() -> None:
 
     allowed_families = set(family_line.partition("=")[2].split())
     assert {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"} <= allowed_families
+
+
+def test_safe_runtime_diagnostic_classifies_config_parse_failure_without_echoing_logs() -> None:
+    secret = "never-return-this-password"
+    output = (
+        "Starting Waterwall version 1.6.2\n"
+        "Parsing core settings complete\n"
+        "Core: begin parsing config file \"nodes.json\"\n"
+        f"JSON Error: rejected input containing {secret}\n"
+    ).encode()
+
+    diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
+
+    assert diagnostic["startup_stage"] == "node_config_parse"
+    assert diagnostic["diagnostic_code"] == "node_config_parse_failed"
+    assert "rejected the generated node configuration" in diagnostic["diagnostic_message"]
+    assert secret not in json.dumps(diagnostic)
+    assert "JSON Error" not in json.dumps(diagnostic)
+
+
+def test_safe_runtime_diagnostic_identifies_unavailable_node_type() -> None:
+    output = b"NodeBuilder: unsupported node type EncryptionClient"
+
+    diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
+
+    assert diagnostic["diagnostic_code"] == "node_type_unavailable"
+    assert "did not recognize" in diagnostic["diagnostic_message"]
+
+
+def test_safe_runtime_diagnostic_identifies_graph_build_failure() -> None:
+    output = (
+        b"Starting Waterwall version 1.6.2\n"
+        b"Parsing core settings complete\n"
+        b"Core: parsing config file \"nodes.json\" complete\n"
+    )
+
+    diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
+
+    assert diagnostic["startup_stage"] == "node_graph_build_or_start"
+    assert diagnostic["diagnostic_code"] == "node_graph_start_failed"
+
+
+def test_safe_runtime_diagnostic_does_not_return_untrusted_process_output() -> None:
+    secret = "do-not-leak"
+    output = f"Unclassified WaterWall failure {secret}".encode()
+
+    diagnostic = runtime_validator._safe_startup_diagnostic(output, "runtime_exited_before_startup")
+
+    assert diagnostic["diagnostic_code"] == "runtime_startup_failed"
+    assert secret not in json.dumps(diagnostic)
+    assert "Unclassified" not in json.dumps(diagnostic)
+
+
+def test_safe_runtime_diagnostic_has_explicit_timeout_status() -> None:
+    diagnostic = runtime_validator._safe_startup_diagnostic(b"", "startup_not_confirmed")
+
+    assert diagnostic["diagnostic_code"] == "startup_marker_timeout"
+    assert diagnostic["startup_stage"] == "binary_or_core_settings_initialization"
