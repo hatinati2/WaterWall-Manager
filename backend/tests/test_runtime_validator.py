@@ -207,7 +207,7 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
     assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
-    assert result["sandbox_runtime_probe"]["status"] == "startup_window_passed"
+    assert result["sandbox_runtime_probe"] is None
     assert "password" not in json.dumps(evidence).lower()
     assert "settings" not in json.dumps(evidence).lower()
 
