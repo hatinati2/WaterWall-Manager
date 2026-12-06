@@ -310,3 +310,16 @@ def test_monitor_marks_missing_startup_marker_inconclusive(tmp_path, monkeypatch
 
     assert result["status"] == "startup_not_confirmed"
     assert result["startup_marker_seen"] is False
+
+
+def test_manager_service_allows_netlink_for_bubblewrap() -> None:
+    repository_root = Path(__file__).resolve().parents[2]
+    unit_path = repository_root / "deploy/systemd/waterwall-manager.service"
+    unit_text = unit_path.read_text(encoding="utf-8")
+    family_line = next(
+        line for line in unit_text.splitlines()
+        if line.startswith("RestrictAddressFamilies=")
+    )
+
+    allowed_families = set(family_line.partition("=")[2].split())
+    assert {"AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"} <= allowed_families
