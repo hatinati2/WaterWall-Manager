@@ -211,3 +211,14 @@ if __name__ == "__main__":
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()
     print("Upgrade permission regression tests passed.")
+
+
+def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    runner = """run_staged_backup_cli() {
+  PYTHONPATH="$STAGE_SOURCE/backend" "$VENV_DIR/bin/python" -m waterwall_manager.backup_cli "$@"
+}"""
+    assert runner in script
+    assert 'run_staged_backup_cli create \\' in script
+    assert 'run_staged_backup_cli verify "$BACKUP_FILE"' in script
+    assert '"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli' not in script
