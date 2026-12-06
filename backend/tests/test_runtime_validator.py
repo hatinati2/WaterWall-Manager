@@ -463,3 +463,18 @@ def test_safe_runtime_diagnostic_distinguishes_empty_early_exit_from_bad_node_co
     assert diagnostic["startup_stage"] == "binary_or_core_settings_initialization"
     assert diagnostic["diagnostic_code"] == "startup_early_exit_unclassified"
     assert "does not establish" in diagnostic["diagnostic_message"]
+
+
+def test_safe_runtime_diagnostic_identifies_core_settings_parser_failure() -> None:
+    secret = "never-return-this-core-json-value"
+    output = f'CoreSettings: "misc.ram-profile" rejected {secret}'.encode()
+
+    diagnostic = runtime_validator._safe_startup_diagnostic(
+        output,
+        "runtime_exited_before_startup",
+    )
+
+    assert diagnostic["startup_stage"] == "core_settings_parse"
+    assert diagnostic["diagnostic_code"] == "core_settings_rejected"
+    assert secret not in json.dumps(diagnostic)
+    assert "CoreSettings:" not in json.dumps(diagnostic)
