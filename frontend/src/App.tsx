@@ -3443,36 +3443,6 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         {topologyBuildResult.artifacts && (
                           <div className="validation-list">
                             <h3><CheckCircle2 size={14} /> Download generated files</h3>
-                            {runtimeValidation.sandbox_runtime_probe && (
-                              <div className="runtime-endpoint-result">
-                                <div>
-                                  <strong>Sandbox WaterWall bootstrap probe</strong>
-                                  <span>
-                                    A loopback-only TCP graph was checked with the same staged core settings and Bubblewrap profile.
-                                    This is diagnostic evidence, not a validation of either submitted endpoint.
-                                  </span>
-                                  {runtimeValidation.sandbox_runtime_probe.diagnostic_code &&
-                                    runtimeValidation.sandbox_runtime_probe.diagnostic_code !== "none" && (
-                                      <small>
-                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_code.replaceAll("_", " ")}
-                                        {runtimeValidation.sandbox_runtime_probe.startup_stage
-                                          ? ` · stage: ${runtimeValidation.sandbox_runtime_probe.startup_stage.replaceAll("_", " ")}`
-                                          : ""}
-                                        {runtimeValidation.sandbox_runtime_probe.exit_code !== null
-                                          ? ` · exit code: ${runtimeValidation.sandbox_runtime_probe.exit_code}`
-                                          : ""}
-                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_message
-                                          ? ` · ${runtimeValidation.sandbox_runtime_probe.diagnostic_message}`
-                                          : ""}
-                                      </small>
-                                    )}
-                                </div>
-                                <div className={`runtime-result-status ${runtimeValidation.sandbox_runtime_probe.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
-                                  {runtimeValidation.sandbox_runtime_probe.status.replaceAll("_", " ")}
-                                  <small>{runtimeValidation.sandbox_runtime_probe.duration_ms} ms</small>
-                                </div>
-                              </div>
-                            )}
                             {(["client", "server"] as const).map((role) => {
                               const artifact = topologyBuildResult.artifacts![role];
                               return (
@@ -3517,6 +3487,36 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                               </span>
                             </div>
                             {runtimeValidation.message && <p className="runtime-report-message">{runtimeValidation.message}</p>}
+                            {runtimeValidation.sandbox_runtime_probe && (
+                              <div className="runtime-endpoint-result">
+                                <div>
+                                  <strong>Sandbox WaterWall bootstrap probe</strong>
+                                  <span>
+                                    A loopback-only TCP graph was checked with the same staged core settings and Bubblewrap profile.
+                                    This is diagnostic evidence, not a validation of either submitted endpoint.
+                                  </span>
+                                  {runtimeValidation.sandbox_runtime_probe.diagnostic_code &&
+                                    runtimeValidation.sandbox_runtime_probe.diagnostic_code !== "none" && (
+                                      <small>
+                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_code.replaceAll("_", " ")}
+                                        {runtimeValidation.sandbox_runtime_probe.startup_stage
+                                          ? ` · stage: ${runtimeValidation.sandbox_runtime_probe.startup_stage.replaceAll("_", " ")}`
+                                          : ""}
+                                        {runtimeValidation.sandbox_runtime_probe.exit_code !== null
+                                          ? ` · exit code: ${runtimeValidation.sandbox_runtime_probe.exit_code}`
+                                          : ""}
+                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_message
+                                          ? ` · ${runtimeValidation.sandbox_runtime_probe.diagnostic_message}`
+                                          : ""}
+                                      </small>
+                                    )}
+                                </div>
+                                <div className={`runtime-result-status ${runtimeValidation.sandbox_runtime_probe.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
+                                  {runtimeValidation.sandbox_runtime_probe.status.replaceAll("_", " ")}
+                                  <small>{runtimeValidation.sandbox_runtime_probe.duration_ms} ms</small>
+                                </div>
+                              </div>
+                            )}
                             {runtimeValidation.isolation && (
                               <div className="runtime-isolation-summary">
                                 <span>Bubblewrap sandbox</span>
