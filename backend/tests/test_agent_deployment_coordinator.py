@@ -366,14 +366,58 @@ def _install_local_cancel(monkeypatch):
     return calls
 
 
-def _run_prepare(state: Path, *, local_role: str, profile_id: str = PROFILE_ID):
+def _run_prepare(
+    state: Path,
+    *,
+    local_role: str,
+    profile_id: str = PROFILE_ID,
+    skip_runtime_validation: bool = False,
+):
     return asyncio.run(prepare_two_host_deployment(
         state,
         deployment_id=DEPLOYMENT_ID,
         topology=TOPOLOGY,
         local_role=local_role,
         remote_profile_id=profile_id,
+        skip_runtime_validation=skip_runtime_validation,
     ))
+
+
+def test_runtime_validation_skip_flag_is_opt_in_and_persisted_in_deployment_record(tmp_path, monkeypatch):
+    default_payload = coordinator._request_payload(
+        deployment_id=DEPLOYMENT_ID,
+        local_role="server",
+        topology=TOPOLOGY,
+        now=1_800_000_000,
+    )
+    skipped_payload = coordinator._request_payload(
+        deployment_id=DEPLOYMENT_ID,
+        local_role="server",
+        topology=TOPOLOGY,
+        now=1_800_000_000,
+        skip_runtime_validation=True,
+    )
+    assert "skip_runtime_validation" not in default_payload
+    assert skipped_payload["skip_runtime_validation"] is True
+
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    local_calls = _local_prepare_stub(monkeypatch)
+    _fake_transport(monkeypatch)
+
+    result = _run_prepare(
+        local_state,
+        local_role="client",
+        skip_runtime_validation=True,
+    )
+
+    assert result["state"] == "prepared"
+    assert result["runtime_validation_skipped"] is True
+    assert local_calls[0]["skip_runtime_validation"] is True
+    stored = get_two_host_deployment(local_state, DEPLOYMENT_ID)
+    assert stored["runtime_validation_skipped"] is True
 
 
 def test_local_and_remote_prepare_pair_persists_encrypted_tokens_and_sanitized_receipts(
