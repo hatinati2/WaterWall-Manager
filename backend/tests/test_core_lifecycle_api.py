@@ -402,12 +402,82 @@ def test_prepare_config_validates_and_stages_only_selected_local_role(monkeypatc
     assert payload["operation"] == "waterwall.config.prepared"
     assert payload["candidate_id"] == candidate["candidate_id"]
     assert payload["prepare_token"] == "A" * 43
+    assert payload["runtime_validation_skipped"] is False
     assert calls == ["ports", "runtime", "stage"]
     assert staged[0][0] == generated["artifacts"]["server"]["config"]
     assert staged[0][1] == "server"
     assert staged[0][2] == "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
     assert len(staged[0][3]) == 64
     assert staged[0][4] == 300
+
+
+def test_prepare_config_can_skip_only_isolated_runtime_validation(monkeypatch) -> None:
+    generated = _generated_pair()
+    calls: list[str] = []
+    staged: list[tuple[dict, str, str, str, int]] = []
+    monkeypatch.setattr(main, "build_topology", lambda topology: calls.append("build") or generated)
+    monkeypatch.setattr(
+        main,
+        "validate_config_pair",
+        lambda payload: calls.append("pair") or {"valid": True},
+    )
+    monkeypatch.setattr(
+        main,
+        "check_core_config_ports",
+        lambda config, role: calls.append("ports") or {"status": "clear", "conflicts": []},
+    )
+    monkeypatch.setattr(
+        main,
+        "validate_runtime_pair",
+        lambda *_: (_ for _ in ()).throw(AssertionError("runtime validation was explicitly skipped")),
+    )
+    candidate = {
+        "candidate_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "local_role": "server",
+        "topology_sha256": "a" * 64,
+        "config_sha256": "b" * 64,
+        "nodes_sha256": "c" * 64,
+        "node_count": 2,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+    }
+
+    def stage(config, role, deployment_id, topology_digest, ttl):
+        calls.append("stage")
+        staged.append((config, role, deployment_id, topology_digest, ttl))
+        return candidate
+
+    monkeypatch.setattr(main, "prepare_core_config_candidate", stage)
+    body = _prepare_request_body("server")
+    body["skip_runtime_validation"] = True
+
+    response = client.post("/api/core/config/prepare", json=body)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["prepared"] is True
+    assert payload["runtime_validation_skipped"] is True
+    assert "explicitly skipped" in payload["message"]
+    assert calls == ["build", "pair", "ports", "stage"]
+    assert staged[0][0] == generated["artifacts"]["server"]["config"]
+    assert staged[0][1] == "server"
+
+
+def test_prepare_config_rejects_non_boolean_runtime_skip_flag(monkeypatch) -> None:
+    monkeypatch.setattr(
+        main,
+        "build_topology",
+        lambda *_: (_ for _ in ()).throw(AssertionError("builder must not run")),
+    )
+    body = _prepare_request_body()
+    body["skip_runtime_validation"] = "true"
+
+    response = client.post("/api/core/config/prepare", json=body)
+
+    assert response.status_code == 422
 
 
 def test_prepare_config_port_conflict_stops_before_runtime_or_candidate_write(monkeypatch) -> None:
