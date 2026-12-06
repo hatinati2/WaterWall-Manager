@@ -13,7 +13,7 @@ The Core lifecycle helper accepts commands only for the fixed
 | Resource | Path |
 |---|---|
 | Versioned binaries | /opt/waterwall-manager-core/versions/<release>/Waterwall |
-| Current binary pointer | /opt/waterwall-manager-core/current/Waterwall |
+| Current binary pointer | /opt/waterwall-manager-core/current (symlink directly to the versioned executable) |
 | Core settings directory | /etc/waterwall-manager-core/ |
 | Generated Core wrapper | /etc/waterwall-manager-core/core.json |
 | Selected endpoint graph | /var/lib/waterwall-manager-core/runtime/nodes.json |
