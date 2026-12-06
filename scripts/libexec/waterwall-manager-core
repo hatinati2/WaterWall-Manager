@@ -386,8 +386,12 @@ def _load_owner() -> dict[str, Any] | None:
         raise HelperError("The Manager Core ownership record is missing or invalid; no action was taken.", 409, "ownership_conflict") from None
     if not isinstance(marker, dict) or marker.get("schema_version") != 1 or not isinstance(marker.get("install_id"), str):
         raise HelperError("The Manager Core ownership record is not recognised; no action was taken.", 409, "ownership_conflict")
-    if marker.get("unit_sha256") != _sha256(UNIT_CONTENT.encode("utf-8")):
-        raise HelperError("The Manager Core ownership record does not match this service definition.", 409, "ownership_conflict")
+    known_unit_hashes = {
+        _sha256(UNIT_CONTENT.encode("utf-8")),
+        _sha256(LEGACY_UNIT_CONTENT.encode("utf-8")),
+    }
+    if marker.get("unit_sha256") not in known_unit_hashes:
+        raise HelperError("The Manager Core ownership record does not match a known service definition.", 409, "ownership_conflict")
     return marker
 
 
