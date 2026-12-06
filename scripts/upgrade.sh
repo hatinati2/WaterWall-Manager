@@ -350,9 +350,15 @@ fi
 [[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-upgrade backup path already exists."
 
 log "Creating and verifying the mandatory Manager-only backup."
-"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli create \
+# Use the staged backup implementation before replacing the installed source/venv.
+# The existing virtualenv supplies dependencies only; PYTHONPATH forces imports
+# to resolve from the exact source revision being upgraded to.
+run_staged_backup_cli() {
+  PYTHONPATH="$STAGE_SOURCE/backend" "$VENV_DIR/bin/python" -m waterwall_manager.backup_cli "$@"
+}
+run_staged_backup_cli create \
   --output "$BACKUP_FILE" --state-dir "$STATE_DIR" --env-file "$ENV_FILE"
-"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli verify "$BACKUP_FILE"
+run_staged_backup_cli verify "$BACKUP_FILE"
 
 if systemctl is-active --quiet "$SERVICE_NAME"; then
   WAS_ACTIVE=1
