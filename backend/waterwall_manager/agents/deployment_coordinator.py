@@ -589,8 +589,9 @@ def _request_payload(
     local_role: str,
     topology: dict[str, object],
     now: int,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
-    return {
+    payload = {
         "deployment_protocol_version": 1,
         "request_id": str(uuid.uuid4()),
         "deployment_id": deployment_id,
@@ -600,6 +601,10 @@ def _request_payload(
         "local_role": local_role,
         "topology": topology,
     }
+    # Keep the protocol-v1 wire shape unchanged for legacy/default deployments.
+    if skip_runtime_validation:
+        payload["skip_runtime_validation"] = True
+    return payload
 
 
 def _verified_receipt(
@@ -691,6 +696,7 @@ def _public_record(record: dict[str, Any]) -> dict[str, Any]:
         "created_at": record.get("created_at"),
         "expires_at": record.get("expires_at"),
         "peers": peers,
+        "runtime_validation_skipped": record.get("runtime_validation_skipped") is True,
         "unknown_peer_outcomes": unknown_peers,
         "unknown_remote_outcomes": unknown_remote,
         "pair_error": record.get("pair_error"),
@@ -789,6 +795,7 @@ async def _prepare_local_candidate(
     local_role: str,
     topology: dict[str, object],
     topology_digest: str,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
     from fastapi import HTTPException
 
@@ -801,6 +808,7 @@ async def _prepare_local_candidate(
                 "deployment_id": deployment_id,
                 "role": local_role,
                 "topology": topology,
+                "skip_runtime_validation": skip_runtime_validation,
             },
         )
     except HTTPException:
@@ -909,6 +917,7 @@ async def _prepare_two_host_deployment_locked(
     local_role: str,
     remote_profile_id: str,
     timeout_seconds: float = 20.0,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
     """Prepare this Manager's local endpoint and one explicitly configured remote endpoint.
 
@@ -976,6 +985,7 @@ async def _prepare_two_host_deployment_locked(
         "local_role": local_role,
         "state": "preparing",
         "topology_sha256": topology_digest,
+        "runtime_validation_skipped": skip_runtime_validation,
         "created_at": now,
         "expires_at": now + 300,
         "peers": [local_peer, remote_peer],
@@ -990,6 +1000,7 @@ async def _prepare_two_host_deployment_locked(
             local_role=local_role,
             topology=topology,
             topology_digest=topology_digest,
+            skip_runtime_validation=skip_runtime_validation,
         )
     except AgentDeploymentCoordinatorError:
         local_peer["state"] = "failed"
@@ -1016,6 +1027,7 @@ async def _prepare_two_host_deployment_locked(
         local_role=remote_role,
         topology=topology,
         now=int(time.time()),
+        skip_runtime_validation=skip_runtime_validation,
     )
     # Persist the remote dispatch boundary before network I/O. A process crash
     # after this point must be reported as an unknown outcome, never as failure.
@@ -1129,6 +1141,7 @@ async def prepare_two_host_deployment(
     local_role: str,
     remote_profile_id: str,
     timeout_seconds: float = 20.0,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
     """Serialize all work for one deployment ID across Manager processes."""
     state_root = _state_root(state_directory)
@@ -1147,6 +1160,7 @@ async def prepare_two_host_deployment(
             local_role=local_role,
             remote_profile_id=remote_profile_id,
             timeout_seconds=timeout_seconds,
+            skip_runtime_validation=skip_runtime_validation,
         )
     finally:
         _release_deployment_lock(lock_fd)
@@ -1380,6 +1394,7 @@ async def _deploy_two_host_deployment_locked(
     local_role: str,
     remote_profile_id: str,
     timeout_seconds: float = 20.0,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
     """Prepare, commit, verify, activate and health-check one exact two-host tunnel."""
     state_root = _state_root(state_directory)
@@ -1390,6 +1405,7 @@ async def _deploy_two_host_deployment_locked(
         local_role=local_role,
         remote_profile_id=remote_profile_id,
         timeout_seconds=timeout_seconds,
+        skip_runtime_validation=skip_runtime_validation,
     )
     if prepared.get("state") != "prepared":
         return {**prepared, "commit_performed": False, "rollback_complete": False}
@@ -1537,6 +1553,7 @@ async def deploy_two_host_deployment(
     local_role: str,
     remote_profile_id: str,
     timeout_seconds: float = 20.0,
+    skip_runtime_validation: bool = False,
 ) -> dict[str, Any]:
     """Serialize a full two-host deployment and its compensating rollback."""
     state_root = _state_root(state_directory)
@@ -1555,6 +1572,7 @@ async def deploy_two_host_deployment(
             local_role=local_role,
             remote_profile_id=remote_profile_id,
             timeout_seconds=timeout_seconds,
+            skip_runtime_validation=skip_runtime_validation,
         )
     finally:
         _release_deployment_lock(lock_fd)
