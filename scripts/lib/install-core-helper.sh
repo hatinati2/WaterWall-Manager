@@ -134,6 +134,11 @@ systemctl daemon-reload
 systemctl enable --now "$SOCKET_NAME" || die "The Manager Core helper socket could not be enabled."
 systemctl is-active --quiet "$SOCKET_NAME" || die "The Manager Core helper socket is not active."
 
+# Migrate only the exact legacy Manager-owned Core unit. This updates its
+# executable path to match the current symlink and never restarts the service.
+printf '[WaterWall Manager Core helper] Checking the Manager-owned Core unit path.\\n'
+"$HELPER_PATH" migrate-unit
+
 # Removing an already-validated include cannot invalidate the remaining sudoers
 # syntax. Do not run a failing global check after deleting the rollback path.
 if [[ -e "$LEGACY_SUDOERS" ]]; then
