@@ -203,6 +203,21 @@ find "$1" -type f -exec chmod 0644 {} +
         assert stat.S_IMODE(asset.stat().st_mode) == 0o644
 
 
+def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    runner = """run_staged_backup_cli() {
+  PYTHONPATH="$STAGE_SOURCE/backend" "$VENV_DIR/bin/python" -m waterwall_manager.backup_cli "$@"
+}"""
+    assert runner in script
+    assert 'run_staged_backup_cli create \\' in script
+    assert 'run_staged_backup_cli verify "$BACKUP_FILE"' in script
+    direct_backup_calls = [
+        line for line in script.splitlines()
+        if line.lstrip().startswith('"$VENV_DIR/bin/python" -m waterwall_manager.backup_cli')
+    ]
+    assert direct_backup_calls == []
+
+
 if __name__ == "__main__":
     test_upgrade_script_normalizes_all_service_runtime_permissions()
     test_upgrade_preserves_generated_backend_build_directory()
@@ -210,4 +225,5 @@ if __name__ == "__main__":
     test_upgrade_clone_restores_runtime_read_and_traverse_permissions()
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()
-    print("Upgrade permission regression tests passed.")
+    test_upgrade_runs_backup_cli_from_staged_source_before_install_swap()
+    print("Upgrade regression tests passed.")
