@@ -198,7 +198,7 @@ def probe_manager_owned_waterwall_binary() -> dict[str, Any]:
     if owned.get("installed") is not True or owned.get("ownership") != "manager_owned":
         return probe_waterwall_binary(environ={}, candidates=())
     binary_path = owned.get("install_path")
-    if binary_path != "/opt/waterwall-manager-core/current/Waterwall":
+    if binary_path != "/opt/waterwall-manager-core/current":
         return probe_waterwall_binary(environ={}, candidates=())
     return probe_waterwall_binary(environ={}, candidates=(Path(binary_path),))
 

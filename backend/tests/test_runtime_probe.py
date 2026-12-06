@@ -130,3 +130,4 @@ def test_runtime_probe_http_endpoint_uses_only_server_configuration(monkeypatch)
     assert response.status_code == 200
     assert response.json()["status"] == "not_found"
     assert response.json()["probe"]["attempted"] is False
+
