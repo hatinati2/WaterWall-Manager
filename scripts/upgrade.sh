@@ -309,8 +309,12 @@ if cmp -s "$SERVICE_FILE" "$STAGE_SOURCE/deploy/systemd/waterwall-manager.servic
   MANAGER_UNIT_REFRESH_REQUIRED=0
 elif cmp -s "$SERVICE_FILE" "$SOURCE_DIR/deploy/systemd/waterwall-manager.service"; then
   MANAGER_UNIT_REFRESH_REQUIRED=1
+elif [[ "$(git hash-object "$SERVICE_FILE")" == "a207b96105cda3190850365bd7dfd790bcda110c" ]]; then
+  # Exact released template from before AF_NETLINK was added. This is safe
+  # to migrate; arbitrary local/custom unit content remains fail-closed.
+  MANAGER_UNIT_REFRESH_REQUIRED=1
 else
-  die "The installed Manager unit differs from both the installed and staged Manager templates; refusing to overwrite a custom unit."
+  die "The installed Manager unit differs from both known Manager templates; refusing to overwrite a custom unit."
 fi
 MANAGER_UNIT_ROLLBACK_FILE="$STAGE_ROOT/waterwall-manager.service.rollback"
 if (( MANAGER_UNIT_REFRESH_REQUIRED == 1 )); then
