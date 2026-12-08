@@ -339,6 +339,16 @@ function NamedReferenceEditor({
     update({ [routeField]: routeList.filter((_, itemIndex) => itemIndex !== index) });
   }
 
+  function replaceRouteCriteria(index: number, criteria: JsonObject) {
+    const next = [...routeList];
+    const current = next[index] && typeof next[index] === "object" && !Array.isArray(next[index])
+      ? next[index] as JsonObject : {};
+    const targetKey = node.type === "Router" ? "target" : (typeof current.next === "string" ? "next" : "target");
+    const targetValue = current[targetKey] ?? current.target ?? current.next ?? "";
+    next[index] = { ...criteria, [targetKey]: targetValue };
+    update({ [routeField]: next });
+  }
+
   if (node.type === "Router" || node.type === "SniffRouter") {
     const isRouter = node.type === "Router";
     return (
@@ -384,10 +394,7 @@ function NamedReferenceEditor({
                   onChange={(value) => {
                     const nextCriteria = value && typeof value === "object" && !Array.isArray(value)
                       ? value as JsonObject : {};
-                    patchRoute(index, {
-                      ...nextCriteria,
-                      ...(isRouter ? { target: item.target ?? "" } : { next: item.next ?? item.target ?? "" }),
-                    });
+                    replaceRouteCriteria(index, nextCriteria);
                   }}
                 />
               </details>
@@ -404,9 +411,9 @@ function NamedReferenceEditor({
       <section className="advanced-graph-reference-editor">
         <h4>PacketSplitStream branches</h4>
         <div className="advanced-graph-reference-grid">
-          <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets}
+          <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets.filter((item) => item.name !== settings.down)}
             onChange={(value) => setReference("up", value)} />
-          <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets}
+          <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets.filter((item) => item.name !== settings.up)}
             onChange={(value) => setReference("down", value)} />
         </div>
         <p className="advanced-graph-hint">Both targets must be different nodes, exist in this graph, and must not already be bound by another predecessor. PacketSplitStream has no ordinary next link.</p>
