@@ -110,7 +110,7 @@ def _is_end(node_type: Any, placement: str) -> bool:
 def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
     """Extract documented named branch targets from Router and SniffRouter."""
     node_type = node.get("type")
-    if node_type not in {"Router", "SniffRouter"}:
+    if not isinstance(node_type, str) or node_type not in {"Router", "SniffRouter"}:
         return []
     settings = node.get("settings")
     if not isinstance(settings, dict):
