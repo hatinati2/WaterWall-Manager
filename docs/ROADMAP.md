@@ -130,9 +130,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 ## Phase 4 — visual tunnel builder
 - [x] Add JSON-based full-config editor and graph validation report to the Tunnel Builder.
 - [x] Add a high-level, geography-independent TCP topology builder that generates both endpoint graphs.
-- Full documented node palette.
-- Drag/drop graph editor, branches, named references and compatibility diagnostics.
-- Dynamic forms with exact defaults, ranges, conditional settings and help.
+- [x] Add the first schema-driven dual-endpoint graph editor slice: full documented node palette, schema-derived settings, drag-to-reorder node cards, named `next` links, raw node JSON for special branches/references, pair mapping suggestions and in-memory compatibility/compile diagnostics.
+- Branch-handle canvas, dedicated visual editing for Router/PacketSplitStream/Bridge/fallback branches, and richer per-edge compatibility diagnostics remain planned.
+- [x] Add schema-derived controls for common scalar/enumerated/object settings; complete conditional and family-specific dynamic forms remain planned.
 - Simple/Advanced modes and raw JSON editor.
 - [x] Two-sided config compiler and custom-node support with validation.
 - [x] Generic high-level TCP topology blueprint: simple forwarding and AEAD-encrypted forwarding.
