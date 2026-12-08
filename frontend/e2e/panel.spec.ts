@@ -794,3 +794,26 @@ test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async 
   await paired.selectOption("bridge");
   await expect(paired).toHaveValue("bridge");
 });
+
+
+test("Advanced Graph Editor connects ordinary next edges by dragging a Link handle", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const palette = page.getByLabel("Add node");
+  await palette.selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await palette.selectOption("TcpConnector");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const cards = page.locator(".advanced-graph-node-card");
+  await expect(cards).toHaveCount(2);
+  const sourceCard = cards.nth(0);
+  const targetCard = cards.nth(1);
+  const linkHandle = page.getByRole("button", { name: "Drag connection from tcp-listener" });
+
+  await linkHandle.dragTo(targetCard);
+
+  await expect(sourceCard.locator(".advanced-graph-node-edge")).toContainText("tcp-connector");
+  await expect(page.getByLabel("Next node")).toHaveValue("tcp-connector");
+});
