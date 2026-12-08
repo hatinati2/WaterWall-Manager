@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
 
 import waterwall_manager.main as main_module
-from waterwall_manager.config_compiler import ConfigCompileError
 from waterwall_manager.main import app
 from waterwall_manager.modular_builder import (
     EASY_STREAM_MODULES,
@@ -157,7 +156,7 @@ def test_builder_endpoints_return_generic_errors_without_exception_details(monke
         raise NodeSchemaError("private/schema/path.json: internal catalog failure")
 
     def fail_compile(_body):
-        raise ConfigCompileError("internal compiler path /srv/manager/private")
+        raise RuntimeError("internal compiler path /srv/manager/private")
 
     monkeypatch.setattr(main_module, "list_builder_modules", fail_catalog)
     catalog_response = client.get("/api/builder/modules")
