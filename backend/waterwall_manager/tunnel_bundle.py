@@ -7,6 +7,7 @@ the Server graph or the Server's final local-service destination.
 from __future__ import annotations
 
 import base64
+import binascii
 import copy
 import hashlib
 import hmac
@@ -20,8 +21,8 @@ BUNDLE_FORMAT = "waterwall-manager-tunnel"
 BUNDLE_VERSION = 1
 MAX_BUNDLE_BYTES = 1024 * 1024
 MAX_BUNDLE_CHARS = 2 * 1024 * 1024
-_HEX_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
-_BASE64URL = re.compile(r"[A-Za-z0-9_-]+\\Z")
+_HEX_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
 
 
 class TunnelBundleError(ValueError):
@@ -218,7 +219,7 @@ def parse_client_tunnel_bundle(code: object, *, now: int | None = None) -> dict[
             altchars=b"-_",
             validate=True,
         )
-    except (ValueError, base64.binascii.Error):
+    except (ValueError, binascii.Error):
         raise TunnelBundleError("The WWM1 code is not valid Base64URL.") from None
     if not raw or len(raw) > MAX_BUNDLE_BYTES:
         raise TunnelBundleError("The decoded tunnel bundle is empty or too large.")
