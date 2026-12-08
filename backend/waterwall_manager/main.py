@@ -721,25 +721,35 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
 @app.get("/api/builder/modules", tags=["builder"], response_model=None)
 async def builder_modules() -> dict[str, Any] | JSONResponse:
     """Return all schema-backed paired nodes and their safe composition category."""
+    failed = False
+    result: dict[str, Any] = {}
     try:
-        return list_builder_modules()
-    except (CatalogError, NodeSchemaError):
+        result = list_builder_modules()
+    except Exception:
+        failed = True
+    if failed:
         return JSONResponse(
             status_code=503,
             content={"detail": "Builder module catalogue is unavailable"},
         )
+    return result
 
 
 @app.post("/api/build/modular", tags=["builder"], response_model=None)
 async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any] | JSONResponse:
     """Compose and compile two modular TCP-stream configs in memory; no files are written."""
+    failed = False
+    result: dict[str, Any] = {}
     try:
-        return build_modular_topology(body)
-    except (ConfigCompileError, CatalogError, NodeSchemaError):
+        result = build_modular_topology(body)
+    except Exception:
+        failed = True
+    if failed:
         return JSONResponse(
             status_code=503,
             content={"detail": "Modular topology compiler or node catalogue is unavailable"},
         )
+    return result
 
 
 
