@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp, FlaskConical,
+  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp,
   Plus, Save, ShieldCheck, Trash2, XCircle,
 } from "lucide-react";
 
