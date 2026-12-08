@@ -12,10 +12,11 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 - Suggests explicit Client/Server pair mappings from the catalogue's \`paired_node\` metadata; operators can review and edit those mappings.
 - Calls the existing in-memory pair compiler, which performs schema, graph, layer-compatibility and declared pair checks before returning two downloadable JSON documents.
 - Saves and loads a versioned design bundle. Design files may include credentials and must be treated as secrets.
+- Stores multiple independent tunnel drafts in the Manager's private local library, with per-draft name and local endpoint role; list responses omit graph data and credentials.
 
 ## Safety boundary
 
-This editor is an authoring and compile-validation tool only. It does not write host files, register a Core config, contact a peer Manager, deploy, start, stop or restart a service.
+This editor is an authoring and compile-validation tool only. It does not write host Core files, register a Core config, contact a peer Manager, deploy, start, stop or restart a service. Saved library entries are drafts only; they are not active tunnels. The library stores both endpoint graphs in the Manager's owner-only state database. Those graphs may contain passwords or private keys, and Manager state backups are not encrypted.
 
 Manual Sandbox/runtime acceptance is deferred until the remaining product implementation and the temporary/permanent product test phases have finished. The existing backend runtime validator remains in the codebase for that later phase, but its manual buttons are not exposed in the active Builder workflow.
 

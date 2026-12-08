@@ -2003,3 +2003,93 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   border-color: #6bc5ad;
   box-shadow: 0 0 0 2px rgba(107, 197, 173, .25);
 }
+
+
+/* Private multi-tunnel draft library */
+.advanced-graph-library {
+  display: grid;
+  gap: 11px;
+  margin: 15px 0;
+  padding: 14px;
+  border: 1px solid #365064;
+  border-radius: 9px;
+  background: rgba(15, 27, 40, .78);
+}
+.advanced-graph-library .advanced-graph-section-title {
+  align-items: center;
+  margin-bottom: 0;
+}
+.advanced-graph-library-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(160px, 1fr) minmax(140px, .7fr);
+  gap: 9px;
+}
+.advanced-graph-library-controls label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #9eafc3;
+  font-size: 10px;
+}
+.advanced-graph-library-controls input,
+.advanced-graph-library-controls select {
+  width: 100%;
+  min-width: 0;
+  color: #e4edf8;
+  background: #0c1421;
+  border: 1px solid #34445c;
+  border-radius: 6px;
+  padding: 8px 9px;
+  font: inherit;
+  font-size: 10px;
+}
+.advanced-graph-library .advanced-graph-actions {
+  margin-top: 0;
+}
+.advanced-graph-library .advanced-graph-security-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid #2b3d51;
+}
+.advanced-graph-library .advanced-graph-error {
+  margin-top: 0;
+}
+.advanced-graph-library .advanced-graph-message {
+  margin-top: 0;
+}
+.advanced-graph-small-button.danger {
+  color: #e6b0aa;
+  border-color: #704b50;
+  background: #2b2028;
+}
+.advanced-graph-small-button:disabled,
+.advanced-graph-secondary:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+@keyframes advanced-graph-spin {
+  to { transform: rotate(360deg); }
+}
+.advanced-graph-library .spin {
+  animation: advanced-graph-spin .9s linear infinite;
+}
+@media (max-width: 760px) {
+  .advanced-graph-library-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .advanced-graph-library-controls label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 480px) {
+  .advanced-graph-library-controls {
+    grid-template-columns: 1fr;
+  }
+  .advanced-graph-library-controls label:first-child {
+    grid-column: auto;
+  }
+  .advanced-graph-library .advanced-graph-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
