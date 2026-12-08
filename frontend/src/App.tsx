@@ -3719,6 +3719,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 )}
               </div>
 
+              <details className="advanced-tunnel-tools">
+                <summary>Advanced tools: topology builder, JSON editor, validators and legacy paired-Manager deployment</summary>
+                <div className="advanced-tunnel-tools-content">
               <div className="topology-builder-block">
                 <div className="core-editor-heading">
                   <div>
@@ -4541,6 +4544,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 </div>
               </div>
               <p className="core-editor-footnote">The builder now includes high-level TCP-forward and TCP+AEAD templates, along with expert JSON editing and pair compilation. Installed-binary validation, visual drag-and-drop, runtime operations and deployment are still future steps.</p>
+                </div>
+              </details>
             </section>
           )}
 
