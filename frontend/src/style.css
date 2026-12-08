@@ -1905,3 +1905,75 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .advanced-graph-pair-row { grid-template-columns: 1fr 24px 1fr 28px; }
   .advanced-graph-issues > div { grid-template-columns: 1fr; }
 }
+
+
+/* Visual branch-reference controls for the advanced graph editor */
+.advanced-graph-reference-editor {
+  display: grid;
+  gap: 10px;
+  margin-top: 11px;
+  padding: 12px;
+  border: 1px solid #3a5261;
+  border-radius: 8px;
+  background: rgba(17, 35, 44, .55);
+}
+.advanced-graph-reference-editor h4 {
+  margin: 0;
+  color: #cce5e3;
+  font-size: 10px;
+}
+.advanced-graph-reference-editor > .advanced-graph-editor-head {
+  align-items: center;
+}
+.advanced-graph-reference-editor > .advanced-graph-editor-head span {
+  display: block;
+  margin-top: 4px;
+  color: #839eb0;
+  font-size: 9px;
+}
+.advanced-graph-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.advanced-graph-reference-card {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #30475a;
+  border-radius: 7px;
+  background: rgba(8, 17, 28, .62);
+}
+.advanced-graph-reference-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.advanced-graph-reference-card-head strong {
+  color: #d3e2ef;
+  font-size: 10px;
+}
+.advanced-graph-small-button.danger {
+  color: #e6b0aa;
+  border-color: #704b50;
+  background: #2b2028;
+}
+.advanced-graph-condition-editor {
+  padding-top: 7px;
+  border-top: 1px solid #2a4053;
+}
+.advanced-graph-condition-editor summary {
+  color: #a9bdcf;
+  font-size: 9px;
+  cursor: pointer;
+}
+.advanced-graph-condition-editor .advanced-graph-hint {
+  margin: 7px 0;
+}
+
+@media (max-width: 620px) {
+  .advanced-graph-reference-grid {
+    grid-template-columns: 1fr;
+  }
+}
