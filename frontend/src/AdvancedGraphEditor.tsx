@@ -1076,7 +1076,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
             </div>
             {tunnelLibraryError && <div className="advanced-graph-error"><XCircle size={15} />{tunnelLibraryError}</div>}
             {tunnelLibraryMessage && <div className="advanced-graph-message" role="status">{tunnelLibraryMessage}</div>}
-            <p className="advanced-graph-security-note">Saved drafts include both endpoint graphs and may contain shared passwords or private keys. They are stored in this Manager's owner-only state database; Manager backups are not encrypted. These controls manage drafts only and do not register, deploy, start or stop WaterWall Core.</p>
+            <p className="advanced-graph-security-note">Up to 100 drafts are stored here (4 MiB each, 32 MiB total). Saved drafts include both endpoint graphs and may contain shared passwords or private keys. They are stored in this Manager's owner-only state database; Manager backups are not encrypted. These controls manage drafts only and do not register, deploy, start or stop WaterWall Core.</p>
           </section>
 
           <div className="advanced-graph-side-tabs" role="tablist" aria-label="Choose endpoint graph">
