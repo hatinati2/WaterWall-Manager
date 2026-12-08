@@ -1495,3 +1495,132 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .agent-wizard-inline { grid-template-columns:1fr; }
   .agent-wizard-card { padding:12px; }
 }
+
+
+/* Compact two-panel Base64 tunnel wizard */
+.tunnel-share-wizard { border-color:#33564f; }
+.tunnel-wizard-version {
+  display:inline-flex;
+  align-items:center;
+  white-space:nowrap;
+  padding:5px 8px;
+  border:1px solid #345d55;
+  border-radius:999px;
+  color:#a5e5d3;
+  background:#142923;
+  font:700 9px ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.tunnel-wizard-role-switch {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:9px;
+  margin:12px 0;
+}
+.tunnel-wizard-role-switch button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:42px;
+  padding:9px 12px;
+  border:1px solid #304158;
+  border-radius:8px;
+  background:#111c2a;
+  color:#aab8ca;
+  font:inherit;
+  font-size:10px;
+  font-weight:600;
+  cursor:pointer;
+}
+.tunnel-wizard-role-switch button.selected {
+  border-color:#4b9d88;
+  background:#17342f;
+  color:#b5f0df;
+  box-shadow:inset 0 0 0 1px rgba(104,188,166,.18);
+}
+.tunnel-wizard-layout {
+  display:grid;
+  grid-template-columns:minmax(0,1.1fr) minmax(270px,.9fr);
+  gap:13px;
+  align-items:stretch;
+}
+.tunnel-wizard-layout > .agent-wizard-card {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.tunnel-wizard-layout .agent-list-heading {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.tunnel-wizard-layout .agent-list-heading h3,
+.tunnel-wizard-layout > .agent-wizard-card > h3 {
+  margin:0;
+  color:#dce7f3;
+  font-size:12px;
+}
+.tunnel-wizard-layout .agent-list-heading p {
+  margin:5px 0 0;
+  max-width:650px;
+  color:#8798ae;
+  font-size:9px;
+  line-height:1.55;
+}
+.tunnel-wizard-code-card { min-width:0; }
+.tunnel-wizard-code-card .agent-bundle-output { margin-top:0; }
+.tunnel-wizard-code-card textarea,
+.tunnel-wizard-layout textarea {
+  width:100%;
+  min-width:0;
+  min-height:135px;
+  resize:vertical;
+  overflow-wrap:anywhere;
+  white-space:pre-wrap;
+  color:#dce7f3;
+  background:#0d1622;
+  border:1px solid #304158;
+  border-radius:7px;
+  padding:10px;
+  font:10px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.tunnel-wizard-layout .agent-wizard-inline {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.tunnel-wizard-layout .agent-wizard-inline:has(label:nth-child(3)) {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+.tunnel-wizard-layout .primary-button { width:100%; justify-content:center; }
+@media (max-width:950px) {
+  .tunnel-wizard-layout { grid-template-columns:1fr; }
+}
+@media (max-width:600px) {
+  .tunnel-wizard-role-switch { grid-template-columns:1fr; }
+  .tunnel-wizard-layout .agent-wizard-inline,
+  .tunnel-wizard-layout .agent-wizard-inline:has(label:nth-child(3)) { grid-template-columns:1fr; }
+  .tunnel-wizard-layout .agent-list-heading { flex-direction:column; }
+  .tunnel-wizard-version { align-self:flex-start; }
+}
+
+
+.advanced-tunnel-tools {
+  margin:16px 0 0;
+  border:1px solid #29394e;
+  border-radius:10px;
+  background:rgba(10,18,29,.68);
+}
+.advanced-tunnel-tools > summary {
+  padding:12px 14px;
+  color:#aab8ca;
+  font-size:10px;
+  font-weight:650;
+  cursor:pointer;
+  user-select:none;
+}
+.advanced-tunnel-tools[open] > summary {
+  border-bottom:1px solid #29394e;
+  color:#dce7f3;
+}
+.advanced-tunnel-tools-content { padding:12px; }
