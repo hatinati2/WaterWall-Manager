@@ -121,7 +121,6 @@ from waterwall_manager.tunnel_bundle import (
 from waterwall_manager.tunnel_store import (
     TunnelDesignInvalid,
     TunnelDesignNotFound,
-    TunnelStoreError,
     TunnelStoreFull,
     TunnelStoreUnavailable,
     create_tunnel_design,
