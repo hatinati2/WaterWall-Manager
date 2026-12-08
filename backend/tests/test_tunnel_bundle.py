@@ -117,6 +117,13 @@ def test_bundle_rejects_wrong_prefix_and_oversized_input() -> None:
     with pytest.raises(TunnelBundleError, match="too large"):
         parse_client_tunnel_bundle(BUNDLE_PREFIX + ("A" * (2 * 1024 * 1024)))
 
+    with pytest.raises(TunnelBundleError, match="invalid Base64URL"):
+        parse_client_tunnel_bundle(BUNDLE_PREFIX + ("A" * 64) + "!")
+
+    # Repeated URL-safe hyphens must be scanned linearly, never by a backtracking regex.
+    with pytest.raises(TunnelBundleError, match="valid UTF-8 JSON"):
+        parse_client_tunnel_bundle(BUNDLE_PREFIX + ("-" * 120_000), now=1_800_000_001)
+
 
 def test_bundle_rejects_tampering() -> None:
     code = create_client_tunnel_bundle(encrypted_client_config(), created_at=1_800_000_000)["code"]
