@@ -11,9 +11,10 @@ import sqlite3
 import stat
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 MAX_TUNNEL_DESIGNS = 100
 MAX_DESIGN_BYTES = 4 * 1024 * 1024
