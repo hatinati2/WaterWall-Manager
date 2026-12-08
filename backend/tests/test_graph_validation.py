@@ -1,7 +1,10 @@
 from fastapi.testclient import TestClient
 
+import waterwall_manager.graph_validator as graph_validator_module
 from waterwall_manager.graph_validator import validate_config_graph
+from waterwall_manager.layer_validator import LayerContractError
 from waterwall_manager.main import app
+from waterwall_manager.node_schema_service import NodeSchemaError
 
 client = TestClient(app)
 
@@ -513,5 +516,38 @@ def test_half_duplex_server_secondary_skips_next_and_reports_internal_relation_u
     )
     assert any(
         "internal owner tunnel" in item["message"]
+        for item in result["warnings"]
+    )
+
+
+def test_graph_validation_does_not_expose_node_schema_exception_details(monkeypatch) -> None:
+    def fail_schema(*_args, **_kwargs):
+        raise NodeSchemaError("internal schema path /srv/manager/private.schema.json")
+
+    monkeypatch.setattr(graph_validator_module, "validate_node_config", fail_schema)
+    result = validate_config_graph(tcp_forward_config())
+
+    rendered = repr(result)
+    assert "private.schema.json" not in rendered
+    assert "internal schema path" not in rendered
+    assert any(
+        item["message"] == "Reference schema validation failed; check the pinned schema catalogue."
+        for item in result["errors"]
+    )
+
+
+def test_graph_validation_does_not_expose_layer_exception_details(monkeypatch) -> None:
+    def fail_contract(*_args, **_kwargs):
+        raise LayerContractError("internal layer registry path /srv/manager/private.json")
+
+    monkeypatch.setattr(graph_validator_module, "analyze_node_connection", fail_contract)
+    result = validate_config_graph(tcp_forward_config())
+
+    rendered = repr(result)
+    assert "private.json" not in rendered
+    assert "internal layer registry path" not in rendered
+    assert any(
+        item["message"]
+        == "Layer compatibility was not checked because the pinned contract registry is unavailable."
         for item in result["warnings"]
     )

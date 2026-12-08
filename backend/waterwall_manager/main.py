@@ -79,6 +79,7 @@ from waterwall_manager.core_lifecycle import (
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
+from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -714,6 +715,41 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
         return build_topology(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
+
+
+
+@app.get("/api/builder/modules", tags=["builder"], response_model=None)
+async def builder_modules() -> dict[str, Any] | JSONResponse:
+    """Return all schema-backed paired nodes and their safe composition category."""
+    failed = False
+    result: dict[str, Any] = {}
+    try:
+        result = list_builder_modules()
+    except Exception:  # noqa: BLE001 - sanitize unexpected failures at the public API boundary.
+        failed = True
+    if failed:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Builder module catalogue is unavailable"},
+        )
+    return result
+
+
+@app.post("/api/build/modular", tags=["builder"], response_model=None)
+async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any] | JSONResponse:
+    """Compose and compile two modular TCP-stream configs in memory; no files are written."""
+    failed = False
+    result: dict[str, Any] = {}
+    try:
+        result = build_modular_topology(body)
+    except Exception:  # noqa: BLE001 - sanitize unexpected failures at the public API boundary.
+        failed = True
+    if failed:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Modular topology compiler or node catalogue is unavailable"},
+        )
+    return result
 
 
 

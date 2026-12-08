@@ -288,8 +288,11 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                     f"{path}.type",
                     f"No extracted field schema is available for {node_type}; only graph references are checked.",
                 )
-            except NodeSchemaError as exc:
-                error(f"{path}.type", f"Reference schema validation failed: {exc}")
+            except NodeSchemaError:
+                error(
+                    f"{path}.type",
+                    "Reference schema validation failed; check the pinned schema catalogue.",
+                )
             else:
                 schema_nodes_checked += 1
                 for issue in result["errors"]:
@@ -365,10 +368,10 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             check = analyze_node_connection(by_name[source], by_name[target])
-        except LayerContractError as exc:
+        except LayerContractError:
             warning(
                 f"nodes[{positions[source]}].{fields[0]}",
-                f"Layer compatibility was not checked because the pinned contract registry is unavailable: {exc}",
+                "Layer compatibility was not checked because the pinned contract registry is unavailable.",
             )
             continue
         check["paths"] = fields
@@ -538,10 +541,10 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
                     relation="same",
                     reason=reason,
                 )
-            except LayerContractError as exc:
+            except LayerContractError:
                 warning(
                     f"nodes[{positions[name]}].{field_path}",
-                    f"Registered branch-layer relation could not be checked: {exc}",
+                    "Registered branch-layer relation could not be checked because the pinned contract registry is unavailable.",
                 )
                 continue
             relation["paths"] = [field_path]
