@@ -381,12 +381,15 @@ def update_tunnel_design(
 ) -> dict[str, Any]:
     tunnel_id = _validate_tunnel_id(tunnel_id)
     name = _validate_text(name, "Tunnel name", maximum=MAX_DISPLAY_NAME_LENGTH)
-    if local_role not in {"client", "server"}:
+    if not isinstance(local_role, str) or local_role not in {"client", "server"}:
         raise TunnelDesignInvalid("Local endpoint role must be client or server")
     normalized, client_count, server_count = _validate_design(design)
     encoded = _canonical_json(normalized)
     now = _now_epoch(now_epoch)
     with _connection(database_path) as connection, _transaction(connection):
+        exists = connection.execute("SELECT 1 FROM tunnel_designs WHERE tunnel_id = ?", (tunnel_id,)).fetchone()
+        if exists is None:
+            raise TunnelDesignNotFound("Saved tunnel design was not found")
         _assert_library_capacity(connection, len(encoded.encode("utf-8")), replacing_tunnel_id=tunnel_id)
         cursor = connection.execute(
             """
