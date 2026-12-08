@@ -229,3 +229,22 @@ def test_store_rejects_noncanonical_tunnel_ids(tmp_path):
     database = private_database(tmp_path)
     with pytest.raises(TunnelStoreError, match="canonical lowercase UUID"):
         get_tunnel_design(database, "{" + "00000000-0000-4000-8000-000000000001" + "}")
+
+
+def test_store_enforces_total_utf8_library_quota(tmp_path, monkeypatch):
+    import json
+
+    database = private_database(tmp_path)
+    sample = design("secret")
+    encoded = json.dumps(sample, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    first_size = len(encoded.encode("utf-8"))
+    monkeypatch.setattr(tunnel_store, "MAX_LIBRARY_BYTES", first_size + 8)
+
+    create_tunnel_design(
+        database, name="First", local_role="client", design=sample, now_epoch=5000
+    )
+    with pytest.raises(TunnelStoreFull, match="32 MiB storage limit"):
+        create_tunnel_design(
+            database, name="Second", local_role="server", design=design("another-secret"), now_epoch=5001
+        )
+    assert list_tunnel_designs(database)["total"] == 1
