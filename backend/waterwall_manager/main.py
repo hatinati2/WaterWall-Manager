@@ -79,6 +79,7 @@ from waterwall_manager.core_lifecycle import (
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
+from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -111,7 +112,6 @@ from waterwall_manager.service_discovery import (
 )
 from waterwall_manager.service_process_metrics import collect_service_process_metrics
 from waterwall_manager.topology_builder import build_topology
-from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
 from waterwall_manager.tunnel_bundle import (
     TunnelBundleError,
     create_client_tunnel_bundle,
