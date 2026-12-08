@@ -2127,7 +2127,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       }
       setTunnelWizardServerReady(true);
       setTunnelWizardMessage(
-        `Server config is registered and the local Core start request succeeded. Share the WWM1 code with the Client panel. Make sure TCP port ${tunnelWizardServerPort} is allowed by the Server provider firewall.`
+        `Server config is registered and the local Core start request succeeded. Share the WWM1 code with the Client panel. Make sure TCP port ${tunnelWizardServerPort} is allowed by the Server provider firewall. This confirms only the local Core start request; test traffic from the Client after its setup.`
       );
     } catch (error) {
       setTunnelWizardError(error instanceof Error ? error.message : "The two-panel Server setup failed.");
