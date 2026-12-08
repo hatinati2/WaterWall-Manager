@@ -147,6 +147,57 @@ def test_register_config_regenerates_and_saves_only_selected_local_role(monkeypa
     assert calls == [(server_graph, "server")]
 
 
+def test_register_config_can_explicitly_skip_only_isolated_runtime_validation(monkeypatch) -> None:
+    client_graph = {
+        "name": "waterwall-topology-client",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "nodes": [{"name": "client-node", "type": "TcpListener", "settings": {}}],
+    }
+    server_graph = {
+        "name": "waterwall-topology-server",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}],
+    }
+    monkeypatch.setattr(main, "build_topology", lambda topology: {
+        "built": True,
+        "artifacts": {
+            "client": {"config": client_graph},
+            "server": {"config": server_graph},
+        },
+        "pair_manifest": [],
+    })
+    monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
+    monkeypatch.setattr(main, "check_core_config_ports", lambda config, role: {"status": "clear", "conflicts": []})
+    monkeypatch.setattr(
+        main,
+        "validate_runtime_pair",
+        lambda *_: (_ for _ in ()).throw(AssertionError("isolated runtime validation must be skipped")),
+    )
+    registered: list[tuple[dict, str]] = []
+    monkeypatch.setattr(main, "register_core_config", lambda config, role: (
+        registered.append((config, role)) or {
+            "config_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+            "config_sha256": "a" * 64,
+            "nodes_sha256": "b" * 64,
+            "node_count": 1,
+            "status": {"service": {"config_ready": True, "active_state": "inactive"}},
+        }
+    ))
+
+    response = client.post(
+        "/api/core/config/register",
+        json={**_topology_registration_body("server"), "skip_runtime_validation": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["registered"] is True
+    assert response.json()["runtime_validation_skipped"] is True
+    assert response.json()["service_active"] is False
+    assert registered == [(server_graph, "server")]
+
+
 def test_register_config_does_not_write_when_isolated_runtime_validation_fails(monkeypatch) -> None:
     graph = {"name": "waterwall-topology-client", "author": "waterwall-manager", "config-version": 1, "nodes": [{"name": "node", "type": "TcpListener", "settings": {}}]}
     monkeypatch.setattr(main, "build_topology", lambda topology: {

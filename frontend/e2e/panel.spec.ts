@@ -59,6 +59,10 @@ async function navigate(page: Page, label: string): Promise<void> {
   await page.locator("nav").getByRole("button", { name: label, exact: true }).click();
 }
 
+async function openAdvancedTunnelTools(page: Page): Promise<void> {
+  await page.locator("details.advanced-tunnel-tools > summary").click();
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN_USERNAME);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
@@ -116,6 +120,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   await expect(page.locator(".node-schema-workbench h2")).toHaveText(nodeName);
 
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByLabel("WaterWall config graph editor")).toBeVisible();
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-state").first()).toBeVisible();
@@ -138,13 +143,15 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
-  await expect(page.getByRole("heading", { name: "WaterWall node graph" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await expect(page.locator("details.advanced-tunnel-tools > summary")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toHaveCount(0);
 });
 
 test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const editor = page.getByLabel("WaterWall config graph editor");
   await editor.fill(JSON.stringify({
@@ -177,6 +184,7 @@ test("Tunnel Builder explains incompatible packet and stream connections", async
 test("Tunnel Builder imports and exports WaterWall JSON without rewriting its text", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const original = "\uFEFF" + [
     "{",
@@ -217,6 +225,7 @@ test("Tunnel Builder imports and exports WaterWall JSON without rewriting its te
 test("Tunnel Builder rejects invalid imports without replacing the current draft", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const editor = page.getByLabel("WaterWall config graph editor");
   const originalDraft = await editor.inputValue();
@@ -411,9 +420,186 @@ test("catalog and graph validation API failures are rendered as recoverable UI e
   ).toBeVisible();
 
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-error").getByText("Could not validate")).toBeVisible();
   await expect(page.locator(".validation-error")).toContainText("Structure validator returned 503");
+});
+
+test("Two-panel tunnel wizard exports a Server code and imports it on the independent Client panel", async ({ page }) => {
+  const clientConfig = {
+    name: "waterwall-topology-client",
+    author: "waterwall-manager",
+    "config-version": 1,
+    "core-minimum-version": 0,
+    nodes: [
+      {
+        name: "local-entry",
+        type: "TcpListener",
+        settings: { address: "127.0.0.1", port: 1080, nodelay: true },
+        next: "encrypt-out",
+      },
+      {
+        name: "encrypt-out",
+        type: "EncryptionClient",
+        settings: {
+          algorithm: "chacha20-poly1305",
+          password: "A".repeat(32),
+          salt: "test-salt",
+          "kdf-iterations": 12000,
+          "packet-mode": false,
+          "max-frame-size": 16356,
+        },
+        next: "remote-transport",
+      },
+      {
+        name: "remote-transport",
+        type: "TcpConnector",
+        settings: { address: "91.107.144.214", port: 24787, nodelay: true },
+      },
+    ],
+  };
+  const serverConfig = {
+    name: "waterwall-topology-server",
+    author: "waterwall-manager",
+    "config-version": 1,
+    "core-minimum-version": 0,
+    nodes: [
+      {
+        name: "remote-entry",
+        type: "TcpListener",
+        settings: { address: "0.0.0.0", port: 24787, nodelay: true },
+        next: "decrypt-in",
+      },
+      {
+        name: "decrypt-in",
+        type: "EncryptionServer",
+        settings: {
+          algorithm: "chacha20-poly1305",
+          password: "A".repeat(32),
+          salt: "test-salt",
+          "kdf-iterations": 12000,
+          "packet-mode": false,
+          "max-frame-size": 16356,
+        },
+        next: "local-service",
+      },
+      {
+        name: "local-service",
+        type: "TcpConnector",
+        settings: { address: "127.0.0.1", port: 7589, nodelay: true },
+      },
+    ],
+  };
+  const shareCode = "WWM1:eyJmb3JtYXQiOiJ3YXRl";
+
+  await page.route("**/api/build/topology", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        built: true,
+        compiled: true,
+        template: "tcp-encrypted",
+        artifacts: {
+          client: {
+            endpoint_id: "client-endpoint",
+            endpoint_label: "Client",
+            file_name: "client.json",
+            sha256: "a".repeat(64),
+            config: clientConfig,
+          },
+          server: {
+            endpoint_id: "server-endpoint",
+            endpoint_label: "Server",
+            file_name: "server.json",
+            sha256: "b".repeat(64),
+            config: serverConfig,
+          },
+        },
+        pair_manifest: [{ client_node: "encrypt-out", server_node: "decrypt-in" }],
+        topology: { client_flow: ["TcpListener", "EncryptionClient", "TcpConnector"], server_flow: ["TcpListener", "EncryptionServer", "TcpConnector"] },
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both tunnel endpoint configs passed compile validation.",
+      }),
+    });
+  });
+
+  await page.route("**/api/tunnel-bundle/export", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.client_config).toEqual(clientConfig);
+    expect(body.server_config).toEqual(serverConfig);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: shareCode,
+        security_note: "Base64 is not encryption.",
+      }),
+    });
+  });
+
+  await page.route("**/api/core/config/register", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.role).toBe("server");
+    expect(body.skip_runtime_validation).toBe(true);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ registered: true, config_id: "server-local-config" }),
+    });
+  });
+
+  let coreStarts = 0;
+  await page.route("**/api/core/service/start", async (route) => {
+    coreStarts += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ service: { active_state: "active" } }),
+    });
+  });
+
+  let importedBody: Record<string, unknown> | null = null;
+  await page.route("**/api/core/config/import-client-bundle", async (route) => {
+    importedBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        imported: true,
+        role: "client",
+        server: { address: "91.107.144.214", port: 24787 },
+        config_id: "client-local-config",
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await page.getByLabel("Public IP address or domain of this Server").fill("91.107.144.214");
+  await page.getByRole("button", { name: "Create & start Server, generate Client code" }).click();
+
+  await expect(page.getByLabel("Client WWM1 share code")).toHaveValue(shareCode);
+  await expect(page.getByText("START REQUEST OK")).toBeVisible();
+  expect(coreStarts).toBe(1);
+
+  await page.getByRole("button", { name: "This panel is the Client (Iran)" }).click();
+  await page.getByLabel("Paste Client WWM1 code").fill(shareCode);
+  await page.getByRole("button", { name: "Import code & start Client" }).click();
+
+  await expect.poll(() => importedBody).not.toBeNull();
+  expect(importedBody).toEqual({
+    code: shareCode,
+    listen_address: "127.0.0.1",
+    listen_port: 1080,
+  });
+  await expect(page.getByText(/Client config registered and the local Core start request succeeded/)).toBeVisible();
+  expect(coreStarts).toBe(2);
 });
 
 test("Agent registry error exposes Retry and recovers after the local fixture returns", async ({

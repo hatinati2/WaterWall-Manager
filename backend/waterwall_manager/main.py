@@ -111,6 +111,12 @@ from waterwall_manager.service_discovery import (
 )
 from waterwall_manager.service_process_metrics import collect_service_process_metrics
 from waterwall_manager.topology_builder import build_topology
+from waterwall_manager.tunnel_bundle import (
+    TunnelBundleError,
+    create_client_tunnel_bundle,
+    parse_client_tunnel_bundle,
+    set_client_listener,
+)
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -752,9 +758,15 @@ def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/core/config/register", tags=["core"])
 def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
-    """Generate, test and register only one endpoint from a Manager topology blueprint."""
-    if set(body) != {"role", "topology"}:
-        raise HTTPException(status_code=422, detail="Only role and topology fields are accepted.")
+    """Generate, validate and register only one endpoint from a local topology blueprint."""
+    if not {"role", "topology"}.issubset(body) or set(body) - {"role", "topology", "skip_runtime_validation"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only role, topology and optional skip_runtime_validation fields are accepted.",
+        )
+    skip_runtime_validation = body.get("skip_runtime_validation", False)
+    if not isinstance(skip_runtime_validation, bool):
+        raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
@@ -827,15 +839,17 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = validate_runtime_pair({
-        "client_config": client_config,
-        "server_config": server_config,
-    })
-    if runtime.get("status") != "startup_window_passed":
-        raise HTTPException(
-            status_code=409,
-            detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
-        )
+    runtime = None
+    if not skip_runtime_validation:
+        runtime = validate_runtime_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+        })
+        if runtime.get("status") != "startup_window_passed":
+            raise HTTPException(
+                status_code=409,
+                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
+            )
 
     registration = _core_api_call(register_core_config, selected_config, role)
     service = registration.get("status", {}).get("service", {})
@@ -846,10 +860,133 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         "config_sha256": registration["config_sha256"],
         "nodes_sha256": registration["nodes_sha256"],
         "node_count": registration["node_count"],
-        "waterwall_version": runtime.get("waterwall_version"),
+        "waterwall_version": runtime.get("waterwall_version") if runtime else None,
+        "runtime_validation_skipped": skip_runtime_validation,
         "config_ready": service.get("config_ready") is True,
         "service_active": service.get("active_state") == "active",
-        "message": "Only this Manager's selected endpoint config was registered. The Core service was not started and no remote host or unmanaged resource was changed.",
+        "message": (
+            "Only this Manager's selected endpoint config was registered after graph/pair and listener-port validation. "
+            "Isolated startup validation was explicitly skipped."
+            if skip_runtime_validation else
+            "Only this Manager's selected endpoint config was registered after isolated startup validation."
+        ) + " The Core service was not started and no remote host or unmanaged resource was changed.",
+    }
+
+
+@app.post("/api/tunnel-bundle/export", tags=["core"])
+def export_client_tunnel_bundle(body: dict[str, Any]) -> dict[str, Any]:
+    """Create a portable copy/paste bundle from the generated Client graph only."""
+    if set(body) != {"client_config", "server_config", "pairs"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only client_config, server_config and pairs are accepted.",
+        )
+    client_config = body.get("client_config")
+    server_config = body.get("server_config")
+    pairs = body.get("pairs")
+    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pairs, list):
+        raise HTTPException(status_code=422, detail="Both endpoint configs and the pair manifest must be valid objects.")
+    try:
+        pair_validation = validate_config_pair({
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": pairs,
+        })
+    except PairValidationError:
+        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
+    if pair_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="The Client and Server graphs must pass pair validation before a share code can be created.",
+        )
+    client_validation = validate_config_graph(client_config)
+    server_validation = validate_config_graph(server_config)
+    if client_validation.get("valid") is not True or server_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="Both generated endpoint graphs must pass schema and graph validation before export.",
+        )
+    try:
+        bundle = create_client_tunnel_bundle(client_config)
+    except TunnelBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        **bundle,
+        "message": (
+            "The WWM1 code contains only the Client endpoint and public Server address/port. "
+            "It does not contain the Server graph or its final local-service destination."
+        ),
+        "security_note": (
+            "Base64 is not encryption and the SHA-256 checksum is not a digital signature. "
+            "The code includes the shared tunnel credential; share it only with the intended Client operator."
+        ),
+    }
+
+
+@app.post("/api/core/config/import-client-bundle", tags=["core"])
+def manager_core_import_client_bundle(body: dict[str, Any]) -> Any:
+    """Validate and register only the local Client graph carried by a WWM1 bundle."""
+    if set(body) != {"code", "listen_address", "listen_port"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only code, listen_address and listen_port are accepted.",
+        )
+    listen_address = body.get("listen_address")
+    listen_port = body.get("listen_port")
+    if not isinstance(listen_address, str) or isinstance(listen_port, bool) or not isinstance(listen_port, int):
+        raise HTTPException(status_code=422, detail="Client listen address and port have invalid types.")
+    try:
+        bundle = parse_client_tunnel_bundle(body.get("code"))
+        client_config = set_client_listener(
+            bundle["client_config"],
+            listen_address,
+            listen_port,
+        )
+    except TunnelBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    graph_validation = validate_config_graph(client_config)
+    if graph_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="The imported Client graph did not pass local schema and graph validation.",
+        )
+
+    port_report = _core_api_call(check_core_config_ports, client_config, "client")
+    if port_report.get("status") != "clear":
+        conflict = port_report.get("status") == "conflict"
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "listener_conflict" if conflict else "port_check_inconclusive",
+                "message": (
+                    "The selected Client listener port overlaps an existing TCP listener. No config was registered."
+                    if conflict else
+                    "The selected Client listener port could not be checked safely. No config was registered."
+                ),
+                "port_check": port_report,
+            },
+        )
+
+    registration = _core_api_call(register_core_config, client_config, "client")
+    service = registration.get("status", {}).get("service", {})
+    return {
+        "imported": True,
+        "role": "client",
+        "server": bundle["server"],
+        "encrypted": bundle["encrypted"],
+        "config_id": registration["config_id"],
+        "config_sha256": registration["config_sha256"],
+        "nodes_sha256": registration["nodes_sha256"],
+        "node_count": registration["node_count"],
+        "config_ready": service.get("config_ready") is True,
+        "service_active": service.get("active_state") == "active",
+        "runtime_validation_skipped": True,
+        "message": (
+            "The WWM1 Client graph passed local schema/graph and listener-port checks and was registered on this Manager. "
+            "The Core service was not started; review the target Server and start the Client explicitly."
+        ),
+        "security_note": "The imported Base64 code contains the shared tunnel credential. Keep it private.",
     }
 
 
