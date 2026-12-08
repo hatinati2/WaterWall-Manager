@@ -746,7 +746,7 @@ test("Advanced Graph Editor provides dedicated Router branch target and match co
 
   await page.getByRole("button", { name: "Add rule" }).click();
   const target = page.getByLabel("Router rule 1 target");
-  await expect(target.locator("option")).toContainText(["tcp-listener"]);
+  await expect(target.locator('option[value="tcp-listener"]')).toHaveCount(1);
   await target.selectOption("tcp-listener");
 
   await page.locator(".advanced-graph-condition-editor summary").click();
@@ -770,7 +770,7 @@ test("Advanced Graph Editor exposes PacketSplitStream upload and return branches
   const up = page.getByLabel("Upload / upstream branch (up)");
   const down = page.getByLabel("Return / downstream branch (down)");
   await up.selectOption("tcp-listener");
-  await expect(down.locator("option")).not.toContainText(["tcp-listener"]);
+  await expect(down.locator('option[value="tcp-listener"]')).toHaveCount(0);
   await down.selectOption("tcp-connector");
   await expect(up).toHaveValue("tcp-listener");
   await expect(down).toHaveValue("tcp-connector");
