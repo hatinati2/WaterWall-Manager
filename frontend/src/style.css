@@ -1527,7 +1527,9 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   border-radius:8px;
   background:#111c2a;
   color:#aab8ca;
-  font:600 10px inherit;
+  font:inherit;
+  font-size:10px;
+  font-weight:600;
   cursor:pointer;
 }
 .tunnel-wizard-role-switch button.selected {
