@@ -9,12 +9,12 @@ description = "Per-server management control plane for WaterWall"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1.0",
-  # FastAPI 0.165.x uses the pre-1.46 positional OpenTelemetry logger API.
-  "opentelemetry-api>=1.44,<1.47",
+  # OpenTelemetry API 1.46.0 regressed positional get_logger arguments; 1.46.1 fixes it.
+  "opentelemetry-api>=1.44,!=1.46.0,<1.47",
   "uvicorn[standard]>=0.30,<1.0",
   "pydantic-settings>=2.4,<3.0",
   "jsonschema>=4.23,<5.0",
-  "cryptography>=43,<51"
+  "cryptography>=43,<52"
 ]
 
 [project.scripts]
