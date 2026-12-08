@@ -214,7 +214,7 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
         "format", "version", "endpoints", "client_config", "server_config", "pairs"
     }:
         raise TunnelStoreError("Tunnel design has an unsupported structure")
-    if value.get("format") != "WWM-ADVANCED-GRAPH" or value.get("version") != 1:
+    if value.get("format") != "WWM-ADVANCED-GRAPH" or type(value.get("version")) is not int or value.get("version") != 1:
         raise TunnelStoreError("Tunnel design format or version is unsupported")
     endpoints = value.get("endpoints")
     if not isinstance(endpoints, dict) or set(endpoints) != {"client", "server"}:
@@ -318,7 +318,7 @@ def create_tunnel_design(
     now_epoch: int | None = None,
 ) -> dict[str, Any]:
     name = _validate_text(name, "Tunnel name", maximum=MAX_DISPLAY_NAME_LENGTH)
-    if local_role not in {"client", "server"}:
+    if not isinstance(local_role, str) or local_role not in {"client", "server"}:
         raise TunnelStoreError("Local endpoint role must be client or server")
     normalized, client_count, server_count = _validate_design(design)
     encoded = _canonical_json(normalized)
