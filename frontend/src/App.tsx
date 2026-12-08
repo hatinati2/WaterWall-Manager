@@ -3628,7 +3628,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                           <h3>2. Copy the Client code</h3>
                           <p>Paste this exact text into the Client panel on the Iran server.</p>
                         </div>
-                        {tunnelWizardServerReady && <span className="agent-status approved">CORE STARTED</span>}
+                        {tunnelWizardServerReady && <span className="agent-status approved">START REQUEST OK</span>}
                       </div>
                       <div className="agent-bundle-output">
                         <strong>WWM1 share code</strong>
