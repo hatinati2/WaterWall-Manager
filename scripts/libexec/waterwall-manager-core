@@ -815,6 +815,743 @@ def _check_listener_conflicts(document: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+
+
+def _canonical_tunnel_id(value: object) -> str:
+    if not isinstance(value, str):
+        raise HelperError("A canonical tunnel UUID is required.", 422, "invalid_tunnel_id")
+    try:
+        canonical = str(uuid.UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise HelperError("A canonical tunnel UUID is required.", 422, "invalid_tunnel_id") from None
+    if value != canonical:
+        raise HelperError("Tunnel IDs must be canonical lowercase UUIDs.", 422, "invalid_tunnel_id")
+    return canonical
+
+
+def _tunnel_file_name(tunnel_id: str) -> str:
+    return f"{tunnel_id}.json"
+
+
+def _private_regular_file(path: Path, expected_sha256: str | None = None) -> bytes:
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            raise HelperError("A Manager tunnel file has unsafe ownership or permissions.", 409, "ownership_conflict")
+        payload = path.read_bytes()
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("A Manager tunnel file is unavailable.", 409, "ownership_conflict") from None
+    if expected_sha256 is not None and not hmac.compare_digest(_sha256(payload), expected_sha256):
+        raise HelperError("A Manager tunnel file failed its ownership hash check.", 409, "ownership_conflict")
+    return payload
+
+
+def _private_directory(path: Path) -> None:
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != 0
+            or stat.S_IMODE(info.st_mode) != 0o700
+            or path.resolve(strict=True) != path
+        ):
+            raise HelperError("A Manager tunnel directory has unsafe ownership or permissions.", 409, "ownership_conflict")
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("A Manager tunnel directory is unavailable.", 409, "ownership_conflict") from None
+
+
+def _validate_tunnel_name(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or value != value.strip()
+        or len(value) > 80
+        or any(ord(character) < 32 or ord(character) == 127 for character in value)
+    ):
+        raise HelperError("Tunnel name must be 1 to 80 printable characters without surrounding whitespace.", 422, "invalid_tunnel_name")
+    return value
+
+
+def _multi_manifest_bytes(install_id: str, generation_id: str, entries: list[dict[str, Any]]) -> bytes:
+    canonical_generation_id = _canonical_tunnel_id(generation_id)
+    if not isinstance(install_id, str) or not install_id:
+        raise HelperError("The Manager installation identity is invalid.", 409, "ownership_conflict")
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ACTIVE_TUNNELS:
+        raise HelperError("A Manager Core must contain between 1 and 32 active tunnels.", 422, "tunnel_limit")
+    ordered = sorted(entries, key=lambda item: item["tunnel_id"])
+    if len({item["tunnel_id"] for item in ordered}) != len(ordered):
+        raise HelperError("Active tunnel IDs must be unique.", 422, "duplicate_tunnel_id")
+    document = {
+        "schema_version": 1,
+        "install_id": install_id,
+        "generation_id": canonical_generation_id,
+        "created_at": int(time.time()),
+        "tunnels": ordered,
+    }
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8") + b"\n"
+
+
+def _multi_core_payload_from_entries(entries: list[dict[str, Any]]) -> bytes:
+    paths = sorted(item["file"] for item in entries)
+    return _core_config_payload(paths)
+
+
+def _load_multi_tunnel_state(marker: dict[str, Any]) -> dict[str, Any]:
+    """Verify every file in one Manager-owned multi-tunnel Core generation."""
+    if marker.get("config_mode") != "multi":
+        raise HelperError("The Manager Core is not in multi-tunnel mode.", 409, "manager_config_required")
+    if not isinstance(marker.get("tunnel_generation_id"), str):
+        raise HelperError("The Manager multi-tunnel generation marker is incomplete.", 409, "ownership_conflict")
+    try:
+        generation_id = _canonical_tunnel_id(marker["tunnel_generation_id"])
+        _private_directory(TUNNELS_ROOT)
+        manifest_payload = _private_regular_file(TUNNEL_MANIFEST_FILE, marker.get("tunnel_manifest_sha256"))
+        manifest = json.loads(manifest_payload.decode("utf-8"))
+        if not isinstance(manifest, dict) or set(manifest) != {
+            "schema_version", "install_id", "generation_id", "created_at", "tunnels"
+        }:
+            raise HelperError("The Manager tunnel manifest has an unsupported structure.", 409, "ownership_conflict")
+        if (
+            type(manifest.get("schema_version")) is not int
+            or manifest["schema_version"] != 1
+            or manifest.get("install_id") != marker.get("install_id")
+            or manifest.get("generation_id") != generation_id
+            or type(manifest.get("created_at")) is not int
+            or manifest["created_at"] < 0
+        ):
+            raise HelperError("The Manager tunnel manifest does not match its installation owner.", 409, "ownership_conflict")
+        entries = manifest.get("tunnels")
+        if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_ACTIVE_TUNNELS:
+            raise HelperError("The Manager tunnel manifest has an invalid tunnel count.", 409, "ownership_conflict")
+
+        normalized: list[dict[str, Any]] = []
+        graphs: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in entries:
+            if not isinstance(item, dict) or set(item) != {
+                "tunnel_id", "name", "role", "file", "sha256", "node_count"
+            }:
+                raise HelperError("A Manager tunnel manifest entry is invalid.", 409, "ownership_conflict")
+            tunnel_id = _canonical_tunnel_id(item.get("tunnel_id"))
+            name = _validate_tunnel_name(item.get("name"))
+            role = item.get("role")
+            relative_file = item.get("file")
+            digest = item.get("sha256")
+            node_count = item.get("node_count")
+            if (
+                tunnel_id in seen
+                or role not in {"client", "server"}
+                or relative_file != f"tunnels/{_tunnel_file_name(tunnel_id)}"
+                or not isinstance(digest, str)
+                or not SHA256_PATTERN.fullmatch(digest)
+                or type(node_count) is not int
+                or not 1 <= node_count <= MAX_CONFIG_NODES
+            ):
+                raise HelperError("A Manager tunnel manifest entry failed validation.", 409, "ownership_conflict")
+            seen.add(tunnel_id)
+            config_path = TUNNELS_ROOT / _tunnel_file_name(tunnel_id)
+            payload = _private_regular_file(config_path, digest)
+            if len(payload) > MAX_NODE_CONFIG_BYTES:
+                raise HelperError("A Manager tunnel config exceeds the registered size limit.", 409, "ownership_conflict")
+            try:
+                graph = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("A Manager tunnel config is not valid UTF-8 JSON.", 409, "ownership_conflict") from None
+            _validate_manager_generated_graph(graph, role)
+            if len(graph["nodes"]) != node_count:
+                raise HelperError("A Manager tunnel config node count does not match its manifest.", 409, "ownership_conflict")
+            normalized.append({
+                "tunnel_id": tunnel_id,
+                "name": name,
+                "role": role,
+                "file": relative_file,
+                "sha256": digest,
+                "node_count": node_count,
+            })
+            graphs.append(graph)
+
+        if normalized != sorted(normalized, key=lambda item: item["tunnel_id"]):
+            raise HelperError("The Manager tunnel manifest is not canonically ordered.", 409, "ownership_conflict")
+        expected_tunnel_entries = {"manifest.json", *[_tunnel_file_name(item["tunnel_id"]) for item in normalized]}
+        try:
+            actual_tunnel_entries = {item.name for item in TUNNELS_ROOT.iterdir()}
+        except OSError:
+            raise HelperError("The Manager tunnel directory could not be enumerated.", 409, "ownership_conflict") from None
+        if actual_tunnel_entries != expected_tunnel_entries:
+            raise HelperError("The Manager tunnel directory contains missing or unowned files.", 409, "ownership_conflict")
+
+        if marker.get("legacy_nodes_sha256") is not None:
+            _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
+            expected_runtime_entries = {"nodes.json", "tunnels"}
+        else:
+            if NODES_FILE.exists() or NODES_FILE.is_symlink():
+                raise HelperError("An unexpected legacy nodes.json file exists beside the multi-tunnel manifest.", 409, "ownership_conflict")
+            expected_runtime_entries = {"tunnels"}
+        try:
+            actual_runtime_entries = {item.name for item in RUNTIME_ROOT.iterdir()}
+        except OSError:
+            raise HelperError("The Manager Core runtime directory could not be enumerated.", 409, "ownership_conflict") from None
+        if actual_runtime_entries != expected_runtime_entries:
+            raise HelperError("The Manager Core runtime directory contains unexpected files.", 409, "ownership_conflict")
+
+        core_payload = _private_regular_file(CONFIG_FILE, marker.get("config_sha256"))
+        expected_core = _multi_core_payload_from_entries(normalized)
+        if not hmac.compare_digest(core_payload, expected_core):
+            raise HelperError("The Manager Core config does not match the tunnel manifest.", 409, "ownership_conflict")
+        if (
+            marker.get("nodes_sha256") != _sha256(manifest_payload)
+            or marker.get("config_id") != generation_id
+            or marker.get("config_role") != "multi"
+            or marker.get("config_source") != "manager_multi_tunnel"
+            or type(marker.get("config_registered_at")) is not int
+        ):
+            raise HelperError("The Manager multi-tunnel ownership marker does not match its files.", 409, "ownership_conflict")
+        return {
+            "manifest": manifest,
+            "entries": normalized,
+            "graphs": graphs,
+            "core_sha256": _sha256(core_payload),
+            "manifest_sha256": _sha256(manifest_payload),
+        }
+    except HelperError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+        raise HelperError("The Manager multi-tunnel generation failed its integrity checks.", 409, "ownership_conflict") from None
+
+
+def _assert_listener_ports_clear_for_graphs(graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    combined = {"nodes": []}
+    for graph in graphs:
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        if not isinstance(nodes, list):
+            raise HelperError("A tunnel graph has no valid nodes array.", 422, "invalid_config")
+        combined["nodes"].extend(nodes)
+    report = _check_listener_conflicts(combined)
+    if report.get("status") != "clear":
+        raise HelperError(
+            "The selected tunnels have listener-port conflicts or the host listener table could not be checked. No Core config was changed.",
+            409,
+            "listener_conflict" if report.get("status") == "conflict" else "port_check_inconclusive",
+        )
+    return report
+
+
+def _history_directory() -> None:
+    if not TUNNEL_HISTORY_ROOT.exists():
+        try:
+            TUNNEL_HISTORY_ROOT.mkdir(mode=0o700, parents=False, exist_ok=False)
+            os.chown(TUNNEL_HISTORY_ROOT, 0, 0)
+        except FileExistsError:
+            pass
+        except OSError:
+            raise HelperError("The Manager tunnel-generation history directory could not be created.", 503, "history_unavailable") from None
+    _private_directory(TUNNEL_HISTORY_ROOT)
+
+
+def _generation_snapshot_files(marker: dict[str, Any]) -> tuple[str, list[tuple[str, bytes]]]:
+    if marker.get("config_mode") == "multi":
+        state = _load_multi_tunnel_state(marker)
+        files: list[tuple[str, bytes]] = [("core.json", _private_regular_file(CONFIG_FILE, marker.get("config_sha256")))]
+        if marker.get("legacy_nodes_sha256") is not None:
+            files.append(("nodes.json", _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])))
+        files.append(("tunnels/manifest.json", _private_regular_file(TUNNEL_MANIFEST_FILE, marker["tunnel_manifest_sha256"])))
+        for entry in state["entries"]:
+            files.append((entry["file"], _private_regular_file(TUNNELS_ROOT / _tunnel_file_name(entry["tunnel_id"]), entry["sha256"])))
+        return "multi", files
+    if _config_is_manager_owned(marker):
+        files = [
+            ("core.json", _private_regular_file(CONFIG_FILE, marker.get("config_sha256"))),
+            ("nodes.json", _private_regular_file(NODES_FILE, marker.get("nodes_sha256"))),
+        ]
+        return "single", files
+    if CONFIG_FILE.exists() or CONFIG_FILE.is_symlink() or NODES_FILE.exists() or NODES_FILE.is_symlink() or TUNNELS_ROOT.exists() or TUNNELS_ROOT.is_symlink():
+        raise HelperError("Existing Core config files are not proven to be Manager-owned; refusing a multi-tunnel change.", 409, "ownership_conflict")
+    return "empty", []
+
+
+def _create_tunnel_generation_snapshot(marker: dict[str, Any]) -> dict[str, str] | None:
+    mode, files = _generation_snapshot_files(marker)
+    if mode == "empty":
+        return None
+    _history_directory()
+    snapshot_id = str(uuid.uuid4())
+    destination = TUNNEL_HISTORY_ROOT / snapshot_id
+    temporary = Path(tempfile.mkdtemp(prefix=".snapshot-", dir=TUNNEL_HISTORY_ROOT))
+    try:
+        os.chmod(temporary, 0o700)
+        os.chown(temporary, 0, 0)
+        records: list[dict[str, str]] = []
+        for relative, payload in files:
+            parts = Path(relative).parts
+            if relative not in {"core.json", "nodes.json", "tunnels/manifest.json"} and not (
+                len(parts) == 2 and parts[0] == "tunnels" and re.fullmatch(r"[0-9a-f-]{36}\.json", parts[1])
+            ):
+                raise HelperError("A tunnel generation snapshot path is not allowed.", 409, "ownership_conflict")
+            target = temporary / relative
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chown(target.parent, 0, 0)
+            _atomic_write(target, payload, 0o600)
+            records.append({"path": relative, "sha256": _sha256(payload)})
+        descriptor = {
+            "schema_version": 1,
+            "snapshot_id": snapshot_id,
+            "install_id": marker.get("install_id"),
+            "mode": mode,
+            "created_at": int(time.time()),
+            "marker": {
+                key: marker.get(key)
+                for key in (
+                    "config_sha256", "nodes_sha256", "config_id", "config_role",
+                    "config_source", "config_registered_at", "config_mode",
+                    "legacy_nodes_sha256", "tunnel_manifest_sha256", "tunnel_generation_id",
+                )
+            },
+            "files": sorted(records, key=lambda item: item["path"]),
+        }
+        descriptor_bytes = json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
+        _atomic_write(temporary / "descriptor.json", descriptor_bytes, 0o600)
+        os.rename(temporary, destination)
+        return {"snapshot_id": snapshot_id, "descriptor_sha256": _sha256(descriptor_bytes)}
+    except Exception:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
+
+
+def _read_tunnel_generation_snapshot(marker: dict[str, Any], pointer: object) -> tuple[dict[str, Any], dict[str, bytes]]:
+    if not isinstance(pointer, dict) or set(pointer) != {"snapshot_id", "descriptor_sha256"}:
+        raise HelperError("No complete previous multi-tunnel generation is available.", 409, "history_unavailable")
+    snapshot_id = _canonical_tunnel_id(pointer.get("snapshot_id"))
+    descriptor_digest = pointer.get("descriptor_sha256")
+    if not isinstance(descriptor_digest, str) or not SHA256_PATTERN.fullmatch(descriptor_digest):
+        raise HelperError("The previous multi-tunnel generation descriptor is invalid.", 409, "history_unavailable")
+    root = TUNNEL_HISTORY_ROOT / snapshot_id
+    _private_directory(root)
+    descriptor_payload = _private_regular_file(root / "descriptor.json", descriptor_digest)
+    try:
+        descriptor = json.loads(descriptor_payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The previous multi-tunnel generation descriptor is corrupt.", 409, "history_unavailable") from None
+    if (
+        not isinstance(descriptor, dict)
+        or set(descriptor) != {"schema_version", "snapshot_id", "install_id", "mode", "created_at", "marker", "files"}
+        or descriptor.get("schema_version") != 1
+        or descriptor.get("snapshot_id") != snapshot_id
+        or descriptor.get("install_id") != marker.get("install_id")
+        or descriptor.get("mode") not in {"single", "multi"}
+        or type(descriptor.get("created_at")) is not int
+        or not isinstance(descriptor.get("marker"), dict)
+        or not isinstance(descriptor.get("files"), list)
+    ):
+        raise HelperError("The previous multi-tunnel generation descriptor does not match this Manager.", 409, "history_unavailable")
+    payloads: dict[str, bytes] = {}
+    seen: set[str] = set()
+    for item in descriptor["files"]:
+        if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+            raise HelperError("A previous multi-tunnel generation file descriptor is invalid.", 409, "history_unavailable")
+        relative = item["path"]
+        digest = item["sha256"]
+        parts = Path(relative).parts if isinstance(relative, str) else ()
+        if (
+            relative in seen
+            or relative not in {"core.json", "nodes.json", "tunnels/manifest.json"}
+            and not (len(parts) == 2 and parts[0] == "tunnels" and re.fullmatch(r"[0-9a-f-]{36}\.json", parts[1]))
+            or not isinstance(digest, str)
+            or not SHA256_PATTERN.fullmatch(digest)
+        ):
+            raise HelperError("A previous multi-tunnel generation contains an unsafe path.", 409, "history_unavailable")
+        seen.add(relative)
+        payloads[relative] = _private_regular_file(root / relative, digest)
+    try:
+        actual = {item.name for item in root.iterdir()}
+    except OSError:
+        raise HelperError("The previous multi-tunnel generation could not be enumerated.", 409, "history_unavailable") from None
+    expected = {"descriptor.json", *seen}
+    expected_dirs = {"tunnels"} if any(name.startswith("tunnels/") for name in seen) else set()
+    actual_files = {name for name in actual if name != "tunnels"}
+    if actual_files != expected - expected_dirs or (("tunnels" in actual) != bool(expected_dirs)):
+        raise HelperError("The previous multi-tunnel generation contains unexpected files.", 409, "history_unavailable")
+    return descriptor, payloads
+
+
+def _restore_tunnel_generation(marker: dict[str, Any], pointer: object, *, snapshot_current: bool = True) -> dict[str, Any]:
+    descriptor, payloads = _read_tunnel_generation_snapshot(marker, pointer)
+    current_snapshot = _create_tunnel_generation_snapshot(marker) if snapshot_current and marker.get("config_mode") == "multi" else None
+    try:
+        if marker.get("config_mode") == "multi":
+            _load_multi_tunnel_state(marker)
+            shutil.rmtree(TUNNELS_ROOT)
+        elif TUNNELS_ROOT.exists() or TUNNELS_ROOT.is_symlink():
+            raise HelperError("An unowned tunnel directory blocks generation rollback.", 409, "ownership_conflict")
+        if CONFIG_FILE.exists():
+            if marker.get("config_sha256") is None or not _config_is_manager_owned(marker):
+                raise HelperError("An unowned Core config blocks generation rollback.", 409, "ownership_conflict")
+            CONFIG_FILE.unlink()
+        if NODES_FILE.exists():
+            if marker.get("legacy_nodes_sha256") is not None:
+                _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
+            elif marker.get("config_mode") != "multi" and marker.get("nodes_sha256") is not None:
+                _private_regular_file(NODES_FILE, marker["nodes_sha256"])
+            else:
+                raise HelperError("An unowned node config blocks generation rollback.", 409, "ownership_conflict")
+            NODES_FILE.unlink()
+        for relative, payload in payloads.items():
+            if relative == "core.json":
+                target = CONFIG_FILE
+            elif relative == "nodes.json":
+                target = NODES_FILE
+            elif relative == "tunnels/manifest.json":
+                TUNNELS_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.chmod(TUNNELS_ROOT, 0o700)
+                os.chown(TUNNELS_ROOT, 0, 0)
+                target = TUNNEL_MANIFEST_FILE
+            else:
+                TUNNELS_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.chmod(TUNNELS_ROOT, 0o700)
+                os.chown(TUNNELS_ROOT, 0, 0)
+                target = TUNNELS_ROOT / Path(relative).name
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(target.parent, 0o700)
+            os.chown(target.parent, 0, 0)
+            _atomic_write(target, payload, 0o600)
+        for key, value in descriptor["marker"].items():
+            marker[key] = value
+        marker["tunnel_generation_history"] = list(marker.get("tunnel_generation_history", []))
+        if current_snapshot is not None:
+            marker["tunnel_generation_history"].append(current_snapshot)
+            marker["previous_tunnel_generation"] = current_snapshot
+        elif marker["tunnel_generation_history"]:
+            marker["previous_tunnel_generation"] = marker["tunnel_generation_history"][-1]
+        else:
+            marker["previous_tunnel_generation"] = None
+        _save_owner(marker)
+        if marker.get("config_mode") == "multi":
+            _load_multi_tunnel_state(marker)
+        return {"restored": True, "mode": descriptor["mode"], "config_id": marker.get("config_id")}
+    except Exception:
+        raise
+
+
+def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    tunnel_id = _canonical_tunnel_id(tunnel_id)
+    name = _validate_tunnel_name(name)
+    if role not in {"client", "server"}:
+        raise HelperError("Tunnel role must be client or server.", 422, "invalid_config_role")
+    _validate_manager_generated_graph(document, role)
+    properties = _systemd_properties()
+    if properties.get("ActiveState") == "active":
+        raise HelperError("Stop this Manager-owned Core service before registering or updating a tunnel.", 409, "core_running")
+    _expire_staged_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    if marker.get("config_mode") == "multi":
+        state = _load_multi_tunnel_state(marker)
+        current_entries = list(state["entries"])
+        current_graphs = {entry["tunnel_id"]: graph for entry, graph in zip(state["entries"], state["graphs"], strict=True)}
+    else:
+        if marker.get("config_mode") not in {None, "single"}:
+            raise HelperError("The Manager Core config mode is unsupported.", 409, "ownership_conflict")
+        current_entries = []
+        current_graphs: dict[str, dict[str, Any]] = {}
+        if _config_is_manager_owned(marker):
+            try:
+                legacy_graph = json.loads(_private_regular_file(NODES_FILE, marker.get("nodes_sha256")).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The existing Manager-owned tunnel config is invalid and cannot be migrated.", 409, "ownership_conflict") from None
+            legacy_id = _canonical_tunnel_id(marker.get("config_id"))
+            legacy_role = marker.get("config_role")
+            _validate_manager_generated_graph(legacy_graph, legacy_role)
+            current_entries.append({
+                "tunnel_id": legacy_id,
+                "name": "Migrated existing tunnel",
+                "role": legacy_role,
+                "file": f"tunnels/{_tunnel_file_name(legacy_id)}",
+                "sha256": _sha256(json.dumps(legacy_graph, sort_keys=True, separators=(",", ":")).encode("utf-8")),
+                "node_count": len(legacy_graph["nodes"]),
+            })
+            current_graphs[legacy_id] = legacy_graph
+            marker["legacy_nodes_sha256"] = marker.get("nodes_sha256")
+        elif CONFIG_FILE.exists() or CONFIG_FILE.is_symlink() or NODES_FILE.exists() or NODES_FILE.is_symlink() or TUNNELS_ROOT.exists() or TUNNELS_ROOT.is_symlink():
+            raise HelperError("Existing Core config files are not proven to be Manager-owned; refusing to adopt them.", 409, "ownership_conflict")
+
+    existing = next((item for item in current_entries if item["tunnel_id"] == tunnel_id), None)
+    if existing is None and len(current_entries) >= MAX_ACTIVE_TUNNELS:
+        raise HelperError("A Manager Core is limited to 32 active tunnels.", 409, "tunnel_limit")
+    existing_names = {item["name"].casefold() for item in current_entries if item["tunnel_id"] != tunnel_id}
+    if name.casefold() in existing_names:
+        raise HelperError("Tunnel names must be unique on this Manager.", 409, "duplicate_tunnel_name")
+
+    payload = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+    if len(payload) > MAX_NODE_CONFIG_BYTES:
+        raise HelperError("The Manager-generated tunnel graph exceeds the 1 MiB limit.", 422, "config_too_large")
+    new_entry = {
+        "tunnel_id": tunnel_id,
+        "name": name,
+        "role": role,
+        "file": f"tunnels/{_tunnel_file_name(tunnel_id)}",
+        "sha256": _sha256(payload),
+        "node_count": len(document["nodes"]),
+    }
+    next_entries = [item for item in current_entries if item["tunnel_id"] != tunnel_id] + [new_entry]
+    next_entries.sort(key=lambda item: item["tunnel_id"])
+    next_graphs = {**current_graphs, tunnel_id: document}
+    next_graphs = {item["tunnel_id"]: next_graphs[item["tunnel_id"]] for item in next_entries}
+    _assert_listener_ports_clear_for_graphs(list(next_graphs.values()))
+
+    previous = _create_tunnel_generation_snapshot(marker)
+    old_marker = dict(marker)
+    new_generation_id = str(uuid.uuid4())
+    manifest_payload = _multi_manifest_bytes(marker["install_id"], new_generation_id, [
+        {**entry, "sha256": _sha256(json.dumps(next_graphs[entry["tunnel_id"]], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n")}
+        for entry in next_entries
+    ])
+    manifest = json.loads(manifest_payload.decode("utf-8"))
+    # Rebuild entry hashes from the exact payloads that will be written.
+    for entry in manifest["tunnels"]:
+        entry["sha256"] = _sha256(
+            json.dumps(next_graphs[entry["tunnel_id"]], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+        )
+    manifest_payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8") + b"\n"
+    core_payload = _multi_core_payload_from_entries(manifest["tunnels"])
+    try:
+        TUNNELS_ROOT.mkdir(mode=0o700, parents=False, exist_ok=True)
+        os.chmod(TUNNELS_ROOT, 0o700)
+        os.chown(TUNNELS_ROOT, 0, 0)
+        for entry in manifest["tunnels"]:
+            graph_payload = json.dumps(next_graphs[entry["tunnel_id"]], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+            _atomic_write(TUNNELS_ROOT / _tunnel_file_name(entry["tunnel_id"]), graph_payload, 0o600)
+        for old_entry in current_entries:
+            if old_entry["tunnel_id"] not in next_graphs:
+                (TUNNELS_ROOT / _tunnel_file_name(old_entry["tunnel_id"])).unlink(missing_ok=True)
+        _atomic_write(TUNNEL_MANIFEST_FILE, manifest_payload, 0o600)
+        _atomic_write(CONFIG_FILE, core_payload, 0o600)
+        marker.update({
+            "config_mode": "multi",
+            "config_sha256": _sha256(core_payload),
+            "nodes_sha256": _sha256(manifest_payload),
+            "config_id": new_generation_id,
+            "config_role": "multi",
+            "config_source": "manager_multi_tunnel",
+            "config_registered_at": int(time.time()),
+            "tunnel_generation_id": new_generation_id,
+            "tunnel_manifest_sha256": _sha256(manifest_payload),
+        })
+        if previous is not None:
+            history = list(marker.get("tunnel_generation_history", []))
+            history.append(previous)
+            marker["tunnel_generation_history"] = history[-MAX_TUNNEL_HISTORY_GENERATIONS:]
+            marker["previous_tunnel_generation"] = previous
+        else:
+            marker["tunnel_generation_history"] = list(marker.get("tunnel_generation_history", []))
+            marker["previous_tunnel_generation"] = marker.get("previous_tunnel_generation")
+        _save_owner(marker)
+        _load_multi_tunnel_state(marker)
+    except Exception:
+        # The old files are left untouched until all candidate files are validated;
+        # restore the previous snapshot when there was a registered generation.
+        if previous is not None:
+            try:
+                _restore_tunnel_generation(old_marker, previous, snapshot_current=False)
+            except Exception:
+                raise HelperError("The multi-tunnel update failed and automatic generation recovery needs operator attention.", 503, "rollback_required") from None
+        else:
+            try:
+                if TUNNELS_ROOT.exists() and not TUNNELS_ROOT.is_symlink():
+                    shutil.rmtree(TUNNELS_ROOT)
+                if CONFIG_FILE.exists():
+                    CONFIG_FILE.unlink()
+            except OSError:
+                pass
+            _save_owner(old_marker)
+        raise
+    return {
+        "saved": True,
+        "mode": "multi",
+        "generation_id": new_generation_id,
+        "tunnel": {key: new_entry[key] for key in ("tunnel_id", "name", "role", "file", "node_count")},
+        "active_tunnel_count": len(next_entries),
+        "config_ready": True,
+        "service_state": "stopped",
+        "message": "The selected tunnel was registered in this Manager-owned Core generation. The Core service remains stopped.",
+    }
+
+
+def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    tunnel_id = _canonical_tunnel_id(tunnel_id)
+    if marker.get("config_mode") != "multi":
+        raise HelperError("The Manager Core does not currently have a multi-tunnel manifest.", 404, "tunnel_not_found")
+    properties = _systemd_properties()
+    if properties.get("ActiveState") == "active":
+        raise HelperError("Stop this Manager-owned Core service before removing a tunnel.", 409, "core_running")
+    _expire_staged_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    state = _load_multi_tunnel_state(marker)
+    entries = [item for item in state["entries"] if item["tunnel_id"] != tunnel_id]
+    if len(entries) == len(state["entries"]):
+        raise HelperError("The requested active tunnel was not found.", 404, "tunnel_not_found")
+    graphs = {
+        item["tunnel_id"]: graph
+        for item, graph in zip(state["entries"], state["graphs"], strict=True)
+        if item["tunnel_id"] != tunnel_id
+    }
+    previous = _create_tunnel_generation_snapshot(marker)
+    if not entries:
+        old_marker = dict(marker)
+        try:
+            _private_regular_file(CONFIG_FILE, marker.get("config_sha256"))
+            _private_directory(TUNNELS_ROOT)
+            shutil.rmtree(TUNNELS_ROOT)
+            CONFIG_FILE.unlink()
+            if marker.get("legacy_nodes_sha256") is not None:
+                _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
+                NODES_FILE.unlink()
+            for key in (
+                "config_mode", "config_sha256", "nodes_sha256", "config_id",
+                "config_role", "config_source", "config_registered_at",
+                "tunnel_generation_id", "tunnel_manifest_sha256", "legacy_nodes_sha256",
+            ):
+                marker[key] = None
+            history = list(marker.get("tunnel_generation_history", []))
+            if previous is not None:
+                history.append(previous)
+            marker["tunnel_generation_history"] = history[-MAX_TUNNEL_HISTORY_GENERATIONS:]
+            marker["previous_tunnel_generation"] = previous
+            _save_owner(marker)
+        except Exception:
+            if previous is not None:
+                try:
+                    _restore_tunnel_generation(old_marker, previous, snapshot_current=False)
+                except Exception:
+                    raise HelperError("Tunnel removal failed and generation recovery needs operator attention.", 503, "rollback_required") from None
+            raise
+        return {
+            "removed": True,
+            "tunnel_id": tunnel_id,
+            "active_tunnel_count": 0,
+            "config_ready": False,
+            "service_state": "stopped",
+            "message": "The final active tunnel was removed. The Manager-owned Core service remains stopped.",
+        }
+
+    old_marker = dict(marker)
+    new_generation_id = str(uuid.uuid4())
+    manifest_entries = []
+    for item in entries:
+        graph = graphs[item["tunnel_id"]]
+        payload = json.dumps(graph, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+        manifest_entries.append({**item, "sha256": _sha256(payload)})
+    manifest_payload = _multi_manifest_bytes(marker["install_id"], new_generation_id, manifest_entries)
+    manifest = json.loads(manifest_payload.decode("utf-8"))
+    core_payload = _multi_core_payload_from_entries(manifest["tunnels"])
+    try:
+        (TUNNELS_ROOT / _tunnel_file_name(tunnel_id)).unlink()
+        _atomic_write(TUNNEL_MANIFEST_FILE, manifest_payload, 0o600)
+        _atomic_write(CONFIG_FILE, core_payload, 0o600)
+        marker.update({
+            "config_sha256": _sha256(core_payload),
+            "nodes_sha256": _sha256(manifest_payload),
+            "config_id": new_generation_id,
+            "config_role": "multi",
+            "config_source": "manager_multi_tunnel",
+            "config_registered_at": int(time.time()),
+            "tunnel_generation_id": new_generation_id,
+            "tunnel_manifest_sha256": _sha256(manifest_payload),
+        })
+        history = list(marker.get("tunnel_generation_history", []))
+        if previous is not None:
+            history.append(previous)
+        marker["tunnel_generation_history"] = history[-MAX_TUNNEL_HISTORY_GENERATIONS:]
+        marker["previous_tunnel_generation"] = previous
+        _save_owner(marker)
+        _load_multi_tunnel_state(marker)
+    except Exception:
+        if previous is not None:
+            try:
+                _restore_tunnel_generation(old_marker, previous, snapshot_current=False)
+            except Exception:
+                raise HelperError("Tunnel removal failed and generation recovery needs operator attention.", 503, "rollback_required") from None
+        raise
+    return {
+        "removed": True,
+        "tunnel_id": tunnel_id,
+        "active_tunnel_count": len(entries),
+        "config_ready": True,
+        "service_state": "stopped",
+        "message": "Only the selected tunnel was removed. Other Manager-owned tunnels and the Core service were left unchanged.",
+    }
+
+
+def _rollback_multi_tunnel_generation() -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    properties = _systemd_properties()
+    if properties.get("ActiveState") == "active":
+        raise HelperError("Stop this Manager-owned Core service before rolling back its tunnel generation.", 409, "core_running")
+    pointer = marker.get("previous_tunnel_generation")
+    if pointer is None:
+        raise HelperError("There is no previous Manager tunnel generation to restore.", 409, "history_unavailable")
+    result = _restore_tunnel_generation(marker, pointer, snapshot_current=marker.get("config_mode") == "multi")
+    return {
+        **result,
+        "service_state": "stopped",
+        "message": "The previous complete Manager-owned Core tunnel generation was restored. The Core service remains stopped.",
+    }
+
+
+def _list_multi_tunnel_configs() -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None or marker.get("config_mode") != "multi":
+        return {"mode": "single" if marker and _config_is_manager_owned(marker) else "empty", "items": [], "total": 0}
+    _verify_layout(marker)
+    state = _load_multi_tunnel_state(marker)
+    return {
+        "mode": "multi",
+        "generation_id": state["manifest"]["generation_id"],
+        "items": [
+            {
+                "tunnel_id": item["tunnel_id"],
+                "name": item["name"],
+                "role": item["role"],
+                "node_count": item["node_count"],
+                "status": "registered",
+            }
+            for item in state["entries"]
+        ],
+        "total": len(state["entries"]),
+        "previous_generation_available": _tunnel_generation_history_available(marker),
+    }
+
+
+def _tunnel_generation_history_available(marker: dict[str, Any]) -> bool:
+    pointer = marker.get("previous_tunnel_generation")
+    if pointer is None:
+        return False
+    try:
+        _read_tunnel_generation_snapshot(marker, pointer)
+        return True
+    except HelperError:
+        return False
+
+
 def _config_port_preflight(document: dict[str, Any], role: str) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
