@@ -1,6 +1,9 @@
 from fastapi.testclient import TestClient
 
+import waterwall_manager.main as main_module
+from waterwall_manager.config_compiler import ConfigCompileError
 from waterwall_manager.main import app
+from waterwall_manager.node_schema_service import NodeSchemaError
 from waterwall_manager.modular_builder import (
     EASY_STREAM_MODULES,
     build_modular_topology,
@@ -146,3 +149,30 @@ def test_modular_builder_http_endpoints():
     payload = response.json()
     assert payload["built"] is True
     assert payload["modular"] is True
+
+
+
+def test_builder_endpoints_return_generic_errors_without_exception_details(monkeypatch):
+    def fail_catalog():
+        raise NodeSchemaError("private/schema/path.json: internal catalog failure")
+
+    def fail_compile(_body):
+        raise ConfigCompileError("internal compiler path /srv/manager/private")
+
+    monkeypatch.setattr(main_module, "list_builder_modules", fail_catalog)
+    catalog_response = client.get("/api/builder/modules")
+
+    assert catalog_response.status_code == 503
+    assert catalog_response.json() == {"detail": "Builder module catalogue is unavailable"}
+    assert "private" not in catalog_response.text
+    assert "internal catalog failure" not in catalog_response.text
+
+    monkeypatch.setattr(main_module, "build_modular_topology", fail_compile)
+    build_response = client.post("/api/build/modular", json=blueprint())
+
+    assert build_response.status_code == 503
+    assert build_response.json() == {
+        "detail": "Modular topology compiler or node catalogue is unavailable"
+    }
+    assert "private" not in build_response.text
+    assert "internal compiler path" not in build_response.text
