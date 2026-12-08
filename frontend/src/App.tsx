@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import CoreRuntimePanel from "./CoreRuntimePanel";
+import ModularTunnelBuilder from "./ModularTunnelBuilder";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
@@ -3522,6 +3523,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   Graph and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
+              <ModularTunnelBuilder apiFetch={panelFetch} />
               <div className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>
