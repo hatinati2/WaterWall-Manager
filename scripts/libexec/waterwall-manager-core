@@ -532,6 +532,12 @@ def _systemd_properties() -> dict[str, str]:
 
 
 def _config_is_manager_owned(marker: dict[str, Any]) -> bool:
+    if isinstance(marker, dict) and marker.get("config_mode") == "multi":
+        try:
+            _load_multi_tunnel_state(marker)
+            return True
+        except HelperError:
+            return False
     expected_core_hash = marker.get("config_sha256")
     expected_nodes_hash = marker.get("nodes_sha256")
     config_id = marker.get("config_id")
@@ -1899,6 +1905,9 @@ def _expire_staged_candidate(marker: dict[str, Any], *, now_epoch: int | None = 
 
 
 def _prepare_config_candidate(
+    current_owner = _load_owner()
+    if current_owner is not None and current_owner.get("config_mode") == "multi":
+        raise HelperError("Legacy two-host deployment cannot replace a multi-tunnel Core generation. Use a per-tunnel deployment operation.", 409, "multi_tunnel_deployment_not_supported")
     document: Any,
     role: str,
     deployment_id: str,
@@ -2266,6 +2275,9 @@ def _matching_committed_candidate(
 
 
 def _commit_prepared_config(
+    current_owner = _load_owner()
+    if current_owner is not None and current_owner.get("config_mode") == "multi":
+        raise HelperError("Legacy two-host deployment cannot replace a multi-tunnel Core generation.", 409, "multi_tunnel_deployment_not_supported")
     candidate_id: str,
     deployment_id: str,
     role: str,
@@ -2761,6 +2773,9 @@ def _rollback_config_deployment(
     }
 
 def _register_config(document: Any, role: str) -> dict[str, Any]:
+    current_owner = _load_owner()
+    if current_owner is not None and current_owner.get("config_mode") == "multi":
+        raise HelperError("The Manager Core has multiple active tunnels; use the per-tunnel registration operation instead of replacing its full config.", 409, "multi_tunnel_mode")
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
@@ -2840,6 +2855,12 @@ def _register_config(document: Any, role: str) -> dict[str, Any]:
     }
 
 def _rollback_config() -> dict[str, Any]:
+    current_owner = _load_owner()
+    if current_owner is not None and (
+        current_owner.get("config_mode") == "multi"
+        or current_owner.get("previous_tunnel_generation") is not None
+    ):
+        return _rollback_multi_tunnel_generation()
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
