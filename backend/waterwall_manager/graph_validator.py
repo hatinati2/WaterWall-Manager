@@ -108,20 +108,37 @@ def _is_end(node_type: Any, placement: str) -> bool:
 
 
 def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
-    """Extract documented named targets from Router rules."""
+    """Extract documented named branch targets from Router and SniffRouter."""
     node_type = node.get("type")
     if not isinstance(node_type, str) or node_type not in {"Router", "SniffRouter"}:
         return []
     settings = node.get("settings")
     if not isinstance(settings, dict):
         return []
-    rules = settings.get("rules")
-    if not isinstance(rules, list):
+
+    if node_type == "Router":
+        route_field = "rules"
+    else:
+        route_field = "routes"
+
+    routes = settings.get(route_field)
+    if not isinstance(routes, list):
         return []
+
     targets: list[tuple[str, str]] = []
-    for index, rule in enumerate(rules):
-        if isinstance(rule, dict) and isinstance(rule.get("target"), str) and rule["target"]:
-            targets.append((f"settings.rules[{index}].target", rule["target"]))
+    for index, route in enumerate(routes):
+        if not isinstance(route, dict):
+            continue
+        if node_type == "Router":
+            field = "target"
+        else:
+            # SniffRouter's canonical route target is "next"; "target" is a
+            # documented compatibility alias. Count only the selected field
+            # so one route cannot create two artificial incoming graph edges.
+            field = "next" if isinstance(route.get("next"), str) and route["next"] else "target"
+        target = route.get(field)
+        if isinstance(target, str) and target:
+            targets.append((f"settings.{route_field}[{index}].{field}", target))
     return targets
 
 
@@ -307,8 +324,8 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     if not by_name:
         errors.append(_issue("nodes", "No node with a valid name was found."))
 
-    # Build edges from the ordinary next pointer and the documented Router
-    # rule targets. The graph remains directed, as WaterWall's chain graph is.
+    # Build edges from ordinary next pointers and documented Router/SniffRouter
+    # branch targets. The graph remains directed, as WaterWall's chain graph is.
     adjacency: dict[str, list[str]] = defaultdict(list)
     incoming: dict[str, list[str]] = defaultdict(list)
     edge_paths: dict[tuple[str, str], list[str]] = defaultdict(list)
