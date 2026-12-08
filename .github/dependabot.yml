@@ -7,9 +7,6 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
-    labels:
-      - dependencies
-      - python
 
   - package-ecosystem: npm
     directory: "/frontend"
@@ -17,9 +14,15 @@ updates:
       interval: weekly
       day: tuesday
     open-pull-requests-limit: 5
-    labels:
-      - dependencies
-      - frontend
+    groups:
+      vite-react-toolchain:
+        patterns:
+          - "vite"
+          - "@vitejs/plugin-react"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
 
   - package-ecosystem: github-actions
     directory: "/"
@@ -27,6 +30,3 @@ updates:
       interval: weekly
       day: wednesday
     open-pull-requests-limit: 5
-    labels:
-      - dependencies
-      - github-actions
