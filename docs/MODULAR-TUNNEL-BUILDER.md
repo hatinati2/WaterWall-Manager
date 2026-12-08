@@ -12,7 +12,7 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Builds the matching Server graph with the paired Server modules in reverse order, between its TcpListener and the final local-service TcpConnector.
 - Runs the existing graph and Client/Server pair validators, then the existing in-memory config compiler.
 - Returns the two config documents for review/download only.
-- Can run the existing isolated startup test against the Manager-owned Core binary on the current panel.
+- Generates in-memory artifacts only. Manual runtime/Sandbox acceptance is deferred until after product implementation and the temporary/permanent product test phases.
 - Imports and exports a versioned design JSON file. A design file may contain credentials, so it must be handled as a secret.
 
 ## Current linear composer module set
@@ -23,17 +23,11 @@ Advanced mode also offers TlsClient and RealityClient. In every case the matchin
 
 The full catalogue remains visible through the module catalogue API. Pairs marked advanced-graph-only are not inserted into this TCP chain. This includes node pairs whose placement needs a datagram/packet carrier, dedicated endpoints, Router branches, control chains, or multipath structure. Listing a schema is not a claim that a given pair can be composed by this linear builder.
 
-## Runtime support is a separate gate
+## Runtime support remains a later release gate
 
-The catalogue currently reports extracted reference schemas, not proof that the currently installed WaterWall executable contains or supports every documented node. The exact installed build must be probed.
+The catalogue reports extracted reference schemas, not proof that an installed WaterWall executable supports every documented node. Runtime acceptance remains necessary before a configuration is considered production-ready, but manual Sandbox execution is intentionally postponed until the product implementation and the temporary/permanent product test phases are complete.
 
-The **Test with this panel's Core** action sends both generated graphs to the existing isolated runtime validator. A passing result means the tested graphs reached the WaterWall startup marker in a fresh networkless sandbox on this Manager's one installed Core build. It does not prove:
-- connectivity between the Client and Server VPSs;
-- that the other VPS runs the same Core version or supports the same nodes;
-- firewall, public reachability, DNS, or host port availability;
-- end-to-end application traffic.
-
-Run the test independently on each endpoint before considering a future deployment workflow. The current action is validation only.
+The active Builder UI therefore does not expose a manual Sandbox test button during this implementation phase. The backend runtime validator remains available for the later acceptance phase. A schema/graph/pair compile result is not runtime evidence and must not be presented as production approval.
 
 ## API
 

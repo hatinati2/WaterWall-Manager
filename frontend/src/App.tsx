@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
+import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import {
   Activity, AlertTriangle, ArrowRight, Blocks, Cable, CheckCircle2, CircleHelp, Clock3, Copy, Cpu, Database,
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
@@ -3524,6 +3525,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 </a>
               </div>
               <ModularTunnelBuilder apiFetch={panelFetch} />
+              <AdvancedGraphEditor apiFetch={panelFetch} />
               <div className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>
@@ -3881,145 +3883,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                             })}
                           </div>
                         )}
-                        <div className="runtime-validation-actions">
-                          <button
-                            className="secondary-button"
-                            onClick={validateTopologyRuntime}
-                            disabled={runtimeValidating || !topologyBuildResult.artifacts}
-                          >
-                            <ShieldCheck size={14} />
-                            {runtimeValidating ? "Checking both sandboxes..." : "Validate both with isolated WaterWall"}
-                          </button>
-                          <p>Both graphs start separately against this Manager's installed WaterWall build in fresh network namespaces. This does not inspect the paired Manager's build, reach peers or alter host networking.</p>
-                        </div>
-                        {runtimeValidationError && (
-                          <div className="validation-error">
-                            <XCircle size={16} /><div><strong>Runtime check failed</strong><p>{runtimeValidationError}</p></div>
-                          </div>
-                        )}
-                        {runtimeValidation && (
-                          <div className="runtime-validation-report">
-                            <div className="runtime-probe-report-heading">
-                              <div>
-                                <strong>Isolated runtime result</strong>
-                                <p>
-                                  {runtimeValidation.waterwall_version
-                                    ? `WaterWall ${runtimeValidation.waterwall_version}`
-                                    : runtimeValidation.reason ?? "No runtime version available"}
-                                </p>
-                              </div>
-                              <span className={`runtime-state-pill ${runtimeValidation.status === "startup_window_passed" ? "ready" : "unknown"}`}>
-                                {runtimeValidation.status.replaceAll("_", " ")}
-                              </span>
-                            </div>
-                            {runtimeValidation.message && <p className="runtime-report-message">{runtimeValidation.message}</p>}
-                            {runtimeValidation.sandbox_runtime_probe && (
-                              <div className="runtime-endpoint-result">
-                                <div>
-                                  <strong>Sandbox WaterWall bootstrap probe</strong>
-                                  <span>
-                                    A loopback-only TCP graph was checked with the same staged core settings and Bubblewrap profile.
-                                    This is diagnostic evidence, not a validation of either submitted endpoint.
-                                  </span>
-                                  {runtimeValidation.sandbox_runtime_probe.diagnostic_code &&
-                                    runtimeValidation.sandbox_runtime_probe.diagnostic_code !== "none" && (
-                                      <small>
-                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_code.replaceAll("_", " ")}
-                                        {runtimeValidation.sandbox_runtime_probe.startup_stage
-                                          ? ` · stage: ${runtimeValidation.sandbox_runtime_probe.startup_stage.replaceAll("_", " ")}`
-                                          : ""}
-                                        {runtimeValidation.sandbox_runtime_probe.exit_code !== null
-                                          ? ` · exit code: ${runtimeValidation.sandbox_runtime_probe.exit_code}`
-                                          : ""}
-                                        {runtimeValidation.sandbox_runtime_probe.diagnostic_message
-                                          ? ` · ${runtimeValidation.sandbox_runtime_probe.diagnostic_message}`
-                                          : ""}
-                                      </small>
-                                    )}
-                                </div>
-                                <div className={`runtime-result-status ${runtimeValidation.sandbox_runtime_probe.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
-                                  {runtimeValidation.sandbox_runtime_probe.status.replaceAll("_", " ")}
-                                  <small>{runtimeValidation.sandbox_runtime_probe.duration_ms} ms</small>
-                                </div>
-                              </div>
-                            )}
-                            {runtimeValidation.isolation && (
-                              <div className="runtime-isolation-summary">
-                                <span>Bubblewrap sandbox</span>
-                                <span>Network isolated</span>
-                                <span>Capabilities dropped</span>
-                                <span>Host sysctls read-only</span>
-                              </div>
-                            )}
-                            {(["client", "server"] as const).map((role) => {
-                              const result = runtimeValidation[role];
-                              if (!result) return null;
-                              return (
-                                <div className="runtime-endpoint-result" key={role}>
-                                  <div>
-                                    <strong>{role === "client" ? "Client endpoint" : "Server endpoint"}</strong>
-                                    <span>{result.message}</span>
-                                    {result.diagnostic_code && result.diagnostic_code !== "none" && (
-                                      <small>
-                                        {result.diagnostic_code.replaceAll("_", " ")}
-                                        {result.startup_stage ? ` · stage: ${result.startup_stage.replaceAll("_", " ")}` : ""}
-                                        {result.exit_code !== null ? ` · exit code: ${result.exit_code}` : ""}
-                                        {result.diagnostic_message ? ` · ${result.diagnostic_message}` : ""}
-                                      </small>
-                                    )}
-                                  </div>
-                                  <div className={`runtime-result-status ${result.status === "startup_window_passed" ? "passed" : "not-passed"}`}>
-                                    {result.status.replaceAll("_", " ")}
-                                    <small>{result.duration_ms} ms</small>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                            {runtimeValidation.capability_probe && (
-                              <div className="runtime-report-message">
-                                <strong>Node-type evidence for this WaterWall build</strong>
-                                <p>
-                                  Version {runtimeValidation.capability_probe?.waterwall_version}; this is evidence
-                                  from the submitted graphs, not an exhaustive per-node capability list.
-                                </p>
-                                {(["client", "server"] as const).map((role) => {
-                                  const evidence = runtimeValidation.capability_probe?.endpoints[role];
-                                  if (!evidence) return null;
-                                  return (
-                                    <div className="runtime-endpoint-result" key={role}>
-                                      <div>
-                                        <strong>{role === "client" ? "Client node types" : "Server node types"}</strong>
-                                        <span>
-                                          {evidence.graph_startup_observed
-                                            ? "Combined graph reached the startup marker"
-                                            : "Graph startup was not confirmed"}
-                                        </span>
-                                        <small>
-                                          {evidence.node_types_in_graph.join(", ") || "No node type labels reported"}
-                                          {evidence.node_types_truncated ? " (list truncated)" : ""}
-                                        </small>
-                                      </div>
-                                      <div className={`runtime-result-status ${evidence.graph_startup_observed ? "passed" : "not-passed"}`}>
-                                        {evidence.graph_startup_observed ? "observed" : "not confirmed"}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                                <p>{runtimeValidation.capability_probe?.scope}</p>
-                              </div>
-                            )}
-                            {runtimeValidation.errors?.map((item, index) => (
-                              <div className="validation-item error" key={`${item.path}-${index}`}>
-                                <code>{item.path}</code><span>{item.message}</span>
-                              </div>
-                            ))}
-                            {runtimeValidation.limitations && (
-                              <ul className="runtime-limitations">
-                                {runtimeValidation.limitations.map((item, index) => <li key={index}>{item}</li>)}
-                              </ul>
-                            )}
-                          </div>
-                        )}
+                        <div className="runtime-deferred-note"><strong>Runtime Sandbox checks are postponed.</strong><p>Manual runtime acceptance will return after product implementation and the temporary/permanent product test phases. This does not mark untested configurations as production-ready.</p></div>
                         <div className="runtime-validation-actions">
                           <div>
                             <strong>Create and launch a tunnel across two Managers</strong>

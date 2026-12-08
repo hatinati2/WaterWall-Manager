@@ -1,0 +1,827 @@
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  AlertCircle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp, GitBranch,
+  Plus, Save, Trash2, Wrench, XCircle,
+} from "lucide-react";
+
+type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
+type JsonObject = Record<string, unknown>;
+type SchemaField = {
+  type?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  oneOf?: SchemaField[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  format?: string;
+  properties?: Record<string, SchemaField>;
+  required?: string[];
+  items?: SchemaField;
+  "x-waterwall-defaults"?: Record<string, unknown>;
+};
+type NodeSchema = { properties?: Record<string, SchemaField>; required?: string[] };
+type CatalogNode = {
+  type: string;
+  family: string;
+  paired_node?: string | null;
+  description: string;
+  common_placement: string;
+  documentation_url: string;
+  schema_status?: string;
+  runtime_support?: string;
+};
+type NodeCatalog = { items: CatalogNode[]; total: number };
+type GraphNode = {
+  name: string;
+  type: string;
+  settings: JsonObject;
+  next?: string;
+  [key: string]: unknown;
+};
+type GraphConfig = {
+  name: string;
+  author: string;
+  "config-version": number;
+  "core-minimum-version": number;
+  nodes: GraphNode[];
+};
+type PairMapping = { client_node: string; server_node: string };
+type CompileArtifact = { file_name: string; sha256: string; config: GraphConfig };
+type CompileResult = {
+  compiled: boolean;
+  message: string;
+  errors: Array<{ path: string; message: string }>;
+  warnings: Array<{ path: string; message: string }>;
+  artifacts: { client: CompileArtifact; server: CompileArtifact } | null;
+  pair_manifest: Array<{ client_node: string; server_node: string; client_type: string; server_type: string }>;
+  validation?: { valid?: boolean; client?: { node_count?: number }; server?: { node_count?: number } };
+  runtime_validation_required?: boolean;
+};
+
+const emptyGraph = (name: string): GraphConfig => ({
+  name,
+  author: "waterwall-manager",
+  "config-version": 1,
+  "core-minimum-version": 0,
+  nodes: [],
+});
+
+const referenceKeys = new Set([
+  "target", "up", "down", "upload", "download", "pair", "destination",
+  "fallback-node-name", "fallback-node", "fallback",
+]);
+
+function rewriteReferences(value: unknown, oldName: string, newName: string, key = ""): unknown {
+  if (typeof value === "string") return referenceKeys.has(key) && value === oldName ? newName : value;
+  if (Array.isArray(value)) return value.map((item) => rewriteReferences(item, oldName, newName));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as JsonObject).map(([childKey, child]) => [
+      childKey, rewriteReferences(child, oldName, newName, childKey),
+    ]));
+  }
+  return value;
+}
+
+function defaultSettings(schema: NodeSchema | null): JsonObject {
+  const section = schema?.properties?.settings;
+  const fields = section?.properties ?? {};
+  const required = new Set(section?.required ?? []);
+  const values: JsonObject = {};
+  for (const [name, field] of Object.entries(fields)) {
+    const declared = field.default;
+    const vendor = field["x-waterwall-defaults"];
+    const fallback = vendor?.normal_lines ?? vendor?.default;
+    const value = declared !== undefined ? declared : fallback;
+    if (value !== undefined) values[name] = value;
+    else if (required.has(name)) {
+      const fieldType = field.type ?? field.oneOf?.find((item) => item.type)?.type;
+      if (fieldType === "string") values[name] = "";
+      else if (fieldType === "boolean") values[name] = false;
+    }
+  }
+  return values;
+}
+
+function fieldEnum(field: SchemaField): unknown[] {
+  if (field.enum) return field.enum;
+  return (field.oneOf ?? []).flatMap((item) => item.enum ?? []);
+}
+
+function fieldType(field: SchemaField): string {
+  return field.type ?? field.oneOf?.find((item) => item.type)?.type ?? "string";
+}
+
+function makeNodeName(type: string, nodes: GraphNode[]): string {
+  const stem = type.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  let suffix = 1;
+  let candidate = stem;
+  const existing = new Set(nodes.map((node) => node.name));
+  while (existing.has(candidate)) {
+    suffix += 1;
+    candidate = stem + "-" + suffix;
+  }
+  return candidate;
+}
+
+function validGraphConfig(value: unknown): value is GraphConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.name === "string" && Array.isArray(item.nodes);
+}
+
+function saveText(fileName: string, value: unknown): void {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function JsonValueEditor({
+  value, onChange,
+}: {
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const [text, setText] = useState(value === undefined ? "" : JSON.stringify(value, null, 2));
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setText(value === undefined ? "" : JSON.stringify(value, null, 2));
+    setError("");
+  }, [value]);
+  function apply() {
+    try {
+      onChange(text.trim() === "" ? undefined : JSON.parse(text));
+      setError("");
+    } catch {
+      setError("Enter valid JSON before applying this value.");
+    }
+  }
+  return (
+    <div className="advanced-graph-json-value">
+      <textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} spellCheck={false} />
+      <button type="button" className="advanced-graph-small-button" onClick={apply}>Apply JSON value</button>
+      {error && <small className="advanced-graph-error-text">{error}</small>}
+    </div>
+  );
+}
+
+function SchemaFieldEditor({
+  name, field, required, value, onChange,
+}: {
+  name: string;
+  field: SchemaField;
+  required: boolean;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const choices = fieldEnum(field);
+  const type = fieldType(field);
+  const complex = type === "object" || type === "array" || (!field.type && choices.length === 0);
+  const password = /(password|secret|private.?key|token)/i.test(name);
+  return (
+    <label className="advanced-graph-field">
+      <span>{name}{required ? " *" : ""}</span>
+      {choices.length > 0 ? (
+        <select
+          value={value === undefined ? "" : JSON.stringify(value)}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : JSON.parse(event.target.value) as unknown)}
+        >
+          <option value="">Unset</option>
+          {choices.map((choice, index) => (
+            <option value={JSON.stringify(choice)} key={index}>{String(choice)}</option>
+          ))}
+        </select>
+      ) : type === "boolean" ? (
+        <input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} />
+      ) : type === "integer" || type === "number" ? (
+        <input
+          type="number"
+          value={typeof value === "number" ? String(value) : ""}
+          min={field.minimum}
+          max={field.maximum}
+          step={type === "integer" ? 1 : "any"}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
+        />
+      ) : complex ? (
+        <JsonValueEditor value={value} onChange={onChange} />
+      ) : (
+        <input
+          type={password ? "password" : "text"}
+          value={typeof value === "string" ? value : value === undefined ? "" : String(value)}
+          minLength={field.minLength}
+          maxLength={field.maxLength}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
+        />
+      )}
+      {field.description && <small>{field.description}</small>}
+      {field.minimum !== undefined || field.maximum !== undefined ? (
+        <small>Allowed range: {field.minimum ?? "no minimum"} – {field.maximum ?? "no maximum"}</small>
+      ) : null}
+    </label>
+  );
+}
+
+function NodeRawEditor({
+  node, onApply,
+}: {
+  node: GraphNode;
+  onApply: (node: GraphNode) => void;
+}) {
+  const [raw, setRaw] = useState(JSON.stringify(node, null, 2));
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setRaw(JSON.stringify(node, null, 2));
+    setError("");
+  }, [node]);
+  function apply() {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Node must be a JSON object.");
+      }
+      const candidate = parsed as Record<string, unknown>;
+      if (typeof candidate.name !== "string" || !candidate.name.trim()) {
+        throw new Error("Node name is required.");
+      }
+      if (typeof candidate.type !== "string" || !candidate.type.trim()) {
+        throw new Error("Node type is required.");
+      }
+      if (candidate.settings === undefined) candidate.settings = {};
+      if (!candidate.settings || typeof candidate.settings !== "object" || Array.isArray(candidate.settings)) {
+        throw new Error("Node settings must be a JSON object.");
+      }
+      onApply(candidate as GraphNode);
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Invalid node JSON.");
+    }
+  }
+  return (
+    <details className="advanced-graph-raw-editor">
+      <summary>Raw node JSON · advanced references and branches</summary>
+      <textarea rows={10} value={raw} onChange={(event) => setRaw(event.target.value)} spellCheck={false} />
+      <div className="advanced-graph-inline-actions">
+        <button type="button" className="advanced-graph-small-button" onClick={apply}>Apply node JSON</button>
+        {error && <small className="advanced-graph-error-text">{error}</small>}
+      </div>
+    </details>
+  );
+}
+
+export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }) {
+  const [catalog, setCatalog] = useState<NodeCatalog | null>(null);
+  const [catalogError, setCatalogError] = useState("");
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [schemaCache, setSchemaCache] = useState<Record<string, NodeSchema>>({});
+  const schemaCacheRef = useRef<Record<string, NodeSchema>>({});
+  const [loadingSchema, setLoadingSchema] = useState("");
+  const [familyFilter, setFamilyFilter] = useState("all");
+  const [nodeSearch, setNodeSearch] = useState("");
+  const [selectedNodeType, setSelectedNodeType] = useState("TcpListener");
+  const [side, setSide] = useState<"client" | "server">("client");
+  const [clientGraph, setClientGraph] = useState<GraphConfig>(() => emptyGraph("waterwall-client"));
+  const [serverGraph, setServerGraph] = useState<GraphConfig>(() => emptyGraph("waterwall-server"));
+  const [selectedNames, setSelectedNames] = useState({ client: "", server: "" });
+  const [pairs, setPairs] = useState<PairMapping[]>([]);
+  const [clientEndpointId, setClientEndpointId] = useState("client-edge");
+  const [clientEndpointLabel, setClientEndpointLabel] = useState("Client endpoint");
+  const [serverEndpointId, setServerEndpointId] = useState("server-edge");
+  const [serverEndpointLabel, setServerEndpointLabel] = useState("Server endpoint");
+  const [compiling, setCompiling] = useState(false);
+  const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
+  const [compileError, setCompileError] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [fileMessage, setFileMessage] = useState("");
+  const draggedIndex = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingCatalog(true);
+    apiFetch("/api/catalog/nodes?page_size=100")
+      .then(async (response) => {
+        const payload = await response.json() as NodeCatalog & { detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "WaterWall node catalogue could not be loaded.");
+        if (active) {
+          setCatalog(payload);
+          setCatalogError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setCatalogError(error instanceof Error ? error.message : "Node catalogue unavailable.");
+      })
+      .finally(() => { if (active) setLoadingCatalog(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  const catalogueItems = catalog?.items ?? [];
+  const catalogueByType = useMemo(
+    () => Object.fromEntries(catalogueItems.map((item) => [item.type, item])) as Record<string, CatalogNode>,
+    [catalogueItems],
+  );
+  const families = useMemo(
+    () => [...new Set(catalogueItems.map((item) => item.family))].sort(),
+    [catalogueItems],
+  );
+  const visibleNodes = useMemo(() => catalogueItems.filter((item) => {
+    const matchesFamily = familyFilter === "all" || item.family === familyFilter;
+    const needle = nodeSearch.trim().toLowerCase();
+    const matchesSearch = !needle || [item.type, item.family, item.description, item.common_placement]
+      .join(" ").toLowerCase().includes(needle);
+    return matchesFamily && matchesSearch;
+  }), [catalogueItems, familyFilter, nodeSearch]);
+
+  const activeGraph = side === "client" ? clientGraph : serverGraph;
+  const selectedNodeName = selectedNames[side];
+  const selectedNode = activeGraph.nodes.find((node) => node.name === selectedNodeName) ?? null;
+  const selectedSchema = selectedNode ? schemaCache[selectedNode.type] ?? null : null;
+  const settingsSchema = selectedSchema?.properties?.settings;
+  const settingsFields = settingsSchema?.properties ?? {};
+  const requiredSettings = settingsSchema?.required ?? [];
+
+  async function ensureSchema(nodeType: string): Promise<NodeSchema | null> {
+    if (schemaCacheRef.current[nodeType]) return schemaCacheRef.current[nodeType];
+    setLoadingSchema(nodeType);
+    try {
+      const response = await apiFetch("/api/catalog/schemas/" + encodeURIComponent(nodeType));
+      if (!response.ok) return null;
+      const schema = await response.json() as NodeSchema;
+      schemaCacheRef.current[nodeType] = schema;
+      setSchemaCache((current) => ({ ...current, [nodeType]: schema }));
+      return schema;
+    } catch {
+      return null;
+    } finally {
+      setLoadingSchema("");
+    }
+  }
+
+  function setGraph(next: GraphConfig) {
+    if (side === "client") setClientGraph(next);
+    else setServerGraph(next);
+    setCompileResult(null);
+  }
+
+  async function addNode() {
+    if (!selectedNodeType) return;
+    const schema = await ensureSchema(selectedNodeType);
+    const current = side === "client" ? clientGraph : serverGraph;
+    const node: GraphNode = {
+      name: makeNodeName(selectedNodeType, current.nodes),
+      type: selectedNodeType,
+      settings: defaultSettings(schema),
+    };
+    setGraph({ ...current, nodes: [...current.nodes, node] });
+    setSelectedNames((previous) => ({ ...previous, [side]: node.name }));
+  }
+
+  function updateSelectedNode(patch: Partial<GraphNode>) {
+    if (!selectedNode) return;
+    const previousName = selectedNode.name;
+    const replacement = { ...selectedNode, ...patch };
+    const nextNodes = activeGraph.nodes.map((node) => node.name === previousName ? replacement : node);
+    if (replacement.name !== previousName) {
+      for (let index = 0; index < nextNodes.length; index += 1) {
+        const node = nextNodes[index];
+        const copy: GraphNode = { ...node };
+        if (copy.next === previousName) copy.next = replacement.name;
+        copy.settings = rewriteReferences(copy.settings, previousName, replacement.name) as JsonObject;
+        nextNodes[index] = copy;
+      }
+      setPairs((current) => current.map((pair) => ({
+        ...pair,
+        [side === "client" ? "client_node" : "server_node"]:
+          pair[side === "client" ? "client_node" : "server_node"] === previousName
+            ? replacement.name
+            : pair[side === "client" ? "client_node" : "server_node"],
+      })));
+      setSelectedNames((previous) => ({ ...previous, [side]: replacement.name }));
+    }
+    setGraph({ ...activeGraph, nodes: nextNodes });
+  }
+
+  function removeNode(nodeName: string) {
+    const nextNodes = activeGraph.nodes
+      .filter((node) => node.name !== nodeName)
+      .map((node) => {
+        const copy: GraphNode = { ...node };
+        if (copy.next === nodeName) delete copy.next;
+        copy.settings = rewriteReferences(copy.settings, nodeName, "__missing_reference__") as JsonObject;
+        return copy;
+      });
+    setGraph({ ...activeGraph, nodes: nextNodes });
+    setPairs((current) => current.filter((pair) => (
+      side === "client" ? pair.client_node !== nodeName : pair.server_node !== nodeName
+    )));
+    if (selectedNodeName === nodeName) {
+      setSelectedNames((previous) => ({ ...previous, [side]: nextNodes[0]?.name ?? "" }));
+    }
+  }
+
+  function moveNode(from: number, to: number) {
+    if (from === to || to < 0 || to >= activeGraph.nodes.length) return;
+    const nodes = [...activeGraph.nodes];
+    const [item] = nodes.splice(from, 1);
+    nodes.splice(to, 0, item);
+    setGraph({ ...activeGraph, nodes });
+  }
+
+  function startDrag(event: DragEvent<HTMLDivElement>, index: number) {
+    draggedIndex.current = index;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  }
+
+  function dropNode(event: DragEvent<HTMLDivElement>, index: number) {
+    event.preventDefault();
+    const from = draggedIndex.current ?? Number(event.dataTransfer.getData("text/plain"));
+    draggedIndex.current = null;
+    if (Number.isInteger(from)) moveNode(from, index);
+  }
+
+  function suggestPairs() {
+    const available = [...serverGraph.nodes];
+    const used = new Set<string>();
+    const suggestions: PairMapping[] = [];
+    for (const clientNode of clientGraph.nodes) {
+      const counterpart = catalogueByType[clientNode.type]?.paired_node;
+      if (!counterpart) continue;
+      const match = available.find((node) => node.type === counterpart && !used.has(node.name));
+      if (match) {
+        suggestions.push({ client_node: clientNode.name, server_node: match.name });
+        used.add(match.name);
+      }
+    }
+    setPairs(suggestions);
+    setCompileResult(null);
+  }
+
+  function addPair() {
+    const clientName = clientGraph.nodes.find((node) => !pairs.some((pair) => pair.client_node === node.name))?.name ?? "";
+    const serverName = serverGraph.nodes.find((node) => !pairs.some((pair) => pair.server_node === node.name))?.name ?? "";
+    setPairs((current) => [...current, { client_node: clientName, server_node: serverName }]);
+    setCompileResult(null);
+  }
+
+  function changePair(index: number, field: keyof PairMapping, value: string) {
+    setPairs((current) => current.map((pair, itemIndex) => itemIndex === index ? { ...pair, [field]: value } : pair));
+    setCompileResult(null);
+  }
+
+  async function compilePair() {
+    setCompiling(true);
+    setCompileError("");
+    setCompileResult(null);
+    const payload = {
+      client_endpoint: { id: clientEndpointId, label: clientEndpointLabel },
+      server_endpoint: { id: serverEndpointId, label: serverEndpointLabel },
+      client_config: clientGraph,
+      server_config: serverGraph,
+      pairs: pairs.filter((pair) => pair.client_node && pair.server_node),
+    };
+    try {
+      const response = await apiFetch("/api/compile/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json() as CompileResult & { detail?: string };
+      if (!response.ok) throw new Error(result.detail ?? "The graph compiler is unavailable.");
+      setCompileResult(result);
+      if (!result.compiled) setCompileError(result.errors?.[0]?.message ?? result.message ?? "The graphs did not pass validation.");
+    } catch (error) {
+      setCompileError(error instanceof Error ? error.message : "Could not compile the endpoint graphs.");
+    } finally {
+      setCompiling(false);
+    }
+  }
+
+  function exportDesign() {
+    saveText("waterwall-advanced-graph-design.json", {
+      format: "WWM-ADVANCED-GRAPH",
+      version: 1,
+      endpoints: {
+        client: { id: clientEndpointId, label: clientEndpointLabel },
+        server: { id: serverEndpointId, label: serverEndpointLabel },
+      },
+      client_config: clientGraph,
+      server_config: serverGraph,
+      pairs,
+    });
+    setFileMessage("Design exported. The file may contain passwords, keys or other credentials; keep it private.");
+    setFileError("");
+  }
+
+  async function importDesign(file: File | undefined) {
+    if (!file) return;
+    setFileError("");
+    setFileMessage("");
+    try {
+      const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
+      if (parsed.format !== "WWM-ADVANCED-GRAPH" || parsed.version !== 1) {
+        throw new Error("Unsupported advanced graph design format.");
+      }
+      if (!validGraphConfig(parsed.client_config) || !validGraphConfig(parsed.server_config)) {
+        throw new Error("Both Client and Server graph documents must contain a name and a nodes array.");
+      }
+      const endpoints = parsed.endpoints as Record<string, unknown> | undefined;
+      const clientEndpoint = endpoints?.client as Record<string, unknown> | undefined;
+      const serverEndpoint = endpoints?.server as Record<string, unknown> | undefined;
+      if (clientEndpoint && typeof clientEndpoint.id === "string") setClientEndpointId(clientEndpoint.id);
+      if (clientEndpoint && typeof clientEndpoint.label === "string") setClientEndpointLabel(clientEndpoint.label);
+      if (serverEndpoint && typeof serverEndpoint.id === "string") setServerEndpointId(serverEndpoint.id);
+      if (serverEndpoint && typeof serverEndpoint.label === "string") setServerEndpointLabel(serverEndpoint.label);
+      setClientGraph(parsed.client_config);
+      setServerGraph(parsed.server_config);
+      setPairs(Array.isArray(parsed.pairs) ? parsed.pairs.filter((item): item is PairMapping => (
+        !!item && typeof item === "object" &&
+        typeof (item as PairMapping).client_node === "string" &&
+        typeof (item as PairMapping).server_node === "string"
+      )) : []);
+      setSelectedNames({
+        client: parsed.client_config.nodes[0]?.name ?? "",
+        server: parsed.server_config.nodes[0]?.name ?? "",
+      });
+      for (const node of [...parsed.client_config.nodes, ...parsed.server_config.nodes]) {
+        if (node && typeof node.type === "string") void ensureSchema(node.type);
+      }
+      setCompileResult(null);
+      setFileMessage("Design loaded. Review both endpoint graphs and compile them before using the exported configs.");
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Could not read the design file.");
+    }
+  }
+
+  const activeDefinition = selectedNode ? catalogueByType[selectedNode.type] : undefined;
+  const groupedOptions = families.map((family) => ({
+    family,
+    items: visibleNodes.filter((item) => item.family === family),
+  })).filter((group) => group.items.length > 0);
+
+  return (
+    <section className="advanced-graph-builder">
+      <div className="advanced-graph-heading">
+        <div>
+          <div className="advanced-graph-eyebrow">ADVANCED · FULL NODE GRAPH</div>
+          <h2>Advanced Graph Editor</h2>
+          <p>Compose independent Client and Server node graphs using the documented 96-node catalogue.</p>
+        </div>
+        <div className="advanced-graph-count"><strong>{catalog?.total ?? "—"}</strong><span>catalogued nodes</span></div>
+      </div>
+
+      <div className="advanced-graph-note">
+        <GitBranch size={19} />
+        <p><strong>Full graph, no guessed topology.</strong> Add the required nodes, connect them by name, and use raw node JSON for Router branches, PacketSplitStream paths, Bridge pairs and other special references. Validation and compilation are in-memory only. Sandbox testing is deferred; a successful compile is not runtime or production approval.</p>
+      </div>
+
+      {loadingCatalog && <div className="advanced-graph-empty">Loading the WaterWall node catalogue…</div>}
+      {catalogError && <div className="advanced-graph-error"><XCircle size={16} />{catalogError}</div>}
+
+      {catalog && (
+        <>
+          <div className="advanced-graph-endpoints">
+            <div className="advanced-graph-panel">
+              <h3>Client endpoint</h3>
+              <label>ID<input value={clientEndpointId} onChange={(event) => setClientEndpointId(event.target.value)} /></label>
+              <label>Display name<input value={clientEndpointLabel} onChange={(event) => setClientEndpointLabel(event.target.value)} /></label>
+            </div>
+            <div className="advanced-graph-panel">
+              <h3>Server endpoint</h3>
+              <label>ID<input value={serverEndpointId} onChange={(event) => setServerEndpointId(event.target.value)} /></label>
+              <label>Display name<input value={serverEndpointLabel} onChange={(event) => setServerEndpointLabel(event.target.value)} /></label>
+            </div>
+          </div>
+
+          <div className="advanced-graph-side-tabs" role="tablist" aria-label="Choose endpoint graph">
+            <button type="button" role="tab" aria-selected={side === "client"} className={side === "client" ? "active" : ""} onClick={() => setSide("client")}>Client graph <span>{clientGraph.nodes.length}</span></button>
+            <button type="button" role="tab" aria-selected={side === "server"} className={side === "server" ? "active" : ""} onClick={() => setSide("server")}>Server graph <span>{serverGraph.nodes.length}</span></button>
+          </div>
+
+          <div className="advanced-graph-workspace">
+            <aside className="advanced-graph-palette">
+              <h3>Node palette</h3>
+              <p>Choose any documented node type. Placement compatibility is checked by the graph validator.</p>
+              <label>Search nodes<input value={nodeSearch} onChange={(event) => setNodeSearch(event.target.value)} placeholder="Search type or description" /></label>
+              <label>Node family
+                <select value={familyFilter} onChange={(event) => setFamilyFilter(event.target.value)}>
+                  <option value="all">All families</option>
+                  {families.map((family) => <option value={family} key={family}>{family}</option>)}
+                </select>
+              </label>
+              <label>Add node
+                <select value={selectedNodeType} onChange={(event) => setSelectedNodeType(event.target.value)}>
+                  {groupedOptions.map((group) => (
+                    <optgroup label={group.family} key={group.family}>
+                      {group.items.map((item) => <option value={item.type} key={item.type}>{item.type}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="advanced-graph-primary" onClick={() => void addNode()} disabled={!visibleNodes.length || !!loadingSchema}>
+                <Plus size={15} /> {loadingSchema ? "Loading schema…" : "Add to " + (side === "client" ? "Client" : "Server")}
+              </button>
+              <small>Node schemas are loaded on demand. A node without an extracted field schema remains editable through raw JSON and is still checked by graph-level rules.</small>
+            </aside>
+
+            <div className="advanced-graph-canvas">
+              <div className="advanced-graph-canvas-head">
+                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>Drag cards to reorder the canvas; named references stay attached to node names.</span></div>
+                <span>{activeGraph.nodes.length} nodes</span>
+              </div>
+
+              {activeGraph.nodes.length === 0 ? (
+                <div className="advanced-graph-empty">
+                  <GitBranch size={24} />
+                  <strong>This graph is empty</strong>
+                  <span>Add nodes from the palette to start building. A valid WaterWall graph needs appropriate heads, connections and terminal nodes for its selected topology.</span>
+                </div>
+              ) : (
+                <div className="advanced-graph-node-list">
+                  {activeGraph.nodes.map((node, index) => {
+                    const definition = catalogueByType[node.type];
+                    const isSelected = selectedNodeName === node.name;
+                    return (
+                      <div
+                        className={"advanced-graph-node-card" + (isSelected ? " selected" : "")}
+                        key={node.name + "-" + index}
+                        draggable
+                        onDragStart={(event) => startDrag(event, index)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => dropNode(event, index)}
+                        onClick={() => setSelectedNames((current) => ({ ...current, [side]: node.name }))}
+                      >
+                        <div className="advanced-graph-node-index">{index + 1}</div>
+                        <div className="advanced-graph-node-main">
+                          <strong>{node.name}</strong>
+                          <span>{node.type} · {definition?.family ?? "unknown family"}</span>
+                          <small>{definition?.common_placement ?? "Not present in the current inventory"}</small>
+                        </div>
+                        <div className="advanced-graph-node-controls">
+                          <button type="button" aria-label={"Move " + node.name + " up"} disabled={index === 0} onClick={(event) => { event.stopPropagation(); moveNode(index, index - 1); }}><ArrowUp size={14} /></button>
+                          <button type="button" aria-label={"Move " + node.name + " down"} disabled={index === activeGraph.nodes.length - 1} onClick={(event) => { event.stopPropagation(); moveNode(index, index + 1); }}><ArrowDown size={14} /></button>
+                          <button type="button" aria-label={"Remove " + node.name} onClick={(event) => { event.stopPropagation(); removeNode(node.name); }}><Trash2 size={14} /></button>
+                        </div>
+                        <div className="advanced-graph-node-edge">
+                          <span>next</span><b>{typeof node.next === "string" && node.next ? node.next : "—"}</b>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedNode && (
+                <div className="advanced-graph-node-editor">
+                  <div className="advanced-graph-editor-head">
+                    <div><h3>Edit node</h3><span>{selectedNode.type}</span></div>
+                    {activeDefinition?.documentation_url && <a href={activeDefinition.documentation_url} target="_blank" rel="noreferrer">Official reference ↗</a>}
+                  </div>
+                  <label className="advanced-graph-field">Node name
+                    <input value={selectedNode.name} onChange={(event) => updateSelectedNode({ name: event.target.value })} />
+                  </label>
+                  <label className="advanced-graph-field">Node type
+                    <select value={selectedNode.type} onChange={(event) => {
+                      const nextType = event.target.value;
+                      void ensureSchema(nextType);
+                      updateSelectedNode({ type: nextType });
+                    }}>
+                      {catalogueItems.map((item) => <option value={item.type} key={item.type}>{item.type}</option>)}
+                    </select>
+                  </label>
+                  <label className="advanced-graph-field">Next node
+                    <select value={typeof selectedNode.next === "string" ? selectedNode.next : ""} onChange={(event) => {
+                      const next = event.target.value;
+                      const patch: Partial<GraphNode> = {};
+                      if (next) patch.next = next;
+                      else patch.next = undefined;
+                      updateSelectedNode(patch);
+                    }}>
+                      <option value="">No ordinary next link</option>
+                      {activeGraph.nodes.filter((node) => node.name !== selectedNode.name).map((node) => (
+                        <option value={node.name} key={node.name}>{node.name} · {node.type}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="advanced-graph-settings">
+                    <h4>Schema-backed settings</h4>
+                    {Object.keys(settingsFields).length > 0 ? (
+                      <div className="advanced-graph-fields-grid">
+                        {Object.entries(settingsFields).map(([name, field]) => (
+                          <SchemaFieldEditor
+                            key={name}
+                            name={name}
+                            field={field}
+                            required={requiredSettings.includes(name)}
+                            value={selectedNode.settings[name]}
+                            onChange={(value) => {
+                              const settings = { ...selectedNode.settings };
+                              if (value === undefined) delete settings[name];
+                              else settings[name] = value;
+                              updateSelectedNode({ settings });
+                            }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="advanced-graph-hint">No extracted settings schema is available for this node. Use raw node JSON to edit its settings.</p>
+                    )}
+                    {selectedSchema && <p className="advanced-graph-hint">Reference schema loaded. Final field and graph validation runs on the Manager API.</p>}
+                  </div>
+                  <NodeRawEditor node={selectedNode} onApply={(replacement) => {
+                    const oldName = selectedNode.name;
+                    const nextNodes = activeGraph.nodes.map((node) => node.name === oldName ? replacement : node);
+                    if (replacement.name !== oldName) {
+                      for (let index = 0; index < nextNodes.length; index += 1) {
+                        const node = nextNodes[index];
+                        const copy: GraphNode = { ...node };
+                        if (copy.next === oldName) copy.next = replacement.name;
+                        copy.settings = rewriteReferences(copy.settings, oldName, replacement.name) as JsonObject;
+                        nextNodes[index] = copy;
+                      }
+                      setSelectedNames((current) => ({ ...current, [side]: replacement.name }));
+                    }
+                    setGraph({ ...activeGraph, nodes: nextNodes });
+                    void ensureSchema(replacement.type);
+                  }} />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="advanced-graph-pairs">
+            <div className="advanced-graph-section-title">
+              <div><h3>Client / Server node-pair mappings</h3><p>Optional explicit mappings enable cross-endpoint protocol and shared-setting checks.</p></div>
+              <div>
+                <button type="button" className="advanced-graph-small-button" onClick={suggestPairs}>Suggest from catalogue</button>
+                <button type="button" className="advanced-graph-small-button" onClick={addPair} disabled={!clientGraph.nodes.length || !serverGraph.nodes.length}><Plus size={13} /> Add mapping</button>
+              </div>
+            </div>
+            {pairs.length === 0 ? (
+              <div className="advanced-graph-hint">No explicit pair mappings. Graph and node schemas will still be checked; paired protocol checks require mappings.</div>
+            ) : pairs.map((pair, index) => (
+              <div className="advanced-graph-pair-row" key={index}>
+                <label>Client node
+                  <select value={pair.client_node} onChange={(event) => changePair(index, "client_node", event.target.value)}>
+                    <option value="">Choose Client node</option>
+                    {clientGraph.nodes.map((node) => <option value={node.name} key={node.name}>{node.name} · {node.type}</option>)}
+                  </select>
+                </label>
+                <span>↔</span>
+                <label>Server node
+                  <select value={pair.server_node} onChange={(event) => changePair(index, "server_node", event.target.value)}>
+                    <option value="">Choose Server node</option>
+                    {serverGraph.nodes.map((node) => <option value={node.name} key={node.name}>{node.name} · {node.type}</option>)}
+                  </select>
+                </label>
+                <button type="button" aria-label="Remove pair mapping" onClick={() => setPairs((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /></button>
+              </div>
+            ))}
+          </div>
+
+          <div className="advanced-graph-actions">
+            <button type="button" className="advanced-graph-primary" onClick={() => void compilePair()} disabled={compiling || !clientGraph.nodes.length || !serverGraph.nodes.length}>
+              <Wrench size={15} /> {compiling ? "Validating and compiling…" : "Validate and compile both graphs"}
+            </button>
+            <button type="button" className="advanced-graph-secondary" onClick={exportDesign}><Save size={15} /> Save design</button>
+            <label className="advanced-graph-upload"><FileUp size={15} /> Load design
+              <input type="file" accept=".json,application/json" onChange={(event) => void importDesign(event.target.files?.[0])} />
+            </label>
+          </div>
+          {(fileError || compileError) && <div className="advanced-graph-error"><XCircle size={16} />{fileError || compileError}</div>}
+          {fileMessage && <div className="advanced-graph-message" role="status">{fileMessage}</div>}
+          {compileResult && (
+            <div className="advanced-graph-result">
+              <div className={"advanced-graph-result-state " + (compileResult.compiled ? "success" : "failed")}>
+                {compileResult.compiled ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                <strong>{compileResult.compiled ? "Both graphs passed structural and pair validation" : "Graph validation needs correction"}</strong>
+              </div>
+              <p>{compileResult.message}</p>
+              {compileResult.errors?.length > 0 && <div className="advanced-graph-issues">
+                <h4>Errors</h4>
+                {compileResult.errors.map((item, index) => <div key={item.path + "-" + index}><code>{item.path}</code><span>{item.message}</span></div>)}
+              </div>}
+              {compileResult.warnings?.length > 0 && <div className="advanced-graph-issues warning">
+                <h4>Compatibility notes</h4>
+                {compileResult.warnings.map((item, index) => <div key={item.path + "-" + index}><code>{item.path}</code><span>{item.message}</span></div>)}
+              </div>}
+              {compileResult.compiled && compileResult.artifacts && (
+                <div className="advanced-graph-actions">
+                  <button type="button" className="advanced-graph-secondary" onClick={() => saveText(compileResult.artifacts!.client.file_name, compileResult.artifacts!.client.config)}><Download size={15} /> Download Client config</button>
+                  <button type="button" className="advanced-graph-secondary" onClick={() => saveText(compileResult.artifacts!.server.file_name, compileResult.artifacts!.server.config)}><Download size={15} /> Download Server config</button>
+                </div>
+              )}
+              <p className="advanced-graph-deferred-note">This result confirms documented schema, graph and declared pair checks only. Runtime testing is deliberately deferred. Do not treat generated files as production-ready until the later temporary, permanent and runtime validation phases are completed.</p>
+            </div>
+          )}
+          <p className="advanced-graph-security-note">Design and config downloads may contain credentials, private keys or shared secrets. Keep them private. This editor does not write files on the server, connect to the peer Manager, deploy configs or restart any Core service.</p>
+        </>
+      )}
+    </section>
+  );
+}
