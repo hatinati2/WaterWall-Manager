@@ -276,6 +276,205 @@ function NodeRawEditor({
   );
 }
 
+
+function ReferenceSelect({
+  label, value, options, onChange, help,
+}: {
+  label: string;
+  value: unknown;
+  options: GraphNode[];
+  onChange: (value: string) => void;
+  help?: string;
+}) {
+  return (
+    <label className="advanced-graph-field">
+      <span>{label}</span>
+      <select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Choose target node</option>
+        {options.map((option) => (
+          <option value={option.name} key={option.name}>{option.name} · {option.type}</option>
+        ))}
+      </select>
+      {help && <small>{help}</small>}
+    </label>
+  );
+}
+
+function NamedReferenceEditor({
+  node, nodes, onChange,
+}: {
+  node: GraphNode;
+  nodes: GraphNode[];
+  onChange: (settings: JsonObject) => void;
+}) {
+  const settings = node.settings;
+  const allTargets = nodes.filter((item) => item.name !== node.name);
+  const bridgeTargets = nodes.filter((item) => item.type === "Bridge" && item.name !== node.name);
+  const update = (patch: JsonObject, remove: string[] = []) => {
+    const next = { ...settings };
+    for (const key of remove) delete next[key];
+    Object.assign(next, patch);
+    onChange(next);
+  };
+  const setReference = (field: string, value: string, aliases: string[] = []) => {
+    update(value ? { [field]: value } : {}, value ? aliases : [field, ...aliases]);
+  };
+
+  const routeList = node.type === "Router"
+    ? (Array.isArray(settings.rules) ? settings.rules : [])
+    : node.type === "SniffRouter"
+      ? (Array.isArray(settings.routes) ? settings.routes : [])
+      : [];
+  const routeField = node.type === "Router" ? "rules" : "routes";
+
+  function patchRoute(index: number, patch: JsonObject) {
+    const next = [...routeList];
+    const current = next[index] && typeof next[index] === "object" && !Array.isArray(next[index])
+      ? next[index] as JsonObject : {};
+    next[index] = { ...current, ...patch };
+    update({ [routeField]: next });
+  }
+
+  function deleteRoute(index: number) {
+    update({ [routeField]: routeList.filter((_, itemIndex) => itemIndex !== index) });
+  }
+
+  function replaceRouteCriteria(index: number, criteria: JsonObject) {
+    const next = [...routeList];
+    const current = next[index] && typeof next[index] === "object" && !Array.isArray(next[index])
+      ? next[index] as JsonObject : {};
+    const targetKey = node.type === "Router" ? "target" : (typeof current.next === "string" ? "next" : "target");
+    const targetValue = current[targetKey] ?? current.target ?? current.next ?? "";
+    next[index] = { ...criteria, [targetKey]: targetValue };
+    update({ [routeField]: next });
+  }
+
+  if (node.type === "Router" || node.type === "SniffRouter") {
+    const isRouter = node.type === "Router";
+    return (
+      <section className="advanced-graph-reference-editor">
+        <div className="advanced-graph-editor-head">
+          <div>
+            <h4>{isRouter ? "Router branches" : "SniffRouter routes"}</h4>
+            <span>Each rule can direct traffic to a different named node</span>
+          </div>
+          <button type="button" className="advanced-graph-small-button" onClick={() => update({
+            [routeField]: [...routeList, isRouter ? { target: "" } : { next: "" }],
+          })}><Plus size={13} /> Add {isRouter ? "rule" : "route"}</button>
+        </div>
+        {routeList.length === 0 && (
+          <p className="advanced-graph-hint">No explicit branches yet. The top-level next link remains the default route. Add a rule/route to define a named branch.</p>
+        )}
+        {routeList.map((raw, index) => {
+          const item = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonObject : {};
+          const targetField = isRouter ? "target" : (typeof item.next === "string" ? "next" : "target");
+          const criteria = Object.fromEntries(Object.entries(item).filter(([key]) => key !== "target" && key !== "next"));
+          return (
+            <div className="advanced-graph-reference-card" key={node.name + "-" + routeField + "-" + index}>
+              <div className="advanced-graph-reference-card-head">
+                <strong>{isRouter ? "Rule " + (index + 1) : "Route " + (index + 1)}</strong>
+                <button type="button" className="advanced-graph-small-button danger" onClick={() => deleteRoute(index)}><Trash2 size={12} /> Remove</button>
+              </div>
+              <ReferenceSelect
+                label={isRouter ? "Router rule " + (index + 1) + " target" : "SniffRouter route " + (index + 1) + " target"}
+                value={item.target ?? item.next}
+                options={allTargets}
+                onChange={(value) => patchRoute(index, isRouter ? { target: value } : { next: value })}
+                help="Choose the node that receives traffic matching this rule."
+              />
+              <details className="advanced-graph-condition-editor">
+                <summary>{isRouter ? "Match conditions JSON" : "Domain and detection JSON"}</summary>
+                <p className="advanced-graph-hint">
+                  {isRouter
+                    ? "Router rules require at least one match condition in addition to target. Conditions are AND-combined within a rule; rules are evaluated in order."
+                    : "SniffRouter routes need domains/domain or detection: reverse, in addition to a target."}
+                </p>
+                <JsonValueEditor
+                  value={criteria}
+                  onChange={(value) => {
+                    const nextCriteria = value && typeof value === "object" && !Array.isArray(value)
+                      ? value as JsonObject : {};
+                    replaceRouteCriteria(index, nextCriteria);
+                  }}
+                />
+              </details>
+            </div>
+          );
+        })}
+        <p className="advanced-graph-hint">Branch destinations are references inside this same endpoint graph. The compiler checks that referenced nodes exist and that documented connection rules are satisfied.</p>
+      </section>
+    );
+  }
+
+  if (node.type === "PacketSplitStream") {
+    return (
+      <section className="advanced-graph-reference-editor">
+        <h4>PacketSplitStream branches</h4>
+        <div className="advanced-graph-reference-grid">
+          <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets.filter((item) => item.name !== settings.down)}
+            onChange={(value) => setReference("up", value)} />
+          <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets.filter((item) => item.name !== settings.up)}
+            onChange={(value) => setReference("down", value)} />
+        </div>
+        <p className="advanced-graph-hint">Both targets must be different nodes, exist in this graph, and must not already be bound by another predecessor. PacketSplitStream has no ordinary next link.</p>
+      </section>
+    );
+  }
+
+  if (node.type === "Bridge") {
+    return (
+      <section className="advanced-graph-reference-editor">
+        <h4>Bridge pair</h4>
+        <ReferenceSelect label="Paired Bridge node" value={settings.pair} options={bridgeTargets}
+          onChange={(value) => setReference("pair", value)}
+          help="Only another Bridge node in this same endpoint config can be selected." />
+      </section>
+    );
+  }
+
+  if (node.type === "HalfDuplexClient") {
+    return (
+      <section className="advanced-graph-reference-editor">
+        <h4>Half-duplex transport branches</h4>
+        <div className="advanced-graph-reference-grid">
+          <ReferenceSelect label="Upload branch entry" value={settings.upload} options={allTargets}
+            onChange={(value) => setReference("upload", value)} />
+          <ReferenceSelect label="Download branch entry" value={settings.download} options={allTargets}
+            onChange={(value) => setReference("download", value)} />
+        </div>
+        <p className="advanced-graph-hint">Both named transport paths are required and are independent of the usual next link.</p>
+      </section>
+    );
+  }
+
+  if (node.type === "RealityServer") {
+    return (
+      <section className="advanced-graph-reference-editor">
+        <h4>Reality visitor destination</h4>
+        <ReferenceSelect label="Destination visitor target" value={settings.destination} options={allTargets}
+          onChange={(value) => setReference("destination", value)}
+          help="This is the visitor-target branch; it is separate from the protected next branch." />
+      </section>
+    );
+  }
+
+  const fallbackTypes = new Set(["TlsServer", "VlessServer", "VmessServer", "TrojanServer", "HttpProxyServer"]);
+  if (fallbackTypes.has(node.type)) {
+    const aliases = ["fallback-node-name", "fallback-node", "fallback"];
+    const value = aliases.map((key) => settings[key]).find((item) => typeof item === "string") ?? "";
+    return (
+      <section className="advanced-graph-reference-editor">
+        <h4>Fallback branch</h4>
+        <ReferenceSelect label="Optional fallback target" value={value} options={allTargets}
+          onChange={(target) => setReference("fallback-node-name", target, aliases.filter((key) => key !== "fallback-node-name"))}
+          help="The editor writes the canonical fallback-node-name field and removes legacy aliases so only one fallback selector is set." />
+      </section>
+    );
+  }
+
+  return null;
+}
+
 export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }) {
   const [catalog, setCatalog] = useState<NodeCatalog | null>(null);
   const [catalogError, setCatalogError] = useState("");
@@ -733,6 +932,11 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     )}
                     {selectedSchema && <p className="advanced-graph-hint">Reference schema loaded. Final field and graph validation runs on the Manager API.</p>}
                   </div>
+                  <NamedReferenceEditor
+                    node={selectedNode}
+                    nodes={activeGraph.nodes}
+                    onChange={(settings) => updateSelectedNode({ settings })}
+                  />
                   <NodeRawEditor node={selectedNode} onApply={(replacement) => {
                     const oldName = selectedNode.name;
                     const nextNodes = activeGraph.nodes.map((node) => node.name === oldName ? replacement : node);

@@ -729,3 +729,68 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
   await expect(page.locator(".modular-runtime-deferred")).toContainText("temporary and permanent product test phases");
 });
+
+
+test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const palette = page.getByLabel("Add node");
+  await palette.selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpListener");
+
+  await palette.selectOption("Router");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await expect(page.getByRole("heading", { name: "Router branches" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add rule" }).click();
+  const target = page.getByLabel("Router rule 1 target");
+  await expect(target.locator('option[value="tcp-listener"]')).toHaveCount(1);
+  await target.selectOption("tcp-listener");
+
+  await page.locator(".advanced-graph-condition-editor summary").click();
+  const criteria = page.locator(".advanced-graph-condition-editor textarea");
+  await criteria.fill(JSON.stringify({ network: ["tcp"] }));
+  await page.locator(".advanced-graph-condition-editor").getByRole("button", { name: "Apply JSON value" }).click();
+  await expect(target).toHaveValue("tcp-listener");
+});
+
+test("Advanced Graph Editor exposes PacketSplitStream upload and return branches as separate targets", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const palette = page.getByLabel("Add node");
+  for (const type of ["TcpListener", "TcpConnector", "BlackHole", "PacketSplitStream"]) {
+    await palette.selectOption(type);
+    await page.getByRole("button", { name: "Add to Client" }).click();
+  }
+
+  await expect(page.getByRole("heading", { name: "PacketSplitStream branches" })).toBeVisible();
+  const up = page.getByLabel("Upload / upstream branch (up)");
+  const down = page.getByLabel("Return / downstream branch (down)");
+  await up.selectOption("tcp-listener");
+  await expect(down.locator('option[value="tcp-listener"]')).toHaveCount(0);
+  await down.selectOption("tcp-connector");
+  await expect(up).toHaveValue("tcp-listener");
+  await expect(down).toHaveValue("tcp-connector");
+});
+
+test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const palette = page.getByLabel("Add node");
+  await palette.selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await palette.selectOption("Bridge");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  await expect(page.getByRole("heading", { name: "Bridge pair" })).toBeVisible();
+  const paired = page.getByLabel("Paired Bridge node");
+  await expect(paired.locator("option")).toHaveCount(2);
+  await expect(paired.locator("option").nth(1)).toContainText("bridge");
+  await paired.selectOption("bridge");
+  await expect(paired).toHaveValue("bridge");
+});
