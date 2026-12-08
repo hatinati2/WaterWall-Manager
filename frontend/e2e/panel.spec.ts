@@ -585,7 +585,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
   await page.getByRole("button", { name: "Create & start Server, generate Client code" }).click();
 
   await expect(page.getByLabel("Client WWM1 share code")).toHaveValue(shareCode);
-  await expect(page.getByText("CORE STARTED")).toBeVisible();
+  await expect(page.getByText("START REQUEST OK")).toBeVisible();
   expect(coreStarts).toBe(1);
 
   await page.getByRole("button", { name: "This panel is the Client (Iran)" }).click();
