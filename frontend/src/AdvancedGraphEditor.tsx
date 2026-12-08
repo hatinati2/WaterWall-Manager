@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   AlertCircle, ArrowDown, ArrowUp, Cable, CheckCircle2, Download, FileUp, GitBranch,
-  Plus, Save, Trash2, Wrench, XCircle,
+  Plus, RefreshCw, Save, Trash2, Wrench, XCircle,
 } from "lucide-react";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
@@ -49,6 +49,27 @@ type GraphConfig = {
   nodes: GraphNode[];
 };
 type PairMapping = { client_node: string; server_node: string };
+type SavedTunnelSummary = {
+  tunnel_id: string;
+  name: string;
+  local_role: "client" | "server";
+  status: "draft";
+  client_node_count: number;
+  server_node_count: number;
+  created_at: number;
+  updated_at: number;
+};
+type SavedTunnelRecord = SavedTunnelSummary & { design: {
+  format: "WWM-ADVANCED-GRAPH";
+  version: 1;
+  endpoints: {
+    client: { id: string; label: string };
+    server: { id: string; label: string };
+  };
+  client_config: GraphConfig;
+  server_config: GraphConfig;
+  pairs: PairMapping[];
+} };
 type CompileArtifact = { file_name: string; sha256: string; config: GraphConfig };
 type CompileResult = {
   compiled: boolean;
@@ -499,6 +520,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [compileError, setCompileError] = useState("");
   const [fileError, setFileError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
+  const [savedTunnels, setSavedTunnels] = useState<SavedTunnelSummary[]>([]);
+  const [savedTunnelId, setSavedTunnelId] = useState("");
+  const [savedTunnelName, setSavedTunnelName] = useState("");
+  const [savedLocalRole, setSavedLocalRole] = useState<"client" | "server">("client");
+  const [loadingTunnelLibrary, setLoadingTunnelLibrary] = useState(false);
+  const [savingTunnelDraft, setSavingTunnelDraft] = useState(false);
+  const [tunnelLibraryError, setTunnelLibraryError] = useState("");
+  const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
   const draggedIndex = useRef<number | null>(null);
   const [connectionSource, setConnectionSource] = useState<string | null>(null);
 
@@ -518,6 +547,25 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (active) setCatalogError(error instanceof Error ? error.message : "Node catalogue unavailable.");
       })
       .finally(() => { if (active) setLoadingCatalog(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingTunnelLibrary(true);
+    apiFetch("/api/tunnels")
+      .then(async (response) => {
+        const payload = await response.json() as { items?: SavedTunnelSummary[]; detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "Saved tunnel library could not be loaded.");
+        if (active) {
+          setSavedTunnels(Array.isArray(payload.items) ? payload.items : []);
+          setTunnelLibraryError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
+      })
+      .finally(() => { if (active) setLoadingTunnelLibrary(false); });
     return () => { active = false; };
   }, [apiFetch]);
 
