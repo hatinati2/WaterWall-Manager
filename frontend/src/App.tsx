@@ -3522,6 +3522,203 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   Graph and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
+              <div className="topology-builder-block tunnel-share-wizard">
+                <div className="core-editor-heading">
+                  <div>
+                    <h2>Quick two-panel tunnel</h2>
+                    <p>Create the Server on the foreign panel, then copy one text code into the Client panel. No panel-to-panel login, SSH setup or QR scanner is needed.</p>
+                  </div>
+                  <span className="tunnel-wizard-version">WWM1 · Base64URL</span>
+                </div>
+
+                <div className="tunnel-wizard-role-switch" role="group" aria-label="Choose this Manager's tunnel role">
+                  <button
+                    type="button"
+                    className={tunnelWizardMode === "server" ? "selected" : ""}
+                    aria-pressed={tunnelWizardMode === "server"}
+                    onClick={() => {
+                      setTunnelWizardMode("server");
+                      setTunnelWizardError("");
+                      setTunnelWizardMessage("");
+                    }}
+                  >
+                    <Server size={15} /> This panel is the Server (foreign)
+                  </button>
+                  <button
+                    type="button"
+                    className={tunnelWizardMode === "client" ? "selected" : ""}
+                    aria-pressed={tunnelWizardMode === "client"}
+                    onClick={() => {
+                      setTunnelWizardMode("client");
+                      setTunnelWizardError("");
+                      setTunnelWizardMessage("");
+                    }}
+                  >
+                    <Cable size={15} /> This panel is the Client (Iran)
+                  </button>
+                </div>
+
+                {tunnelWizardMode === "server" ? (
+                  <div className="tunnel-wizard-layout">
+                    <div className="agent-wizard-card">
+                      <div className="agent-list-heading">
+                        <div>
+                          <h3>1. Configure this Server</h3>
+                          <p>Only enter the public connection and the local service that this Server should reach.</p>
+                        </div>
+                        <span className="agent-status approved">SERVER</span>
+                      </div>
+                      <label className="topology-field">
+                        Public IP address or domain of this Server
+                        <input
+                          value={tunnelWizardServerAddress}
+                          onChange={(event) => setTunnelWizardServerAddress(event.target.value)}
+                          placeholder="e.g. 91.107.144.214"
+                          autoComplete="url"
+                        />
+                      </label>
+                      <div className="agent-wizard-inline">
+                        <label className="topology-field">
+                          WaterWall Server port
+                          <input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            value={tunnelWizardServerPort}
+                            onChange={(event) => setTunnelWizardServerPort(Number(event.target.value))}
+                          />
+                        </label>
+                        <label className="topology-field">
+                          Local service address
+                          <input
+                            value={tunnelWizardDestinationAddress}
+                            onChange={(event) => setTunnelWizardDestinationAddress(event.target.value)}
+                          />
+                        </label>
+                        <label className="topology-field">
+                          Local service port
+                          <input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            value={tunnelWizardDestinationPort}
+                            onChange={(event) => setTunnelWizardDestinationPort(Number(event.target.value))}
+                          />
+                        </label>
+                      </div>
+                      <p className="topology-hint">
+                        Example: use 127.0.0.1 and the local port of your service. Only the WaterWall Server data port above must be reachable from the Client; this wizard does not open firewall ports.
+                      </p>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={createTwoPanelServerTunnel}
+                        disabled={tunnelWizardBusy}
+                      >
+                        <ShieldCheck size={15} />
+                        {tunnelWizardBusy ? "Building and starting Server..." : "Create & start Server, generate Client code"}
+                      </button>
+                      {tunnelWizardMessage && <div className="agent-success" role="status">{tunnelWizardMessage}</div>}
+                      {tunnelWizardError && <div className="validation-error" role="alert"><XCircle size={16} /><div><strong>Server setup</strong><p>{tunnelWizardError}</p></div></div>}
+                    </div>
+
+                    <div className="agent-wizard-card tunnel-wizard-code-card">
+                      <div className="agent-list-heading">
+                        <div>
+                          <h3>2. Copy the Client code</h3>
+                          <p>Paste this exact text into the Client panel on the Iran server.</p>
+                        </div>
+                        {tunnelWizardServerReady && <span className="agent-status approved">CORE STARTED</span>}
+                      </div>
+                      <div className="agent-bundle-output">
+                        <strong>WWM1 share code</strong>
+                        <textarea
+                          aria-label="Client WWM1 share code"
+                          value={tunnelWizardCode}
+                          readOnly
+                          placeholder="The share code appears here after Server setup succeeds."
+                          spellCheck={false}
+                        />
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={copyTunnelWizardCode}
+                          disabled={!tunnelWizardCode}
+                        >
+                          <Copy size={14} /> Copy code
+                        </button>
+                      </div>
+                      <div className="runtime-note">
+                        Security: Base64 is not encryption. This code contains the shared tunnel credential. Treat it like a password and send it only to the intended Client operator. The Server's local destination and Server config are not included.
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="tunnel-wizard-layout">
+                    <div className="agent-wizard-card">
+                      <div className="agent-list-heading">
+                        <div>
+                          <h3>1. Paste the Server code</h3>
+                          <p>Copy the WWM1 text from the foreign panel and paste it here. Newlines are accepted.</p>
+                        </div>
+                        <span className="agent-status approved">CLIENT</span>
+                      </div>
+                      <label className="topology-field">
+                        Server WWM1 code
+                        <textarea
+                          aria-label="Paste Client WWM1 code"
+                          value={tunnelWizardCode}
+                          onChange={(event) => {
+                            setTunnelWizardCode(event.target.value);
+                            setTunnelWizardImported(false);
+                          }}
+                          placeholder="WWM1: paste the full code here"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <div className="agent-wizard-inline">
+                        <label className="topology-field">
+                          Local Client listen address
+                          <input
+                            value={tunnelWizardClientListenAddress}
+                            onChange={(event) => setTunnelWizardClientListenAddress(event.target.value)}
+                          />
+                        </label>
+                        <label className="topology-field">
+                          Local Client listen port
+                          <input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            value={tunnelWizardClientListenPort}
+                            onChange={(event) => setTunnelWizardClientListenPort(Number(event.target.value))}
+                          />
+                        </label>
+                      </div>
+                      <p className="topology-hint">Default 127.0.0.1:1080 keeps the local listener accessible only from this server. Change it only when your client application needs a different bind address or port.</p>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={importTwoPanelClientTunnel}
+                        disabled={tunnelWizardBusy || !tunnelWizardCode.trim()}
+                      >
+                        <FileUp size={15} />
+                        {tunnelWizardBusy ? "Checking and starting Client..." : "Import code & start Client"}
+                      </button>
+                      {tunnelWizardImported && <div className="agent-success" role="status">Client config imported and registered locally.</div>}
+                      {tunnelWizardMessage && <div className="agent-success" role="status">{tunnelWizardMessage}</div>}
+                      {tunnelWizardError && <div className="validation-error" role="alert"><XCircle size={16} /><div><strong>Client setup</strong><p>{tunnelWizardError}</p></div></div>}
+                    </div>
+                    <aside className="agent-wizard-card">
+                      <h3>What happens on this panel?</h3>
+                      <p className="topology-hint">The WWM1 code is decoded and checked. Only the Client graph is imported. This Manager checks its graph and local listener port, registers the Client config and requests a local Core start.</p>
+                      <p className="topology-hint">The code does not contain the Server's private local-service destination. No connection is opened between the two Manager panels.</p>
+                      <div className="runtime-note">The code includes the shared encryption credential. Do not post it in public chats, tickets or logs.</div>
+                    </aside>
+                  </div>
+                )}
+              </div>
+
               <div className="topology-builder-block">
                 <div className="core-editor-heading">
                   <div>
