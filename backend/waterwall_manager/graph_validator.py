@@ -118,10 +118,8 @@ def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
 
     if node_type == "Router":
         route_field = "rules"
-        target_fields = ("target",)
     else:
         route_field = "routes"
-        target_fields = ("next", "target")
 
     routes = settings.get(route_field)
     if not isinstance(routes, list):
@@ -131,10 +129,16 @@ def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
     for index, route in enumerate(routes):
         if not isinstance(route, dict):
             continue
-        for field in target_fields:
-            target = route.get(field)
-            if isinstance(target, str) and target:
-                targets.append((f"settings.{route_field}[{index}].{field}", target))
+        if node_type == "Router":
+            field = "target"
+        else:
+            # SniffRouter's canonical route target is "next"; "target" is a
+            # documented compatibility alias. Count only the selected field
+            # so one route cannot create two artificial incoming graph edges.
+            field = "next" if isinstance(route.get("next"), str) and route["next"] else "target"
+        target = route.get(field)
+        if isinstance(target, str) and target:
+            targets.append((f"settings.{route_field}[{index}].{field}", target))
     return targets
 
 
