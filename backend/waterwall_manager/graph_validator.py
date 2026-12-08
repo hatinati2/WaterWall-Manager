@@ -324,8 +324,8 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
     if not by_name:
         errors.append(_issue("nodes", "No node with a valid name was found."))
 
-    # Build edges from the ordinary next pointer and the documented Router
-    # rule targets. The graph remains directed, as WaterWall's chain graph is.
+    # Build edges from ordinary next pointers and documented Router/SniffRouter
+    # branch targets. The graph remains directed, as WaterWall's chain graph is.
     adjacency: dict[str, list[str]] = defaultdict(list)
     incoming: dict[str, list[str]] = defaultdict(list)
     edge_paths: dict[tuple[str, str], list[str]] = defaultdict(list)
