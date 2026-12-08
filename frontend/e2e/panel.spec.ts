@@ -714,3 +714,18 @@ test("Backups view reports verification failures for an existing archive", async
   await expect(page.getByRole("alert")).toContainText("Archive failed integrity verification in test fixture.");
   await expect(backupItem).toContainText("Not yet verified");
 });
+
+test("Advanced Graph Editor loads the full palette and adds nodes to both endpoint graphs", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
+  await expect(page.locator(".advanced-graph-count")).toContainText("96");
+  await page.getByLabel("Add node").selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpListener");
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("TcpConnector");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+  await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
+  await expect(page.locator(".modular-runtime-deferred")).toContainText("temporary and permanent product test phases");
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp, FlaskConical,
+  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp,
   Plus, Save, ShieldCheck, Trash2, XCircle,
 } from "lucide-react";
 
@@ -73,25 +73,6 @@ type BuildResult = {
   } | null;
   topology?: { client_flow: string[]; server_flow: string[] };
 };
-type RuntimeResult = {
-  status: string;
-  available: boolean;
-  message?: string;
-  reason?: string;
-  waterwall_version?: string | null;
-  capability_probe?: {
-    status: string;
-    method: string;
-    endpoints: Record<string, {
-      startup_status: string;
-      graph_startup_observed: boolean;
-      node_types_in_graph: string[];
-    }>;
-    scope: string;
-  };
-  limitations?: string[];
-};
-
 const initialClient = {
   listen_address: "127.0.0.1", listen_port: 1080, remote_address: "", remote_port: 9443,
 };
@@ -289,9 +270,6 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState("");
   const [result, setResult] = useState<BuildResult | null>(null);
-  const [testingRuntime, setTestingRuntime] = useState(false);
-  const [runtimeError, setRuntimeError] = useState("");
-  const [runtimeResult, setRuntimeResult] = useState<RuntimeResult | null>(null);
   const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
@@ -346,13 +324,11 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       server_settings: initialSettings(definition.server_schema),
     }]);
     setResult(null);
-    setRuntimeResult(null);
     setBuildError("");
   }
   function removeModule(id: string) {
     setModules((current) => current.filter((item) => item.id !== id));
     setResult(null);
-    setRuntimeResult(null);
   }
   function moveModule(index: number, direction: -1 | 1) {
     setModules((current) => {
@@ -363,7 +339,6 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       return next;
     });
     setResult(null);
-    setRuntimeResult(null);
   }
   function changeModuleSetting(id: string, side: "client" | "server", name: string, value: unknown) {
     setModules((current) => current.map((item) => item.id === id ? {
@@ -374,7 +349,6 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       },
     } : item));
     setResult(null);
-    setRuntimeResult(null);
   }
   function buildRequest() {
     return {
@@ -392,8 +366,6 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     setBuilding(true);
     setBuildError("");
     setResult(null);
-    setRuntimeResult(null);
-    setRuntimeError("");
     try {
       const response = await apiFetch("/api/build/modular", {
         method: "POST",
@@ -407,28 +379,6 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     } catch (error) {
       setBuildError(error instanceof Error ? error.message : "Modular build failed.");
     } finally { setBuilding(false); }
-  }
-  async function validateRuntime() {
-    if (!result?.artifacts) return;
-    setTestingRuntime(true);
-    setRuntimeError("");
-    setRuntimeResult(null);
-    try {
-      const response = await apiFetch("/api/runtime/validate-pair", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_config: result.artifacts.client.config,
-          server_config: result.artifacts.server.config,
-        }),
-      });
-      const payload = await response.json() as RuntimeResult;
-      if (!response.ok) throw new Error("Runtime validation request failed.");
-      setRuntimeResult(payload);
-      if (!payload.available) setRuntimeError(payload.reason ?? "Local runtime validation is unavailable.");
-    } catch (error) {
-      setRuntimeError(error instanceof Error ? error.message : "Runtime validation failed.");
-    } finally { setTestingRuntime(false); }
   }
   function saveProfile() {
     const profile = {
@@ -473,8 +423,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       if (data.server && typeof data.server === "object") setServer(data.server as typeof initialServer);
       setModules(importedModules as SelectedModule[]);
       setResult(null);
-      setRuntimeResult(null);
-    } catch (error) {
+      } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Could not import profile.");
     }
   }
@@ -627,23 +576,10 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           {result.built && result.artifacts && <div className="modular-result-actions">
             <button type="button" className="modular-secondary" onClick={() => downloadText(result.artifacts!.client.file_name, safeJson(result.artifacts!.client.config))}><Download size={15} /> Download Client config</button>
             <button type="button" className="modular-secondary" onClick={() => downloadText(result.artifacts!.server.file_name, safeJson(result.artifacts!.server.config))}><Download size={15} /> Download Server config</button>
-            <button type="button" className="modular-primary" onClick={() => void validateRuntime()} disabled={testingRuntime}><FlaskConical size={15} /> {testingRuntime ? "Testing local Core…" : "Test with this panel's Core"}</button>
           </div>}
         </div>}
 
-        {runtimeError && <div className="modular-error"><XCircle size={16} />{runtimeError}</div>}
-        {runtimeResult && <div className="modular-runtime-result">
-          <strong>{runtimeResult.status === "startup_window_passed" ? "Local startup validation passed" : "Runtime status: " + runtimeResult.status}</strong>
-          <p>{runtimeResult.message ?? runtimeResult.reason}</p>
-          {runtimeResult.waterwall_version && <small>Tested WaterWall version: {runtimeResult.waterwall_version}</small>}
-          {runtimeResult.capability_probe && <div className="modular-runtime-evidence">
-            {Object.entries(runtimeResult.capability_probe.endpoints).map(([role, endpoint]) => <div key={role}>
-              <b>{role}</b><span>{endpoint.startup_status}</span><small>{endpoint.node_types_in_graph.join(", ")}</small>
-            </div>)}
-          </div>}
-          <p className="modular-runtime-limit">This runs both graphs in isolated networkless sandboxes on this Manager's one installed Core build. It is not a peer-connectivity test and does not prove that the other VPS runs the same build. Repeat validation on the opposite endpoint before deployment.</p>
-          {runtimeResult.limitations?.map((item, index) => <small key={index}>{item}</small>)}
-        </div>}
+        <div className="modular-runtime-deferred"><strong>Runtime Sandbox testing is postponed.</strong><p>Continue with schema, graph and pair validation during implementation. Runtime acceptance will be revisited after the temporary and permanent product test phases.</p></div>
       </>}
     </section>
   );
