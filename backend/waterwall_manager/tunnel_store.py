@@ -42,6 +42,14 @@ class TunnelStoreError(RuntimeError):
     """Raised when the private tunnel-design library cannot be used safely."""
 
 
+class TunnelStoreUnavailable(TunnelStoreError):
+    """Raised when private persistent storage cannot be accessed."""
+
+
+class TunnelDesignInvalid(TunnelStoreError):
+    """Raised when a submitted saved design or identifier is invalid."""
+
+
 class TunnelDesignNotFound(TunnelStoreError):
     """Raised when a requested saved design does not exist."""
 
@@ -53,27 +61,27 @@ class TunnelStoreFull(TunnelStoreError):
 def _now_epoch(value: int | None) -> int:
     result = int(time.time()) if value is None else value
     if isinstance(result, bool) or not isinstance(result, int) or result < 0:
-        raise TunnelStoreError("Invalid tunnel-store clock value")
+        raise TunnelDesignInvalid("Invalid tunnel-store clock value")
     return result
 
 
 def _private_database_file(path_value: str | os.PathLike[str]) -> tuple[Path, int]:
     path = Path(path_value)
     if not path.is_absolute() or path.name in {"", ".", ".."}:
-        raise TunnelStoreError("Tunnel database path must be absolute")
+        raise TunnelStoreUnavailable("Tunnel database path must be absolute")
     try:
         if path.resolve(strict=False) != path:
-            raise TunnelStoreError("Tunnel database path must not traverse symlinks")
+            raise TunnelStoreUnavailable("Tunnel database path must not traverse symlinks")
         parent_info = path.parent.stat()
     except (OSError, RuntimeError):
-        raise TunnelStoreError("Tunnel database directory is unavailable") from None
+        raise TunnelStoreUnavailable("Tunnel database directory is unavailable") from None
 
     if (
         not stat.S_ISDIR(parent_info.st_mode)
         or parent_info.st_uid != os.geteuid()
         or parent_info.st_mode & 0o077
     ):
-        raise TunnelStoreError("Tunnel database directory must be private")
+        raise TunnelStoreUnavailable("Tunnel database directory must be private")
 
     flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     created = False
@@ -84,9 +92,9 @@ def _private_database_file(path_value: str | os.PathLike[str]) -> tuple[Path, in
         try:
             descriptor = os.open(path, flags)
         except OSError:
-            raise TunnelStoreError("Tunnel database file is unavailable") from None
+            raise TunnelStoreUnavailable("Tunnel database file is unavailable") from None
     except OSError:
-        raise TunnelStoreError("Tunnel database file is unavailable") from None
+        raise TunnelStoreUnavailable("Tunnel database file is unavailable") from None
 
     try:
         info = os.fstat(descriptor)
@@ -97,7 +105,7 @@ def _private_database_file(path_value: str | os.PathLike[str]) -> tuple[Path, in
             or info.st_nlink != 1
             or not info.st_mode & stat.S_IWUSR
         ):
-            raise TunnelStoreError("Tunnel database file must be owner-only")
+            raise TunnelStoreUnavailable("Tunnel database file must be owner-only")
         if created:
             os.fchmod(descriptor, 0o600)
         return path, descriptor
@@ -124,11 +132,11 @@ def _connection(path_value: str | os.PathLike[str]) -> Iterator[sqlite3.Connecti
             or info.st_uid != os.geteuid()
             or info.st_mode & 0o077
         ):
-            raise TunnelStoreError("Tunnel database changed while opening")
+            raise TunnelStoreUnavailable("Tunnel database changed while opening")
         connection.executescript(_SCHEMA)
         yield connection
     except sqlite3.Error:
-        raise TunnelStoreError("Persistent tunnel storage is unavailable") from None
+        raise TunnelStoreUnavailable("Persistent tunnel storage is unavailable") from None
     finally:
         if connection is not None:
             connection.close()
@@ -156,9 +164,9 @@ def _canonical_json(value: Any) -> str:
             separators=(",", ":"),
         )
     except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
-        raise TunnelStoreError("Tunnel design must contain finite, supported JSON values") from None
+        raise TunnelDesignInvalid("Tunnel design must contain finite, supported JSON values") from None
     if len(encoded.encode("utf-8")) > MAX_DESIGN_BYTES:
-        raise TunnelStoreError("Tunnel design exceeds the 4 MiB limit")
+        raise TunnelDesignInvalid("Tunnel design exceeds the 4 MiB limit")
     return encoded
 
 
@@ -170,29 +178,29 @@ def _validate_text(value: object, field: str, *, maximum: int) -> str:
         or len(value) > maximum
         or any(ord(character) < 32 or ord(character) == 127 for character in value)
     ):
-        raise TunnelStoreError(f"{field} must be a non-empty string of at most {maximum} characters")
+        raise TunnelDesignInvalid(f"{field} must be a non-empty string of at most {maximum} characters")
     return value
 
 
 def _validate_graph(graph: object, field: str) -> tuple[dict[str, Any], int]:
     if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
-        raise TunnelStoreError(f"{field} must be a graph object with a nodes array")
+        raise TunnelDesignInvalid(f"{field} must be a graph object with a nodes array")
     name = _validate_text(graph.get("name"), f"{field}.name", maximum=255)
     nodes = graph["nodes"]
     if len(nodes) > MAX_GRAPH_NODES:
-        raise TunnelStoreError(f"{field} cannot contain more than {MAX_GRAPH_NODES} nodes")
+        raise TunnelDesignInvalid(f"{field} cannot contain more than {MAX_GRAPH_NODES} nodes")
     seen: set[str] = set()
     for index, node in enumerate(nodes):
         if not isinstance(node, dict):
-            raise TunnelStoreError(f"{field}.nodes[{index}] must be an object")
+            raise TunnelDesignInvalid(f"{field}.nodes[{index}] must be an object")
         node_name = _validate_text(node.get("name"), f"{field}.nodes[{index}].name", maximum=255)
         _validate_text(node.get("type"), f"{field}.nodes[{index}].type", maximum=64)
         if node_name in seen:
-            raise TunnelStoreError(f"{field} contains duplicate node names")
+            raise TunnelDesignInvalid(f"{field} contains duplicate node names")
         seen.add(node_name)
         settings = node.get("settings", {})
         if not isinstance(settings, dict):
-            raise TunnelStoreError(f"{field}.nodes[{index}].settings must be an object")
+            raise TunnelDesignInvalid(f"{field}.nodes[{index}].settings must be an object")
         if "next" in node:
             _validate_text(node["next"], f"{field}.nodes[{index}].next", maximum=255)
     normalized = dict(graph)
@@ -202,7 +210,7 @@ def _validate_graph(graph: object, field: str) -> tuple[dict[str, Any], int]:
 
 def _validate_endpoint(value: object, field: str) -> dict[str, str]:
     if not isinstance(value, dict) or set(value) != {"id", "label"}:
-        raise TunnelStoreError(f"{field} must contain exactly id and label")
+        raise TunnelDesignInvalid(f"{field} must contain exactly id and label")
     return {
         "id": _validate_text(value.get("id"), f"{field}.id", maximum=MAX_ENDPOINT_TEXT_LENGTH),
         "label": _validate_text(value.get("label"), f"{field}.label", maximum=MAX_ENDPOINT_TEXT_LENGTH),
@@ -213,16 +221,16 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
     if not isinstance(value, dict) or set(value) != {
         "format", "version", "endpoints", "client_config", "server_config", "pairs"
     }:
-        raise TunnelStoreError("Tunnel design has an unsupported structure")
+        raise TunnelDesignInvalid("Tunnel design has an unsupported structure")
     if value.get("format") != "WWM-ADVANCED-GRAPH" or type(value.get("version")) is not int or value.get("version") != 1:
-        raise TunnelStoreError("Tunnel design format or version is unsupported")
+        raise TunnelDesignInvalid("Tunnel design format or version is unsupported")
     endpoints = value.get("endpoints")
     if not isinstance(endpoints, dict) or set(endpoints) != {"client", "server"}:
-        raise TunnelStoreError("Tunnel design must include Client and Server endpoint metadata")
+        raise TunnelDesignInvalid("Tunnel design must include Client and Server endpoint metadata")
     client_endpoint = _validate_endpoint(endpoints.get("client"), "endpoints.client")
     server_endpoint = _validate_endpoint(endpoints.get("server"), "endpoints.server")
     if client_endpoint["id"] == server_endpoint["id"]:
-        raise TunnelStoreError("Client and Server endpoint IDs must be different")
+        raise TunnelDesignInvalid("Client and Server endpoint IDs must be different")
 
     client_graph, client_count = _validate_graph(value.get("client_config"), "client_config")
     server_graph, server_count = _validate_graph(value.get("server_config"), "server_config")
@@ -232,7 +240,7 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
     normalized_pairs: list[dict[str, str]] = []
     for index, pair in enumerate(pairs):
         if not isinstance(pair, dict) or set(pair) != {"client_node", "server_node"}:
-            raise TunnelStoreError(f"pairs[{index}] must contain exactly client_node and server_node")
+            raise TunnelDesignInvalid(f"pairs[{index}] must contain exactly client_node and server_node")
         normalized_pairs.append({
             "client_node": _validate_text(pair.get("client_node"), f"pairs[{index}].client_node", maximum=255),
             "server_node": _validate_text(pair.get("server_node"), f"pairs[{index}].server_node", maximum=255),
@@ -252,14 +260,14 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
 
 def _validate_tunnel_id(value: str) -> str:
     if not isinstance(value, str):
-        raise TunnelStoreError("Tunnel ID is invalid")
+        raise TunnelDesignInvalid("Tunnel ID is invalid")
     try:
         parsed = uuid.UUID(value)
     except (ValueError, AttributeError, TypeError):
-        raise TunnelStoreError("Tunnel ID is invalid") from None
+        raise TunnelDesignInvalid("Tunnel ID is invalid") from None
     canonical = str(parsed)
     if value != canonical:
-        raise TunnelStoreError("Tunnel ID must be a canonical lowercase UUID")
+        raise TunnelDesignInvalid("Tunnel ID must be a canonical lowercase UUID")
     return canonical
 
 
@@ -319,7 +327,7 @@ def create_tunnel_design(
 ) -> dict[str, Any]:
     name = _validate_text(name, "Tunnel name", maximum=MAX_DISPLAY_NAME_LENGTH)
     if not isinstance(local_role, str) or local_role not in {"client", "server"}:
-        raise TunnelStoreError("Local endpoint role must be client or server")
+        raise TunnelDesignInvalid("Local endpoint role must be client or server")
     normalized, client_count, server_count = _validate_design(design)
     encoded = _canonical_json(normalized)
     now = _now_epoch(now_epoch)
@@ -352,7 +360,7 @@ def update_tunnel_design(
     tunnel_id = _validate_tunnel_id(tunnel_id)
     name = _validate_text(name, "Tunnel name", maximum=MAX_DISPLAY_NAME_LENGTH)
     if local_role not in {"client", "server"}:
-        raise TunnelStoreError("Local endpoint role must be client or server")
+        raise TunnelDesignInvalid("Local endpoint role must be client or server")
     normalized, client_count, server_count = _validate_design(design)
     encoded = _canonical_json(normalized)
     now = _now_epoch(now_epoch)
