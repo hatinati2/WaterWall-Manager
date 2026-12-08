@@ -907,11 +907,14 @@ def _core_config_payload(config_paths: list[str] | None = None) -> bytes:
     selected_paths = ["nodes.json"] if config_paths is None else list(config_paths)
     if not selected_paths or len(selected_paths) > MAX_ACTIVE_TUNNELS:
         raise HelperError("The Manager Core config list must contain between 1 and 32 owned tunnel files.", 422, "invalid_config_list")
-    if len(set(selected_paths)) != len(selected_paths) or any(
-        not isinstance(item, str)
-        or not re.fullmatch(r"tunnels/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.json", item)
-        for item in selected_paths
-    ) and config_paths is not None:
+    if len(set(selected_paths)) != len(selected_paths) or (
+        config_paths is not None
+        and any(
+            not isinstance(item, str)
+            or not re.fullmatch(r"tunnels/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json", item)
+            for item in selected_paths
+        )
+    ):
         raise HelperError("Every multi-tunnel Core config path must be a canonical Manager tunnel file.", 422, "invalid_config_list")
     if config_paths is not None and selected_paths != sorted(selected_paths):
         raise HelperError("Multi-tunnel Core config paths must be sorted canonically.", 422, "invalid_config_list")
