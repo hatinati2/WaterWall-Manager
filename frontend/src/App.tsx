@@ -347,6 +347,14 @@ function formatUptime(seconds: number | null | undefined): string {
   return days > 0 ? `${days}d ${hours}h ${minutes}m` : `${hours}h ${minutes}m`;
 }
 
+function randomBase64Url(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  window.crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return window.btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
 type CatalogNode = {
   type: string;
   family: string;
@@ -1505,6 +1513,19 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [topologyBuildResult, setTopologyBuildResult] = useState<TopologyBuildResult | null>(null);
   const [topologyBuildRequest, setTopologyBuildRequest] = useState<Record<string, unknown> | null>(null);
   const [topologyBuildError, setTopologyBuildError] = useState("");
+  const [tunnelWizardMode, setTunnelWizardMode] = useState<"server" | "client">("server");
+  const [tunnelWizardServerAddress, setTunnelWizardServerAddress] = useState("");
+  const [tunnelWizardServerPort, setTunnelWizardServerPort] = useState(24787);
+  const [tunnelWizardDestinationAddress, setTunnelWizardDestinationAddress] = useState("127.0.0.1");
+  const [tunnelWizardDestinationPort, setTunnelWizardDestinationPort] = useState(7589);
+  const [tunnelWizardClientListenAddress, setTunnelWizardClientListenAddress] = useState("127.0.0.1");
+  const [tunnelWizardClientListenPort, setTunnelWizardClientListenPort] = useState(1080);
+  const [tunnelWizardCode, setTunnelWizardCode] = useState("");
+  const [tunnelWizardBusy, setTunnelWizardBusy] = useState(false);
+  const [tunnelWizardError, setTunnelWizardError] = useState("");
+  const [tunnelWizardMessage, setTunnelWizardMessage] = useState("");
+  const [tunnelWizardServerReady, setTunnelWizardServerReady] = useState(false);
+  const [tunnelWizardImported, setTunnelWizardImported] = useState(false);
   const [configRegisteringRole, setConfigRegisteringRole] = useState<"client" | "server" | "">("");
   const [configRegistrationMessage, setConfigRegistrationMessage] = useState("");
   const [configRegistrationError, setConfigRegistrationError] = useState("");
