@@ -120,7 +120,7 @@ def test_update_replaces_only_the_selected_draft(tmp_path):
         database, name="Before", local_role="client", design=design(), now_epoch=3000
     )
     second = create_tunnel_design(
-        database, name="Untouched", local_role="server", design("other"), now_epoch=3000
+        database, name="Untouched", local_role="server", design=design("other"), now_epoch=3000
     )
 
     updated = update_tunnel_design(
