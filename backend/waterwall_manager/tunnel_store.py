@@ -236,7 +236,7 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
     server_graph, server_count = _validate_graph(value.get("server_config"), "server_config")
     pairs = value.get("pairs")
     if not isinstance(pairs, list) or len(pairs) > MAX_PAIR_MAPPINGS:
-        raise TunnelStoreError(f"pairs must be an array with no more than {MAX_PAIR_MAPPINGS} mappings")
+        raise TunnelDesignInvalid(f"pairs must be an array with no more than {MAX_PAIR_MAPPINGS} mappings")
     normalized_pairs: list[dict[str, str]] = []
     for index, pair in enumerate(pairs):
         if not isinstance(pair, dict) or set(pair) != {"client_node", "server_node"}:
