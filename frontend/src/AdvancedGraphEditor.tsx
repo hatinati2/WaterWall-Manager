@@ -668,7 +668,9 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       draggedIndex.current = null;
       return;
     }
-    const from = draggedIndex.current ?? Number(event.dataTransfer.getData("text/plain"));
+    const rawIndex = event.dataTransfer.getData("text/plain");
+    const parsedIndex = rawIndex.trim() === "" ? Number.NaN : Number(rawIndex);
+    const from = draggedIndex.current ?? parsedIndex;
     draggedIndex.current = null;
     if (Number.isInteger(from)) moveNode(from, index);
   }
