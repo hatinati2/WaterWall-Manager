@@ -725,7 +725,7 @@ async def builder_modules() -> dict[str, Any] | JSONResponse:
     result: dict[str, Any] = {}
     try:
         result = list_builder_modules()
-    except Exception:
+    except Exception:  # noqa: BLE001 - sanitize unexpected failures at the public API boundary.
         failed = True
     if failed:
         return JSONResponse(
@@ -742,7 +742,7 @@ async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any] | JSONRes
     result: dict[str, Any] = {}
     try:
         result = build_modular_topology(body)
-    except Exception:
+    except Exception:  # noqa: BLE001 - sanitize unexpected failures at the public API boundary.
         failed = True
     if failed:
         return JSONResponse(
