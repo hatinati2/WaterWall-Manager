@@ -292,7 +292,8 @@ def build_modular_topology(request: dict[str, Any]) -> dict[str, Any]:
     # unwraps in the reverse order so nested transformations are correctly paired.
     for index in range(len(client_nodes) - 1):
         client_nodes[index]["next"] = client_nodes[index + 1]["name"]
-    reverse_server_modules = list(reversed(server_nodes[1:]))
+    server_middle_nodes = server_nodes[1:-1]
+    reverse_server_modules = list(reversed(server_middle_nodes))
     ordered_server_nodes = [server_nodes[0], *reverse_server_modules, server_nodes[-1]]
     for index in range(len(ordered_server_nodes) - 1):
         ordered_server_nodes[index]["next"] = ordered_server_nodes[index + 1]["name"]
