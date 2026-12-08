@@ -45,6 +45,15 @@ def test_module_catalog_includes_schema_backed_pairs_and_runtime_gate():
     assert packet_pair["composition"] == "advanced-graph-only"
 
 
+def test_modular_builder_without_modules_keeps_one_final_server_connector():
+    result = build_modular_topology(blueprint())
+
+    assert result["built"] is True
+    assert result["topology"]["client_flow"] == ["TcpListener", "TcpConnector"]
+    assert result["topology"]["server_flow"] == ["TcpListener", "TcpConnector"]
+    assert len(result["artifacts"]["server"]["config"]["nodes"]) == 2
+
+
 def test_modular_builder_composes_one_encryption_pair():
     result = build_modular_topology(blueprint([{
         "client_type": "EncryptionClient",
