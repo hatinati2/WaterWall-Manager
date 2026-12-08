@@ -59,6 +59,10 @@ async function navigate(page: Page, label: string): Promise<void> {
   await page.locator("nav").getByRole("button", { name: label, exact: true }).click();
 }
 
+async function openAdvancedTunnelTools(page: Page): Promise<void> {
+  await page.locator("details.advanced-tunnel-tools > summary").click();
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN_USERNAME);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
@@ -116,6 +120,7 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   await expect(page.locator(".node-schema-workbench h2")).toHaveText(nodeName);
 
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByLabel("WaterWall config graph editor")).toBeVisible();
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-state").first()).toBeVisible();
@@ -138,13 +143,15 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
-  await expect(page.getByRole("heading", { name: "WaterWall node graph" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await expect(page.locator("details.advanced-tunnel-tools > summary")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toHaveCount(0);
 });
 
 test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const editor = page.getByLabel("WaterWall config graph editor");
   await editor.fill(JSON.stringify({
@@ -177,6 +184,7 @@ test("Tunnel Builder explains incompatible packet and stream connections", async
 test("Tunnel Builder imports and exports WaterWall JSON without rewriting its text", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const original = "\uFEFF" + [
     "{",
@@ -217,6 +225,7 @@ test("Tunnel Builder imports and exports WaterWall JSON without rewriting its te
 test("Tunnel Builder rejects invalid imports without replacing the current draft", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const editor = page.getByLabel("WaterWall config graph editor");
   const originalDraft = await editor.inputValue();
@@ -411,6 +420,7 @@ test("catalog and graph validation API failures are rendered as recoverable UI e
   ).toBeVisible();
 
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await page.getByRole("button", { name: "Validate graph" }).click();
   await expect(page.locator(".validation-error").getByText("Could not validate")).toBeVisible();
   await expect(page.locator(".validation-error")).toContainText("Structure validator returned 503");
