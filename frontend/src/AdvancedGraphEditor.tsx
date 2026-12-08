@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
-  AlertCircle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp, GitBranch,
+  AlertCircle, ArrowDown, ArrowUp, Cable, CheckCircle2, Download, FileUp, GitBranch,
   Plus, Save, Trash2, Wrench, XCircle,
 } from "lucide-react";
 
@@ -500,6 +500,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [fileError, setFileError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
   const draggedIndex = useRef<number | null>(null);
+  const [connectionSource, setConnectionSource] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -638,9 +639,38 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     event.dataTransfer.setData("text/plain", String(index));
   }
 
+  function startConnectionDrag(event: DragEvent<HTMLButtonElement>, sourceName: string) {
+    event.stopPropagation();
+    draggedIndex.current = null;
+    setConnectionSource(sourceName);
+    event.dataTransfer.effectAllowed = "link";
+    event.dataTransfer.setData("application/x-waterwall-node-link", sourceName);
+  }
+
+  function connectNode(sourceName: string, targetName: string) {
+    if (sourceName === targetName) return;
+    if (!activeGraph.nodes.some((node) => node.name === sourceName) ||
+        !activeGraph.nodes.some((node) => node.name === targetName)) return;
+    const nodes = activeGraph.nodes.map((node) => (
+      node.name === sourceName ? { ...node, next: targetName } : node
+    ));
+    setGraph({ ...activeGraph, nodes });
+    setSelectedNames((current) => ({ ...current, [side]: sourceName }));
+  }
+
   function dropNode(event: DragEvent<HTMLDivElement>, index: number) {
     event.preventDefault();
-    const from = draggedIndex.current ?? Number(event.dataTransfer.getData("text/plain"));
+    const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
+    if (linkSource) {
+      event.stopPropagation();
+      connectNode(linkSource, activeGraph.nodes[index]?.name ?? "");
+      setConnectionSource(null);
+      draggedIndex.current = null;
+      return;
+    }
+    const rawIndex = event.dataTransfer.getData("text/plain");
+    const parsedIndex = rawIndex.trim() === "" ? Number.NaN : Number(rawIndex);
+    const from = draggedIndex.current ?? parsedIndex;
     draggedIndex.current = null;
     if (Number.isInteger(from)) moveNode(from, index);
   }
@@ -831,7 +861,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
             <div className="advanced-graph-canvas">
               <div className="advanced-graph-canvas-head">
-                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>Drag cards to reorder the canvas; named references stay attached to node names.</span></div>
+                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>{connectionSource ? "Drop the Link handle on a destination node to set this node's next link." : "Drag cards to reorder; drag a Link handle onto another node to connect its next edge."}</span></div>
                 <span>{activeGraph.nodes.length} nodes</span>
               </div>
 
@@ -848,11 +878,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     const isSelected = selectedNodeName === node.name;
                     return (
                       <div
-                        className={"advanced-graph-node-card" + (isSelected ? " selected" : "")}
+                        className={"advanced-graph-node-card" + (isSelected ? " selected" : "") + (connectionSource && connectionSource !== node.name ? " link-drop-target" : "")}
                         key={node.name + "-" + index}
                         draggable
                         onDragStart={(event) => startDrag(event, index)}
-                        onDragOver={(event) => event.preventDefault()}
+                        onDragOver={(event) => {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = connectionSource ? "link" : "move";
+                        }}
                         onDrop={(event) => dropNode(event, index)}
                         onClick={() => setSelectedNames((current) => ({ ...current, [side]: node.name }))}
                       >
@@ -863,6 +896,16 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                           <small>{definition?.common_placement ?? "Not present in the current inventory"}</small>
                         </div>
                         <div className="advanced-graph-node-controls">
+                          <button
+                            type="button"
+                            className="advanced-graph-node-link-handle"
+                            draggable
+                            aria-label={"Drag connection from " + node.name}
+                            title="Drag this handle onto another node to connect its next link"
+                            onClick={(event) => event.stopPropagation()}
+                            onDragStart={(event) => startConnectionDrag(event, node.name)}
+                            onDragEnd={() => setConnectionSource(null)}
+                          ><Cable size={13} /><span>Link</span></button>
                           <button type="button" aria-label={"Move " + node.name + " up"} disabled={index === 0} onClick={(event) => { event.stopPropagation(); moveNode(index, index - 1); }}><ArrowUp size={14} /></button>
                           <button type="button" aria-label={"Move " + node.name + " down"} disabled={index === activeGraph.nodes.length - 1} onClick={(event) => { event.stopPropagation(); moveNode(index, index + 1); }}><ArrowDown size={14} /></button>
                           <button type="button" aria-label={"Remove " + node.name} onClick={(event) => { event.stopPropagation(); removeNode(node.name); }}><Trash2 size={14} /></button>
