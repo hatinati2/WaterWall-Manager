@@ -163,9 +163,10 @@ def _canonical_json(value: Any) -> str:
             sort_keys=True,
             separators=(",", ":"),
         )
+        encoded_size = len(encoded.encode("utf-8"))
     except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
         raise TunnelDesignInvalid("Tunnel design must contain finite, supported JSON values") from None
-    if len(encoded.encode("utf-8")) > MAX_DESIGN_BYTES:
+    if encoded_size > MAX_DESIGN_BYTES:
         raise TunnelDesignInvalid("Tunnel design exceeds the 4 MiB limit")
     return encoded
 
