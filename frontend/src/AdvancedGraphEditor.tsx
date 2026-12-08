@@ -817,6 +817,8 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       if (serverEndpoint && typeof serverEndpoint.label === "string") setServerEndpointLabel(serverEndpoint.label);
       setClientGraph(parsed.client_config);
       setServerGraph(parsed.server_config);
+      setSavedTunnelId("");
+      setSavedTunnelName("");
       setPairs(Array.isArray(parsed.pairs) ? parsed.pairs.filter((item): item is PairMapping => (
         !!item && typeof item === "object" &&
         typeof (item as PairMapping).client_node === "string" &&
@@ -833,6 +835,155 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       setFileMessage("Design loaded. Review both endpoint graphs and compile them before using the exported configs.");
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Could not read the design file.");
+    }
+  }
+
+
+  function currentDesign() {
+    return {
+      format: "WWM-ADVANCED-GRAPH" as const,
+      version: 1 as const,
+      endpoints: {
+        client: { id: clientEndpointId, label: clientEndpointLabel },
+        server: { id: serverEndpointId, label: serverEndpointLabel },
+      },
+      client_config: clientGraph,
+      server_config: serverGraph,
+      pairs,
+    };
+  }
+
+  function applyDesignToEditor(design: SavedTunnelRecord["design"]) {
+    setClientEndpointId(design.endpoints.client.id);
+    setClientEndpointLabel(design.endpoints.client.label);
+    setServerEndpointId(design.endpoints.server.id);
+    setServerEndpointLabel(design.endpoints.server.label);
+    setClientGraph(design.client_config);
+    setServerGraph(design.server_config);
+    setPairs(design.pairs);
+    setSelectedNames({
+      client: design.client_config.nodes[0]?.name ?? "",
+      server: design.server_config.nodes[0]?.name ?? "",
+    });
+    for (const node of [...design.client_config.nodes, ...design.server_config.nodes]) {
+      if (node && typeof node.type === "string") void ensureSchema(node.type);
+    }
+    setCompileResult(null);
+    setCompileError("");
+  }
+
+  async function refreshSavedTunnelLibrary() {
+    setLoadingTunnelLibrary(true);
+    setTunnelLibraryError("");
+    try {
+      const response = await apiFetch("/api/tunnels");
+      const payload = await response.json() as { items?: SavedTunnelSummary[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Saved tunnel library could not be refreshed.");
+      setSavedTunnels(Array.isArray(payload.items) ? payload.items : []);
+    } catch (error) {
+      setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
+    } finally {
+      setLoadingTunnelLibrary(false);
+    }
+  }
+
+  async function saveNewTunnelDraft() {
+    setTunnelLibraryError("");
+    setTunnelLibraryMessage("");
+    setSavingTunnelDraft(true);
+    try {
+      const response = await apiFetch("/api/tunnels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: savedTunnelName,
+          local_role: savedLocalRole,
+          design: currentDesign(),
+        }),
+      });
+      const payload = await response.json() as { tunnel?: SavedTunnelRecord; detail?: string };
+      if (!response.ok || !payload.tunnel) throw new Error(payload.detail ?? "Tunnel draft could not be saved.");
+      setSavedTunnelId(payload.tunnel.tunnel_id);
+      setSavedTunnelName(payload.tunnel.name);
+      setSavedLocalRole(payload.tunnel.local_role);
+      setTunnelLibraryMessage("New tunnel draft saved in this Manager's private library. It is not registered or running.");
+      await refreshSavedTunnelLibrary();
+    } catch (error) {
+      setTunnelLibraryError(error instanceof Error ? error.message : "Tunnel draft could not be saved.");
+    } finally {
+      setSavingTunnelDraft(false);
+    }
+  }
+
+  async function saveSelectedTunnelDraft() {
+    if (!savedTunnelId) return;
+    setTunnelLibraryError("");
+    setTunnelLibraryMessage("");
+    setSavingTunnelDraft(true);
+    try {
+      const response = await apiFetch("/api/tunnels/" + encodeURIComponent(savedTunnelId), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: savedTunnelName,
+          local_role: savedLocalRole,
+          design: currentDesign(),
+        }),
+      });
+      const payload = await response.json() as { tunnel?: SavedTunnelRecord; detail?: string };
+      if (!response.ok || !payload.tunnel) throw new Error(payload.detail ?? "Tunnel draft could not be updated.");
+      setTunnelLibraryMessage("Selected tunnel draft updated. No Core configuration or service was changed.");
+      await refreshSavedTunnelLibrary();
+    } catch (error) {
+      setTunnelLibraryError(error instanceof Error ? error.message : "Tunnel draft could not be updated.");
+    } finally {
+      setSavingTunnelDraft(false);
+    }
+  }
+
+  async function loadSavedTunnelDraft(tunnelId: string) {
+    if (!tunnelId) {
+      setSavedTunnelId("");
+      return;
+    }
+    setTunnelLibraryError("");
+    setTunnelLibraryMessage("");
+    setLoadingTunnelLibrary(true);
+    try {
+      const response = await apiFetch("/api/tunnels/" + encodeURIComponent(tunnelId));
+      const payload = await response.json() as SavedTunnelRecord & { detail?: string };
+      if (!response.ok || !payload.design) throw new Error(payload.detail ?? "Saved tunnel draft could not be loaded.");
+      applyDesignToEditor(payload.design);
+      setSavedTunnelId(payload.tunnel_id);
+      setSavedTunnelName(payload.name);
+      setSavedLocalRole(payload.local_role);
+      setTunnelLibraryMessage("Saved draft loaded into the editor. It has not been registered or started.");
+    } catch (error) {
+      setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel draft could not be loaded.");
+    } finally {
+      setLoadingTunnelLibrary(false);
+    }
+  }
+
+  async function deleteSelectedTunnelDraft() {
+    if (!savedTunnelId) return;
+    if (!window.confirm("Delete only this saved draft from the Manager library? This does not change any active Core config or running service.")) return;
+    const deletingId = savedTunnelId;
+    setTunnelLibraryError("");
+    setTunnelLibraryMessage("");
+    setLoadingTunnelLibrary(true);
+    try {
+      const response = await apiFetch("/api/tunnels/" + encodeURIComponent(deletingId), { method: "DELETE" });
+      const payload = await response.json() as { detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Saved tunnel draft could not be deleted.");
+      setSavedTunnelId("");
+      setSavedTunnelName("");
+      setTunnelLibraryMessage("Saved draft deleted. Core configuration and service state were not changed.");
+      await refreshSavedTunnelLibrary();
+    } catch (error) {
+      setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel draft could not be deleted.");
+    } finally {
+      setLoadingTunnelLibrary(false);
     }
   }
 
@@ -875,6 +1026,58 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
               <label>Display name<input value={serverEndpointLabel} onChange={(event) => setServerEndpointLabel(event.target.value)} /></label>
             </div>
           </div>
+
+          <section className="advanced-graph-library">
+            <div className="advanced-graph-section-title">
+              <div>
+                <h3>Saved tunnel library</h3>
+                <p>Keep multiple independent tunnel drafts on this Manager and switch between them without replacing the current editor until you load one.</p>
+              </div>
+              <button type="button" className="advanced-graph-small-button" onClick={() => void refreshSavedTunnelLibrary()} disabled={loadingTunnelLibrary}>
+                <RefreshCw size={13} className={loadingTunnelLibrary ? "spin" : ""} /> Refresh
+              </button>
+            </div>
+            <div className="advanced-graph-library-controls">
+              <label>Load saved draft
+                <select
+                  aria-label="Load saved tunnel draft"
+                  value={savedTunnelId}
+                  onChange={(event) => void loadSavedTunnelDraft(event.target.value)}
+                  disabled={loadingTunnelLibrary}
+                >
+                  <option value="">Current unsaved editor</option>
+                  {savedTunnels.map((item) => (
+                    <option value={item.tunnel_id} key={item.tunnel_id}>
+                      {item.name} · local {item.local_role.toUpperCase()} · {item.client_node_count + item.server_node_count} nodes
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>Draft name
+                <input aria-label="Saved tunnel name" value={savedTunnelName} onChange={(event) => setSavedTunnelName(event.target.value)} maxLength={80} placeholder="e.g. Telegram relay" />
+              </label>
+              <label>Local endpoint role
+                <select aria-label="Saved tunnel local role" value={savedLocalRole} onChange={(event) => setSavedLocalRole(event.target.value as "client" | "server")}>
+                  <option value="client">Client</option>
+                  <option value="server">Server</option>
+                </select>
+              </label>
+            </div>
+            <div className="advanced-graph-actions">
+              <button type="button" className="advanced-graph-primary" onClick={() => void saveNewTunnelDraft()} disabled={savingTunnelDraft || loadingTunnelLibrary}>
+                <Save size={14} /> {savingTunnelDraft ? "Saving…" : "Save as new draft"}
+              </button>
+              <button type="button" className="advanced-graph-secondary" onClick={() => void saveSelectedTunnelDraft()} disabled={!savedTunnelId || savingTunnelDraft || loadingTunnelLibrary}>
+                <Save size={14} /> Save changes
+              </button>
+              <button type="button" className="advanced-graph-small-button danger" onClick={() => void deleteSelectedTunnelDraft()} disabled={!savedTunnelId || loadingTunnelLibrary}>
+                <Trash2 size={13} /> Delete selected draft
+              </button>
+            </div>
+            {tunnelLibraryError && <div className="advanced-graph-error"><XCircle size={15} />{tunnelLibraryError}</div>}
+            {tunnelLibraryMessage && <div className="advanced-graph-message" role="status">{tunnelLibraryMessage}</div>}
+            <p className="advanced-graph-security-note">Saved drafts include both endpoint graphs and may contain shared passwords or private keys. They are stored in this Manager's owner-only state database; Manager backups are not encrypted. These controls manage drafts only and do not register, deploy, start or stop WaterWall Core.</p>
+          </section>
 
           <div className="advanced-graph-side-tabs" role="tablist" aria-label="Choose endpoint graph">
             <button type="button" role="tab" aria-selected={side === "client"} className={side === "client" ? "active" : ""} onClick={() => setSide("client")}>Client graph <span>{clientGraph.nodes.length}</span></button>
