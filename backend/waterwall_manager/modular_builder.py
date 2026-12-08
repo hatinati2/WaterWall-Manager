@@ -98,7 +98,7 @@ def list_builder_modules() -> dict[str, Any]:
     for node in catalog["nodes"]:
         client_type = node["type"]
         server_type = CLIENT_SERVER_PAIRS.get(client_type)
-        if not server_type or not client_type.endswith("Client"):
+        if not server_type:
             continue
         server_entry = get_catalog_node(server_type)
         client_schema = get_node_schema(client_type)
