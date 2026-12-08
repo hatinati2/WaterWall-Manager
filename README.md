@@ -31,6 +31,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Source-pinned graph connection types and bridge guidance](docs/GRAPH-CONNECTION-TYPES.md)
 - [Generic pair config compiler](docs/PAIR-CONFIG-COMPILER.md)
 - [Development roadmap](docs/ROADMAP.md)
+- [Saved Tunnel Design Library and multi-tunnel roadmap](docs/TUNNEL-LIBRARY.md)
 - [Agent protocol and TLS listener](docs/AGENT-LISTENER.md)
 - [Manager/Agent TLS certificate choices and WaterWall tunnel compatibility](docs/AGENT-TLS-CERTIFICATES.md)
 - [Manager-only state backup, verification and restore](docs/BACKUP-RESTORE.md)

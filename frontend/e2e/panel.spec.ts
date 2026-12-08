@@ -817,3 +817,49 @@ test("Advanced Graph Editor connects ordinary next edges by dragging a Link hand
   await expect(sourceCard.locator(".advanced-graph-node-edge")).toContainText("tcp-connector");
   await expect(page.getByLabel("Next node")).toHaveValue("tcp-connector");
 });
+
+
+test("Advanced Graph Editor stores multiple independent tunnel drafts locally", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const library = page.locator(".advanced-graph-library");
+  await expect(library.getByRole("heading", { name: "Saved tunnel library" })).toBeVisible();
+
+  const name = page.getByLabel("Saved tunnel name");
+  const role = page.getByLabel("Saved tunnel local role");
+  const selector = page.getByLabel("Load saved tunnel draft");
+
+  await name.fill("Telegram draft");
+  await role.selectOption("server");
+  await expect(library.getByRole("button", { name: "Save as new draft" })).toBeEnabled();
+  await library.getByRole("button", { name: "Save as new draft" }).click();
+  await expect(selector.locator("option").filter({ hasText: "Telegram draft" })).toHaveCount(1);
+
+  const firstOption = selector.locator("option").filter({ hasText: "Telegram draft" });
+  const firstId = await firstOption.getAttribute("value");
+  expect(firstId).toBeTruthy();
+
+  await name.fill("Web draft");
+  await role.selectOption("client");
+  await library.getByRole("button", { name: "Save as new draft" }).click();
+  await expect(selector.locator("option").filter({ hasText: "Web draft" })).toHaveCount(1);
+  await expect(selector.locator("option")).toHaveCount(3);
+
+  await selector.selectOption(firstId!);
+  await expect(name).toHaveValue("Telegram draft");
+  await expect(role).toHaveValue("server");
+
+  await name.fill("Telegram updated");
+  await role.selectOption("client");
+  await expect(library.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  await library.getByRole("button", { name: "Save changes" }).click();
+  await expect(selector.locator("option").filter({ hasText: "Telegram updated" })).toHaveCount(1);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await expect(library.getByRole("button", { name: "Delete selected draft" })).toBeEnabled();
+  await library.getByRole("button", { name: "Delete selected draft" }).click();
+  await expect(selector.locator("option").filter({ hasText: "Telegram updated" })).toHaveCount(0);
+  await expect(selector.locator("option")).toHaveCount(2);
+  await expect(library).toContainText("Saved draft deleted");
+});
