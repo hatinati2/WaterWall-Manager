@@ -1603,3 +1603,24 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .tunnel-wizard-layout .agent-list-heading { flex-direction:column; }
   .tunnel-wizard-version { align-self:flex-start; }
 }
+
+
+.advanced-tunnel-tools {
+  margin:16px 0 0;
+  border:1px solid #29394e;
+  border-radius:10px;
+  background:rgba(10,18,29,.68);
+}
+.advanced-tunnel-tools > summary {
+  padding:12px 14px;
+  color:#aab8ca;
+  font-size:10px;
+  font-weight:650;
+  cursor:pointer;
+  user-select:none;
+}
+.advanced-tunnel-tools[open] > summary {
+  border-bottom:1px solid #29394e;
+  color:#dce7f3;
+}
+.advanced-tunnel-tools-content { padding:12px; }
