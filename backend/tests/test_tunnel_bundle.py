@@ -113,6 +113,14 @@ def test_bundle_rejects_unsupported_or_arbitrary_graph_nodes() -> None:
         create_client_tunnel_bundle(config, created_at=1_800_000_000)
 
 
+def test_bundle_rejects_wildcard_server_connector_address() -> None:
+    config = encrypted_client_config()
+    config["nodes"][2]["settings"]["address"] = "0.0.0.0"
+
+    with pytest.raises(TunnelBundleError, match="wildcard"):
+        create_client_tunnel_bundle(config, created_at=1_800_000_000)
+
+
 def test_bundle_rejects_invalid_encryption_settings() -> None:
     config = encrypted_client_config()
     config["nodes"][1]["settings"]["password"] = "x" * 33
