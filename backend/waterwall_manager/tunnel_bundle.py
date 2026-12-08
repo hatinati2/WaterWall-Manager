@@ -11,6 +11,7 @@ import binascii
 import copy
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import time
@@ -73,6 +74,17 @@ def _validate_address(value: object, field: str) -> str:
     return value
 
 
+def _validate_connector_address(value: object, field: str) -> str:
+    address = _validate_address(value, field)
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if parsed.is_unspecified:
+        raise TunnelBundleError(f"The {field} must be a reachable address, not a wildcard listener address.")
+    return address
+
+
 def _validate_port(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
         raise TunnelBundleError(f"The {field} in the tunnel code must be a port from 1 to 65535.")
@@ -128,7 +140,7 @@ def validate_client_endpoint_config(config: object) -> dict[str, Any]:
 
     _validate_address(listener_settings.get("address"), "Client listen address")
     _validate_port(listener_settings.get("port"), "Client listen port")
-    server_address = _validate_address(connector_settings.get("address"), "Server address")
+    server_address = _validate_connector_address(connector_settings.get("address"), "Server address")
     server_port = _validate_port(connector_settings.get("port"), "Server port")
 
     if encrypted:
@@ -261,7 +273,7 @@ def parse_client_tunnel_bundle(code: object, *, now: int | None = None) -> dict[
     if not isinstance(server, dict) or set(server) != {"address", "port"}:
         raise TunnelBundleError("The Server endpoint metadata is invalid.")
     normalized_server = {
-        "address": _validate_address(server.get("address"), "Server address"),
+        "address": _validate_connector_address(server.get("address"), "Server address"),
         "port": _validate_port(server.get("port"), "Server port"),
     }
     if normalized_server != validated["server"]:
