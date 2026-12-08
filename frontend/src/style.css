@@ -1661,7 +1661,7 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .modular-field { display:flex; min-width:0; flex-direction:column; gap:5px; color:#adbdcf; font-size:9px; }
 .modular-field > span { text-transform:capitalize; }
 .modular-field input,.modular-field select,.modular-field textarea,.modular-add-control select,.modular-raw-field textarea {
-  width:100%; min-width:0; color:#e0e9f4; background:#0c1623; border:1px solid #34465d; border-radius:6px; padding:8px 9px; outline:none; font:10px/1.45 inherit;
+  width:100%; min-width:0; color:#e0e9f4; background:#0c1623; border:1px solid #34465d; border-radius:6px; padding:8px 9px; outline:none; font:inherit; font-size:10px; line-height:1.45;
 }
 .modular-field input:focus,.modular-field select:focus,.modular-field textarea:focus,.modular-add-control select:focus,.modular-raw-field textarea:focus { border-color:#64cbb1; }
 .modular-field small,.modular-check-field small { color:#7f91a8; font-size:8px; line-height:1.5; }
