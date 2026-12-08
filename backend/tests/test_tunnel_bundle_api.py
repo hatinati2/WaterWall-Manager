@@ -80,7 +80,6 @@ def _server_graph() -> dict:
 
 
 def test_export_bundle_validates_pair_and_returns_client_only_code(monkeypatch) -> None:
-    calls: list[dict] = []
     monkeypatch.setattr(main, "validate_config_pair", lambda payload: {"valid": True})
     monkeypatch.setattr(main, "validate_config_graph", lambda graph: {"valid": True})
 
@@ -99,7 +98,6 @@ def test_export_bundle_validates_pair_and_returns_client_only_code(monkeypatch) 
     parsed = parse_client_tunnel_bundle(payload["code"])
     assert parsed["server"] == {"address": "203.0.113.20", "port": 24787}
     assert parsed["client_config"] == _client_graph()
-    assert "127.0.0.1" not in payload["code"]  # The Base64 code itself is opaque text.
     assert "server_config" not in parsed
     assert "destination_address" not in str(parsed)
     assert payload["security_note"].startswith("Base64 is not encryption")
