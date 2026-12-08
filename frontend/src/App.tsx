@@ -2008,6 +2008,198 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     }
   }
 
+  async function createTwoPanelServerTunnel() {
+    setTunnelWizardBusy(true);
+    setTunnelWizardError("");
+    setTunnelWizardMessage("");
+    setTunnelWizardCode("");
+    setTunnelWizardServerReady(false);
+    setTunnelWizardImported(false);
+    try {
+      if (!tunnelWizardServerAddress.trim()) {
+        throw new Error("Enter the public IP address or domain name of this Server.");
+      }
+      if (!Number.isInteger(tunnelWizardServerPort) || tunnelWizardServerPort < 1 || tunnelWizardServerPort > 65535) {
+        throw new Error("Server port must be between 1 and 65535.");
+      }
+      if (!tunnelWizardDestinationAddress.trim()) {
+        throw new Error("Enter the local service address on the Server.");
+      }
+      if (!Number.isInteger(tunnelWizardDestinationPort) || tunnelWizardDestinationPort < 1 || tunnelWizardDestinationPort > 65535) {
+        throw new Error("The local service port must be between 1 and 65535.");
+      }
+
+      const password = randomBase64Url(24);
+      const salt = randomBase64Url(12);
+      const request = {
+        template: "tcp-encrypted",
+        client_endpoint: { id: "client-endpoint", label: "Client" },
+        server_endpoint: { id: "server-endpoint", label: "Server" },
+        client: {
+          listen_address: "127.0.0.1",
+          listen_port: 1080,
+          remote_address: tunnelWizardServerAddress.trim(),
+          remote_port: tunnelWizardServerPort,
+        },
+        server: {
+          listen_address: "0.0.0.0",
+          listen_port: tunnelWizardServerPort,
+          destination_address: tunnelWizardDestinationAddress.trim(),
+          destination_port: tunnelWizardDestinationPort,
+        },
+        encryption: {
+          password,
+          salt,
+          kdf_iterations: 12000,
+          algorithm: "chacha20-poly1305",
+        },
+      };
+      setTopologyBuildRequest(request);
+      setTopologyBuildResult(null);
+      setTopologyBuildError("");
+      setConfigRegistrationMessage("");
+      setConfigRegistrationError("");
+
+      const buildResponse = await panelFetch("/api/build/topology", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      const buildResult = await buildResponse.json() as TopologyBuildResult & { detail?: string };
+      if (!buildResponse.ok) throw new Error(buildResult.detail ?? `Topology builder returned ${buildResponse.status}`);
+      setTopologyBuildResult(buildResult);
+      if (!buildResult.built || !buildResult.artifacts) {
+        const firstIssue = buildResult.errors?.[0]?.message;
+        throw new Error(firstIssue ?? buildResult.message ?? "The Server/Client graphs did not pass validation.");
+      }
+
+      const exportResponse = await panelFetch("/api/tunnel-bundle/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_config: buildResult.artifacts.client.config,
+          server_config: buildResult.artifacts.server.config,
+          pairs: buildResult.pair_manifest,
+        }),
+      });
+      const exported = await exportResponse.json() as {
+        code?: string;
+        detail?: string;
+        security_note?: string;
+      };
+      if (!exportResponse.ok || !exported.code) {
+        throw new Error(exported.detail ?? "The Client share code could not be created.");
+      }
+
+      const registerResponse = await panelFetch("/api/core/config/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: "server",
+          topology: request,
+          skip_runtime_validation: true,
+        }),
+      });
+      const registered = await registerResponse.json() as {
+        detail?: string;
+        message?: string;
+        registered?: boolean;
+        config_id?: string;
+      };
+      if (!registerResponse.ok || registered.registered !== true) {
+        throw new Error(registered.detail ?? registered.message ?? "The Server config could not be registered on this Manager.");
+      }
+
+      setTunnelWizardCode(exported.code);
+      setConfigRegistrationMessage(
+        `Server config registered locally (ID ${registered.config_id ?? "recorded"}). The Client share code is ready.`
+      );
+      setTunnelWizardMessage("Server config registered. Requesting the local WaterWall Core service to start...");
+
+      const startResponse = await panelFetch("/api/core/service/start", { method: "POST" });
+      if (!startResponse.ok) {
+        const startResult = await startResponse.json() as { detail?: string };
+        setTunnelWizardError(
+          "The Server config and share code were created, but WaterWall Core did not start: " +
+          (startResult.detail ?? `HTTP ${startResponse.status}`)
+        );
+        return;
+      }
+      setTunnelWizardServerReady(true);
+      setTunnelWizardMessage(
+        `Server config is registered and the local Core start request succeeded. Share the WWM1 code with the Client panel. Make sure TCP port ${tunnelWizardServerPort} is allowed by the Server provider firewall.`
+      );
+    } catch (error) {
+      setTunnelWizardError(error instanceof Error ? error.message : "The two-panel Server setup failed.");
+    } finally {
+      setTunnelWizardBusy(false);
+    }
+  }
+
+  async function importTwoPanelClientTunnel() {
+    setTunnelWizardBusy(true);
+    setTunnelWizardError("");
+    setTunnelWizardMessage("");
+    setTunnelWizardImported(false);
+    try {
+      if (!tunnelWizardCode.trim()) throw new Error("Paste the WWM1 code from the Server panel.");
+      if (!Number.isInteger(tunnelWizardClientListenPort) || tunnelWizardClientListenPort < 1 || tunnelWizardClientListenPort > 65535) {
+        throw new Error("Client listen port must be between 1 and 65535.");
+      }
+      const response = await panelFetch("/api/core/config/import-client-bundle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: tunnelWizardCode,
+          listen_address: tunnelWizardClientListenAddress.trim(),
+          listen_port: tunnelWizardClientListenPort,
+        }),
+      });
+      const result = await response.json() as {
+        detail?: string;
+        message?: string;
+        imported?: boolean;
+        config_id?: string;
+        server?: { address: string; port: number };
+      };
+      if (!response.ok || result.imported !== true) {
+        throw new Error(result.detail ?? result.message ?? "The Client code could not be imported.");
+      }
+
+      setTunnelWizardImported(true);
+      setTunnelWizardMessage(
+        `Client config imported for Server ${result.server?.address ?? "unknown"}:${result.server?.port ?? "?"}. Starting the local WaterWall Core service...`
+      );
+      const startResponse = await panelFetch("/api/core/service/start", { method: "POST" });
+      if (!startResponse.ok) {
+        const startResult = await startResponse.json() as { detail?: string };
+        setTunnelWizardError(
+          "The Client config was imported, but WaterWall Core did not start: " +
+          (startResult.detail ?? `HTTP ${startResponse.status}`)
+        );
+        return;
+      }
+      setTunnelWizardMessage(
+        `Client config registered and the local Core start request succeeded. Local listener: ${tunnelWizardClientListenAddress}:${tunnelWizardClientListenPort}. This confirms local startup, not end-to-end traffic through the remote Server.`
+      );
+    } catch (error) {
+      setTunnelWizardError(error instanceof Error ? error.message : "The Client import failed.");
+    } finally {
+      setTunnelWizardBusy(false);
+    }
+  }
+
+  async function copyTunnelWizardCode() {
+    if (!tunnelWizardCode) return;
+    try {
+      await navigator.clipboard.writeText(tunnelWizardCode);
+      setTunnelWizardMessage("WWM1 code copied. Send it privately to the Client operator.");
+      setTunnelWizardError("");
+    } catch {
+      setTunnelWizardError("Clipboard access is unavailable in this browser. Select the code box and copy it manually.");
+    }
+  }
+
   async function validateTopologyRuntime() {
     const artifacts = topologyBuildResult?.artifacts;
     if (!artifacts) return;
