@@ -281,11 +281,11 @@ def _assert_library_capacity(
 ) -> None:
     if replacing_tunnel_id is None:
         row = connection.execute(
-            "SELECT COALESCE(SUM(length(design_json)), 0) AS used FROM tunnel_designs"
+            "SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) AS used FROM tunnel_designs"
         ).fetchone()
     else:
         row = connection.execute(
-            "SELECT COALESCE(SUM(length(design_json)), 0) AS used FROM tunnel_designs WHERE tunnel_id != ?",
+            "SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) AS used FROM tunnel_designs WHERE tunnel_id != ?",
             (replacing_tunnel_id,),
         ).fetchone()
     if int(row["used"]) + incoming_bytes > MAX_LIBRARY_BYTES:
