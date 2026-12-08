@@ -23,7 +23,7 @@ BUNDLE_VERSION = 1
 MAX_BUNDLE_BYTES = 1024 * 1024
 MAX_BUNDLE_CHARS = 2 * 1024 * 1024
 _HEX_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-_BASE64URL = re.compile(r"[A-Za-z0-9_-]+\Z")
+_BASE64URL_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 
 
 class TunnelBundleError(ValueError):
@@ -219,7 +219,7 @@ def parse_client_tunnel_bundle(code: object, *, now: int | None = None) -> dict[
     if (
         len(compact) > MAX_BUNDLE_CHARS
         or not encoded
-        or not _BASE64URL.fullmatch(encoded)
+        or any(character not in _BASE64URL_ALPHABET for character in encoded)
     ):
         raise TunnelBundleError("The WWM1 code contains invalid Base64URL text or is too large.")
     try:
