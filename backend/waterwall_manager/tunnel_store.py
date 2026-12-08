@@ -71,11 +71,12 @@ def _private_database_file(path_value: str | os.PathLike[str]) -> tuple[Path, in
     if not path.is_absolute() or path.name in {"", ".", ".."}:
         raise TunnelStoreUnavailable("Tunnel database path must be absolute")
     try:
-        if path.resolve(strict=False) != path:
-            raise TunnelStoreUnavailable("Tunnel database path must not traverse symlinks")
+        resolved_path = path.resolve(strict=False)
         parent_info = path.parent.stat()
     except (OSError, RuntimeError):
         raise TunnelStoreUnavailable("Tunnel database directory is unavailable") from None
+    if resolved_path != path:
+        raise TunnelStoreUnavailable("Tunnel database path must not traverse symlinks")
 
     if (
         not stat.S_ISDIR(parent_info.st_mode)
