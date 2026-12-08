@@ -727,5 +727,5 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await page.getByLabel("Add node").selectOption("TcpConnector");
   await page.getByRole("button", { name: "Add to Server" }).click();
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
-  await expect(page.locator(".runtime-deferred-note")).toContainText("temporary/permanent product test phases");
+  await expect(page.locator(".modular-runtime-deferred")).toContainText("temporary and permanent product test phases");
 });
