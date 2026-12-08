@@ -108,20 +108,33 @@ def _is_end(node_type: Any, placement: str) -> bool:
 
 
 def _router_targets(node: dict[str, Any]) -> list[tuple[str, str]]:
-    """Extract documented named targets from Router rules."""
+    """Extract documented named branch targets from Router and SniffRouter."""
     node_type = node.get("type")
-    if not isinstance(node_type, str) or node_type not in {"Router", "SniffRouter"}:
+    if node_type not in {"Router", "SniffRouter"}:
         return []
     settings = node.get("settings")
     if not isinstance(settings, dict):
         return []
-    rules = settings.get("rules")
-    if not isinstance(rules, list):
+
+    if node_type == "Router":
+        route_field = "rules"
+        target_fields = ("target",)
+    else:
+        route_field = "routes"
+        target_fields = ("next", "target")
+
+    routes = settings.get(route_field)
+    if not isinstance(routes, list):
         return []
+
     targets: list[tuple[str, str]] = []
-    for index, rule in enumerate(rules):
-        if isinstance(rule, dict) and isinstance(rule.get("target"), str) and rule["target"]:
-            targets.append((f"settings.rules[{index}].target", rule["target"]))
+    for index, route in enumerate(routes):
+        if not isinstance(route, dict):
+            continue
+        for field in target_fields:
+            target = route.get(field)
+            if isinstance(target, str) and target:
+                targets.append((f"settings.{route_field}[{index}].{field}", target))
     return targets
 
 
