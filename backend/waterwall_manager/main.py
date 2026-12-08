@@ -111,6 +111,7 @@ from waterwall_manager.service_discovery import (
 )
 from waterwall_manager.service_process_metrics import collect_service_process_metrics
 from waterwall_manager.topology_builder import build_topology
+from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
 from waterwall_manager.tunnel_bundle import (
     TunnelBundleError,
     create_client_tunnel_bundle,
@@ -714,6 +715,25 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
         return build_topology(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
+
+
+
+@app.get("/api/builder/modules", tags=["builder"])
+async def builder_modules() -> dict[str, Any]:
+    """Return all schema-backed paired nodes and their safe composition category."""
+    try:
+        return list_builder_modules()
+    except (CatalogError, NodeSchemaError) as exc:
+        raise HTTPException(status_code=503, detail="Builder module catalogue is unavailable") from exc
+
+
+@app.post("/api/build/modular", tags=["builder"])
+async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any]:
+    """Compose and compile two modular TCP-stream configs in memory; no files are written."""
+    try:
+        return build_modular_topology(body)
+    except ConfigCompileError as exc:
+        raise HTTPException(status_code=503, detail="Modular topology compiler is unavailable") from exc
 
 
 
