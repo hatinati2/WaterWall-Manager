@@ -832,6 +832,7 @@ test("Advanced Graph Editor stores multiple independent tunnel drafts locally", 
 
   await name.fill("Telegram draft");
   await role.selectOption("server");
+  await expect(library.getByRole("button", { name: "Save as new draft" })).toBeEnabled();
   await library.getByRole("button", { name: "Save as new draft" }).click();
   await expect(selector.locator("option").filter({ hasText: "Telegram draft" })).toHaveCount(1);
 
@@ -851,10 +852,12 @@ test("Advanced Graph Editor stores multiple independent tunnel drafts locally", 
 
   await name.fill("Telegram updated");
   await role.selectOption("client");
+  await expect(library.getByRole("button", { name: "Save changes" })).toBeEnabled();
   await library.getByRole("button", { name: "Save changes" }).click();
   await expect(selector.locator("option").filter({ hasText: "Telegram updated" })).toHaveCount(1);
 
   page.once("dialog", (dialog) => dialog.accept());
+  await expect(library.getByRole("button", { name: "Delete selected draft" })).toBeEnabled();
   await library.getByRole("button", { name: "Delete selected draft" }).click();
   await expect(selector.locator("option").filter({ hasText: "Telegram updated" })).toHaveCount(0);
   await expect(selector.locator("option")).toHaveCount(2);
