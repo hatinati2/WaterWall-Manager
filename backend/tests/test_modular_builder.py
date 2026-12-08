@@ -3,12 +3,12 @@ from fastapi.testclient import TestClient
 import waterwall_manager.main as main_module
 from waterwall_manager.config_compiler import ConfigCompileError
 from waterwall_manager.main import app
-from waterwall_manager.node_schema_service import NodeSchemaError
 from waterwall_manager.modular_builder import (
     EASY_STREAM_MODULES,
     build_modular_topology,
     list_builder_modules,
 )
+from waterwall_manager.node_schema_service import NodeSchemaError
 
 client = TestClient(app)
 
