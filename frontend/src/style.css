@@ -1755,3 +1755,153 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .modular-issues > div { grid-template-columns:1fr; }
   .modular-schema-note { flex-direction:column; }
 }
+
+
+/* Advanced dual-endpoint graph editor */
+.advanced-graph-builder {
+  margin: 22px 0 30px;
+  padding: 21px;
+  border: 1px solid #29364a;
+  border-radius: 13px;
+  background: linear-gradient(145deg, rgba(20, 29, 43, .96), rgba(13, 19, 30, .98));
+}
+.advanced-graph-heading, .advanced-graph-canvas-head, .advanced-graph-editor-head,
+.advanced-graph-section-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.advanced-graph-eyebrow { color: #80cbb8; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; margin-bottom: 7px; }
+.advanced-graph-heading h2 { margin: 0; color: #f0f4fb; font-size: 21px; }
+.advanced-graph-heading p, .advanced-graph-palette p, .advanced-graph-section-title p {
+  margin: 6px 0 0; color: #91a0b6; font-size: 11px; line-height: 1.55;
+}
+.advanced-graph-count { flex: 0 0 auto; display: grid; justify-items: end; gap: 3px; color: #8d9cb2; font-size: 10px; }
+.advanced-graph-count strong { color: #77d5bc; font-size: 24px; }
+.advanced-graph-note, .runtime-deferred-note, .modular-runtime-deferred {
+  display: flex; gap: 10px; align-items: flex-start; margin: 16px 0;
+  padding: 12px 14px; border: 1px solid #38564f; border-radius: 9px;
+  background: rgba(25, 55, 51, .38); color: #a7d8c8;
+}
+.advanced-graph-note svg { flex: 0 0 auto; color: #79d6bd; margin-top: 2px; }
+.advanced-graph-note p, .runtime-deferred-note p, .modular-runtime-deferred p {
+  margin: 0; color: #aab9c9; font-size: 11px; line-height: 1.6;
+}
+.advanced-graph-note strong, .runtime-deferred-note strong, .modular-runtime-deferred strong { color: #d3efe5; }
+.advanced-graph-endpoints { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 15px 0; }
+.advanced-graph-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 13px; border: 1px solid #2a374b; border-radius: 9px; background: rgba(14, 21, 33, .72); }
+.advanced-graph-panel h3 { grid-column: 1 / -1; margin: 0; color: #dce8f5; font-size: 12px; }
+.advanced-graph-panel label, .advanced-graph-palette label, .advanced-graph-pair-row label {
+  display: grid; gap: 5px; color: #94a5bc; font-size: 10px;
+}
+.advanced-graph-panel input, .advanced-graph-palette input, .advanced-graph-palette select,
+.advanced-graph-pair-row select, .advanced-graph-field input:not([type="checkbox"]),
+.advanced-graph-field select, .advanced-graph-field textarea {
+  width: 100%; min-width: 0; color: #e4edf8; background: #0c1421;
+  border: 1px solid #34445c; border-radius: 6px; padding: 8px 9px; font: inherit; font-size: 11px;
+}
+.advanced-graph-side-tabs { display: flex; gap: 7px; padding: 4px; background: #0c1420; border: 1px solid #29364a; border-radius: 9px; margin: 16px 0 10px; }
+.advanced-graph-side-tabs button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; padding: 9px 12px; background: transparent; color: #8fa0b7; font-size: 11px; cursor: pointer; }
+.advanced-graph-side-tabs button.active { color: #d9f3eb; background: #1b3a38; box-shadow: inset 0 0 0 1px #32635a; }
+.advanced-graph-side-tabs span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 10px; background: #24364a; color: #b9c9dc; font-size: 9px; }
+.advanced-graph-workspace { display: grid; grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.advanced-graph-palette, .advanced-graph-canvas, .advanced-graph-pairs {
+  min-width: 0; padding: 14px; border: 1px solid #2a374b; border-radius: 9px; background: rgba(11, 18, 29, .72);
+}
+.advanced-graph-palette { display: grid; gap: 10px; }
+.advanced-graph-palette h3, .advanced-graph-canvas-head h3, .advanced-graph-node-editor h3,
+.advanced-graph-section-title h3 { margin: 0; color: #e1eaf5; font-size: 12px; }
+.advanced-graph-palette p { margin: -5px 0 2px; }
+.advanced-graph-palette small { color: #7f90a8; font-size: 9px; line-height: 1.5; }
+.advanced-graph-primary, .advanced-graph-secondary, .advanced-graph-upload,
+.advanced-graph-small-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border-radius: 7px; padding: 9px 11px; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
+}
+.advanced-graph-primary { color: #091b17; background: #71d5bb; border: 1px solid #71d5bb; }
+.advanced-graph-primary:disabled { opacity: .48; cursor: not-allowed; }
+.advanced-graph-secondary, .advanced-graph-upload, .advanced-graph-small-button {
+  color: #bbcadb; background: #182436; border: 1px solid #34455d;
+}
+.advanced-graph-small-button { padding: 6px 8px; font-size: 9px; }
+.advanced-graph-upload { position: relative; overflow: hidden; }
+.advanced-graph-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.advanced-graph-canvas-head { align-items: center; margin-bottom: 12px; }
+.advanced-graph-canvas-head span { color: #8193aa; font-size: 9px; }
+.advanced-graph-canvas-head > span { flex: 0 0 auto; padding: 5px 7px; border-radius: 12px; background: #1b2b3c; }
+.advanced-graph-empty { min-height: 140px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: #7f91a9; text-align: center; padding: 16px; border: 1px dashed #34445b; border-radius: 8px; }
+.advanced-graph-empty strong { color: #b9c8da; font-size: 11px; }
+.advanced-graph-empty span { max-width: 410px; font-size: 10px; line-height: 1.5; }
+.advanced-graph-node-list { display: grid; gap: 7px; }
+.advanced-graph-node-card { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 9px; border: 1px solid #2d3b50; border-radius: 8px; background: #111c2c; cursor: grab; }
+.advanced-graph-node-card:active { cursor: grabbing; }
+.advanced-graph-node-card.selected { border-color: #5da994; background: #162c31; box-shadow: 0 0 0 1px rgba(93,169,148,.15); }
+.advanced-graph-node-index { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 6px; color: #9dcfbe; background: #1b3a39; font-size: 10px; font-weight: 700; }
+.advanced-graph-node-main { min-width: 0; display: grid; gap: 3px; }
+.advanced-graph-node-main strong { overflow: hidden; text-overflow: ellipsis; color: #e1eaf5; font-size: 11px; }
+.advanced-graph-node-main span { color: #94a9c1; font-size: 9px; }
+.advanced-graph-node-main small { color: #71859e; font-size: 9px; line-height: 1.4; }
+.advanced-graph-node-controls { display: flex; gap: 3px; }
+.advanced-graph-node-controls button, .advanced-graph-pair-row > button { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid #33445b; border-radius: 5px; color: #a9bacd; background: #192638; cursor: pointer; }
+.advanced-graph-node-controls button:disabled { opacity: .35; cursor: not-allowed; }
+.advanced-graph-node-edge { grid-column: 2 / -1; display: flex; gap: 7px; padding-top: 5px; border-top: 1px solid #263449; color: #7f91a8; font-size: 9px; }
+.advanced-graph-node-edge b { color: #b1c8da; font-weight: 600; }
+.advanced-graph-node-editor { display: grid; gap: 11px; margin-top: 13px; padding: 13px; border: 1px solid #344a5c; border-radius: 8px; background: #101b2a; }
+.advanced-graph-editor-head { align-items: center; padding-bottom: 8px; border-bottom: 1px solid #27384a; }
+.advanced-graph-editor-head span { display: block; margin-top: 4px; color: #8fa2ba; font-size: 9px; }
+.advanced-graph-editor-head a { color: #7dcab7; text-decoration: none; font-size: 9px; }
+.advanced-graph-field { display: grid; gap: 5px; color: #a4b4c8; font-size: 10px; }
+.advanced-graph-field > span { color: #d0dbe8; font-size: 10px; }
+.advanced-graph-field input[type="checkbox"] { width: 17px; height: 17px; accent-color: #68cbb1; }
+.advanced-graph-field small { color: #788da6; font-size: 9px; line-height: 1.45; }
+.advanced-graph-settings { padding-top: 9px; border-top: 1px solid #27384a; }
+.advanced-graph-settings h4 { margin: 0 0 9px; color: #c9d8e8; font-size: 10px; }
+.advanced-graph-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.advanced-graph-raw-editor { padding-top: 8px; border-top: 1px solid #27384a; }
+.advanced-graph-raw-editor summary { color: #9bb2ca; font-size: 10px; cursor: pointer; }
+.advanced-graph-raw-editor textarea, .advanced-graph-json-value textarea { width: 100%; margin-top: 8px; padding: 9px; color: #cfe0ee; background: #09121e; border: 1px solid #35465e; border-radius: 6px; font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
+.advanced-graph-inline-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.advanced-graph-error-text { color: #f0a3a3; font-size: 9px; }
+.advanced-graph-hint { color: #8294aa; font-size: 10px; line-height: 1.55; }
+.advanced-graph-pairs { margin-top: 12px; }
+.advanced-graph-section-title { align-items: center; margin-bottom: 11px; }
+.advanced-graph-section-title > div:last-child { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.advanced-graph-pair-row { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) 28px; gap: 8px; align-items: end; margin-top: 7px; padding: 8px; border: 1px solid #2d3a4d; border-radius: 7px; }
+.advanced-graph-pair-row > span { color: #7dcbb7; padding-bottom: 9px; }
+.advanced-graph-pair-row > button { margin-bottom: 1px; }
+.advanced-graph-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 13px; }
+.advanced-graph-result { margin-top: 14px; padding: 13px; border: 1px solid #34465b; border-radius: 9px; background: rgba(12, 20, 31, .88); }
+.advanced-graph-result-state { display: flex; align-items: center; gap: 8px; color: #e2eaf5; font-size: 11px; }
+.advanced-graph-result-state.success { color: #88d9bd; }
+.advanced-graph-result-state.failed { color: #e6b778; }
+.advanced-graph-result > p { color: #9eafc3; font-size: 10px; line-height: 1.55; }
+.advanced-graph-issues { display: grid; gap: 6px; margin-top: 11px; }
+.advanced-graph-issues h4 { margin: 0; color: #e5a0a0; font-size: 10px; }
+.advanced-graph-issues.warning h4 { color: #e5c28a; }
+.advanced-graph-issues > div { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0,1fr); gap: 8px; padding: 7px; border-radius: 6px; background: #1a2534; }
+.advanced-graph-issues code { overflow-wrap: anywhere; color: #9bb4cd; font-size: 9px; }
+.advanced-graph-issues span { color: #aebccd; font-size: 9px; line-height: 1.5; }
+.advanced-graph-deferred-note, .advanced-graph-security-note { color: #d4bd91; font-size: 9px; line-height: 1.6; }
+.advanced-graph-security-note { color: #8293a8; margin: 13px 0 0; }
+.advanced-graph-error { display: flex; gap: 8px; align-items: center; padding: 10px; margin-top: 10px; border: 1px solid #764747; border-radius: 7px; color: #f1aaaa; background: #2a1b22; font-size: 10px; }
+.advanced-graph-message { margin-top: 9px; padding: 9px; color: #9ed5c4; background: #16302d; border-radius: 7px; font-size: 10px; }
+.runtime-deferred-note { display: block; margin: 12px 0; }
+.modular-runtime-deferred { display: block; margin: 12px 0; padding: 10px 12px; font-size: 10px; }
+.modular-runtime-deferred p { margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .advanced-graph-workspace { grid-template-columns: 1fr; }
+  .advanced-graph-palette { grid-template-columns: repeat(2, minmax(0,1fr)); align-items: end; }
+  .advanced-graph-palette h3, .advanced-graph-palette p, .advanced-graph-palette small { grid-column: 1 / -1; }
+  .advanced-graph-palette .advanced-graph-primary { grid-column: 1 / -1; }
+}
+@media (max-width: 620px) {
+  .advanced-graph-builder { padding: 13px; }
+  .advanced-graph-endpoints, .advanced-graph-panel, .advanced-graph-fields-grid { grid-template-columns: 1fr; }
+  .advanced-graph-panel h3 { grid-column: auto; }
+  .advanced-graph-palette { grid-template-columns: 1fr; }
+  .advanced-graph-section-title { align-items: flex-start; flex-direction: column; }
+  .advanced-graph-pair-row { grid-template-columns: 1fr 24px 1fr 28px; }
+  .advanced-graph-issues > div { grid-template-columns: 1fr; }
+}
