@@ -51,12 +51,14 @@ TUNNEL_MANIFEST_FILE = TUNNELS_ROOT / "manifest.json"
 TUNNEL_HISTORY_ROOT = STATE_ROOT / "tunnel-generations"
 MAX_ACTIVE_TUNNELS = 32
 MAX_TUNNEL_HISTORY_GENERATIONS = 8
+MAX_TUNNEL_GRAPH_NODES = 256
+MAX_TUNNEL_CONFIG_BYTES = 1024 * 1024
 HISTORY_ROOT = STATE_ROOT / "config-history"
 HISTORY_CORE_FILE = HISTORY_ROOT / "previous-core.json"
 HISTORY_NODES_FILE = HISTORY_ROOT / "previous-nodes.json"
 PROC_NET_ROOT = Path("/proc/net")
-MAX_NODE_CONFIG_BYTES = 1024 * 1024
-MAX_CONFIG_NODES = 256
+MAX_TUNNEL_CONFIG_BYTES = 1024 * 1024
+MAX_TUNNEL_GRAPH_NODES = 256
 MIN_PREPARE_TTL_SECONDS = 30
 MAX_PREPARE_TTL_SECONDS = 600
 MAX_CANCELLED_CANDIDATE_TOMBSTONES = 16
@@ -668,7 +670,7 @@ def _validate_manager_generated_graph(document: Any, role: str) -> tuple[bytes, 
         ).encode("utf-8")
     except (TypeError, ValueError):
         raise HelperError("The Manager-generated graph is not valid JSON.", 422, "invalid_config") from None
-    if len(encoded) > MAX_NODE_CONFIG_BYTES:
+    if len(encoded) > MAX_TUNNEL_CONFIG_BYTES:
         raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
     return encoded, len(nodes)
 
@@ -952,15 +954,15 @@ def _load_multi_tunnel_state(marker: dict[str, Any]) -> dict[str, Any]:
                 or role not in {"client", "server"}
                 or relative_file != f"tunnels/{_tunnel_file_name(tunnel_id)}"
                 or not isinstance(digest, str)
-                or not SHA256_PATTERN.fullmatch(digest)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or type(node_count) is not int
-                or not 1 <= node_count <= MAX_CONFIG_NODES
+                or not 1 <= node_count <= MAX_TUNNEL_GRAPH_NODES
             ):
                 raise HelperError("A Manager tunnel manifest entry failed validation.", 409, "ownership_conflict")
             seen.add(tunnel_id)
             config_path = TUNNELS_ROOT / _tunnel_file_name(tunnel_id)
             payload = _private_regular_file(config_path, digest)
-            if len(payload) > MAX_NODE_CONFIG_BYTES:
+            if len(payload) > MAX_TUNNEL_CONFIG_BYTES:
                 raise HelperError("A Manager tunnel config exceeds the registered size limit.", 409, "ownership_conflict")
             try:
                 graph = json.loads(payload.decode("utf-8"))
@@ -1165,7 +1167,7 @@ def _read_tunnel_generation_snapshot(marker: dict[str, Any], pointer: object) ->
             or relative not in {"core.json", "nodes.json", "tunnels/manifest.json"}
             and not (len(parts) == 2 and parts[0] == "tunnels" and re.fullmatch(r"[0-9a-f-]{36}\.json", parts[1]))
             or not isinstance(digest, str)
-            or not SHA256_PATTERN.fullmatch(digest)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
         ):
             raise HelperError("A previous multi-tunnel generation contains an unsafe path.", 409, "history_unavailable")
         seen.add(relative)
@@ -1182,26 +1184,38 @@ def _read_tunnel_generation_snapshot(marker: dict[str, Any], pointer: object) ->
     return descriptor, payloads
 
 
+def _remove_partial_tunnel_directory() -> None:
+    if not TUNNELS_ROOT.exists() and not TUNNELS_ROOT.is_symlink():
+        return
+    _private_directory(TUNNELS_ROOT)
+    try:
+        entries = list(TUNNELS_ROOT.iterdir())
+    except OSError:
+        raise HelperError("The Manager tunnel directory cannot be verified for rollback.", 409, "ownership_conflict") from None
+    if len(entries) > MAX_ACTIVE_TUNNELS + 1:
+        raise HelperError("The Manager tunnel directory contains too many entries for safe rollback.", 409, "ownership_conflict")
+    for item in entries:
+        if item.name != "manifest.json" and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json", item.name):
+            raise HelperError("An unexpected file blocks safe multi-tunnel rollback.", 409, "ownership_conflict")
+        _private_regular_file(item)
+    shutil.rmtree(TUNNELS_ROOT)
+
+
 def _restore_tunnel_generation(marker: dict[str, Any], pointer: object, *, snapshot_current: bool = True) -> dict[str, Any]:
     descriptor, payloads = _read_tunnel_generation_snapshot(marker, pointer)
     current_snapshot = _create_tunnel_generation_snapshot(marker) if snapshot_current and marker.get("config_mode") == "multi" else None
     try:
-        if marker.get("config_mode") == "multi":
-            _load_multi_tunnel_state(marker)
-            shutil.rmtree(TUNNELS_ROOT)
-        elif TUNNELS_ROOT.exists() or TUNNELS_ROOT.is_symlink():
-            raise HelperError("An unowned tunnel directory blocks generation rollback.", 409, "ownership_conflict")
-        if CONFIG_FILE.exists():
-            if marker.get("config_sha256") is None or not _config_is_manager_owned(marker):
-                raise HelperError("An unowned Core config blocks generation rollback.", 409, "ownership_conflict")
+        _remove_partial_tunnel_directory()
+        if CONFIG_FILE.exists() or CONFIG_FILE.is_symlink():
+            _private_regular_file(CONFIG_FILE)
             CONFIG_FILE.unlink()
-        if NODES_FILE.exists():
-            if marker.get("legacy_nodes_sha256") is not None:
-                _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
-            elif marker.get("config_mode") != "multi" and marker.get("nodes_sha256") is not None:
-                _private_regular_file(NODES_FILE, marker["nodes_sha256"])
-            else:
+        if NODES_FILE.exists() or NODES_FILE.is_symlink():
+            expected_legacy_hash = marker.get("legacy_nodes_sha256")
+            expected_single_hash = marker.get("nodes_sha256") if marker.get("config_mode") != "multi" else None
+            expected_hash = expected_legacy_hash or expected_single_hash
+            if expected_hash is None:
                 raise HelperError("An unowned node config blocks generation rollback.", 409, "ownership_conflict")
+            _private_regular_file(NODES_FILE, expected_hash)
             NODES_FILE.unlink()
         for relative, payload in payloads.items():
             if relative == "core.json":
@@ -1294,7 +1308,7 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
         raise HelperError("Tunnel names must be unique on this Manager.", 409, "duplicate_tunnel_name")
 
     payload = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
-    if len(payload) > MAX_NODE_CONFIG_BYTES:
+    if len(payload) > MAX_TUNNEL_CONFIG_BYTES:
         raise HelperError("The Manager-generated tunnel graph exceeds the 1 MiB limit.", 422, "config_too_large")
     new_entry = {
         "tunnel_id": tunnel_id,
@@ -1732,7 +1746,7 @@ def _verify_staged_candidate(
             for field in ("topology_sha256", "config_sha256", "nodes_sha256", "prepare_token_sha256")
         )
         or type(descriptor.get("node_count")) is not int
-        or not 1 <= descriptor["node_count"] <= MAX_CONFIG_NODES
+        or not 1 <= descriptor["node_count"] <= MAX_TUNNEL_GRAPH_NODES
         or type(descriptor.get("prepared_at")) is not int
         or type(descriptor.get("expires_at")) is not int
         or not MIN_PREPARE_TTL_SECONDS
@@ -3536,8 +3550,8 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
             and arguments[2] in {"client", "server"}
             and arguments[8].isdigit()
         ):
-            raw_config = sys.stdin.buffer.read(MAX_NODE_CONFIG_BYTES + 1)
-            if len(raw_config) > MAX_NODE_CONFIG_BYTES:
+            raw_config = sys.stdin.buffer.read(MAX_TUNNEL_CONFIG_BYTES + 1)
+            if len(raw_config) > MAX_TUNNEL_CONFIG_BYTES:
                 raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
             try:
                 submitted_config = json.loads(raw_config.decode("utf-8"))
@@ -3563,8 +3577,8 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
             _ok(_discard_prepared_config(arguments[2], arguments[4], prepare_token))
         elif action in {"check-config-ports", "register-config"} and len(arguments) == 3 and arguments[1] == "--role" and arguments[2] in {"client", "server"}:
-            raw_config = sys.stdin.buffer.read(MAX_NODE_CONFIG_BYTES + 1)
-            if len(raw_config) > MAX_NODE_CONFIG_BYTES:
+            raw_config = sys.stdin.buffer.read(MAX_TUNNEL_CONFIG_BYTES + 1)
+            if len(raw_config) > MAX_TUNNEL_CONFIG_BYTES:
                 raise HelperError("The Manager-generated graph exceeds the 1 MiB limit.", 422, "config_too_large")
             try:
                 submitted_config = json.loads(raw_config.decode("utf-8"))
