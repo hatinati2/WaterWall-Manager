@@ -724,7 +724,7 @@ async def builder_modules() -> dict[str, Any]:
     try:
         return list_builder_modules()
     except (CatalogError, NodeSchemaError) as exc:
-        raise HTTPException(status_code=503, detail="Builder module catalogue is unavailable") from exc
+        raise HTTPException(status_code=503, detail="Builder module catalogue is unavailable") from None
 
 
 @app.post("/api/build/modular", tags=["builder"])
@@ -733,7 +733,7 @@ async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any]:
     try:
         return build_modular_topology(body)
     except (ConfigCompileError, CatalogError, NodeSchemaError) as exc:
-        raise HTTPException(status_code=503, detail="Modular topology compiler or node catalogue is unavailable") from exc
+        raise HTTPException(status_code=503, detail="Modular topology compiler or node catalogue is unavailable") from None
 
 
 
