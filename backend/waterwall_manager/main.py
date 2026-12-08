@@ -118,6 +118,18 @@ from waterwall_manager.tunnel_bundle import (
     parse_client_tunnel_bundle,
     set_client_listener,
 )
+from waterwall_manager.tunnel_store import (
+    TunnelDesignInvalid,
+    TunnelDesignNotFound,
+    TunnelStoreError,
+    TunnelStoreFull,
+    TunnelStoreUnavailable,
+    create_tunnel_design,
+    delete_tunnel_design,
+    get_tunnel_design,
+    list_tunnel_designs,
+    update_tunnel_design,
+)
 
 app = FastAPI(
     title="WaterWall Manager API",
@@ -210,6 +222,10 @@ def _agent_registry_path() -> Path:
 
 def _security_database_path() -> Path:
     return _manager_state_directory() / "security.sqlite3"
+
+
+def _tunnel_database_path() -> Path:
+    return _manager_state_directory() / "tunnels.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -716,6 +732,85 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
 
+
+
+@app.get("/api/tunnels", tags=["tunnels"])
+def saved_tunnels_list() -> dict[str, Any]:
+    """List saved tunnel drafts without returning their graph documents or credentials."""
+    try:
+        return list_tunnel_designs(_tunnel_database_path())
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+
+
+@app.post("/api/tunnels", tags=["tunnels"], status_code=201)
+def saved_tunnels_create(body: dict[str, Any]) -> dict[str, Any]:
+    """Save one independent local tunnel design draft; this does not register or start Core."""
+    if set(body) != {"name", "local_role", "design"}:
+        raise HTTPException(status_code=422, detail="Only name, local_role and design are accepted.")
+    try:
+        saved = create_tunnel_design(
+            _tunnel_database_path(),
+            name=body["name"],
+            local_role=body["local_role"],
+            design=body["design"],
+        )
+    except TunnelDesignInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except TunnelStoreFull as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    return {"saved": True, "tunnel": saved, "message": "Draft saved locally. No Core configuration or service was changed."}
+
+
+@app.get("/api/tunnels/{tunnel_id}", tags=["tunnels"])
+def saved_tunnels_get(tunnel_id: str) -> dict[str, Any]:
+    """Load one saved design, including its private graph settings, for the editor."""
+    try:
+        return get_tunnel_design(_tunnel_database_path(), tunnel_id)
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Tunnel ID is invalid.") from None
+    except TunnelDesignNotFound:
+        raise HTTPException(status_code=404, detail="Saved tunnel design was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+
+
+@app.put("/api/tunnels/{tunnel_id}", tags=["tunnels"])
+def saved_tunnels_update(tunnel_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Replace only the selected saved design draft; never modify a registered Core config."""
+    if set(body) != {"name", "local_role", "design"}:
+        raise HTTPException(status_code=422, detail="Only name, local_role and design are accepted.")
+    try:
+        saved = update_tunnel_design(
+            _tunnel_database_path(),
+            tunnel_id,
+            name=body["name"],
+            local_role=body["local_role"],
+            design=body["design"],
+        )
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Tunnel ID or design metadata is invalid.") from None
+    except TunnelDesignNotFound:
+        raise HTTPException(status_code=404, detail="Saved tunnel design was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    return {"saved": True, "tunnel": saved, "message": "Draft updated locally. No Core configuration or service was changed."}
+
+
+@app.delete("/api/tunnels/{tunnel_id}", tags=["tunnels"])
+def saved_tunnels_delete(tunnel_id: str) -> dict[str, Any]:
+    """Delete one saved draft only; active or registered Core resources are outside this API."""
+    try:
+        delete_tunnel_design(_tunnel_database_path(), tunnel_id)
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Tunnel ID is invalid.") from None
+    except TunnelDesignNotFound:
+        raise HTTPException(status_code=404, detail="Saved tunnel design was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    return {"deleted": True, "tunnel_id": tunnel_id, "status": "draft"}
 
 
 @app.get("/api/builder/modules", tags=["builder"], response_model=None)
