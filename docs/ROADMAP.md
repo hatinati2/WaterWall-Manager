@@ -70,9 +70,12 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Retain the immediately previous hash-verified Manager-owned config
   generation and provide stopped-service rollback/toggle; reject corrupt or
   unowned history and re-check ports before restoring.
-- [ ] Perform the isolated runtime acceptance procedure on a separate
+- [deferred] Perform the isolated runtime acceptance procedure on a separate
   staging host with the exact installed WaterWall build; record only the
-  tested node types and version.
+  tested node types and version. This is intentionally postponed until the
+  product implementation is complete and both temporary and permanent
+  product test phases have finished. Do not spend the current implementation
+  phase repeating Sandbox tests or debugging the Sandbox on production VPSs.
 
 ## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
@@ -164,12 +167,29 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 ## Phase 6 — monitoring and operations
 - Throughput, connections, CPU, RAM, uptime and restart history.
 - Config history/diff, backup/restore, alerts and diagnostic bundles.
-- Integration/stress tests using isolated WaterWall processes.
+- [deferred] Run integration/stress tests using isolated WaterWall processes after product implementation and the temporary/permanent product test phases.
 
 ## Release gate
 
-A feature is not complete merely because a UI control exists. It needs a documented schema, compatibility validation, generated-config tests, runtime validation on a supported WaterWall build, and a failure/rollback test when it changes live services.
+A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Full Sandbox/runtime acceptance is deferred to the post-implementation validation phase below. This deferral does not make untested configurations production-ready and does not authorize deployment.
 
 - [x] Extract the combined TCP/UDP wrapper schemas (`TcpUdpConnector` and `TcpUdpListener`) against the pinned core C implementations and official references.
 
 - [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate installed-build probe.
+
+## Deferred validation phase (after product completion)
+
+The implementation phase must focus on completing the product scope before returning
+to host-level Sandbox acceptance.
+
+1. Complete the remaining product features in the roadmap, including the advanced
+   graph editor, multi-tunnel-per-host management, and monitoring/operations.
+2. Run the planned temporary product tests.
+3. Run the planned permanent/stability tests.
+4. Only after those phases, resume isolated Sandbox/runtime acceptance on a
+   disposable staging host and diagnose any remaining environment constraints.
+
+Existing automated unit and regression checks remain in CI to prevent code
+regressions. The deferral applies to manual/staging Sandbox execution and
+environment debugging; it is not permission to deploy configurations that have
+not passed the applicable production validation and rollback gates.
