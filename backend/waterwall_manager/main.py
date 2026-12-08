@@ -732,8 +732,8 @@ async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any]:
     """Compose and compile two modular TCP-stream configs in memory; no files are written."""
     try:
         return build_modular_topology(body)
-    except ConfigCompileError as exc:
-        raise HTTPException(status_code=503, detail="Modular topology compiler is unavailable") from exc
+    except (ConfigCompileError, CatalogError, NodeSchemaError) as exc:
+        raise HTTPException(status_code=503, detail="Modular topology compiler or node catalogue is unavailable") from exc
 
 
 
