@@ -551,3 +551,39 @@ def test_graph_validation_does_not_expose_layer_exception_details(monkeypatch) -
         == "Layer compatibility was not checked because the pinned contract registry is unavailable."
         for item in result["warnings"]
     )
+
+
+def test_sniff_router_route_target_is_checked_as_a_graph_edge() -> None:
+    config = {
+        "name": "sniff-router-config",
+        "nodes": [
+            {
+                "name": "entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 8080},
+                "next": "sniff",
+            },
+            {
+                "name": "sniff",
+                "type": "SniffRouter",
+                "settings": {
+                    "routes": [{"domains": ["example.com"], "next": "missing-route-target"}]
+                },
+                "next": "fallback",
+            },
+            {
+                "name": "fallback",
+                "type": "TcpConnector",
+                "settings": {"address": "example.com", "port": 443},
+            },
+        ],
+    }
+
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any(
+        item["path"] == "nodes[1].settings.routes[0].next"
+        and "missing-route-target" in item["message"]
+        for item in result["errors"]
+    )
