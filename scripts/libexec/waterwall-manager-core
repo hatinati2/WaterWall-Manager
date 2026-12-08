@@ -1179,14 +1179,21 @@ def _read_tunnel_generation_snapshot(marker: dict[str, Any], pointer: object) ->
         seen.add(relative)
         payloads[relative] = _private_regular_file(root / relative, digest)
     try:
-        actual = {item.name for item in root.iterdir()}
+        actual_top = {item.name for item in root.iterdir()}
     except OSError:
         raise HelperError("The previous multi-tunnel generation could not be enumerated.", 409, "history_unavailable") from None
-    expected = {"descriptor.json", *seen}
-    expected_dirs = {"tunnels"} if any(name.startswith("tunnels/") for name in seen) else set()
-    actual_files = {name for name in actual if name != "tunnels"}
-    if actual_files != expected - expected_dirs or (("tunnels" in actual) != bool(expected_dirs)):
+    expected_top = {"descriptor.json"} | {Path(relative).parts[0] for relative in seen}
+    if actual_top != expected_top:
         raise HelperError("The previous multi-tunnel generation contains unexpected files.", 409, "history_unavailable")
+    if any(relative.startswith("tunnels/") for relative in seen):
+        _private_directory(root / "tunnels")
+        expected_nested = {Path(relative).name for relative in seen if relative.startswith("tunnels/")}
+        try:
+            actual_nested = {item.name for item in (root / "tunnels").iterdir()}
+        except OSError:
+            raise HelperError("The previous tunnel generation directory could not be enumerated.", 409, "history_unavailable") from None
+        if actual_nested != expected_nested:
+            raise HelperError("The previous tunnel generation contains unexpected nested files.", 409, "history_unavailable")
     return descriptor, payloads
 
 
@@ -1223,7 +1230,7 @@ def _restore_tunnel_generation(marker: dict[str, Any], pointer: object, *, snaps
                 raise HelperError("An unowned node config blocks generation rollback.", 409, "ownership_conflict")
             _private_regular_file(NODES_FILE, expected_hash)
             NODES_FILE.unlink()
-        for relative, payload in payloads.items():
+        for relative, payload in sorted(payloads.items(), key=lambda item: item[0] == "core.json"):
             if relative == "core.json":
                 target = CONFIG_FILE
             elif relative == "nodes.json":
