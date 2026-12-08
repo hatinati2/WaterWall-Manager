@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from waterwall_manager.topology_builder import build_topology
 from waterwall_manager.tunnel_bundle import (
     BUNDLE_PREFIX,
     TunnelBundleError,
@@ -63,6 +64,41 @@ def test_bundle_round_trip_exports_only_client_graph_and_server_transport() -> N
     assert parsed["encrypted"] is True
     assert "server_config" not in parsed
     assert "destination_address" not in json.dumps(parsed)
+
+
+def test_real_topology_builder_output_round_trips_as_wwm1() -> None:
+    generated = build_topology({
+        "template": "tcp-encrypted",
+        "client_endpoint": {"id": "client", "label": "Client"},
+        "server_endpoint": {"id": "server", "label": "Server"},
+        "client": {
+            "listen_address": "127.0.0.1",
+            "listen_port": 1080,
+            "remote_address": "server.example.com",
+            "remote_port": 24787,
+        },
+        "server": {
+            "listen_address": "0.0.0.0",
+            "listen_port": 24787,
+            "destination_address": "127.0.0.1",
+            "destination_port": 7589,
+        },
+        "encryption": {
+            "password": "0123456789abcdef0123456789abcdef",
+            "salt": "unique-salt",
+            "kdf_iterations": 12000,
+            "algorithm": "chacha20-poly1305",
+        },
+    })
+
+    assert generated["built"] is True
+    client_config = generated["artifacts"]["client"]["config"]
+    bundle = create_client_tunnel_bundle(client_config, created_at=1_800_000_000)
+    parsed = parse_client_tunnel_bundle(bundle["code"], now=1_800_000_001)
+
+    assert parsed["client_config"] == client_config
+    assert parsed["server"] == {"address": "server.example.com", "port": 24787}
+    assert parsed["encrypted"] is True
 
 
 def test_bundle_accepts_wrapped_copy_paste_text() -> None:
