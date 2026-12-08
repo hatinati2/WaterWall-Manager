@@ -95,10 +95,7 @@ def validate_client_endpoint_config(config: object) -> dict[str, Any]:
     """Accept only the small graph shape produced by the high-level tunnel builder."""
     if not isinstance(config, dict):
         raise TunnelBundleError("The tunnel code does not contain a Client config object.")
-    try:
-        size = len(_canonical_json(config))
-    except TunnelBundleError:
-        raise
+    size = len(_canonical_json(config))
     if size > MAX_BUNDLE_BYTES:
         raise TunnelBundleError("The Client config in the tunnel code is too large.")
 
