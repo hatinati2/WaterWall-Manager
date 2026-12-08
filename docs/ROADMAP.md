@@ -164,7 +164,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add an explicit two-host Commit/Verify/Activate workflow: commit both exact staged candidates while both dedicated services are stopped; verify Manager ownership and hashes on both peers; activate the server endpoint before the client; then verify the Manager-owned service, listener and TCP target on both hosts.
 - [x] Add compensating cross-host rollback on any Commit/Verify/Activate/Health failure. Rollback stops only each exact Manager-owned Core unit, restores only its immediately previous Manager-owned config generation (or removes the first newly committed generation), and leaves the services stopped. A disconnected peer is reported as rollback_required with an explicit same-deployment retry endpoint; distributed all-or-nothing guarantees cannot be made across a network partition.
 - [x] Add the Tunnel Builder's explicit 'Create and launch tunnel' workflow, paired opposite-role profile selection, per-Agent Client/Server deployment grants, two-host progress/health reporting and incomplete-rollback retry UI.
-- Multiple independent tunnels per host.
+- [x] Add a private persistent library for up to 100 independent Client/Server tunnel design drafts per Manager, with list/get/update/delete APIs and no Core side effects.
+- Multiple independently registered node-config files per Manager-owned Core, per-tunnel listener ownership/conflict checks, atomic apply/remove, retained history/rollback and coordinated two-host lifecycle remain planned.
 
 ## Phase 6 — monitoring and operations
 - Throughput, connections, CPU, RAM, uptime and restart history.
