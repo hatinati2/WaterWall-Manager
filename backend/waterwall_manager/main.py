@@ -917,8 +917,8 @@ def export_client_tunnel_bundle(body: dict[str, Any]) -> dict[str, Any]:
             "It does not contain the Server graph or its final local-service destination."
         ),
         "security_note": (
-            "Base64 is not encryption. The code includes the shared tunnel credential; "
-            "share it only with the intended Client operator."
+            "Base64 is not encryption and the SHA-256 checksum is not a digital signature. "
+            "The code includes the shared tunnel credential; share it only with the intended Client operator."
         ),
     }
 
