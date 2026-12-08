@@ -17,6 +17,7 @@ from typing import Any, Iterator
 
 MAX_TUNNEL_DESIGNS = 100
 MAX_DESIGN_BYTES = 4 * 1024 * 1024
+MAX_LIBRARY_BYTES = 32 * 1024 * 1024
 MAX_GRAPH_NODES = 256
 MAX_PAIR_MAPPINGS = 256
 MAX_DISPLAY_NAME_LENGTH = 80
@@ -272,6 +273,25 @@ def _validate_tunnel_id(value: str) -> str:
     return canonical
 
 
+def _assert_library_capacity(
+    connection: sqlite3.Connection,
+    incoming_bytes: int,
+    *,
+    replacing_tunnel_id: str | None = None,
+) -> None:
+    if replacing_tunnel_id is None:
+        row = connection.execute(
+            "SELECT COALESCE(SUM(length(design_json)), 0) AS used FROM tunnel_designs"
+        ).fetchone()
+    else:
+        row = connection.execute(
+            "SELECT COALESCE(SUM(length(design_json)), 0) AS used FROM tunnel_designs WHERE tunnel_id != ?",
+            (replacing_tunnel_id,),
+        ).fetchone()
+    if int(row["used"]) + incoming_bytes > MAX_LIBRARY_BYTES:
+        raise TunnelStoreFull("The saved tunnel library has reached its 32 MiB storage limit")
+
+
 def _row_summary(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "tunnel_id": str(row["tunnel_id"]),
@@ -337,6 +357,7 @@ def create_tunnel_design(
         row = connection.execute("SELECT COUNT(*) AS total FROM tunnel_designs").fetchone()
         if int(row["total"]) >= MAX_TUNNEL_DESIGNS:
             raise TunnelStoreFull(f"The saved tunnel library is limited to {MAX_TUNNEL_DESIGNS} designs")
+        _assert_library_capacity(connection, len(encoded.encode("utf-8")))
         connection.execute(
             """
             INSERT INTO tunnel_designs(
@@ -366,6 +387,7 @@ def update_tunnel_design(
     encoded = _canonical_json(normalized)
     now = _now_epoch(now_epoch)
     with _connection(database_path) as connection, _transaction(connection):
+        _assert_library_capacity(connection, len(encoded.encode("utf-8")), replacing_tunnel_id=tunnel_id)
         cursor = connection.execute(
             """
             UPDATE tunnel_designs
