@@ -3649,7 +3649,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         </button>
                       </div>
                       <div className="runtime-note">
-                        Security: Base64 is not encryption. This code contains the shared tunnel credential. Treat it like a password and send it only to the intended Client operator. The Server's local destination and Server config are not included.
+                        Security: Base64 does not hide this code. Anyone who sees it can read and use the shared tunnel credential. The checksum only detects accidental changes; it does not prove who created the code. Treat it like a password and send it privately to the intended Client operator. The Server's local destination and Server config are not included.
                       </div>
                     </div>
                   </div>
@@ -3713,7 +3713,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       <h3>What happens on this panel?</h3>
                       <p className="topology-hint">The WWM1 code is decoded and checked. Only the Client graph is imported. This Manager checks its graph and local listener port, registers the Client config and requests a local Core start.</p>
                       <p className="topology-hint">The code does not contain the Server's private local-service destination. No connection is opened between the two Manager panels.</p>
-                      <div className="runtime-note">The code includes the shared encryption credential. Do not post it in public chats, tickets or logs.</div>
+                      <div className="runtime-note">Security: anyone who gets this code can read and use the shared encryption credential. Its checksum does not authenticate the sender. Keep it private and do not post it in public chats, tickets or logs.</div>
                     </aside>
                   </div>
                 )}
