@@ -425,7 +425,7 @@ function SchemaFieldEditor({
             onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)} />
           {suggestions.length > 0 && !enumOnly && (
             <datalist id={inputId + "-suggestions"}>
-              {suggestions.map((choice, index) => <option value={String(choice)} key={index} />}
+              {suggestions.map((choice, index) => <option value={String(choice)} key={index} />)}
             </datalist>
           )}
         </>
