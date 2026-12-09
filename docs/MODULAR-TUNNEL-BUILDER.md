@@ -17,6 +17,7 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Exports and imports the complete advanced Client/Server design as a copy/paste code. The transfer includes both graphs, endpoint IDs/labels and explicit node-pair mappings, then re-runs graph/schema/pair compilation on the receiving Manager before loading it into the editor.
 - The advanced code is a separate format (`WWM-ADVANCED1:`); it does not change or replace the legacy Client-only `WWM1:` format.
 - Advanced node settings use recursive schema forms for nested objects, arrays and arrays of objects (including WireGuard peer entries). Optional objects and lists can be added/removed in place; schema ranges, choices and required child fields are shown.
+- The Advanced Graph Editor supports draggable handles for ordinary `next` edges and named Router/SniffRouter, PacketSplitStream, Bridge, HalfDuplex, Reality visitor and protocol fallback references; complex match criteria remain schema/raw-JSON editable.
 - Simple `oneOf` alternatives use a type-aware form: enum presets versus pattern-constrained custom strings, numeric scalar versus two-number range, and explicit boolean alternatives. More complex or ambiguous unions retain the JSON editor fallback so no structure is silently rewritten.
 
 ## Current linear composer module set
