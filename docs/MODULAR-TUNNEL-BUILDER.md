@@ -16,7 +16,8 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Imports and exports a versioned design JSON file. A design file may contain credentials, so it must be handled as a secret.
 - Exports and imports the complete advanced Client/Server design as a copy/paste code. The transfer includes both graphs, endpoint IDs/labels and explicit node-pair mappings, then re-runs graph/schema/pair compilation on the receiving Manager before loading it into the editor.
 - The advanced code is a separate format (`WWM-ADVANCED1:`); it does not change or replace the legacy Client-only `WWM1:` format.
-- Advanced node settings use recursive schema forms for nested objects, arrays and arrays of objects (including WireGuard peer entries). Optional objects and lists can be added/removed in place; schema ranges, choices and required child fields are shown. Ambiguous `oneOf` values retain a JSON editor fallback so no structure is silently rewritten.
+- Advanced node settings use recursive schema forms for nested objects, arrays and arrays of objects (including WireGuard peer entries). Optional objects and lists can be added/removed in place; schema ranges, choices and required child fields are shown.
+- Simple `oneOf` alternatives use a type-aware form: enum presets versus pattern-constrained custom strings, numeric scalar versus two-number range, and explicit boolean alternatives. More complex or ambiguous unions retain the JSON editor fallback so no structure is silently rewritten.
 
 ## Current linear composer module set
 
@@ -39,6 +40,11 @@ The active Builder UI therefore does not expose a manual runtime test button dur
 - POST /api/runtime/validate-pair — existing isolated startup validation endpoint; accepts client_config and server_config.
 
 The modular build endpoint does not write files or register configs.
+
+
+## Schema oneOf alternatives
+
+For unambiguous scalar alternatives, the Advanced Graph Editor provides a type selector rather than a raw JSON editor. This includes preset-versus-pattern string fields such as TLS session cache settings, and numeric-versus-two-bound range fields such as TLS 1.3 record-shaping padding/delay. The editor preserves the selected JSON value shape (string, number, or two-item array); the server's schema and semantic validators remain authoritative. Complex unions that cannot be represented without guessing continue to use the JSON editor.
 
 ## Recursive node settings editor
 

@@ -188,6 +188,185 @@ function fieldType(field: SchemaField): string {
     ?? (field.properties ? "object" : field.items || field.prefixItems ? "array" : "string");
 }
 
+type SimpleOneOfKind = "string" | "integer" | "number" | "boolean" | "numeric-range";
+
+function simpleOneOfKind(option: SchemaField): SimpleOneOfKind | null {
+  const type = option.type;
+  if (type === "string" || type === "integer" || type === "number" || type === "boolean") return type;
+  if (
+    type === "array"
+    && option.prefixItems?.length === 2
+    && option.prefixItems.every((item) => item.type === "integer" || item.type === "number")
+  ) return "numeric-range";
+  return null;
+}
+
+function simpleOneOfVariants(field: SchemaField): SchemaField[] | null {
+  const variants = field.oneOf ?? [];
+  if (variants.length < 2 || !variants.every((item) => simpleOneOfKind(item) !== null)) return null;
+  const kinds = variants.map((item) => simpleOneOfKind(item));
+  const distinctKinds = new Set(kinds);
+  const hasPresetAndPattern = variants.some((item) => Boolean(item.enum?.length))
+    && variants.some((item) => Boolean(item.pattern));
+  if (distinctKinds.size > 1 || hasPresetAndPattern) return variants;
+  return null;
+}
+
+function inferOneOfIndex(variants: SchemaField[], value: unknown): number {
+  if (Array.isArray(value)) {
+    const index = variants.findIndex((item) => simpleOneOfKind(item) === "numeric-range");
+    if (index >= 0) return index;
+  }
+  if (typeof value === "number") {
+    const preferred = Number.isInteger(value) ? "integer" : "number";
+    const index = variants.findIndex((item) => simpleOneOfKind(item) === preferred);
+    if (index >= 0) return index;
+  }
+  if (typeof value === "boolean") {
+    const index = variants.findIndex((item) => simpleOneOfKind(item) === "boolean");
+    if (index >= 0) return index;
+  }
+  if (typeof value === "string") {
+    const enumIndex = variants.findIndex((item) => simpleOneOfKind(item) === "string" && item.enum?.includes(value));
+    if (enumIndex >= 0) return enumIndex;
+    const patternIndex = variants.findIndex((item) => simpleOneOfKind(item) === "string" && Boolean(item.pattern));
+    if (patternIndex >= 0) return patternIndex;
+  }
+  return 0;
+}
+
+function oneOfVariantLabel(option: SchemaField): string {
+  const kind = simpleOneOfKind(option);
+  if (kind === "numeric-range") return "Two-number range";
+  if (kind === "string" && option.enum?.length) return "Preset value";
+  if (kind === "string" && option.pattern) return "Custom value";
+  if (kind === "integer") return "Integer";
+  if (kind === "number") return "Number";
+  if (kind === "boolean") return "True / false";
+  return "Text";
+}
+
+function OneOfSchemaFieldEditor({
+  name, field, required, value, onChange, variants,
+}: {
+  name: string;
+  field: SchemaField;
+  required: boolean;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  variants: SchemaField[];
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(() => inferOneOfIndex(variants, value));
+  useEffect(() => {
+    setSelectedIndex(inferOneOfIndex(variants, value));
+  }, [value, variants]);
+
+  const selected = variants[selectedIndex] ?? variants[0];
+  const kind = simpleOneOfKind(selected);
+  const currentRange = Array.isArray(value) ? value : [];
+  const enumValues = selected.enum ?? (selected.const === undefined ? [] : [selected.const]);
+
+  function updateRangePart(index: number, raw: string) {
+    const next: unknown[] = [currentRange[0] ?? null, currentRange[1] ?? null];
+    next[index] = raw === "" ? null : Number(raw);
+    onChange(next);
+  }
+
+  return (
+    <div className="advanced-graph-schema-union" role="group" aria-label={name + " value alternatives"}>
+      <div className="advanced-graph-schema-group-heading">
+        <div>
+          <span>{name}{required ? " *" : ""}</span>
+          {field.description && <small>{field.description}</small>}
+        </div>
+      </div>
+      <label className="advanced-graph-field">
+        <span>Value form</span>
+        <select
+          aria-label={name + " format"}
+          value={String(selectedIndex)}
+          onChange={(event) => setSelectedIndex(Number(event.target.value))}
+        >
+          {variants.map((option, index) => (
+            <option value={String(index)} key={index}>{oneOfVariantLabel(option)}</option>
+          ))}
+        </select>
+      </label>
+      {kind === "numeric-range" ? (
+        <div className="advanced-graph-schema-range">
+          {selected.prefixItems?.slice(0, 2).map((part, index) => (
+            <label className="advanced-graph-field" key={index}>
+              <span>{index === 0 ? "Range start" : "Range end"}</span>
+              <input
+                type="number"
+                aria-label={name + (index === 0 ? " range start" : " range end")}
+                min={part.minimum}
+                max={part.maximum}
+                step={part.type === "integer" ? 1 : "any"}
+                value={typeof currentRange[index] === "number" ? String(currentRange[index]) : ""}
+                onChange={(event) => updateRangePart(index, event.target.value)}
+              />
+              {(part.minimum !== undefined || part.maximum !== undefined) && (
+                <small>Allowed range: {part.minimum ?? "no minimum"} – {part.maximum ?? "no maximum"}</small>
+              )}
+            </label>
+          ))}
+        </div>
+      ) : kind === "string" && enumValues.length > 0 ? (
+        <label className="advanced-graph-field">
+          <span>Preset</span>
+          <select
+            aria-label={name + " preset"}
+            value={typeof value === "string" && enumValues.includes(value) ? JSON.stringify(value) : ""}
+            onChange={(event) => onChange(event.target.value === "" ? undefined : JSON.parse(event.target.value) as unknown)}
+          >
+            <option value="">Choose preset</option>
+            {enumValues.map((choice, index) => (
+              <option value={JSON.stringify(choice)} key={index}>{String(choice)}</option>
+            ))}
+          </select>
+        </label>
+      ) : kind === "string" ? (
+        <label className="advanced-graph-field">
+          <span>Custom value</span>
+          <input
+            type="text"
+            aria-label={name + " custom value"}
+            pattern={selected.pattern}
+            minLength={selected.minLength}
+            maxLength={selected.maxLength}
+            value={typeof value === "string" && !variants.some((option) => option.enum?.includes(value)) ? value : ""}
+            onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
+          />
+          {selected.pattern && <small>Expected format: {selected.pattern}</small>}
+        </label>
+      ) : kind === "integer" || kind === "number" ? (
+        <label className="advanced-graph-field">
+          <span>{kind === "integer" ? "Integer value" : "Number value"}</span>
+          <input
+            type="number"
+            aria-label={name + " numeric value"}
+            min={selected.minimum}
+            max={selected.maximum}
+            step={kind === "integer" ? 1 : "any"}
+            value={typeof value === "number" ? String(value) : ""}
+            onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
+          />
+          {(selected.minimum !== undefined || selected.maximum !== undefined) && (
+            <small>Allowed range: {selected.minimum ?? "no minimum"} – {selected.maximum ?? "no maximum"}</small>
+          )}
+        </label>
+      ) : (
+        <label className="advanced-graph-check-field">
+          <input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} />
+          <span>Enabled</span>
+        </label>
+      )}
+      {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
+    </div>
+  );
+}
+
 function makeNodeName(type: string, nodes: GraphNode[]): string {
   const stem = type.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   let suffix = 1;
@@ -268,6 +447,20 @@ function SchemaFieldEditor({
   ) || field.const !== undefined;
   const password = /(password|secret|private.?key|token)/i.test(name);
   const tooDeep = depth >= 8;
+  const oneOfVariants = simpleOneOfVariants(field);
+
+  if (!tooDeep && oneOfVariants) {
+    return (
+      <OneOfSchemaFieldEditor
+        name={name}
+        field={field}
+        required={required}
+        value={value}
+        onChange={onChange}
+        variants={oneOfVariants}
+      />
+    );
+  }
 
   if (!tooDeep && !mixedUnion && type === "object" && field.properties) {
     const present = value !== undefined && value !== null;

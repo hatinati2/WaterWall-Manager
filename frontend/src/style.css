@@ -2227,3 +2227,56 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Compact schema oneOf controls for scalar/range alternatives */
+.advanced-graph-schema-union {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #2e4056;
+  border-radius: 7px;
+  background: rgba(8, 17, 29, .45);
+  grid-column: 1 / -1;
+}
+.advanced-graph-schema-union > .advanced-graph-field {
+  min-width: 0;
+}
+.advanced-graph-schema-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.advanced-graph-schema-range .advanced-graph-field {
+  min-width: 0;
+}
+.advanced-graph-schema-union select,
+.advanced-graph-schema-union input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  color: #e4edf8;
+  background: #0c1421;
+  border: 1px solid #34445c;
+  border-radius: 6px;
+  padding: 8px 9px;
+  font: inherit;
+  font-size: 11px;
+}
+.advanced-graph-schema-union .advanced-graph-check-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d0dbe8;
+  font-size: 10px;
+}
+.advanced-graph-schema-union .advanced-graph-check-field input {
+  width: 17px;
+  height: 17px;
+  accent-color: #68cbb1;
+}
+@media (max-width: 620px) {
+  .advanced-graph-schema-range {
+    grid-template-columns: 1fr;
+  }
+}

@@ -755,6 +755,52 @@ test("Advanced Graph Editor renders nested arrays of objects as schema-backed pe
   await expect(peers.getByRole("group", { name: "peers item 1 object" })).toHaveCount(0);
 });
 
+test("Advanced Graph Editor renders oneOf presets and custom string formats", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("TlsServer");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const cacheFormat = page.getByLabel("session-cache format");
+  await expect(cacheFormat).toBeVisible();
+  await expect(cacheFormat.locator("option")).toContainText(["Preset value", "Custom value"]);
+  await cacheFormat.selectOption("1");
+  const customCache = page.getByLabel("session-cache custom value");
+  await customCache.fill("builtin:4096");
+  await expect(customCache).toHaveValue("builtin:4096");
+
+  await cacheFormat.selectOption("0");
+  const cachePreset = page.getByLabel("session-cache preset");
+  await cachePreset.selectOption(JSON.stringify("builtin"));
+  await expect(cachePreset).toHaveValue(JSON.stringify("builtin"));
+});
+
+test("Advanced Graph Editor switches numeric oneOf values to a two-bound range form", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("TlsServer");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const shaping = page.getByRole("group", { name: "tls13-record-shaping object" });
+  await shaping.getByRole("button", { name: "Add object tls13-record-shaping" }).click();
+  const outcomes = shaping.getByRole("group", { name: "outcomes items" });
+  await outcomes.getByRole("button", { name: "Add item to outcomes" }).click();
+
+  const outcome = outcomes.getByRole("group", { name: "outcomes item 1 object" });
+  const format = outcome.getByLabel("padding-bytes format");
+  await format.selectOption("1");
+  const lower = outcome.getByLabel("padding-bytes range start");
+  const upper = outcome.getByLabel("padding-bytes range end");
+  await lower.fill("32");
+  await upper.fill("128");
+  await expect(lower).toHaveValue("32");
+  await expect(upper).toHaveValue("128");
+});
+
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
