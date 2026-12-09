@@ -863,3 +863,79 @@ test("Advanced Graph Editor stores multiple independent tunnel drafts locally", 
   await expect(selector.locator("option")).toHaveCount(2);
   await expect(library).toContainText("Saved draft deleted");
 });
+
+
+test("Advanced Graph Editor registers, removes and rolls back only local Core tunnel generations", async ({ page }) => {
+  const tunnelId = "00000000-0000-4000-8000-000000000123";
+  let registered: Array<{
+    tunnel_id: string; name: string; role: "client" | "server"; node_count: number;
+    status: "registered";
+  }> = [];
+
+  await page.route("**/api/core/tunnels", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        mode: registered.length > 0 ? "multi" : "empty",
+        generation_id: "00000000-0000-4000-8000-000000000999",
+        items: registered,
+        total: registered.length,
+        previous_generation_available: true,
+      },
+    });
+  });
+  await page.route("**/api/core/tunnels/register", async (route) => {
+    const body = route.request().postDataJSON() as { draft_id: string };
+    expect(body.draft_id).toBeTruthy();
+    registered = [{
+      tunnel_id: tunnelId,
+      name: "Local Core draft",
+      role: "client",
+      node_count: 2,
+      status: "registered",
+    }];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { registered: true, draft_id: tunnelId, message: "Selected tunnel registered. Core remains stopped." },
+    });
+  });
+  await page.route("**/api/core/tunnels/" + tunnelId, async (route) => {
+    registered = [];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { removed: true, tunnel_id: tunnelId, active_tunnel_count: 0, service_state: "stopped" },
+    });
+  });
+  await page.route("**/api/core/tunnels/rollback", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { restored: true, service_state: "stopped", message: "Previous full generation restored. Core remains stopped." },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const library = page.locator(".advanced-graph-library");
+  await page.getByLabel("Saved tunnel name").fill("Local Core draft");
+  await library.getByRole("button", { name: "Save as new draft" }).click();
+  await expect(library.getByRole("button", { name: "Register selected draft on this Core" })).toBeEnabled();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await library.getByRole("button", { name: "Register selected draft on this Core" }).click();
+  await expect(library.locator(".advanced-graph-registered-row")).toHaveCount(1);
+  await expect(library).toContainText("Selected tunnel registered");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await library.locator(".advanced-graph-registered-row").getByRole("button", { name: "Remove" }).click();
+  await expect(library.locator(".advanced-graph-registered-row")).toHaveCount(0);
+  await expect(library).toContainText("Only the selected tunnel was removed");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await library.getByRole("button", { name: "Rollback previous generation" }).click();
+  await expect(library).toContainText("Previous full generation restored");
+});
