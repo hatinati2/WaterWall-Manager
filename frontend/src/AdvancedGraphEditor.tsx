@@ -257,7 +257,12 @@ function OneOfSchemaFieldEditor({
   variants: SchemaField[];
 }) {
   const [selectedIndex, setSelectedIndex] = useState(() => inferOneOfIndex(variants, value));
+  const preserveSelectedIndexOnClear = useRef(false);
   useEffect(() => {
+    if (preserveSelectedIndexOnClear.current) {
+      preserveSelectedIndexOnClear.current = false;
+      return;
+    }
     setSelectedIndex(inferOneOfIndex(variants, value));
   }, [value, variants]);
 
@@ -285,7 +290,12 @@ function OneOfSchemaFieldEditor({
         <select
           aria-label={name + " format"}
           value={String(selectedIndex)}
-          onChange={(event) => setSelectedIndex(Number(event.target.value))}
+          onChange={(event) => {
+            const nextIndex = Number(event.target.value);
+            setSelectedIndex(nextIndex);
+            if (value !== undefined) preserveSelectedIndexOnClear.current = true;
+            onChange(undefined);
+          }}
         >
           {variants.map((option, index) => (
             <option value={String(index)} key={index}>{oneOfVariantLabel(option)}</option>
@@ -330,7 +340,7 @@ function OneOfSchemaFieldEditor({
         <label className="advanced-graph-field">
           <span>Custom value</span>
           <input
-            type="text"
+            type={/(password|secret|private.?key|token)/i.test(name) ? "password" : "text"}
             aria-label={name + " custom value"}
             pattern={selected.pattern}
             minLength={selected.minLength}
