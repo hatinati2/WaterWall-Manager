@@ -2768,6 +2768,12 @@ def _rollback_config_deployment(
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    if marker.get("config_mode") == "multi":
+        raise HelperError(
+            "The legacy two-host deployment rollback cannot replace a multi-tunnel Core generation. Use whole-generation multi-tunnel rollback.",
+            409,
+            "multi_tunnel_deployment_not_supported",
+        )
     _verify_layout(marker)
     tombstone = _matching_committed_candidate(marker, candidate_id, deployment_id, prepare_token)
     if tombstone is None:
