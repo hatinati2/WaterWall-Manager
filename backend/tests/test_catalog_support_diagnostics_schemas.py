@@ -18,7 +18,7 @@ def test_synreply_schema_defaults_and_ipv4_source_rules() -> None:
     )
     multicast = validate_node_config(
         "SynReply",
-        _node("SynReply", settings={"reply-source-ip": "203.0.113.20"}),
+        _node("SynReply", settings={"reply-source-ip": "224.0.0.1"}),
     )
     unknown = validate_node_config(
         "SynReply",
