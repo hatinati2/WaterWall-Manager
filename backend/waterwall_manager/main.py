@@ -71,13 +71,13 @@ from waterwall_manager.core_lifecycle import (
     get_core_logs,
     get_core_status,
     install_core,
+    list_core_tunnels,
     prepare_core_config_candidate,
     register_core_config,
     register_core_tunnel,
-    list_core_tunnels,
     remove_core_tunnel,
-    rollback_core_tunnel_generation,
     rollback_core_config,
+    rollback_core_tunnel_generation,
     run_core_service_action,
 )
 from waterwall_manager.core_validator import validate_core_config
