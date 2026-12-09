@@ -1010,7 +1010,7 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 });
 
 
-test("Advanced Graph Editor shows per-endpoint connection compatibility details after compile", async ({ page }) => {
+test("Advanced Graph Editor reports compatible, ambiguous, unknown and incompatible endpoint connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
 
@@ -1034,7 +1034,7 @@ test("Advanced Graph Editor shows per-endpoint connection compatibility details 
         message: "Compilation stopped because one endpoint contains an incompatible connection.",
         errors: [{
           path: "client_config.nodes[0].next",
-          message: "TcpListener and TunDevice use incompatible layer contracts.",
+          message: "The submitted graph contains an incompatible layer connection.",
         }],
         warnings: [],
         artifacts: null,
@@ -1042,35 +1042,65 @@ test("Advanced Graph Editor shows per-endpoint connection compatibility details 
         validation: {
           valid: false,
           client_graph: {
-            node_count: 2,
-            connections_checked: 1,
-            connection_checks: [{
-              status: "incompatible",
-              kind: "edge",
-              from_node: "client-input",
-              to_node: "client-output",
-              from_type: "TcpListener",
-              to_type: "TunDevice",
-              from_output: "L4 connection (stream)",
-              to_input: "L3 packet",
-              recommended_bridges: ["StreamToPackets"],
-              message: "TcpListener outputs L4 connection (stream), but TunDevice accepts L3 packet. Recommended intermediary: StreamToPackets.",
-              paths: ["nodes[0].next"],
-            }],
+            node_count: 3,
+            connections_checked: 3,
+            connection_checks: [
+              {
+                status: "compatible",
+                kind: "edge",
+                from_node: "client-input",
+                to_node: "client-stream",
+                from_type: "TcpListener",
+                to_type: "TcpConnector",
+                from_output: "L4 connection (stream)",
+                to_input: "L4 connection (stream)",
+                message: "TcpListener and TcpConnector have matching stream connection contracts.",
+                paths: ["nodes[0].next"],
+              },
+              {
+                status: "unknown",
+                kind: "registered-layer-relation",
+                from_node: "client-bridge-a",
+                to_node: "client-bridge-b",
+                from_type: "Bridge",
+                to_type: "Bridge",
+                left_edge: "client-listener → client-bridge-a",
+                right_edge: "client-bridge-b → client-connector",
+                relation: "same",
+                reason: "Bridge pairing",
+                paths: ["nodes[1].settings.pair"],
+                message: "The Bridge relation needs review because one neighboring edge cannot be resolved.",
+              },
+              {
+                status: "ambiguous",
+                kind: "relative-layer-relation",
+                from_node: "client-entry",
+                through_node: "client-proxy",
+                to_node: "client-exit",
+                from_type: "TcpListener",
+                through_type: "TransparentProxy",
+                to_type: "TcpConnector",
+                reason: "relative layer constraint",
+                paths: ["nodes[1]"],
+                message: "The available layer domains allow more than one interpretation of the relative relation.",
+              },
+            ],
           },
           server_graph: {
             node_count: 2,
             connections_checked: 1,
             connection_checks: [{
-              status: "unknown",
-              kind: "registered-layer-relation",
-              from_node: "server-entry",
-              to_node: "server-fallback",
-              left_edge: "server-entry → server-branch",
-              right_edge: "server-fallback → server-target",
-              reason: "protocol fallback branch",
-              message: "Cannot verify the registered branch relation because a concrete neighboring edge is unresolved.",
-              recommended_bridges: [],
+              status: "incompatible",
+              kind: "edge",
+              from_node: "server-listener",
+              to_node: "server-stream",
+              from_type: "UdpListener",
+              to_type: "TcpConnector",
+              from_output: "L4 connection (datagram)",
+              to_input: "L4 connection (stream)",
+              recommended_bridges: ["StreamToPackets"],
+              message: "UdpListener outputs L4 datagram, but TcpConnector accepts L4 stream. Recommended intermediary: StreamToPackets.",
+              paths: ["nodes[0].next"],
             }],
           },
         },
@@ -1081,19 +1111,23 @@ test("Advanced Graph Editor shows per-endpoint connection compatibility details 
 
   await page.getByRole("button", { name: "Validate and compile both graphs" }).click();
 
-  const clientChecks = page.locator('[aria-label="Client graph connection compatibility"]');
-  await expect(clientChecks).toBeVisible();
-  await expect(clientChecks).toContainText("Incompatible");
-  await expect(clientChecks).toContainText("client-input → client-output");
-  await expect(clientChecks).toContainText("TcpListener outputs L4 connection (stream)");
-  await expect(clientChecks).toContainText("StreamToPackets");
-  await expect(clientChecks).toContainText("nodes[0].next");
+  const clientDiagnostics = page.getByRole("region", { name: "Client graph connection diagnostics" });
+  await expect(clientDiagnostics).toBeVisible();
+  await expect(clientDiagnostics).toContainText("3 checked · 1 compatible · 0 incompatible · 2 need review");
+  await expect(clientDiagnostics).toContainText("Compatible");
+  await expect(clientDiagnostics).toContainText("Needs review");
+  await expect(clientDiagnostics).toContainText("Ambiguous");
+  await expect(clientDiagnostics).toContainText("client-input (TcpListener) → client-stream (TcpConnector)");
+  await expect(clientDiagnostics).toContainText("Required relation: same");
+  await expect(clientDiagnostics).toContainText("nodes[1].settings.pair");
 
-  const serverChecks = page.locator('[aria-label="Server graph connection compatibility"]');
-  await expect(serverChecks).toBeVisible();
-  await expect(serverChecks).toContainText("Unknown · needs review");
-  await expect(serverChecks).toContainText("server-entry → server-branch");
-  await expect(serverChecks).toContainText("concrete neighboring edge is unresolved");
+  const serverDiagnostics = page.getByRole("region", { name: "Server graph connection diagnostics" });
+  await expect(serverDiagnostics).toBeVisible();
+  await expect(serverDiagnostics).toContainText("Incompatible");
+  await expect(serverDiagnostics).toContainText("Output");
+  await expect(serverDiagnostics).toContainText("Input");
+  await expect(serverDiagnostics).toContainText("Suggested bridge nodes");
+  await expect(serverDiagnostics).toContainText("StreamToPackets");
 });
 
 test("Advanced Graph Editor runs a manual isolated startup check after compile and shows build-bound evidence", async ({ page }) => {
