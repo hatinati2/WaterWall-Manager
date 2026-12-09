@@ -65,6 +65,31 @@ type GraphConnection = {
   field?: string;
   targetField?: "target" | "next";
 };
+
+function parseGraphConnection(value: string): GraphConnection | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.sourceName !== "string" ||
+      !candidate.sourceName ||
+      typeof candidate.label !== "string" ||
+      !candidate.label ||
+      !["next", "route", "setting"].includes(String(candidate.kind))
+    ) return null;
+    if (candidate.kind === "route") {
+      if (
+        !Number.isInteger(candidate.index) ||
+        (candidate.targetField !== "target" && candidate.targetField !== "next")
+      ) return null;
+    }
+    if (candidate.kind === "setting" && typeof candidate.field !== "string") return null;
+    return candidate as GraphConnection;
+  } catch {
+    return null;
+  }
+}
 type SavedTunnelSummary = {
   tunnel_id: string;
   name: string;
@@ -1252,7 +1277,8 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
     if (linkSource) {
       event.stopPropagation();
-      if (connectionSource) connectNode(connectionSource, activeGraph.nodes[index]?.name ?? "");
+      const connection = parseGraphConnection(linkSource);
+      if (connection) connectNode(connection, activeGraph.nodes[index]?.name ?? "");
       setConnectionSource(null);
       draggedIndex.current = null;
       return;

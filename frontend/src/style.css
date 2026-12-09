@@ -1979,9 +1979,8 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 }
 
 
-/* Ordinary and named-branch drag handles */
-.advanced-graph-node-link-handle,
-.advanced-graph-branch-link-handle {
+/* Ordinary next-edge drag handles */
+.advanced-graph-node-link-handle {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -1997,31 +1996,8 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   font-size: 9px;
   cursor: grab;
 }
-.advanced-graph-node-link-handle:active,
-.advanced-graph-branch-link-handle:active {
+.advanced-graph-node-link-handle:active {
   cursor: grabbing;
-}
-.advanced-graph-branch-field {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: 6px;
-  min-width: 0;
-}
-.advanced-graph-branch-link-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 4px 7px;
-  color: #83d8c3;
-  background: #12312f;
-  border: 1px dashed #4d8a7d;
-  border-radius: 5px;
-  font: inherit;
-  font-size: 9px;
-  cursor: grab;
 }
 .advanced-graph-node-card.link-drop-target {
   border-color: #6bc5ad;

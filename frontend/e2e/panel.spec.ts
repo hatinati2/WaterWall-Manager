@@ -839,43 +839,19 @@ test("Advanced Graph Editor provides dedicated Router branch target and match co
 
   await palette.selectOption("Router");
   await page.getByRole("button", { name: "Add to Client" }).click();
-  await palette.selectOption("TcpConnector");
-  await page.getByRole("button", { name: "Add to Client" }).click();
-
-  const cards = page.locator(".advanced-graph-node-card");
-  await cards.nth(1).click();
   await expect(page.getByRole("heading", { name: "Router branches" })).toBeVisible();
+
   await page.getByRole("button", { name: "Add rule" }).click();
   const target = page.getByLabel("Router rule 1 target");
-  const handle = page.getByRole("button", { name: "Drag branch from router Router rule 1" });
-  await handle.dragTo(cards.nth(2));
-  await expect(target).toHaveValue("tcp-connector");
+  await expect(target.locator('option[value="tcp-listener"]')).toHaveCount(1);
+  await target.selectOption("tcp-listener");
 
   await page.locator(".advanced-graph-condition-editor summary").click();
   const criteria = page.locator(".advanced-graph-condition-editor textarea");
   await criteria.fill(JSON.stringify({ network: ["tcp"] }));
   await page.locator(".advanced-graph-condition-editor").getByRole("button", { name: "Apply JSON value" }).click();
-  await expect(target).toHaveValue("tcp-connector");
+  await expect(target).toHaveValue("tcp-listener");
 });
-
-test("Advanced Graph Editor connects SniffRouter routes with the correct target key", async ({ page }) => {
-  await signIn(page);
-  await navigate(page, "Tunnel Builder");
-
-  const palette = page.getByLabel("Add node");
-  for (const type of ["TcpListener", "SniffRouter", "TcpConnector"]) {
-    await palette.selectOption(type);
-    await page.getByRole("button", { name: "Add to Client" }).click();
-  }
-
-  const cards = page.locator(".advanced-graph-node-card");
-  await cards.nth(1).click();
-  await page.getByRole("button", { name: "Add route" }).click();
-  const target = page.getByLabel("SniffRouter route 1 target");
-  await page.getByRole("button", { name: "Drag branch from sniff-router SniffRouter route 1" }).dragTo(cards.nth(2));
-  await expect(target).toHaveValue("tcp-connector");
-});
-
 
 test("Advanced Graph Editor exposes PacketSplitStream upload and return branches as separate targets", async ({ page }) => {
   await signIn(page);
@@ -888,11 +864,11 @@ test("Advanced Graph Editor exposes PacketSplitStream upload and return branches
   }
 
   await expect(page.getByRole("heading", { name: "PacketSplitStream branches" })).toBeVisible();
-  const cards = page.locator(".advanced-graph-node-card");
   const up = page.getByLabel("Upload / upstream branch (up)");
   const down = page.getByLabel("Return / downstream branch (down)");
-  await page.getByRole("button", { name: "Drag branch from packet-split-stream PacketSplitStream upload (up)" }).dragTo(cards.nth(0));
-  await page.getByRole("button", { name: "Drag branch from packet-split-stream PacketSplitStream return (down)" }).dragTo(cards.nth(1));
+  await up.selectOption("tcp-listener");
+  await expect(down.locator('option[value="tcp-listener"]')).toHaveCount(0);
+  await down.selectOption("tcp-connector");
   await expect(up).toHaveValue("tcp-listener");
   await expect(down).toHaveValue("tcp-connector");
 });
@@ -912,7 +888,7 @@ test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async 
   const paired = page.getByLabel("Paired Bridge node");
   await expect(paired.locator("option")).toHaveCount(2);
   await expect(paired.locator("option").nth(1)).toContainText("bridge");
-  await page.getByRole("button", { name: "Drag branch from bridge-2 Bridge pair" }).dragTo(page.locator(".advanced-graph-node-card").nth(1));
+  await paired.selectOption("bridge");
   await expect(paired).toHaveValue("bridge");
 });
 
