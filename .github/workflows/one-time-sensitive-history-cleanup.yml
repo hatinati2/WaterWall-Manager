@@ -201,6 +201,7 @@ jobs:
 
           git --git-dir="$MIRROR" remote add rewritten-origin \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git --git-dir="$MIRROR" push --force --atomic --all --tags rewritten-origin
+          git --git-dir="$MIRROR" push --force --atomic --all rewritten-origin
+          git --git-dir="$MIRROR" push --force --atomic --tags rewritten-origin
 
           echo "History rewrite and force-push completed for all branch and tag refs."
