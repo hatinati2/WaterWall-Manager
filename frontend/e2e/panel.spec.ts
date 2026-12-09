@@ -1068,7 +1068,7 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
   await page.getByRole("button", { name: "Add to Server" }).click();
 
   await page.getByRole("button", { name: "Validate and compile both graphs" }).click();
-  await expect(page.getByText("Both graphs passed structural and pair validation")).toBeVisible();
+  await expect(page.getByText("Both graphs passed structural and pair validation", { exact: true })).toBeVisible();
   expect(runtimeRequests).toBe(0);
 
   await page.getByRole("button", { name: "Run isolated startup check" }).click();
