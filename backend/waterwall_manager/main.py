@@ -73,6 +73,10 @@ from waterwall_manager.core_lifecycle import (
     install_core,
     prepare_core_config_candidate,
     register_core_config,
+    register_core_tunnel,
+    list_core_tunnels,
+    remove_core_tunnel,
+    rollback_core_tunnel_generation,
     rollback_core_config,
     run_core_service_action,
 )
@@ -884,6 +888,54 @@ def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
     return _core_api_call(install_core, version)
 
 
+
+
+@app.get("/api/core/tunnels", tags=["core"])
+def manager_core_tunnels_list() -> dict[str, Any]:
+    """List metadata for this host's registered Manager-owned Core tunnels."""
+    return _core_api_call(list_core_tunnels)
+
+
+@app.post("/api/core/tunnels/register", tags=["core"])
+def manager_core_tunnel_register(body: dict[str, Any]) -> dict[str, Any]:
+    """Register one saved local endpoint draft without changing other registered tunnels."""
+    if set(body) != {"draft_id"} or not isinstance(body.get("draft_id"), str):
+        raise HTTPException(status_code=422, detail="Only a saved draft_id is accepted.")
+    try:
+        draft = get_tunnel_design(_tunnel_database_path(), body["draft_id"])
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Saved tunnel draft ID is invalid.") from None
+    except TunnelDesignNotFound:
+        raise HTTPException(status_code=404, detail="Saved tunnel draft was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    role = draft["local_role"]
+    config_key = "client_config" if role == "client" else "server_config"
+    registration = _core_api_call(
+        register_core_tunnel,
+        draft["tunnel_id"],
+        draft["name"],
+        draft["design"][config_key],
+        role,
+    )
+    return {
+        "registered": True,
+        "draft_id": draft["tunnel_id"],
+        "tunnel": registration,
+        "message": "The selected draft was registered in this host's Core. Core remains stopped until explicitly started.",
+    }
+
+
+@app.delete("/api/core/tunnels/{tunnel_id}", tags=["core"])
+def manager_core_tunnel_remove(tunnel_id: str) -> dict[str, Any]:
+    """Remove only one registered tunnel from the local Manager-owned Core generation."""
+    return _core_api_call(remove_core_tunnel, tunnel_id)
+
+
+@app.post("/api/core/tunnels/rollback", tags=["core"])
+def manager_core_tunnel_generation_rollback() -> dict[str, Any]:
+    """Restore the previous complete Manager-owned Core tunnel generation."""
+    return _core_api_call(rollback_core_tunnel_generation)
 
 
 @app.post("/api/core/config/register", tags=["core"])
