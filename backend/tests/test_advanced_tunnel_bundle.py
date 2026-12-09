@@ -111,7 +111,13 @@ def test_advanced_bundle_rejects_invalid_design_shape() -> None:
 
 def test_advanced_export_api_returns_full_design_code_after_compile_validation(monkeypatch) -> None:
     expected = sample_design()
-    monkeypatch.setattr(main, "compile_config_pair", lambda _design: {"compiled": True, "errors": [], "warnings": []})
+    captured: dict = {}
+
+    def compile_design(payload: dict) -> dict:
+        captured.update(payload)
+        return {"compiled": True, "errors": [], "warnings": []}
+
+    monkeypatch.setattr(main, "compile_config_pair", compile_design)
 
     response = client.post("/api/tunnel-bundle/advanced/export", json={"design": expected})
 
@@ -119,6 +125,11 @@ def test_advanced_export_api_returns_full_design_code_after_compile_validation(m
     payload = response.json()
     assert payload["code"].startswith(ADVANCED_BUNDLE_PREFIX)
     assert payload["security_note"].startswith("Base64 is not encryption")
+    assert captured["client_endpoint"] == expected["endpoints"]["client"]
+    assert captured["server_endpoint"] == expected["endpoints"]["server"]
+    assert captured["client_config"] == expected["client_config"]
+    assert captured["server_config"] == expected["server_config"]
+    assert captured["pairs"] == expected["pairs"]
     assert parse_advanced_tunnel_bundle(payload["code"])["design"] == expected
 
 

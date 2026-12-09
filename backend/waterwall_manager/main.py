@@ -1070,7 +1070,13 @@ def export_advanced_tunnel_bundle(body: dict[str, Any]) -> Any:
     except TunnelDesignInvalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     try:
-        compilation = compile_config_pair(design)
+        compilation = compile_config_pair({
+            "client_endpoint": design["endpoints"]["client"],
+            "server_endpoint": design["endpoints"]["server"],
+            "client_config": design["client_config"],
+            "server_config": design["server_config"],
+            "pairs": design["pairs"],
+        })
     except ConfigCompileError:
         raise HTTPException(status_code=503, detail="Config pair compiler is unavailable.") from None
     if compilation.get("compiled") is not True:
@@ -1108,7 +1114,13 @@ def import_advanced_tunnel_bundle(body: dict[str, Any]) -> Any:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     design = bundle["design"]
     try:
-        compilation = compile_config_pair(design)
+        compilation = compile_config_pair({
+            "client_endpoint": design["endpoints"]["client"],
+            "server_endpoint": design["endpoints"]["server"],
+            "client_config": design["client_config"],
+            "server_config": design["server_config"],
+            "pairs": design["pairs"],
+        })
     except ConfigCompileError:
         raise HTTPException(status_code=503, detail="Config pair compiler is unavailable.") from None
     if compilation.get("compiled") is not True:
