@@ -909,13 +909,32 @@ def manager_core_tunnel_register(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Saved tunnel draft was not found.") from None
     except TunnelStoreUnavailable:
         raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    design = draft["design"]
+    try:
+        compiled = compile_config_pair({
+            "client_endpoint": design["endpoints"]["client"],
+            "server_endpoint": design["endpoints"]["server"],
+            "client_config": design["client_config"],
+            "server_config": design["server_config"],
+            "pairs": design["pairs"],
+        })
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="Saved tunnel pair validation is unavailable.") from None
+    if compiled.get("compiled") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Both endpoint graphs and their declared node pairs must pass validation before registration.",
+                "errors": compiled.get("errors", []),
+            },
+        )
     role = draft["local_role"]
-    config_key = "client_config" if role == "client" else "server_config"
+    selected_config = compiled["artifacts"][role]["config"]
     registration = _core_api_call(
         register_core_tunnel,
         draft["tunnel_id"],
         draft["name"],
-        draft["design"][config_key],
+        selected_config,
         role,
     )
     return {
