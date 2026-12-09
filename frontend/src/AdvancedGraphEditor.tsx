@@ -801,7 +801,9 @@ function ConnectionHandle({
         onSelect(connection);
       }}
       onDragStart={(event) => onStart(event, connection)}
-      onDragEnd={onEnd}
+      // Keep the connection selected after an unsuccessful native drop so the
+      // operator can finish it by clicking the destination node.
+      onDragEnd={() => {}}
     ><Cable size={12} /><span>Connect</span></button>
   );
 }
@@ -1291,7 +1293,10 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     event.preventDefault();
     const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
     const textPayload = event.dataTransfer.getData("text/plain");
-    const connection = parseGraphConnection(linkSource || textPayload);
+    // Some browser/automation drag implementations omit custom MIME payloads
+    // at drop time. The in-memory selection was set by this exact drag handle,
+    // so it is a safe fallback within this editor instance.
+    const connection = parseGraphConnection(linkSource || textPayload) ?? connectionSource;
     if (connection) {
       event.stopPropagation();
       connectNode(connection, activeGraph.nodes[index]?.name ?? "");
@@ -1854,7 +1859,9 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             title="Drag this handle onto another node to connect its next link"
                             onClick={(event) => event.stopPropagation()}
                             onDragStart={(event) => startConnectionDrag(event, { sourceName: node.name, kind: "next", label: "next edge" })}
-                            onDragEnd={() => setConnectionSource(null)}
+                            // A completed drop clears the selection; an unsuccessful
+                            // drag leaves it active for click-to-connect.
+                            onDragEnd={() => {}}
                           ><Cable size={13} /><span>Link</span></button>
                           <button type="button" aria-label={"Move " + node.name + " up"} disabled={index === 0} onClick={(event) => { event.stopPropagation(); moveNode(index, index - 1); }}><ArrowUp size={14} /></button>
                           <button type="button" aria-label={"Move " + node.name + " down"} disabled={index === activeGraph.nodes.length - 1} onClick={(event) => { event.stopPropagation(); moveNode(index, index + 1); }}><ArrowDown size={14} /></button>
