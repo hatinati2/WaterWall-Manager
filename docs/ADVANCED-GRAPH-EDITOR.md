@@ -9,7 +9,7 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 - Edits known settings through schema-derived controls for strings, numbers, booleans, enums, arrays and objects.
 - Supports node reordering, named \`next\` links, node renaming, and automatic updates to known inbound references.
 - Provides raw node JSON editing for detailed branch match criteria and any special fields not covered by the visual controls.
-- Supports drag-to-connect handles for ordinary `next` edges, Router/SniffRouter route targets, PacketSplitStream `up`/`down` branches and Bridge pairs. HalfDuplex, Reality visitor and protocol fallback references also expose dedicated draggable handles.
+- Provides named branch handles for Router/SniffRouter routes, PacketSplitStream `up`/`down`, Bridge pairs, HalfDuplex paths, Reality visitor destinations and protocol fallbacks. A handle can be clicked before choosing a destination node, or used as a drag source; detailed route match criteria remain schema/raw-JSON editable.
 - Suggests explicit Client/Server pair mappings from the catalogue's \`paired_node\` metadata; operators can review and edit those mappings.
 - Calls the existing in-memory pair compiler, which performs schema, graph, layer-compatibility and declared pair checks before returning two downloadable JSON documents.
 - Saves and loads a versioned design bundle. Design files may include credentials and must be treated as secrets.
@@ -25,7 +25,7 @@ A successful compile means only that the submitted graph structure, extracted sc
 
 ## Current limitations and next work
 
-- The visual canvas reorders nodes and supports drag-to-connect for ordinary and supported special references. Detailed Router/SniffRouter match criteria and other complex schema structures remain in the schema/raw-JSON editors.
+- The visual canvas reorders nodes and supports ordinary `next` links plus named-branch connection handles. Special handles support click-to-connect and native drag-to-connect; the click path is covered by browser regression tests. Detailed route match criteria and complex schema structures remain in schema/raw-JSON editors.
 - Rich per-edge compatibility diagnostics remain planned.
 - The next UI slice should add visual branch/edge handles, per-family connection controls, and clearer graph-level compatibility diagnostics.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
