@@ -101,6 +101,12 @@ from waterwall_manager.request_security import (
 )
 from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
 from waterwall_manager.runtime_validator import validate_runtime_pair
+from waterwall_manager.runtime_evidence_store import (
+    RuntimeEvidenceInvalid,
+    RuntimeEvidenceStoreError,
+    list_runtime_evidence,
+    record_runtime_evidence,
+)
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
@@ -231,6 +237,11 @@ def _security_database_path() -> Path:
 
 def _tunnel_database_path() -> Path:
     return _manager_state_directory() / "tunnels.sqlite3"
+
+
+
+def _runtime_evidence_database_path() -> Path:
+    return _manager_state_directory() / "runtime-evidence.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -1515,10 +1526,48 @@ def runtime_probe() -> dict[str, Any]:
 
 
 
+@app.get("/api/runtime/evidence", tags=["runtime"])
+def runtime_evidence_history(
+    limit: int = Query(20, ge=1, le=100),
+    binary_sha256: str | None = Query(None, min_length=64, max_length=64),
+) -> dict[str, Any]:
+    """Return sanitized runtime history, optionally filtered to one exact local Core build."""
+    try:
+        return list_runtime_evidence(
+            _runtime_evidence_database_path(),
+            limit=limit,
+            binary_sha256=binary_sha256,
+        )
+    except RuntimeEvidenceInvalid:
+        raise HTTPException(status_code=400, detail="Runtime evidence query is invalid.") from None
+    except RuntimeEvidenceStoreError:
+        raise HTTPException(status_code=503, detail="Runtime evidence history is unavailable.") from None
+
+
 @app.post("/api/runtime/validate-pair", tags=["runtime"])
 def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Run both endpoint configs in disposable, networkless Linux sandboxes."""
-    return validate_runtime_pair(body)
+    result = validate_runtime_pair(body)
+    if isinstance(result, dict) and isinstance(result.get("core_build_fingerprint"), dict):
+        try:
+            stored = record_runtime_evidence(_runtime_evidence_database_path(), result)
+        except RuntimeEvidenceStoreError:
+            result["evidence_history"] = {
+                "stored": False,
+                "message": "Runtime validation completed, but its sanitized local history could not be saved.",
+            }
+        else:
+            result["evidence_history"] = {
+                "stored": True,
+                "evidence_id": stored["evidence_id"],
+                "created_at": stored["created_at"],
+            }
+    else:
+        result["evidence_history"] = {
+            "stored": False,
+            "message": "No stable Core build fingerprint was available; this result was not added to build history.",
+        }
+    return result
 
 
 @app.get("/api/runtime/host-metrics", tags=["runtime"])
