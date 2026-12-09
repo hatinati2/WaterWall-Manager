@@ -49,7 +49,7 @@ def sample_design() -> dict:
                 "settings": {"address": "0.0.0.0", "port": 24787, "shared-secret": secret},
             }],
         },
-        "pairs": [],
+        "pairs": [{"client_node": "client-entry", "server_node": "server-entry"}],
     }
 
 
@@ -65,7 +65,7 @@ def test_advanced_bundle_round_trip_preserves_both_graphs_and_pair_mappings() ->
     assert parsed["design"]["client_config"] == design["client_config"]
     assert parsed["design"]["server_config"] == design["server_config"]
     assert parsed["design"]["server_config"]["nodes"][0]["settings"]["shared-secret"] == "shared-design-secret"
-    assert parsed["design"]["pairs"] == []
+    assert parsed["design"]["pairs"] == [{"client_node": "client-entry", "server_node": "server-entry"}]
 
 
 def test_advanced_bundle_accepts_wrapped_copy_paste_text() -> None:
@@ -148,7 +148,7 @@ def test_advanced_import_api_returns_design_only_after_compile_validation(monkey
         "valid": True,
         "client_node_count": 1,
         "server_node_count": 1,
-        "pair_count": 0,
+        "pair_count": 1,
     }
 
 

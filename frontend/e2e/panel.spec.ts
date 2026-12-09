@@ -876,8 +876,9 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
   expect(exportedDesign?.version).toBe(1);
 
   await page.getByRole("button", { name: "Validate and load code" }).click();
-  await expect(page.getByLabel("ID").first()).toHaveValue("imported-client");
-  await expect(page.getByLabel("ID").last()).toHaveValue("imported-server");
+  const endpointPanels = page.locator(".advanced-graph-endpoints .advanced-graph-panel");
+  await expect(endpointPanels.nth(0).getByLabel("ID")).toHaveValue("imported-client");
+  await expect(endpointPanels.nth(1).getByLabel("ID")).toHaveValue("imported-server");
   await expect(page.locator(".advanced-graph-transfer [role='status']")).toContainText("Both endpoint graphs and pair mappings were validated");
   await expect(page.locator(".advanced-graph-transfer")).toContainText("Base64, not encryption");
 });
