@@ -1912,9 +1912,6 @@ def _expire_staged_candidate(marker: dict[str, Any], *, now_epoch: int | None = 
 
 
 def _prepare_config_candidate(
-    current_owner = _load_owner()
-    if current_owner is not None and current_owner.get("config_mode") == "multi":
-        raise HelperError("Legacy two-host deployment cannot replace a multi-tunnel Core generation. Use a per-tunnel deployment operation.", 409, "multi_tunnel_deployment_not_supported")
     document: Any,
     role: str,
     deployment_id: str,
@@ -1925,6 +1922,12 @@ def _prepare_config_candidate(
 ) -> dict[str, Any]:
     """Stage one local Manager-owned graph without changing active config or service state."""
     marker = _load_owner()
+    if marker is not None and marker.get("config_mode") == "multi":
+        raise HelperError(
+            "Legacy two-host deployment cannot replace a multi-tunnel Core generation. Use a per-tunnel deployment operation.",
+            409,
+            "multi_tunnel_deployment_not_supported",
+        )
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
     _verify_layout(marker)
@@ -2282,9 +2285,6 @@ def _matching_committed_candidate(
 
 
 def _commit_prepared_config(
-    current_owner = _load_owner()
-    if current_owner is not None and current_owner.get("config_mode") == "multi":
-        raise HelperError("Legacy two-host deployment cannot replace a multi-tunnel Core generation.", 409, "multi_tunnel_deployment_not_supported")
     candidate_id: str,
     deployment_id: str,
     role: str,
@@ -2294,6 +2294,12 @@ def _commit_prepared_config(
 ) -> dict[str, Any]:
     """Commit exactly one staged Manager-owned candidate without starting Core."""
     marker = _load_owner()
+    if marker is not None and marker.get("config_mode") == "multi":
+        raise HelperError(
+            "Legacy two-host deployment cannot replace a multi-tunnel Core generation.",
+            409,
+            "multi_tunnel_deployment_not_supported",
+        )
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
     _verify_layout(marker)
