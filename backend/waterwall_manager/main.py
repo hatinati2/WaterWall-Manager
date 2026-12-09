@@ -99,14 +99,14 @@ from waterwall_manager.request_security import (
     RequestSecurityConfigurationError,
     validate_panel_request,
 )
-from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
-from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.runtime_evidence_store import (
     RuntimeEvidenceInvalid,
     RuntimeEvidenceStoreError,
     list_runtime_evidence,
     record_runtime_evidence,
 )
+from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
+from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
