@@ -825,6 +825,69 @@ def _check_listener_conflicts(document: dict[str, Any]) -> dict[str, Any]:
 
 
 
+def _validate_manager_tunnel_graph(document: Any, role: str) -> tuple[bytes, int]:
+    """Bound and normalize one schema-validated Advanced Graph endpoint document."""
+    if role not in {"client", "server"} or not isinstance(document, dict):
+        raise HelperError("A Manager tunnel endpoint graph is required.", 422, "invalid_config")
+    if set(document) != {"name", "author", "config-version", "core-minimum-version", "nodes"}:
+        raise HelperError("The Advanced Graph endpoint config structure is invalid.", 422, "invalid_config")
+    name = document.get("name")
+    nodes = document.get("nodes")
+    if (
+        not isinstance(name, str)
+        or not name
+        or name != name.strip()
+        or len(name) > 128
+        or any(ord(character) < 32 or ord(character) == 127 for character in name)
+        or document.get("author") != "waterwall-manager"
+        or type(document.get("config-version")) is not int
+        or document.get("config-version") != 1
+        or type(document.get("core-minimum-version")) is not int
+        or document.get("core-minimum-version") < 0
+        or not isinstance(nodes, list)
+        or not 1 <= len(nodes) <= MAX_TUNNEL_GRAPH_NODES
+    ):
+        raise HelperError("The Advanced Graph endpoint metadata or node count is invalid.", 422, "invalid_config")
+
+    node_names: set[str] = set()
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise HelperError("An Advanced Graph node must be an object.", 422, "invalid_config")
+        node_name = node.get("name")
+        node_type = node.get("type")
+        settings = node.get("settings")
+        if (
+            not isinstance(node_name, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", node_name)
+            or node_name in node_names
+            or not isinstance(node_type, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", node_type)
+            or not isinstance(settings, dict)
+            or any(not isinstance(key, str) or not key or len(key) > 128 for key in node)
+        ):
+            raise HelperError("An Advanced Graph node has an invalid name, type or settings object.", 422, "invalid_config")
+        node_names.add(node_name)
+        if "next" in node and (
+            not isinstance(node["next"], str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", node["next"])
+        ):
+            raise HelperError("An Advanced Graph next reference is invalid.", 422, "invalid_config")
+
+    try:
+        payload = json.dumps(
+            document,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8") + b"\n"
+    except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
+        raise HelperError("The Advanced Graph endpoint config is not valid finite JSON.", 422, "invalid_config") from None
+    if len(payload) > MAX_TUNNEL_CONFIG_BYTES:
+        raise HelperError("The Advanced Graph endpoint config exceeds the 1 MiB limit.", 422, "config_too_large")
+    return payload, len(nodes)
+
+
 def _canonical_tunnel_id(value: object) -> str:
     if not isinstance(value, str):
         raise HelperError("A canonical tunnel UUID is required.", 422, "invalid_tunnel_id")
@@ -974,8 +1037,8 @@ def _load_multi_tunnel_state(marker: dict[str, Any]) -> dict[str, Any]:
                 graph = json.loads(payload.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 raise HelperError("A Manager tunnel config is not valid UTF-8 JSON.", 409, "ownership_conflict") from None
-            _validate_manager_generated_graph(graph, role)
-            if len(graph["nodes"]) != node_count:
+            _, validated_node_count = _validate_manager_tunnel_graph(graph, role)
+            if validated_node_count != node_count:
                 raise HelperError("A Manager tunnel config node count does not match its manifest.", 409, "ownership_conflict")
             normalized.append({
                 "tunnel_id": tunnel_id,
@@ -1276,7 +1339,7 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
     name = _validate_tunnel_name(name)
     if role not in {"client", "server"}:
         raise HelperError("Tunnel role must be client or server.", 422, "invalid_config_role")
-    _validate_manager_generated_graph(document, role)
+    payload, node_count = _validate_manager_tunnel_graph(document, role)
     properties = _systemd_properties()
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before registering or updating a tunnel.", 409, "core_running")
@@ -1320,16 +1383,13 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
     if name.casefold() in existing_names:
         raise HelperError("Tunnel names must be unique on this Manager.", 409, "duplicate_tunnel_name")
 
-    payload = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
-    if len(payload) > MAX_TUNNEL_CONFIG_BYTES:
-        raise HelperError("The Manager-generated tunnel graph exceeds the 1 MiB limit.", 422, "config_too_large")
     new_entry = {
         "tunnel_id": tunnel_id,
         "name": name,
         "role": role,
         "file": f"tunnels/{_tunnel_file_name(tunnel_id)}",
         "sha256": _sha256(payload),
-        "node_count": len(document["nodes"]),
+        "node_count": node_count,
     }
     next_entries = [item for item in current_entries if item["tunnel_id"] != tunnel_id] + [new_entry]
     next_entries.sort(key=lambda item: item["tunnel_id"])
