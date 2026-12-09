@@ -509,7 +509,7 @@ def remove_core_tunnel(tunnel_id: str) -> dict[str, Any]:
         or removal.get("removed") is not True
         or removal.get("tunnel_id") != tunnel_id
         or removal.get("service_state") != "stopped"
-        or removal.get("active_tunnel_count") not in range(0, 33)
+        or removal.get("active_tunnel_count") not in range(33)
     ):
         raise CoreLifecycleError("The multi-tunnel Core removal receipt is invalid.")
     return removal
