@@ -819,6 +819,70 @@ test("Advanced Graph Editor connects ordinary next edges by dragging a Link hand
 });
 
 
+test("Advanced Graph Editor transfers a complete two-endpoint design with a pasteable code", async ({ page }) => {
+  const shareCode = "WWM-ADVANCED1:mock-transfer-code";
+  const importedDesign = {
+    format: "WWM-ADVANCED-GRAPH",
+    version: 1,
+    endpoints: {
+      client: { id: "imported-client", label: "Imported Client" },
+      server: { id: "imported-server", label: "Imported Server" },
+    },
+    client_config: {
+      name: "imported-client-graph",
+      author: "waterwall-manager",
+      "config-version": 1,
+      "core-minimum-version": 0,
+      nodes: [{ name: "client-entry", type: "TcpListener", settings: { address: "127.0.0.1", port: 1080 } }],
+    },
+    server_config: {
+      name: "imported-server-graph",
+      author: "waterwall-manager",
+      "config-version": 1,
+      "core-minimum-version": 0,
+      nodes: [{ name: "server-entry", type: "TcpListener", settings: { address: "0.0.0.0", port: 24787 } }],
+    },
+    pairs: [],
+  };
+  let exportedDesign: Record<string, unknown> | null = null;
+  await page.route("**/api/tunnel-bundle/advanced/export", async (route) => {
+    const body = route.request().postDataJSON() as { design?: Record<string, unknown> };
+    exportedDesign = body.design ?? null;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ code: shareCode }),
+    });
+  });
+  await page.route("**/api/tunnel-bundle/advanced/import", async (route) => {
+    const body = route.request().postDataJSON() as { code?: string };
+    expect(body.code).toBe(shareCode);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ imported: true, design: importedDesign }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Generate full design code" }).click();
+  const codeField = page.getByLabel("Advanced tunnel transfer code");
+  await expect(codeField).toHaveValue(shareCode);
+  await expect.poll(() => exportedDesign).not.toBeNull();
+  expect(exportedDesign?.format).toBe("WWM-ADVANCED-GRAPH");
+  expect(exportedDesign?.version).toBe(1);
+
+  await page.getByRole("button", { name: "Validate and load code" }).click();
+  await expect(page.getByLabel("ID").first()).toHaveValue("imported-client");
+  await expect(page.getByLabel("ID").last()).toHaveValue("imported-server");
+  await expect(page.locator(".advanced-graph-transfer [role='status']")).toContainText("Both endpoint graphs and pair mappings were validated");
+  await expect(page.locator(".advanced-graph-transfer")).toContainText("Base64, not encryption");
+});
+
+
 test("Advanced Graph Editor stores multiple independent tunnel drafts locally", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

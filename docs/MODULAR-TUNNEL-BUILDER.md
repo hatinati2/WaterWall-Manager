@@ -12,8 +12,10 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Builds the matching Server graph with the paired Server modules in reverse order, between its TcpListener and the final local-service TcpConnector.
 - Runs the existing graph and Client/Server pair validators, then the existing in-memory config compiler.
 - Returns the two config documents for review/download only.
-- Generates in-memory artifacts only. Manual runtime/Sandbox acceptance is deferred until after product implementation and the temporary/permanent product test phases.
+- Generates in-memory artifacts only. Manual runtime acceptance is deferred until after product implementation and the temporary/permanent product test phases.
 - Imports and exports a versioned design JSON file. A design file may contain credentials, so it must be handled as a secret.
+- Exports and imports the complete advanced Client/Server design as a copy/paste code. The transfer includes both graphs, endpoint IDs/labels and explicit node-pair mappings, then re-runs graph/schema/pair compilation on the receiving Manager before loading it into the editor.
+- The advanced code is a separate format (`WWM-ADVANCED1:`); it does not change or replace the legacy Client-only `WWM1:` format.
 
 ## Current linear composer module set
 
@@ -39,9 +41,18 @@ The modular build endpoint does not write files or register configs.
 
 ## Next stages
 
-1. A visual/advanced graph editor for all node families, including explicit UDP/datagram/packet carriers, TUN/raw-socket nodes, Router branches and multipath structures.
-2. Versioned per-node capability evidence tied to the exact installed Core build, rather than a global assumption based on documentation.
-3. Securely transferable two-endpoint design bundles, with clear secret handling and a staged import/validation path.
-4. Saved profiles and reviewed deployment integration, with explicit dry-run and rollback gates.
+1. Versioned per-node capability evidence tied to the exact installed Core build, rather than a global assumption based on documentation.
+2. Reviewed deployment integration, with explicit dry-run and rollback gates; the current code-transfer and saved-library operations remain draft-only and must not register or start Core.
 
 These stages must preserve the stable WWM1 flow until the new paths are separately validated.
+
+## Full advanced design transfer
+
+The Advanced Graph Editor exports a complete design through `POST /api/tunnel-bundle/advanced/export` and imports it through `POST /api/tunnel-bundle/advanced/import`.
+
+- The `WWM-ADVANCED1:` code contains the Client graph, Server graph, both endpoint identities/labels and explicit node-pair mappings.
+- Export is refused unless the shared compiler confirms both endpoint graphs and the declared pairs.
+- Import verifies the prefix, strict Base64URL envelope, duplicate-key-free JSON, format version, timestamp, SHA-256 checksum and bounded design structure, then runs the same graph/schema/pair compiler again.
+- Import loads the design into the editor only. It does not save to the private library, write Core files, register a Core config, contact a peer Manager, deploy, or start/stop a service.
+- The checksum detects accidental transfer damage; it is not encryption, sender authentication or a digital signature. The code can contain passwords, private keys and shared secrets from both endpoints. Treat the entire code as a secret and send it only through a private channel to the intended recipient.
+- The full advanced code format is independent of the legacy Client-only `WWM1:` workflow. Neither format replaces the other.
