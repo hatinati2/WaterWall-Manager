@@ -57,6 +57,39 @@ type GraphConfig = {
   nodes: GraphNode[];
 };
 type PairMapping = { client_node: string; server_node: string };
+type GraphConnection = {
+  sourceName: string;
+  kind: "next" | "route" | "setting";
+  label: string;
+  index?: number;
+  field?: string;
+  targetField?: "target" | "next";
+};
+
+function parseGraphConnection(value: string): GraphConnection | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      typeof candidate.sourceName !== "string" ||
+      !candidate.sourceName ||
+      typeof candidate.label !== "string" ||
+      !candidate.label ||
+      !["next", "route", "setting"].includes(String(candidate.kind))
+    ) return null;
+    if (candidate.kind === "route") {
+      if (
+        !Number.isInteger(candidate.index) ||
+        (candidate.targetField !== "target" && candidate.targetField !== "next")
+      ) return null;
+    }
+    if (candidate.kind === "setting" && typeof candidate.field !== "string") return null;
+    return candidate as GraphConnection;
+  } catch {
+    return null;
+  }
+}
 type SavedTunnelSummary = {
   tunnel_id: string;
   name: string;
@@ -748,12 +781,35 @@ function ReferenceSelect({
   );
 }
 
+function ConnectionHandle({
+  connection, onStart, onEnd,
+}: {
+  connection: GraphConnection;
+  onStart: (event: DragEvent<HTMLButtonElement>, connection: GraphConnection) => void;
+  onEnd: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="advanced-graph-branch-link-handle"
+      draggable
+      aria-label={`Drag branch from ${connection.sourceName} ${connection.label}`}
+      title={`Drag this ${connection.label} onto a destination node`}
+      onClick={(event) => event.stopPropagation()}
+      onDragStart={(event) => onStart(event, connection)}
+      onDragEnd={onEnd}
+    ><Cable size={12} /><span>Connect</span></button>
+  );
+}
+
 function NamedReferenceEditor({
-  node, nodes, onChange,
+  node, nodes, onChange, onStartConnection, onEndConnection,
 }: {
   node: GraphNode;
   nodes: GraphNode[];
   onChange: (settings: JsonObject) => void;
+  onStartConnection: (event: DragEvent<HTMLButtonElement>, connection: GraphConnection) => void;
+  onEndConnection: () => void;
 }) {
   const settings = node.settings;
   const allTargets = nodes.filter((item) => item.name !== node.name);
@@ -827,8 +883,19 @@ function NamedReferenceEditor({
                 label={isRouter ? "Router rule " + (index + 1) + " target" : "SniffRouter route " + (index + 1) + " target"}
                 value={item.target ?? item.next}
                 options={allTargets}
-                onChange={(value) => patchRoute(index, isRouter ? { target: value } : { next: value })}
+                onChange={(value) => patchRoute(index, isRouter ? { target: value } : { [targetField]: value })}
                 help="Choose the node that receives traffic matching this rule."
+              />
+              <ConnectionHandle
+                connection={{
+                  sourceName: node.name,
+                  kind: "route",
+                  index,
+                  targetField,
+                  label: (isRouter ? "Router rule " : "SniffRouter route ") + (index + 1),
+                }}
+                onStart={onStartConnection}
+                onEnd={onEndConnection}
               />
               <details className="advanced-graph-condition-editor">
                 <summary>{isRouter ? "Match conditions JSON" : "Domain and detection JSON"}</summary>
@@ -859,10 +926,18 @@ function NamedReferenceEditor({
       <section className="advanced-graph-reference-editor">
         <h4>PacketSplitStream branches</h4>
         <div className="advanced-graph-reference-grid">
-          <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets.filter((item) => item.name !== settings.down)}
-            onChange={(value) => setReference("up", value)} />
-          <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets.filter((item) => item.name !== settings.up)}
-            onChange={(value) => setReference("down", value)} />
+          <div className="advanced-graph-branch-field">
+            <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets.filter((item) => item.name !== settings.down)}
+              onChange={(value) => setReference("up", value)} />
+            <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "up", label: "PacketSplitStream upload (up)" }}
+              onStart={onStartConnection} onEnd={onEndConnection} />
+          </div>
+          <div className="advanced-graph-branch-field">
+            <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets.filter((item) => item.name !== settings.up)}
+              onChange={(value) => setReference("down", value)} />
+            <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "down", label: "PacketSplitStream return (down)" }}
+              onStart={onStartConnection} onEnd={onEndConnection} />
+          </div>
         </div>
         <p className="advanced-graph-hint">Both targets must be different nodes, exist in this graph, and must not already be bound by another predecessor. PacketSplitStream has no ordinary next link.</p>
       </section>
@@ -876,6 +951,8 @@ function NamedReferenceEditor({
         <ReferenceSelect label="Paired Bridge node" value={settings.pair} options={bridgeTargets}
           onChange={(value) => setReference("pair", value)}
           help="Only another Bridge node in this same endpoint config can be selected." />
+        <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "pair", label: "Bridge pair" }}
+          onStart={onStartConnection} onEnd={onEndConnection} />
       </section>
     );
   }
@@ -885,10 +962,18 @@ function NamedReferenceEditor({
       <section className="advanced-graph-reference-editor">
         <h4>Half-duplex transport branches</h4>
         <div className="advanced-graph-reference-grid">
-          <ReferenceSelect label="Upload branch entry" value={settings.upload} options={allTargets}
-            onChange={(value) => setReference("upload", value)} />
-          <ReferenceSelect label="Download branch entry" value={settings.download} options={allTargets}
-            onChange={(value) => setReference("download", value)} />
+          <div className="advanced-graph-branch-field">
+            <ReferenceSelect label="Upload branch entry" value={settings.upload} options={allTargets}
+              onChange={(value) => setReference("upload", value)} />
+            <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "upload", label: "HalfDuplex upload branch" }}
+              onStart={onStartConnection} onEnd={onEndConnection} />
+          </div>
+          <div className="advanced-graph-branch-field">
+            <ReferenceSelect label="Download branch entry" value={settings.download} options={allTargets}
+              onChange={(value) => setReference("download", value)} />
+            <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "download", label: "HalfDuplex download branch" }}
+              onStart={onStartConnection} onEnd={onEndConnection} />
+          </div>
         </div>
         <p className="advanced-graph-hint">Both named transport paths are required and are independent of the usual next link.</p>
       </section>
@@ -902,6 +987,8 @@ function NamedReferenceEditor({
         <ReferenceSelect label="Destination visitor target" value={settings.destination} options={allTargets}
           onChange={(value) => setReference("destination", value)}
           help="This is the visitor-target branch; it is separate from the protected next branch." />
+        <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "destination", label: "Reality visitor destination" }}
+          onStart={onStartConnection} onEnd={onEndConnection} />
       </section>
     );
   }
@@ -916,6 +1003,8 @@ function NamedReferenceEditor({
         <ReferenceSelect label="Optional fallback target" value={value} options={allTargets}
           onChange={(target) => setReference("fallback-node-name", target, aliases.filter((key) => key !== "fallback-node-name"))}
           help="The editor writes the canonical fallback-node-name field and removes legacy aliases so only one fallback selector is set." />
+        <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "fallback-node-name", label: "protocol fallback branch" }}
+          onStart={onStartConnection} onEnd={onEndConnection} />
       </section>
     );
   }
@@ -963,7 +1052,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [tunnelLibraryError, setTunnelLibraryError] = useState("");
   const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
   const draggedIndex = useRef<number | null>(null);
-  const [connectionSource, setConnectionSource] = useState<string | null>(null);
+  const [connectionSource, setConnectionSource] = useState<GraphConnection | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1123,23 +1212,64 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     event.dataTransfer.setData("text/plain", String(index));
   }
 
-  function startConnectionDrag(event: DragEvent<HTMLButtonElement>, sourceName: string) {
+  function startConnectionDrag(event: DragEvent<HTMLButtonElement>, connection: GraphConnection) {
     event.stopPropagation();
     draggedIndex.current = null;
-    setConnectionSource(sourceName);
+    setConnectionSource(connection);
     event.dataTransfer.effectAllowed = "link";
-    event.dataTransfer.setData("application/x-waterwall-node-link", sourceName);
+    event.dataTransfer.setData("application/x-waterwall-node-link", JSON.stringify(connection));
   }
 
-  function connectNode(sourceName: string, targetName: string) {
-    if (sourceName === targetName) return;
-    if (!activeGraph.nodes.some((node) => node.name === sourceName) ||
-        !activeGraph.nodes.some((node) => node.name === targetName)) return;
+  function connectNode(connection: GraphConnection, targetName: string) {
+    const sourceNode = activeGraph.nodes.find((node) => node.name === connection.sourceName);
+    const targetNode = activeGraph.nodes.find((node) => node.name === targetName);
+    if (!sourceNode || !targetNode || connection.sourceName === targetName) return;
+
+    let replacement: GraphNode | null = null;
+    if (connection.kind === "next") {
+      replacement = { ...sourceNode, next: targetName };
+    } else if (connection.kind === "route") {
+      if (sourceNode.type !== "Router" && sourceNode.type !== "SniffRouter") return;
+      if (!Number.isInteger(connection.index) || (connection.targetField !== "target" && connection.targetField !== "next")) return;
+      const routeField = sourceNode.type === "Router" ? "rules" : "routes";
+      const routes = sourceNode.settings[routeField];
+      if (!Array.isArray(routes) || connection.index! < 0 || connection.index! >= routes.length) return;
+      const current = routes[connection.index!];
+      if (!current || typeof current !== "object" || Array.isArray(current)) return;
+      const nextRoutes = [...routes];
+      nextRoutes[connection.index!] = { ...(current as JsonObject), [connection.targetField]: targetName };
+      replacement = { ...sourceNode, settings: { ...sourceNode.settings, [routeField]: nextRoutes } };
+    } else if (connection.kind === "setting") {
+      const field = connection.field;
+      const fallbackTypes = new Set(["TlsServer", "VlessServer", "VmessServer", "TrojanServer", "HttpProxyServer"]);
+      const allowedFields: Record<string, string[]> = {
+        PacketSplitStream: ["up", "down"],
+        Bridge: ["pair"],
+        HalfDuplexClient: ["upload", "download"],
+        RealityServer: ["destination"],
+      };
+      const allowed = allowedFields[sourceNode.type] ?? (fallbackTypes.has(sourceNode.type) ? ["fallback-node-name"] : []);
+      if (!field || !allowed.includes(field)) return;
+      if (sourceNode.type === "Bridge" && targetNode.type !== "Bridge") return;
+      if (sourceNode.type === "PacketSplitStream") {
+        const other = field === "up" ? "down" : "up";
+        if (sourceNode.settings[other] === targetName) return;
+      }
+      const settings = { ...sourceNode.settings, [field]: targetName };
+      if (field === "fallback-node-name") {
+        delete settings.fallback;
+        delete settings["fallback-node"];
+      }
+      replacement = { ...sourceNode, settings };
+    } else {
+      return;
+    }
+
     const nodes = activeGraph.nodes.map((node) => (
-      node.name === sourceName ? { ...node, next: targetName } : node
+      node.name === connection.sourceName ? replacement! : node
     ));
     setGraph({ ...activeGraph, nodes });
-    setSelectedNames((current) => ({ ...current, [side]: sourceName }));
+    setSelectedNames((current) => ({ ...current, [side]: connection.sourceName }));
   }
 
   function dropNode(event: DragEvent<HTMLDivElement>, index: number) {
@@ -1147,7 +1277,8 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
     if (linkSource) {
       event.stopPropagation();
-      connectNode(linkSource, activeGraph.nodes[index]?.name ?? "");
+      const connection = parseGraphConnection(linkSource);
+      if (connection) connectNode(connection, activeGraph.nodes[index]?.name ?? "");
       setConnectionSource(null);
       draggedIndex.current = null;
       return;
@@ -1654,7 +1785,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
             <div className="advanced-graph-canvas">
               <div className="advanced-graph-canvas-head">
-                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>{connectionSource ? "Drop the Link handle on a destination node to set this node's next link." : "Drag cards to reorder; drag a Link handle onto another node to connect its next edge."}</span></div>
+                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>{connectionSource ? `Drop onto a destination node to set ${connectionSource.label}.` : "Drag cards to reorder; drag Link or branch handles onto a node to connect it."}</span></div>
                 <span>{activeGraph.nodes.length} nodes</span>
               </div>
 
@@ -1671,7 +1802,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     const isSelected = selectedNodeName === node.name;
                     return (
                       <div
-                        className={"advanced-graph-node-card" + (isSelected ? " selected" : "") + (connectionSource && connectionSource !== node.name ? " link-drop-target" : "")}
+                        className={"advanced-graph-node-card" + (isSelected ? " selected" : "") + (connectionSource && connectionSource.sourceName !== node.name ? " link-drop-target" : "")}
                         key={node.name + "-" + index}
                         draggable
                         onDragStart={(event) => startDrag(event, index)}
@@ -1696,7 +1827,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             aria-label={"Drag connection from " + node.name}
                             title="Drag this handle onto another node to connect its next link"
                             onClick={(event) => event.stopPropagation()}
-                            onDragStart={(event) => startConnectionDrag(event, node.name)}
+                            onDragStart={(event) => startConnectionDrag(event, { sourceName: node.name, kind: "next", label: "next edge" })}
                             onDragEnd={() => setConnectionSource(null)}
                           ><Cable size={13} /><span>Link</span></button>
                           <button type="button" aria-label={"Move " + node.name + " up"} disabled={index === 0} onClick={(event) => { event.stopPropagation(); moveNode(index, index - 1); }}><ArrowUp size={14} /></button>
@@ -1772,6 +1903,8 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     node={selectedNode}
                     nodes={activeGraph.nodes}
                     onChange={(settings) => updateSelectedNode({ settings })}
+                    onStartConnection={startConnectionDrag}
+                    onEndConnection={() => setConnectionSource(null)}
                   />
                   <NodeRawEditor node={selectedNode} onApply={(replacement) => {
                     const oldName = selectedNode.name;
