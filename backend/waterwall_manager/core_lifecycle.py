@@ -417,6 +417,117 @@ def rollback_core_config_deployment(
         raise CoreLifecycleError("The Manager Core deployment rollback receipt is invalid.")
     return result
 
+
+
+TUNNEL_ID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
+
+
+def _validate_tunnel_id(tunnel_id: str) -> str:
+    if not isinstance(tunnel_id, str) or not TUNNEL_ID_PATTERN.fullmatch(tunnel_id):
+        raise CoreLifecycleError("A canonical tunnel UUID is required.", 422, "invalid_tunnel_id")
+    return tunnel_id
+
+
+def list_core_tunnels() -> dict[str, Any]:
+    """Return registered Core tunnel metadata without exposing node configs or credentials."""
+    result = _invoke(["list-tunnels"])
+    tunnels = result.get("tunnels")
+    if (
+        not isinstance(tunnels, dict)
+        or tunnels.get("mode") not in {"empty", "single", "multi"}
+        or not isinstance(tunnels.get("items"), list)
+        or not isinstance(tunnels.get("total"), int)
+    ):
+        raise CoreLifecycleError("The multi-tunnel Core list response is invalid.")
+    if tunnels["mode"] == "multi" and (
+        not isinstance(tunnels.get("generation_id"), str)
+        or len(tunnels["items"]) != tunnels["total"]
+        or tunnels["total"] < 1
+        or tunnels["total"] > 32
+    ):
+        raise CoreLifecycleError("The multi-tunnel Core manifest response is incomplete.")
+    return tunnels
+
+
+def register_core_tunnel(
+    tunnel_id: str,
+    name: str,
+    config: dict[str, Any],
+    role: str,
+) -> dict[str, Any]:
+    """Register or replace one tunnel in the stopped Manager-owned Core generation."""
+    tunnel_id = _validate_tunnel_id(tunnel_id)
+    if (
+        not isinstance(name, str)
+        or not name
+        or name != name.strip()
+        or len(name) > 80
+        or any(ord(character) < 32 or ord(character) == 127 for character in name)
+    ):
+        raise CoreLifecycleError("Tunnel name must be 1 to 80 printable characters.", 422, "invalid_tunnel_name")
+    payload = _encode_generated_config(config, role)
+    result = _invoke(
+        [
+            "register-tunnel",
+            "--tunnel-id", tunnel_id,
+            "--name", name,
+            "--role", role,
+        ],
+        timeout=COMMAND_TIMEOUT_SECONDS,
+        input_text=payload,
+    )
+    registration = result.get("registration")
+    tunnel = registration.get("tunnel") if isinstance(registration, dict) else None
+    if (
+        not isinstance(registration, dict)
+        or registration.get("saved") is not True
+        or registration.get("mode") != "multi"
+        or registration.get("config_ready") is not True
+        or registration.get("service_state") != "stopped"
+        or registration.get("active_tunnel_count") not in range(1, 33)
+        or not isinstance(tunnel, dict)
+        or tunnel.get("tunnel_id") != tunnel_id
+        or tunnel.get("name") != name
+        or tunnel.get("role") != role
+    ):
+        raise CoreLifecycleError("The multi-tunnel Core registration receipt is invalid.")
+    return registration
+
+
+def remove_core_tunnel(tunnel_id: str) -> dict[str, Any]:
+    """Remove only one registered tunnel from the stopped Manager-owned Core generation."""
+    tunnel_id = _validate_tunnel_id(tunnel_id)
+    result = _invoke(
+        ["remove-tunnel", "--tunnel-id", tunnel_id],
+        timeout=COMMAND_TIMEOUT_SECONDS,
+    )
+    removal = result.get("removal")
+    if (
+        not isinstance(removal, dict)
+        or removal.get("removed") is not True
+        or removal.get("tunnel_id") != tunnel_id
+        or removal.get("service_state") != "stopped"
+        or removal.get("active_tunnel_count") not in range(33)
+    ):
+        raise CoreLifecycleError("The multi-tunnel Core removal receipt is invalid.")
+    return removal
+
+
+def rollback_core_tunnel_generation() -> dict[str, Any]:
+    """Restore the previous complete and hash-verified tunnel generation."""
+    result = _invoke(["rollback-tunnel-generation"], timeout=COMMAND_TIMEOUT_SECONDS)
+    rollback = result.get("rollback")
+    if (
+        not isinstance(rollback, dict)
+        or rollback.get("restored") is not True
+        or rollback.get("service_state") != "stopped"
+    ):
+        raise CoreLifecycleError("The multi-tunnel Core rollback receipt is invalid.")
+    return rollback
+
+
 def rollback_core_config() -> dict[str, Any]:
     """Restore only the immediately previous hash-verified config owned by this Manager."""
     result = _invoke(["rollback-config"], timeout=30)
