@@ -1217,7 +1217,11 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     draggedIndex.current = null;
     setConnectionSource(connection);
     event.dataTransfer.effectAllowed = "link";
-    event.dataTransfer.setData("application/x-waterwall-node-link", JSON.stringify(connection));
+    const payload = JSON.stringify(connection);
+    event.dataTransfer.setData("application/x-waterwall-node-link", payload);
+    // Keep a text/plain fallback for browser automation and drag implementations
+    // that expose only interoperable text payloads at the drop target.
+    event.dataTransfer.setData("text/plain", payload);
   }
 
   function connectNode(connection: GraphConnection, targetName: string) {
@@ -1275,15 +1279,16 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   function dropNode(event: DragEvent<HTMLDivElement>, index: number) {
     event.preventDefault();
     const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
-    if (linkSource) {
+    const textPayload = event.dataTransfer.getData("text/plain");
+    const connection = parseGraphConnection(linkSource || textPayload);
+    if (connection) {
       event.stopPropagation();
-      const connection = parseGraphConnection(linkSource);
-      if (connection) connectNode(connection, activeGraph.nodes[index]?.name ?? "");
+      connectNode(connection, activeGraph.nodes[index]?.name ?? "");
       setConnectionSource(null);
       draggedIndex.current = null;
       return;
     }
-    const rawIndex = event.dataTransfer.getData("text/plain");
+    const rawIndex = textPayload;
     const parsedIndex = rawIndex.trim() === "" ? Number.NaN : Number(rawIndex);
     const from = draggedIndex.current ?? parsedIndex;
     draggedIndex.current = null;
