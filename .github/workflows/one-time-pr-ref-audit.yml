@@ -153,7 +153,7 @@ jobs:
           fi
           COUNT=$(wc -l < "$RUNNER_TEMP/affected-pull-requests.txt" | tr -d ' ')
           echo "Affected pull-request head refs: $COUNT"
-          sed -E 's#^refs/pull/([0-9]+)/head$#PR #\1#' "$RUNNER_TEMP/affected-pull-requests.txt"
+          awk -F/ '{print "PR " $3}' "$RUNNER_TEMP/affected-pull-requests.txt"
           cp "$CHANGED" "$RUNNER_TEMP/changed-refs.txt"
           cp "$MIRROR/filter-repo/commit-map" "$RUNNER_TEMP/commit-map.txt"
           cp "$RUNNER_TEMP/pr-fetch-summary.txt" "$RUNNER_TEMP/audit-summary.txt"
