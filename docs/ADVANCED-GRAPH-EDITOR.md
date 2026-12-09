@@ -26,7 +26,7 @@ A successful compile means only that the submitted graph structure, extracted sc
 ## Current limitations and next work
 
 - The visual canvas reorders nodes and supports ordinary `next` links plus named-branch connection handles. Special handles support click-to-connect and native drag-to-connect; the click path is covered by browser regression tests. Detailed route match criteria and complex schema structures remain in schema/raw-JSON editors.
-- The compile report displays each returned Client/Server connection and registered-branch check with its compatible, incompatible or unknown status, explanation, path and suggested bridge (when available).
+- The compile report displays each returned Client/Server connection and registered-branch check with Compatible, Incompatible, Ambiguous or Needs review status, involved node types, input/output contracts, relation edges, graph paths and suggested bridge node types where available.
 Independent per-node runtime acceptance remains planned; combined-graph startup observations are not individual node support claims.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
 - Full runtime acceptance remains in the deferred validation phase.
