@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   AlertCircle, ArrowDown, ArrowUp, Cable, CheckCircle2, Download, FileUp, GitBranch,
   Plus, RefreshCw, Save, Trash2, Wrench, XCircle,
@@ -8,18 +8,26 @@ type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
 type SchemaField = {
   type?: string;
+  title?: string;
   description?: string;
   default?: unknown;
+  const?: unknown;
   enum?: unknown[];
   oneOf?: SchemaField[];
   minimum?: number;
   maximum?: number;
   minLength?: number;
   maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  uniqueItems?: boolean;
+  pattern?: string;
   format?: string;
+  deprecated?: boolean;
   properties?: Record<string, SchemaField>;
   required?: string[];
   items?: SchemaField;
+  prefixItems?: SchemaField[];
   "x-waterwall-defaults"?: Record<string, unknown>;
 };
 type NodeSchema = { properties?: Record<string, SchemaField>; required?: string[] };
@@ -106,21 +114,55 @@ function rewriteReferences(value: unknown, oldName: string, newName: string, key
   return value;
 }
 
+function schemaInitialValue(field: SchemaField, depth = 0): unknown {
+  if (depth > 8) return undefined;
+  if (field.default !== undefined) {
+    try { return JSON.parse(JSON.stringify(field.default)) as unknown; }
+    catch { return undefined; }
+  }
+  const type = field.type ?? field.oneOf?.find((item) => item.type)?.type;
+  if (type === "object") return seedRequiredObject(field, depth + 1);
+  if (type === "array") return [];
+  if (type === "string") return "";
+  if (type === "boolean") return false;
+  return undefined;
+}
+
+function seedRequiredObject(field: SchemaField, depth = 0): JsonObject {
+  if (depth > 8) return {};
+  const result: JsonObject = {};
+  for (const name of field.required ?? []) {
+    const child = field.properties?.[name];
+    if (!child) continue;
+    const value = schemaInitialValue(child, depth + 1);
+    if (value !== undefined) result[name] = value;
+  }
+  return result;
+}
+
+function schemaArrayItemValue(field: SchemaField): unknown {
+  const value = schemaInitialValue(field);
+  if (value !== undefined) return value;
+  const type = field.type ?? field.oneOf?.find((item) => item.type)?.type;
+  if (type === "integer" || type === "number") return field.minimum ?? 0;
+  if (type === "object") return {};
+  return "";
+}
+
 function defaultSettings(schema: NodeSchema | null): JsonObject {
   const section = schema?.properties?.settings;
   const fields = section?.properties ?? {};
   const required = new Set(section?.required ?? []);
   const values: JsonObject = {};
   for (const [name, field] of Object.entries(fields)) {
-    const declared = field.default;
     const vendor = field["x-waterwall-defaults"];
-    const fallback = vendor?.normal_lines ?? vendor?.default;
-    const value = declared !== undefined ? declared : fallback;
-    if (value !== undefined) values[name] = value;
-    else if (required.has(name)) {
-      const fieldType = field.type ?? field.oneOf?.find((item) => item.type)?.type;
-      if (fieldType === "string") values[name] = "";
-      else if (fieldType === "boolean") values[name] = false;
+    const value = field.default !== undefined ? field.default : vendor?.normal_lines ?? vendor?.default;
+    if (value !== undefined) {
+      try { values[name] = JSON.parse(JSON.stringify(value)) as unknown; }
+      catch { /* Invalid catalogue defaults remain absent and are reported by validation. */ }
+    } else if (required.has(name)) {
+      const initial = schemaInitialValue(field);
+      if (initial !== undefined) values[name] = initial;
     }
   }
   return values;
@@ -128,11 +170,22 @@ function defaultSettings(schema: NodeSchema | null): JsonObject {
 
 function fieldEnum(field: SchemaField): unknown[] {
   if (field.enum) return field.enum;
-  return (field.oneOf ?? []).flatMap((item) => item.enum ?? []);
+  const alternatives = field.oneOf ?? [];
+  if (alternatives.length > 0 && alternatives.every((item) => (
+    Array.isArray(item.enum) || item.const !== undefined
+  ))) return alternatives.flatMap((item) => item.enum ?? [item.const]);
+  if (field.const !== undefined) return [field.const];
+  return [];
+}
+
+function fieldSuggestions(field: SchemaField): unknown[] {
+  if (field.enum) return field.enum;
+  return (field.oneOf ?? []).flatMap((item) => item.enum ?? (item.const !== undefined ? [item.const] : []));
 }
 
 function fieldType(field: SchemaField): string {
-  return field.type ?? field.oneOf?.find((item) => item.type)?.type ?? "string";
+  return field.type ?? field.oneOf?.find((item) => item.type)?.type
+    ?? (field.properties ? "object" : field.items || field.prefixItems ? "array" : "string");
 }
 
 function makeNodeName(type: string, nodes: GraphNode[]): string {
@@ -195,61 +248,197 @@ function JsonValueEditor({
 }
 
 function SchemaFieldEditor({
-  name, field, required, value, onChange,
+  name, field, required, value, onChange, depth = 0,
 }: {
   name: string;
   field: SchemaField;
   required: boolean;
   value: unknown;
   onChange: (value: unknown) => void;
+  depth?: number;
 }) {
+  const inputId = useId();
   const choices = fieldEnum(field);
+  const suggestions = fieldSuggestions(field);
   const type = fieldType(field);
-  const complex = type === "object" || type === "array" || (!field.type && choices.length === 0);
+  const unionTypes = [...new Set((field.oneOf ?? []).map((option) => option.type).filter((item): item is string => Boolean(item)))];
+  const mixedUnion = unionTypes.length > 1;
+  const enumOnly = Boolean(field.enum) || Boolean(
+    field.oneOf?.length && field.oneOf.every((item) => Array.isArray(item.enum) || item.const !== undefined)
+  ) || field.const !== undefined;
   const password = /(password|secret|private.?key|token)/i.test(name);
+  const tooDeep = depth >= 8;
+
+  if (!tooDeep && !mixedUnion && type === "object" && field.properties) {
+    const present = value !== undefined && value !== null;
+    const objectValue = present && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
+    const nestedRequired = new Set(field.required ?? []);
+    return (
+      <div className="advanced-graph-schema-group" role="group" aria-label={name + " object"}>
+        <div className="advanced-graph-schema-group-heading">
+          <div>
+            <span>{name}{required ? " *" : ""}</span>
+            {field.description && <small>{field.description}</small>}
+          </div>
+          {present && !required && (
+            <button type="button" className="advanced-graph-small-button" onClick={() => onChange(undefined)}>
+              Remove object
+            </button>
+          )}
+        </div>
+        {!present && !required ? (
+          <button type="button" className="advanced-graph-small-button" aria-label={"Add object " + name}
+            onClick={() => onChange(seedRequiredObject(field))}>
+            <Plus size={12} /> Add object
+          </button>
+        ) : (
+          <div className="advanced-graph-schema-nested-grid">
+            {Object.entries(field.properties).map(([childName, childField]) => (
+              <SchemaFieldEditor
+                key={childName}
+                name={childName}
+                field={childField}
+                required={nestedRequired.has(childName)}
+                value={objectValue[childName]}
+                depth={depth + 1}
+                onChange={(childValue) => {
+                  const next: JsonObject = { ...seedRequiredObject(field, depth + 1), ...objectValue };
+                  if (childValue === undefined) delete next[childName];
+                  else next[childName] = childValue;
+                  onChange(Object.keys(next).length > 0 || required ? next : undefined);
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
+      </div>
+    );
+  }
+
+  if (!tooDeep && !mixedUnion && type === "array" && (field.items || field.prefixItems?.length)) {
+    const present = Array.isArray(value);
+    const items = present ? value as unknown[] : [];
+    const minimumItems = field.minItems ?? 0;
+    const tupleLimit = field.prefixItems && !field.items ? field.prefixItems.length : undefined;
+    const maximumItems = field.maxItems ?? tupleLimit;
+    const canAdd = maximumItems === undefined || items.length < maximumItems;
+    if (!present && !required && minimumItems === 0) {
+      return (
+        <div className="advanced-graph-schema-list" role="group" aria-label={name + " items"}>
+          <div className="advanced-graph-schema-group-heading">
+            <div><span>{name}</span>{field.description && <small>{field.description}</small>}</div>
+          </div>
+          <button type="button" className="advanced-graph-small-button" aria-label={"Add list " + name}
+            onClick={() => onChange([])}>
+            <Plus size={12} /> Add list
+          </button>
+          {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
+        </div>
+      );
+    }
+    return (
+      <div className="advanced-graph-schema-list" role="group" aria-label={name + " items"}>
+        <div className="advanced-graph-schema-group-heading">
+          <div>
+            <span>{name}{required || minimumItems > 0 ? " *" : ""}</span>
+            {field.description && <small>{field.description}</small>}
+            {(minimumItems > 0 || maximumItems !== undefined || field.uniqueItems) && (
+              <small>
+                {minimumItems > 0 ? "At least " + minimumItems : "Optional"}
+                {maximumItems !== undefined ? " · up to " + maximumItems : ""}
+                {field.uniqueItems ? " · unique values" : ""}
+              </small>
+            )}
+          </div>
+        </div>
+        {items.map((item, index) => {
+          const itemSchema = field.prefixItems?.[index] ?? field.items;
+          return (
+            <div className="advanced-graph-schema-list-item" role="group" aria-label={name + " item " + (index + 1)} key={index}>
+              {itemSchema ? (
+                <SchemaFieldEditor
+                  name={name + " item " + (index + 1)}
+                  field={itemSchema}
+                  required
+                  value={item}
+                  depth={depth + 1}
+                  onChange={(nextItem) => {
+                    const next = [...items];
+                    next[index] = nextItem;
+                    onChange(next);
+                  }}
+                />
+              ) : (
+                <JsonValueEditor value={item} onChange={(nextItem) => {
+                  const next = [...items];
+                  next[index] = nextItem;
+                  onChange(next);
+                }} />
+              )}
+              <button type="button" className="advanced-graph-small-button"
+                aria-label={"Remove item " + (index + 1) + " from " + name}
+                onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}>
+                <Trash2 size={12} /> Remove
+              </button>
+            </div>
+          );
+        })}
+        <button type="button" className="advanced-graph-small-button"
+          aria-label={"Add item to " + name} disabled={!canAdd}
+          onClick={() => {
+            const itemSchema = field.prefixItems?.[items.length] ?? field.items;
+            if (itemSchema) onChange([...items, schemaArrayItemValue(itemSchema)]);
+          }}>
+          <Plus size={12} /> Add item
+        </button>
+        {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
+      </div>
+    );
+  }
+
+  const unsupportedUnion = mixedUnion || ((field.oneOf?.length ?? 0) > 1 && type !== "string" && !enumOnly);
+  const needsJson = tooDeep || unsupportedUnion || type === "object" || type === "array";
   return (
     <label className="advanced-graph-field">
       <span>{name}{required ? " *" : ""}</span>
-      {choices.length > 0 ? (
-        <select
-          value={value === undefined ? "" : JSON.stringify(value)}
-          onChange={(event) => onChange(event.target.value === "" ? undefined : JSON.parse(event.target.value) as unknown)}
-        >
+      {enumOnly && choices.length > 0 ? (
+        <select value={value === undefined ? "" : JSON.stringify(value)}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : JSON.parse(event.target.value) as unknown)}>
           <option value="">Unset</option>
-          {choices.map((choice, index) => (
-            <option value={JSON.stringify(choice)} key={index}>{String(choice)}</option>
-          ))}
+          {choices.map((choice, index) => <option value={JSON.stringify(choice)} key={index}>{String(choice)}</option>)}
         </select>
-      ) : type === "boolean" ? (
+      ) : type === "boolean" && !unsupportedUnion ? (
         <input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} />
-      ) : type === "integer" || type === "number" ? (
-        <input
-          type="number"
-          value={typeof value === "number" ? String(value) : ""}
-          min={field.minimum}
-          max={field.maximum}
-          step={type === "integer" ? 1 : "any"}
-          onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
-        />
-      ) : complex ? (
+      ) : (type === "integer" || type === "number") && !unsupportedUnion ? (
+        <input type="number" value={typeof value === "number" ? String(value) : ""}
+          min={field.minimum} max={field.maximum} step={type === "integer" ? 1 : "any"}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
+      ) : needsJson ? (
         <JsonValueEditor value={value} onChange={onChange} />
       ) : (
-        <input
-          type={password ? "password" : "text"}
-          value={typeof value === "string" ? value : value === undefined ? "" : String(value)}
-          minLength={field.minLength}
-          maxLength={field.maxLength}
-          onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
-        />
+        <>
+          <input id={inputId} type={password ? "password" : "text"}
+            list={suggestions.length > 0 ? inputId + "-suggestions" : undefined}
+            value={typeof value === "string" ? value : value === undefined ? "" : String(value)}
+            minLength={field.minLength} maxLength={field.maxLength}
+            onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)} />
+          {suggestions.length > 0 && !enumOnly && (
+            <datalist id={inputId + "-suggestions"}>
+              {suggestions.map((choice, index) => <option value={String(choice)} key={index} />}
+            </datalist>
+          )}
+        </>
       )}
       {field.description && <small>{field.description}</small>}
       {field.minimum !== undefined || field.maximum !== undefined ? (
         <small>Allowed range: {field.minimum ?? "no minimum"} – {field.maximum ?? "no maximum"}</small>
       ) : null}
+      {field.pattern && <small>Expected format: {field.pattern}</small>}
+      {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
     </label>
   );
 }
-
 function NodeRawEditor({
   node, onApply,
 }: {

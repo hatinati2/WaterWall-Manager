@@ -16,6 +16,7 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Imports and exports a versioned design JSON file. A design file may contain credentials, so it must be handled as a secret.
 - Exports and imports the complete advanced Client/Server design as a copy/paste code. The transfer includes both graphs, endpoint IDs/labels and explicit node-pair mappings, then re-runs graph/schema/pair compilation on the receiving Manager before loading it into the editor.
 - The advanced code is a separate format (`WWM-ADVANCED1:`); it does not change or replace the legacy Client-only `WWM1:` format.
+- Advanced node settings use recursive schema forms for nested objects, arrays and arrays of objects (including WireGuard peer entries). Optional objects and lists can be added/removed in place; schema ranges, choices and required child fields are shown. Ambiguous `oneOf` values retain a JSON editor fallback so no structure is silently rewritten.
 
 ## Current linear composer module set
 
@@ -38,6 +39,11 @@ The active Builder UI therefore does not expose a manual runtime test button dur
 - POST /api/runtime/validate-pair — existing isolated startup validation endpoint; accepts client_config and server_config.
 
 The modular build endpoint does not write files or register configs.
+
+## Recursive node settings editor
+
+The Advanced Graph Editor renders schema-described nested objects and arrays as structured controls instead of requiring a raw JSON block for every compound value. Arrays of objects expose add/remove item controls and the child fields declared by the node schema. Tuple arrays use their `prefixItems` definitions. Optional compound values remain absent until the user adds them; required object children are initialized with empty schema-shaped values where possible. Ambiguous union values that cannot be represented safely by one unambiguous form remain editable as JSON. Server-side schema, graph and pair validation remains authoritative.
+
 
 ## Next stages
 

@@ -731,6 +731,30 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
 });
 
 
+test("Advanced Graph Editor renders nested arrays of objects as schema-backed peer forms", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("WireGuardServer");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const peers = page.getByRole("group", { name: "peers items" });
+  await expect(peers).toBeVisible();
+  await peers.getByRole("button", { name: "Add item to peers" }).click();
+
+  const firstPeer = peers.getByRole("group", { name: "peers item 1 object" });
+  await expect(firstPeer.getByLabel("publickey")).toBeVisible();
+  await expect(firstPeer.getByLabel("allowedips")).toBeVisible();
+  await firstPeer.getByLabel("publickey").fill("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+  await firstPeer.getByLabel("allowedips").fill("10.0.0.2/32");
+  await expect(firstPeer.getByLabel("publickey")).toHaveValue("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+  await expect(firstPeer.getByLabel("allowedips")).toHaveValue("10.0.0.2/32");
+
+  await peers.getByRole("button", { name: "Remove item 1 from peers" }).click();
+  await expect(peers.getByRole("group", { name: "peers item 1 object" })).toHaveCount(0);
+});
+
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
