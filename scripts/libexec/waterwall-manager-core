@@ -1597,8 +1597,11 @@ def _rollback_multi_tunnel_generation() -> dict[str, Any]:
     if pointer is None:
         raise HelperError("There is no previous Manager tunnel generation to restore.", 409, "history_unavailable")
     result = _restore_tunnel_generation(marker, pointer, snapshot_current=marker.get("config_mode") == "multi")
+    status = _status_result(marker)
     return {
         **result,
+        "status": status,
+        "config_id": marker.get("config_id"),
         "service_state": "stopped",
         "message": "The previous complete Manager-owned Core tunnel generation was restored. The Core service remains stopped.",
     }
@@ -1606,8 +1609,32 @@ def _rollback_multi_tunnel_generation() -> dict[str, Any]:
 
 def _list_multi_tunnel_configs() -> dict[str, Any]:
     marker = _load_owner()
-    if marker is None or marker.get("config_mode") != "multi":
-        return {"mode": "single" if marker and _config_is_manager_owned(marker) else "empty", "items": [], "total": 0}
+    if marker is None:
+        return {"mode": "empty", "items": [], "total": 0, "previous_generation_available": False}
+    if marker.get("config_mode") != "multi":
+        if marker.get("previous_tunnel_generation") is not None:
+            previous_available = _tunnel_generation_history_available(marker)
+        else:
+            previous_available = _history_available(marker)
+        if not _config_is_manager_owned(marker):
+            return {"mode": "empty", "items": [], "total": 0, "previous_generation_available": previous_available}
+        try:
+            graph = json.loads(_private_regular_file(NODES_FILE, marker.get("nodes_sha256")).decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            raise HelperError("The existing Manager-owned tunnel config is unavailable.", 409, "ownership_conflict") from None
+        return {
+            "mode": "single",
+            "generation_id": marker.get("config_id"),
+            "items": [{
+                "tunnel_id": marker.get("config_id"),
+                "name": "Migrated existing tunnel",
+                "role": marker.get("config_role"),
+                "node_count": len(graph.get("nodes", [])) if isinstance(graph, dict) and isinstance(graph.get("nodes"), list) else 0,
+                "status": "registered-legacy",
+            }],
+            "total": 1,
+            "previous_generation_available": previous_available,
+        }
     _verify_layout(marker)
     state = _load_multi_tunnel_state(marker)
     return {
@@ -3046,7 +3073,8 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
     multi_state = _load_multi_tunnel_state(marker) if config_ready and config_mode == "multi" else None
     previous_generation_available = (
         _tunnel_generation_history_available(marker)
-        if config_mode == "multi" else _history_available(marker) if config_ready else False
+        if marker.get("previous_tunnel_generation") is not None
+        else _history_available(marker) if config_ready and config_mode != "multi" else False
     )
     active_tunnels = [
         {
@@ -3078,7 +3106,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "active_tunnels": active_tunnels,
             "previous_config_available": previous_generation_available,
             "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and config_mode != "multi" and _history_available(marker) else None,
-            "previous_tunnel_generation_available": previous_generation_available if config_mode == "multi" else False,
+            "previous_tunnel_generation_available": previous_generation_available,
             "staged_candidate": _staged_candidate_status(marker),
             "restart_required": restart_required,
             "main_pid_available": properties.get("MainPID", "0") not in {"", "0"},
