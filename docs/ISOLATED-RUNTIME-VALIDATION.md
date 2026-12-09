@@ -161,3 +161,21 @@ Use the separate staging procedure in
 [STAGING-RUNTIME-ACCEPTANCE.md](STAGING-RUNTIME-ACCEPTANCE.md). Do not use a
 production Manager instance or a live tunnel config for the first acceptance
 run.
+
+
+## Persistent build-bound runtime evidence history
+
+Every isolated runtime result that includes a stable Core build fingerprint is
+recorded in this Manager's private `runtime-evidence.sqlite3` database. The
+history contains only the SHA-256 fingerprint, version/platform tuple, result
+status, endpoint startup statuses and sanitized node-type observations. It
+never stores submitted configs, node settings, credentials, endpoint addresses,
+raw process output or filesystem paths.
+
+The API `GET /api/runtime/evidence` returns the newest records. An optional
+`binary_sha256` query parameter filters history to one exact local executable
+build, so observations from an older Core binary are never presented as
+evidence for the current one. Records expire after 90 days and are capped at
+500 entries. A result without a stable fingerprint is not persisted. A stored
+node-type entry retains `independently_validated: false`; history does not
+upgrade combined-graph observations into independent node support claims.

@@ -33,13 +33,14 @@ The catalogue reports extracted reference schemas, not proof that an installed W
 
 After both graphs pass structural and pair compilation, the Advanced Graph Editor offers a **manual** isolated startup check through `POST /api/runtime/validate-pair`. It runs each submitted graph in a separate, networkless bubblewrap sandbox using this Manager's own installed Core build and reports that build's SHA-256 fingerprint. The action is never run automatically. It does not register configs, write Core files, start/stop the live service, contact the peer Manager, or modify firewall and port settings.
 
-The report's node-type entries only say that a type appeared in a combined graph that reached the startup window. They explicitly remain `independently_validated: false`; they are not per-node tests or general support guarantees. The check cannot prove peer connectivity, public listener binding, host firewall access, host port availability, TUN/device support or end-to-end data transfer. Run the same check on each Manager to inspect that Manager's local Core build. Structural compilation alone is not runtime evidence, and a passed startup window is not production approval.
+The report's node-type entries only say that a type appeared in a combined graph that reached the startup window. They explicitly remain `independently_validated: false`; they are not per-node tests or general support guarantees. Each run with a stable Core fingerprint is also written to that Manager's private, bounded runtime-evidence history. The history is filtered by exact Core SHA-256, retains sanitized node-type observations only, expires after 90 days and is capped at 500 records. It never stores endpoint configs, credentials, addresses or raw Core output. The check cannot prove peer connectivity, public listener binding, host firewall access, host port availability, TUN/device support or end-to-end data transfer. Run the same check on each Manager to inspect that Manager's local Core build. Structural compilation alone is not runtime evidence, and a passed startup window is not production approval.
 
 ## API
 
 - GET /api/builder/modules — schema-backed paired-node catalogue, with composition and runtime-gate metadata.
 - POST /api/build/modular — accepts endpoint settings and an ordered array of client_type, client_settings, and server_settings; generates both graphs in memory and compiles them through the shared validator/compiler.
-- POST /api/runtime/validate-pair — manually invoked isolated startup validation; accepts client_config and server_config and runs only after a successful compile in the Advanced Graph Editor.
+- POST /api/runtime/validate-pair — manually invoked isolated startup validation; accepts client_config and server_config and records sanitized results when a stable Core fingerprint is available.
+- GET /api/runtime/evidence — lists recent build-bound observations; accepts an optional `binary_sha256` filter and a bounded limit.
 
 The modular build endpoint does not write files or register configs.
 
