@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from waterwall_manager import main
@@ -639,3 +641,119 @@ def test_core_config_rollback_api_delegates_to_owned_root_helper(monkeypatch) ->
 
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def _saved_draft(local_role: str = "client") -> dict:
+    client_config = {
+        "name": "client-config",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "nodes": [{"name": "client-node", "type": "TcpConnector", "settings": {}}],
+    }
+    server_config = {
+        "name": "server-config",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}],
+    }
+    return {
+        "tunnel_id": "00000000-0000-4000-8000-000000000123",
+        "name": "Example tunnel",
+        "local_role": local_role,
+        "design": {
+            "format": "WWM-ADVANCED-GRAPH",
+            "version": 1,
+            "endpoints": {
+                "client": {"id": "endpoint-client", "label": "Client endpoint"},
+                "server": {"id": "endpoint-server", "label": "Server endpoint"},
+            },
+            "client_config": client_config,
+            "server_config": server_config,
+            "pairs": [{"client_node": "client-node", "server_node": "server-node"}],
+        },
+    }
+
+
+def test_multi_tunnel_core_list_uses_owned_core_lifecycle(monkeypatch) -> None:
+    expected = {"mode": "multi", "generation_id": "generation", "items": [], "total": 0}
+    monkeypatch.setattr(main, "list_core_tunnels", lambda: expected)
+
+    response = client.get("/api/core/tunnels")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+def test_multi_tunnel_core_register_uses_compiled_local_endpoint_from_saved_draft(monkeypatch) -> None:
+    draft = _saved_draft("server")
+    selected = {"name": "normalized-server", "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}]}
+    calls: list[tuple[str, str, dict, str]] = []
+    monkeypatch.setattr(main, "_tunnel_database_path", lambda: Path("/tmp/manager-tunnels-test.sqlite3"))
+    monkeypatch.setattr(main, "get_tunnel_design", lambda _path, _tunnel_id: draft)
+    monkeypatch.setattr(main, "compile_config_pair", lambda payload: {
+        "compiled": True,
+        "artifacts": {"client": {"config": draft["design"]["client_config"]}, "server": {"config": selected}},
+        "errors": [],
+    })
+    monkeypatch.setattr(main, "register_core_tunnel", lambda tunnel_id, name, config, role: (
+        calls.append((tunnel_id, name, config, role)) or {
+            "saved": True,
+            "mode": "multi",
+            "config_ready": True,
+            "service_state": "stopped",
+            "active_tunnel_count": 1,
+            "tunnel": {"tunnel_id": tunnel_id, "name": name, "role": role},
+        }
+    ))
+
+    response = client.post("/api/core/tunnels/register", json={"draft_id": draft["tunnel_id"]})
+
+    assert response.status_code == 200
+    assert response.json()["registered"] is True
+    assert calls == [(draft["tunnel_id"], "Example tunnel", selected, "server")]
+
+
+def test_multi_tunnel_core_registration_requires_valid_pair_compile(monkeypatch) -> None:
+    draft = _saved_draft("client")
+    called = False
+    monkeypatch.setattr(main, "_tunnel_database_path", lambda: Path("/tmp/manager-tunnels-test.sqlite3"))
+    monkeypatch.setattr(main, "get_tunnel_design", lambda _path, _tunnel_id: draft)
+    monkeypatch.setattr(main, "compile_config_pair", lambda _payload: {
+        "compiled": False,
+        "errors": [{"path": "pairs[0]", "message": "The selected pair is incompatible."}],
+    })
+
+    def should_not_register(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("Invalid pair designs must not reach Core registration")
+
+    monkeypatch.setattr(main, "register_core_tunnel", should_not_register)
+    response = client.post("/api/core/tunnels/register", json={"draft_id": draft["tunnel_id"]})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["errors"][0]["path"] == "pairs[0]"
+    assert called is False
+
+
+def test_multi_tunnel_core_delete_and_generation_rollback_are_scoped(monkeypatch) -> None:
+    tunnel_id = "00000000-0000-4000-8000-000000000123"
+    calls: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(main, "remove_core_tunnel", lambda value: (
+        calls.append(("remove", value)) or {"removed": True, "tunnel_id": value, "active_tunnel_count": 1, "service_state": "stopped"}
+    ))
+    monkeypatch.setattr(main, "rollback_core_tunnel_generation", lambda: (
+        calls.append(("rollback", None)) or {"restored": True, "service_state": "stopped"}
+    ))
+
+    removed = client.delete(f"/api/core/tunnels/{tunnel_id}")
+    rolled_back = client.post("/api/core/tunnels/rollback")
+
+    assert removed.status_code == 200
+    assert rolled_back.status_code == 200
+    assert calls == [("remove", tunnel_id), ("rollback", None)]
+
+
+def test_multi_tunnel_core_register_rejects_unknown_request_fields() -> None:
+    response = client.post("/api/core/tunnels/register", json={"draft_id": "id", "role": "server"})
+    assert response.status_code == 422

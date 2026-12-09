@@ -111,6 +111,20 @@ type SavedTunnelRecord = SavedTunnelSummary & { design: {
   server_config: GraphConfig;
   pairs: PairMapping[];
 } };
+type RegisteredCoreTunnel = {
+  tunnel_id: string;
+  name: string;
+  role: "client" | "server";
+  node_count: number;
+  status: "registered" | "registered-legacy";
+};
+type RegisteredCoreTunnelList = {
+  mode: "empty" | "single" | "multi";
+  generation_id?: string;
+  items: RegisteredCoreTunnel[];
+  total: number;
+  previous_generation_available?: boolean;
+};
 type CompileArtifact = { file_name: string; sha256: string; config: GraphConfig };
 type GraphConnectionCheck = {
   status?: string;
@@ -1194,6 +1208,13 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [savingTunnelDraft, setSavingTunnelDraft] = useState(false);
   const [tunnelLibraryError, setTunnelLibraryError] = useState("");
   const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
+  const [registeredCoreTunnels, setRegisteredCoreTunnels] = useState<RegisteredCoreTunnel[]>([]);
+  const [coreTunnelMode, setCoreTunnelMode] = useState<"empty" | "single" | "multi">("empty");
+  const [corePreviousGenerationAvailable, setCorePreviousGenerationAvailable] = useState(false);
+  const [loadingCoreTunnels, setLoadingCoreTunnels] = useState(false);
+  const [coreTunnelAction, setCoreTunnelAction] = useState("");
+  const [coreTunnelError, setCoreTunnelError] = useState("");
+  const [coreTunnelMessage, setCoreTunnelMessage] = useState("");
   const draggedIndex = useRef<number | null>(null);
   const [connectionSource, setConnectionSource] = useState<GraphConnection | null>(null);
 
@@ -1232,6 +1253,27 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (active) setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
       })
       .finally(() => { if (active) setLoadingTunnelLibrary(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingCoreTunnels(true);
+    apiFetch("/api/core/tunnels")
+      .then(async (response) => {
+        const payload = await response.json() as RegisteredCoreTunnelList & { detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "Manager-owned Core tunnel list is unavailable.");
+        if (active) {
+          setRegisteredCoreTunnels(Array.isArray(payload.items) ? payload.items : []);
+          setCoreTunnelMode(payload.mode);
+          setCorePreviousGenerationAvailable(payload.previous_generation_available === true);
+          setCoreTunnelError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setCoreTunnelError(error instanceof Error ? error.message : "Manager-owned Core tunnel list is unavailable.");
+      })
+      .finally(() => { if (active) setLoadingCoreTunnels(false); });
     return () => { active = false; };
   }, [apiFetch]);
 
@@ -1717,6 +1759,86 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     }
   }
 
+  async function refreshCoreTunnels() {
+    setLoadingCoreTunnels(true);
+    setCoreTunnelError("");
+    try {
+      const response = await apiFetch("/api/core/tunnels");
+      const payload = await response.json() as RegisteredCoreTunnelList & { detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Manager-owned Core tunnel list is unavailable.");
+      setRegisteredCoreTunnels(Array.isArray(payload.items) ? payload.items : []);
+      setCoreTunnelMode(payload.mode);
+      setCorePreviousGenerationAvailable(payload.previous_generation_available === true);
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "Manager-owned Core tunnel list is unavailable.");
+    } finally {
+      setLoadingCoreTunnels(false);
+    }
+  }
+
+  async function registerSelectedDraftOnCore() {
+    if (!savedTunnelId || coreTunnelAction) return;
+    if (!window.confirm("Register only this saved draft in this Manager's local WaterWall Core config? The Core must be stopped. This does not start the service or change any other host.")) return;
+    setCoreTunnelError("");
+    setCoreTunnelMessage("");
+    setCoreTunnelAction("register");
+    try {
+      const response = await apiFetch("/api/core/tunnels/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft_id: savedTunnelId }),
+      });
+      const payload = await response.json() as { registered?: boolean; message?: string; detail?: string };
+      if (!response.ok || payload.registered !== true) throw new Error(
+        typeof payload.detail === "string" ? payload.detail : "The selected draft could not be registered on this Core."
+      );
+      setCoreTunnelMessage(payload.message ?? "The selected tunnel was registered. The Core remains stopped.");
+      await refreshCoreTunnels();
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "The selected draft could not be registered on this Core.");
+    } finally {
+      setCoreTunnelAction("");
+    }
+  }
+
+  async function removeRegisteredCoreTunnel(tunnelId: string) {
+    if (coreTunnelAction) return;
+    if (!window.confirm("Remove only this tunnel from this Manager's local Core generation? Other registered tunnels are preserved. The Core must be stopped.")) return;
+    setCoreTunnelError("");
+    setCoreTunnelMessage("");
+    setCoreTunnelAction(tunnelId);
+    try {
+      const response = await apiFetch("/api/core/tunnels/" + encodeURIComponent(tunnelId), { method: "DELETE" });
+      const payload = await response.json() as { message?: string; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The selected Core tunnel could not be removed.");
+      setCoreTunnelMessage(payload.message ?? "Only the selected tunnel was removed. Core remains stopped.");
+      await refreshCoreTunnels();
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "The selected Core tunnel could not be removed.");
+    } finally {
+      setCoreTunnelAction("");
+    }
+  }
+
+  async function rollbackCoreTunnelGeneration() {
+    if (!corePreviousGenerationAvailable || coreTunnelAction) return;
+    if (!window.confirm("Restore the previous complete Core tunnel generation? This replaces the current local tunnel list with the previous generation. Core must be stopped; no service will be started.")) return;
+    setCoreTunnelError("");
+    setCoreTunnelMessage("");
+    setCoreTunnelAction("rollback");
+    try {
+      const response = await apiFetch("/api/core/tunnels/rollback", { method: "POST" });
+      const payload = await response.json() as { message?: string; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The previous Core tunnel generation could not be restored.");
+      setCoreTunnelMessage(payload.message ?? "The previous complete Core tunnel generation was restored. Core remains stopped.");
+      await refreshCoreTunnels();
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "The previous Core tunnel generation could not be restored.");
+    } finally {
+      setCoreTunnelAction("");
+    }
+  }
+
   async function saveNewTunnelDraft() {
     setTunnelLibraryError("");
     setTunnelLibraryMessage("");
@@ -1906,6 +2028,53 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
             </div>
             {tunnelLibraryError && <div className="advanced-graph-error"><XCircle size={15} />{tunnelLibraryError}</div>}
             {tunnelLibraryMessage && <div className="advanced-graph-message" role="status">{tunnelLibraryMessage}</div>}
+            <div className="advanced-graph-core">
+              <div className="advanced-graph-section-title">
+                <div>
+                  <h3>Registered on this Core</h3>
+                  <p>Register the selected saved draft on this host only. The Core must be stopped; registration does not start it.</p>
+                </div>
+                <div className="advanced-graph-core-meta">
+                  <span>{coreTunnelMode.toUpperCase()}</span>
+                  <span>{registeredCoreTunnels.length} registered</span>
+                </div>
+              </div>
+              <div className="advanced-graph-actions">
+                <button type="button" className="advanced-graph-primary" onClick={() => void registerSelectedDraftOnCore()} disabled={!savedTunnelId || savingTunnelDraft || loadingCoreTunnels || !!coreTunnelAction}>
+                  <CheckCircle2 size={14} /> {coreTunnelAction === "register" ? "Registering…" : "Register selected draft on this Core"}
+                </button>
+                <button type="button" className="advanced-graph-secondary" onClick={() => void refreshCoreTunnels()} disabled={loadingCoreTunnels || !!coreTunnelAction}>
+                  <RefreshCw size={13} className={loadingCoreTunnels ? "spin" : ""} /> Refresh Core list
+                </button>
+                <button type="button" className="advanced-graph-small-button danger" onClick={() => void rollbackCoreTunnelGeneration()} disabled={!corePreviousGenerationAvailable || loadingCoreTunnels || !!coreTunnelAction}>
+                  <RefreshCw size={13} /> {coreTunnelAction === "rollback" ? "Restoring…" : "Rollback previous generation"}
+                </button>
+              </div>
+              {coreTunnelError && <div className="advanced-graph-error"><XCircle size={15} />{coreTunnelError}</div>}
+              {coreTunnelMessage && <div className="advanced-graph-message" role="status">{coreTunnelMessage}</div>}
+              {registeredCoreTunnels.length === 0 ? (
+                <div className="advanced-graph-library-empty">No registered tunnels are listed on this Core. Saved drafts remain separate until explicitly registered.</div>
+              ) : (
+                <div className="advanced-graph-registered-list">
+                  {registeredCoreTunnels.map((item) => (
+                    <div className="advanced-graph-registered-row" key={item.tunnel_id}>
+                      <div>
+                        <strong>{item.name}</strong>
+                        <span>{item.role.toUpperCase()} endpoint · {item.node_count} nodes · {item.status === "registered-legacy" ? "migrated legacy config" : "registered"}</span>
+                        <code>{item.tunnel_id}</code>
+                      </div>
+                      <button
+                        type="button"
+                        className="advanced-graph-small-button danger"
+                        onClick={() => void removeRegisteredCoreTunnel(item.tunnel_id)}
+                        disabled={!!coreTunnelAction || loadingCoreTunnels}
+                      >{coreTunnelAction === item.tunnel_id ? "Removing…" : "Remove"}</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="advanced-graph-security-note">Adding, updating, removing or rolling back a registered tunnel requires this Core to be stopped. The control affects only this Manager's local Core generation; it does not deploy to or contact a peer Manager. Starting the service is a separate explicit action.</p>
+            </div>
             <p className="advanced-graph-security-note">Up to 100 drafts are stored here (4 MiB each, 32 MiB total). Saved drafts include both endpoint graphs and may contain shared passwords or private keys. They are stored in this Manager's owner-only state database; Manager backups are not encrypted. These controls manage drafts only and do not register, deploy, start or stop WaterWall Core.</p>
           </section>
 

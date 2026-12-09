@@ -1118,5 +1118,218 @@ class CoreLifecycleHelperTests(unittest.TestCase):
 
 
 
+    def test_multi_tunnel_core_payload_accepts_only_canonical_owned_paths(self) -> None:
+        tunnel_a = "00000000-0000-4000-8000-000000000001"
+        tunnel_b = "00000000-0000-4000-8000-000000000002"
+        payload = helper._core_config_payload([
+            f"tunnels/{tunnel_a}.json",
+            f"tunnels/{tunnel_b}.json",
+        ])
+        self.assertEqual(
+            json.loads(payload)["configs"],
+            [f"tunnels/{tunnel_a}.json", f"tunnels/{tunnel_b}.json"],
+        )
+        invalid_lists = (
+            [],
+            [f"tunnels/{tunnel_b}.json", f"tunnels/{tunnel_a}.json"],
+            [f"tunnels/{tunnel_a}.json", f"tunnels/{tunnel_a}.json"],
+            ["../nodes.json"],
+            ["nodes.json"],
+        )
+        for paths in invalid_lists:
+            with self.subTest(paths=paths), self.assertRaises(helper.HelperError):
+                helper._core_config_payload(paths)
+
+    def test_advanced_tunnel_graph_validator_accepts_arbitrary_schema_node_families(self) -> None:
+        graph = {
+            "name": "advanced-router-graph",
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": [
+                {
+                    "name": "route-select",
+                    "type": "Router",
+                    "settings": {"rules": [{"target": "tcp-out"}]},
+                    "next": "fallback",
+                },
+                {
+                    "name": "tcp-out",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 9443, "nodelay": True},
+                },
+                {
+                    "name": "fallback",
+                    "type": "BlackHole",
+                    "settings": {},
+                },
+            ],
+        }
+        payload, count = helper._validate_manager_tunnel_graph(graph, "client")
+        self.assertEqual(count, 3)
+        self.assertEqual(json.loads(payload)["nodes"][0]["type"], "Router")
+        self.assertTrue(payload.endswith(b"\n"))
+
+    def test_advanced_tunnel_graph_validator_rejects_bad_names_and_unbounded_nodes(self) -> None:
+        graph = {
+            "name": "invalid-graph",
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": [{"name": "../bad", "type": "TcpListener", "settings": {}}],
+        }
+        with self.assertRaises(helper.HelperError):
+            helper._validate_manager_tunnel_graph(graph, "server")
+        graph["nodes"] = [{"name": "ok", "type": "TcpListener", "settings": {}}] * 257
+        with self.assertRaises(helper.HelperError):
+            helper._validate_manager_tunnel_graph(graph, "server")
+
+    def test_multi_tunnel_add_remove_and_generation_rollback_preserve_other_tunnels(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime_root = root / "runtime"
+            config_root = root / "config"
+            state_root = root / "state"
+            logs_root = root / "logs"
+            for directory in (runtime_root, config_root, state_root, logs_root):
+                directory.mkdir()
+            tunnels_root = runtime_root / "tunnels"
+            manifest_path = tunnels_root / "manifest.json"
+            core_path = config_root / "core.json"
+            legacy_nodes_path = runtime_root / "nodes.json"
+            history_root = state_root / "tunnel-generations"
+            marker = helper._new_installation_marker()
+            first_id = "00000000-0000-4000-8000-000000000001"
+            second_id = "00000000-0000-4000-8000-000000000002"
+            first_graph = {
+                "name": "advanced-client-one",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [{"name": "listener-one", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 14001, "nodelay": True}}],
+            }
+            second_graph = {
+                "name": "advanced-client-two",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [{"name": "listener-two", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 14002, "nodelay": True}}],
+            }
+
+            def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                path.write_bytes(payload)
+                path.chmod(mode)
+
+            def read_private_file(path: Path, expected_sha256: str | None = None) -> bytes:
+                payload = Path(path).read_bytes()
+                if expected_sha256 is not None and helper._sha256(payload) != expected_sha256:
+                    raise helper.HelperError("test hash mismatch", 409, "ownership_conflict")
+                return payload
+
+            def check_listener_conflicts(document: dict) -> dict:
+                ports = [
+                    node.get("settings", {}).get("port")
+                    for node in document.get("nodes", [])
+                    if isinstance(node, dict) and isinstance(node.get("settings"), dict)
+                    and node.get("type") == "TcpListener"
+                ]
+                conflicts = len(ports) != len(set(ports))
+                return {
+                    "status": "conflict" if conflicts else "clear",
+                    "conflicts": [{"port": ports[0]}] if conflicts else [],
+                }
+
+            with (
+                patch.object(helper, "RUNTIME_ROOT", runtime_root),
+                patch.object(helper, "TUNNELS_ROOT", tunnels_root),
+                patch.object(helper, "TUNNEL_MANIFEST_FILE", manifest_path),
+                patch.object(helper, "CONFIG_ROOT", config_root),
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", legacy_nodes_path),
+                patch.object(helper, "STATE_ROOT", state_root),
+                patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_save_owner"),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_private_directory"),
+                patch.object(helper, "_private_regular_file", side_effect=read_private_file),
+                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+                patch.object(helper.os, "chown"),
+                patch.object(helper, "_check_listener_conflicts", side_effect=check_listener_conflicts),
+            ):
+                first = helper._put_multi_tunnel_config(first_id, "client", "Tunnel one", first_graph)
+                second = helper._put_multi_tunnel_config(second_id, "client", "Tunnel two", second_graph)
+                self.assertEqual(first["active_tunnel_count"], 1)
+                self.assertEqual(second["active_tunnel_count"], 2)
+
+                listed = helper._list_multi_tunnel_configs()
+                self.assertEqual(listed["total"], 2)
+                self.assertEqual(
+                    {item["tunnel_id"] for item in listed["items"]},
+                    {first_id, second_id},
+                )
+
+                conflicting_graph = {
+                    **second_graph,
+                    "nodes": [{"name": "listener-conflict", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 14001, "nodelay": True}}],
+                }
+                with self.assertRaises(helper.HelperError) as conflict:
+                    helper._put_multi_tunnel_config(
+                        "00000000-0000-4000-8000-000000000003",
+                        "client",
+                        "Conflicting tunnel",
+                        conflicting_graph,
+                    )
+                self.assertEqual(conflict.exception.code, "listener_conflict")
+                self.assertEqual(helper._list_multi_tunnel_configs()["total"], 2)
+
+                removed = helper._remove_multi_tunnel_config(first_id)
+                self.assertEqual(removed["active_tunnel_count"], 1)
+                self.assertEqual(
+                    [item["tunnel_id"] for item in helper._list_multi_tunnel_configs()["items"]],
+                    [second_id],
+                )
+
+                restored = helper._rollback_multi_tunnel_generation()
+                self.assertTrue(restored["restored"])
+                self.assertEqual(helper._list_multi_tunnel_configs()["total"], 2)
+                self.assertEqual(
+                    {item["tunnel_id"] for item in helper._list_multi_tunnel_configs()["items"]},
+                    {first_id, second_id},
+                )
+                core_document = json.loads(core_path.read_text(encoding="utf-8"))
+                self.assertEqual(
+                    core_document["configs"],
+                    [f"tunnels/{first_id}.json", f"tunnels/{second_id}.json"],
+                )
+
+    def test_multi_tunnel_mutations_are_blocked_while_core_is_active(self) -> None:
+        marker = helper._new_installation_marker()
+        graph = {
+            "name": "advanced-graph",
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": [{"name": "node-one", "type": "TcpListener", "settings": {"port": 14001}}],
+        }
+        with (
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(helper, "_verify_layout"),
+            patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+        ):
+            with self.assertRaises(helper.HelperError) as raised:
+                helper._put_multi_tunnel_config(
+                    "00000000-0000-4000-8000-000000000001",
+                    "client",
+                    "Active service edit",
+                    graph,
+                )
+        self.assertEqual(raised.exception.code, "core_running")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,8 +16,11 @@ The Core lifecycle helper accepts commands only for the fixed
 | Current binary pointer | /opt/waterwall-manager-core/current (symlink directly to the versioned executable) |
 | Core settings directory | /etc/waterwall-manager-core/ |
 | Generated Core wrapper | /etc/waterwall-manager-core/core.json |
-| Selected endpoint graph | /var/lib/waterwall-manager-core/runtime/nodes.json |
-| Previous config generation | /var/lib/waterwall-manager-core/config-history/ |
+| Legacy single-mode endpoint graph | /var/lib/waterwall-manager-core/runtime/nodes.json |
+| Multi-tunnel manifest | /var/lib/waterwall-manager-core/runtime/tunnels/manifest.json |
+| Per-tunnel endpoint graph | /var/lib/waterwall-manager-core/runtime/tunnels/<tunnel-id>.json |
+| Legacy single-config generation | /var/lib/waterwall-manager-core/config-history/ |
+| Multi-tunnel generation snapshots | /var/lib/waterwall-manager-core/tunnel-generations/ |
 | Prepared local candidate | /var/lib/waterwall-manager-core/staged-candidate/ |
 | Runtime working directory | /var/lib/waterwall-manager-core/runtime/ |
 | Service logs | systemd journal for waterwall-manager-core.service |
@@ -162,6 +165,62 @@ inspects or adopts another WaterWall installation. Repeat registration
 separately on each host using that host's own Manager and select that host's
 endpoint role.
 
+## Local multi-tunnel Core generations
+
+The Manager-owned Core can hold either the legacy `single` configuration or
+a `multi` generation. Multi mode is a local, stopped-service operation; it
+does not create another Core service or grant access to another Manager.
+
+The Advanced Graph Editor exposes the registered-tunnel list for this local
+Core. Registration starts from an explicitly saved tunnel draft. The API
+accepts only that draft's ID, loads its stored Client/Server documents and
+pair mappings, runs the shared compiler again, then selects only the graph
+whose `local_role` belongs to this Manager. An imported design that has not
+been saved as a draft cannot be registered through this API.
+
+Each local tunnel has:
+- A canonical UUID, unique case-insensitive display name, explicit local role
+  and a maximum of 256 nodes.
+- One private JSON graph at
+  `runtime/tunnels/<tunnel-id>.json`.
+- One manifest entry with the graph SHA-256, role, name and node count.
+
+The private `runtime/tunnels/manifest.json` binds the sorted entries to this
+installation ID and a new generation UUID. The generated `core.json` lists
+only those canonical tunnel-file paths. The helper verifies the manifest,
+every graph hash, the exact directory contents, owner/mode and Core wrapper
+before listing, starting or mutating the generation. The Manager allows at
+most 32 registered tunnels and rejects duplicate tunnel names.
+
+When the first local tunnel is added to a legacy single-mode Core, the helper
+may migrate the current graph only when its existing Manager ownership record
+and file hashes verify. It is retained as a "Migrated existing tunnel" entry.
+Unowned, manually copied, symlinked or hash-mismatched files are never adopted
+or overwritten.
+
+Before any add, update or removal, the service must already be stopped. The
+helper checks the combined listener set for conflicts between registered
+tunnels and checks the selected listener addresses/ports against the host's
+read-only TCP listener tables. An inconclusive or conflicting check blocks
+the write. The helper does not enumerate unrelated services or edit firewall
+rules. The systemd start guard verifies the complete manifest and repeats the
+targeted listener check before Core starts.
+
+Each successful add, update or removal writes a new complete generation.
+The helper retains up to eight private, hash-bound generation snapshots.
+The explicit generation rollback restores the previous complete set, not just
+one tunnel, and is allowed only while Core is stopped and all files in both
+generations verify. A failed write attempts to restore the previous snapshot;
+if recovery cannot be verified, the helper returns an explicit
+`rollback_required` outcome rather than claiming success.
+
+The old `/api/core/config/register` and single-candidate two-host deployment
+flow cannot replace a Core already in multi mode. Multi mode currently
+supports local list/register/remove/whole-generation rollback only. A
+coordinated two-host multi-tunnel generation, per-tunnel remote lifecycle and
+distributed rollback remain separate planned work. These local operations
+never contact the peer Manager, start Core, or open ports/firewall rules.
+
 ## Prepared local deployment candidate
 
 The authenticated panel also exposes a separate prepare-only operation. It
@@ -218,8 +277,17 @@ step.
   journal. Common credential fields are redacted before output.
 - POST /api/core/install — install/update the official release using
   {"version":"latest"} or a pinned version.
+- GET /api/core/tunnels — list the local Manager-owned Core tunnel entries and
+  safe generation metadata; graph contents and credentials are omitted.
+- POST /api/core/tunnels/register — register or update one explicitly saved
+  draft's selected local endpoint role after pair compilation and port checks.
+- DELETE /api/core/tunnels/{tunnel_id} — remove one entry from the stopped
+  local Core generation without removing the others.
+- POST /api/core/tunnels/rollback — restore the previous complete,
+  hash-verified local multi-tunnel generation while Core is stopped.
 - POST /api/core/config/register — regenerate, port-check and validate a topology
-  blueprint, then register only its explicitly selected local endpoint role.
+  blueprint, then register only its explicitly selected local endpoint role;
+  this legacy single-config operation is rejected once Core is in multi mode.
 - POST /api/core/config/prepare — validate both graphs and stage one short-lived,
   hash-bound candidate for this Manager's selected local role without changing
   the active configuration or Core service state.
@@ -253,12 +321,13 @@ never affected.
 
 ## Remaining limitations
 
-The local registration flow performs targeted TCP listener conflict checks
-and retains one previous hash-verified config generation with a stopped-service
-rollback action. The local prepare-only API now stores one short-lived,
-owner-bound candidate without touching the active config or service. It still
-does not prove end-to-end peer connectivity, configure the peer Manager,
-coordinate a cross-host deployment, or reserve a port permanently after the
-read-only preflight. Core remains
-stopped after registration and rollback. No process/service discovery or
+The legacy single-config registration flow retains one previous
+hash-verified config generation. Multi mode supports up to 32 independently
+registered local tunnel graphs, listener conflict checks across the complete
+set, eight retained generation snapshots, per-tunnel remove and whole-set
+rollback. Multi-tunnel registration and mutation require the local Core to be
+stopped and affect only this Manager's owned files. The current two-host
+coordinator remains a single-tunnel flow and cannot replace a multi-tunnel
+generation. Neither local mode proves end-to-end peer connectivity or reserves
+a port permanently after read-only preflight. No process/service discovery or
 changes to unmanaged listeners are part of this feature.

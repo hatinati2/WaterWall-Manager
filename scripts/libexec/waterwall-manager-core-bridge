@@ -32,6 +32,7 @@ AGENT_SERVICE_STAMP_PATH = Path("/usr/local/libexec/waterwall-manager-agent.serv
 AGENT_SERVICE_NAME = "waterwall-manager-agent.service"
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+TUNNEL_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 ACTIONS = {
     "status",
@@ -47,6 +48,10 @@ ACTIONS = {
     "probe-deployment-health",
     "rollback-deployment",
     "rollback-config",
+    "list-tunnels",
+    "register-tunnel",
+    "remove-tunnel",
+    "rollback-tunnel-generation",
     "service",
     "agent-service",
 }
@@ -57,7 +62,7 @@ DEPLOYMENT_ACTIONS = {
     "probe-deployment-health",
     "rollback-deployment",
 }
-CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config"}
+CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel"}
 TOKEN_INPUT_ACTIONS = {"discard-prepared-config", *DEPLOYMENT_ACTIONS}
 
 
@@ -91,7 +96,7 @@ def _validate_arguments(arguments: Any) -> list[str]:
         raise BridgeError("The requested Core helper action is not allowed.", "invalid_helper_action", 403)
 
     valid = False
-    if action in {"status", "rollback-config"}:
+    if action in {"status", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
         valid = len(arguments) == 1
     elif action == "logs":
         valid = (
@@ -131,6 +136,24 @@ def _validate_arguments(arguments: Any) -> list[str]:
             len(arguments) == 3
             and arguments[1] == "--role"
             and arguments[2] in {"client", "server"}
+        )
+    elif action == "register-tunnel":
+        valid = (
+            len(arguments) == 7
+            and arguments[1] == "--tunnel-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+            and arguments[3] == "--name"
+            and 1 <= len(arguments[4]) <= 80
+            and arguments[4] == arguments[4].strip()
+            and all(ord(character) >= 32 and ord(character) != 127 for character in arguments[4])
+            and arguments[5] == "--role"
+            and arguments[6] in {"client", "server"}
+        )
+    elif action == "remove-tunnel":
+        valid = (
+            len(arguments) == 3
+            and arguments[1] == "--tunnel-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
         )
     elif action in DEPLOYMENT_ACTIONS:
         valid = (

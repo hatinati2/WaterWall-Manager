@@ -2709,3 +2709,91 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 @media (max-width: 900px) {
   .advanced-graph-connection-diagnostics-grid { grid-template-columns: 1fr; }
 }
+
+/* Registered multi-tunnel Core panel */
+.advanced-graph-core {
+  display: grid;
+  gap: 10px;
+  margin-top: 13px;
+  padding: 12px;
+  border: 1px solid #3a665f;
+  border-radius: 8px;
+  background: rgba(15, 41, 39, .55);
+}
+.advanced-graph-core .advanced-graph-section-title {
+  align-items: center;
+  margin: 0;
+}
+.advanced-graph-core-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.advanced-graph-core-meta span {
+  padding: 4px 7px;
+  border-radius: 12px;
+  color: #b6d8cf;
+  background: #193b38;
+  border: 1px solid #345d55;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.advanced-graph-library-empty {
+  padding: 11px;
+  border: 1px dashed #3c5a58;
+  border-radius: 6px;
+  color: #91aaa7;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.advanced-graph-registered-list {
+  display: grid;
+  gap: 6px;
+}
+.advanced-graph-registered-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  border: 1px solid #2e514d;
+  border-radius: 7px;
+  background: rgba(8, 24, 28, .58);
+}
+.advanced-graph-registered-row > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.advanced-graph-registered-row strong {
+  color: #d3e8e2;
+  font-size: 10px;
+}
+.advanced-graph-registered-row span {
+  color: #93aca8;
+  font-size: 9px;
+}
+.advanced-graph-registered-row code {
+  color: #688f89;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-core .advanced-graph-security-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid #2e514d;
+}
+@media (max-width: 620px) {
+  .advanced-graph-core .advanced-graph-section-title {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .advanced-graph-core-meta {
+    justify-content: flex-start;
+  }
+  .advanced-graph-registered-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+}
