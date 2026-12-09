@@ -782,34 +782,41 @@ function ReferenceSelect({
 }
 
 function ConnectionHandle({
-  connection, onStart, onEnd,
+  connection, onStart, onEnd, onSelect,
 }: {
   connection: GraphConnection;
   onStart: (event: DragEvent<HTMLButtonElement>, connection: GraphConnection) => void;
   onEnd: () => void;
+  onSelect: (connection: GraphConnection) => void;
 }) {
   return (
     <button
       type="button"
       className="advanced-graph-branch-link-handle"
       draggable
-      aria-label={`Drag branch from ${connection.sourceName} ${connection.label}`}
-      title={`Drag this ${connection.label} onto a destination node`}
-      onClick={(event) => event.stopPropagation()}
+      aria-label={`Connect branch from ${connection.sourceName} ${connection.label}`}
+      title={`Click to choose a destination, or drag this ${connection.label} onto a node`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect(connection);
+      }}
       onDragStart={(event) => onStart(event, connection)}
-      onDragEnd={onEnd}
+      // Keep the connection selected after an unsuccessful native drop so the
+      // operator can finish it by clicking the destination node.
+      onDragEnd={() => {}}
     ><Cable size={12} /><span>Connect</span></button>
   );
 }
 
 function NamedReferenceEditor({
-  node, nodes, onChange, onStartConnection, onEndConnection,
+  node, nodes, onChange, onStartConnection, onEndConnection, onSelectConnection,
 }: {
   node: GraphNode;
   nodes: GraphNode[];
   onChange: (settings: JsonObject) => void;
   onStartConnection: (event: DragEvent<HTMLButtonElement>, connection: GraphConnection) => void;
   onEndConnection: () => void;
+  onSelectConnection: (connection: GraphConnection) => void;
 }) {
   const settings = node.settings;
   const allTargets = nodes.filter((item) => item.name !== node.name);
@@ -896,6 +903,7 @@ function NamedReferenceEditor({
                 }}
                 onStart={onStartConnection}
                 onEnd={onEndConnection}
+                onSelect={onSelectConnection}
               />
               <details className="advanced-graph-condition-editor">
                 <summary>{isRouter ? "Match conditions JSON" : "Domain and detection JSON"}</summary>
@@ -930,13 +938,13 @@ function NamedReferenceEditor({
             <ReferenceSelect label="Upload / upstream branch (up)" value={settings.up} options={allTargets.filter((item) => item.name !== settings.down)}
               onChange={(value) => setReference("up", value)} />
             <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "up", label: "PacketSplitStream upload (up)" }}
-              onStart={onStartConnection} onEnd={onEndConnection} />
+              onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
           </div>
           <div className="advanced-graph-branch-field">
             <ReferenceSelect label="Return / downstream branch (down)" value={settings.down} options={allTargets.filter((item) => item.name !== settings.up)}
               onChange={(value) => setReference("down", value)} />
             <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "down", label: "PacketSplitStream return (down)" }}
-              onStart={onStartConnection} onEnd={onEndConnection} />
+              onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
           </div>
         </div>
         <p className="advanced-graph-hint">Both targets must be different nodes, exist in this graph, and must not already be bound by another predecessor. PacketSplitStream has no ordinary next link.</p>
@@ -952,7 +960,7 @@ function NamedReferenceEditor({
           onChange={(value) => setReference("pair", value)}
           help="Only another Bridge node in this same endpoint config can be selected." />
         <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "pair", label: "Bridge pair" }}
-          onStart={onStartConnection} onEnd={onEndConnection} />
+          onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
       </section>
     );
   }
@@ -966,13 +974,13 @@ function NamedReferenceEditor({
             <ReferenceSelect label="Upload branch entry" value={settings.upload} options={allTargets}
               onChange={(value) => setReference("upload", value)} />
             <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "upload", label: "HalfDuplex upload branch" }}
-              onStart={onStartConnection} onEnd={onEndConnection} />
+              onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
           </div>
           <div className="advanced-graph-branch-field">
             <ReferenceSelect label="Download branch entry" value={settings.download} options={allTargets}
               onChange={(value) => setReference("download", value)} />
             <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "download", label: "HalfDuplex download branch" }}
-              onStart={onStartConnection} onEnd={onEndConnection} />
+              onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
           </div>
         </div>
         <p className="advanced-graph-hint">Both named transport paths are required and are independent of the usual next link.</p>
@@ -988,7 +996,7 @@ function NamedReferenceEditor({
           onChange={(value) => setReference("destination", value)}
           help="This is the visitor-target branch; it is separate from the protected next branch." />
         <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "destination", label: "Reality visitor destination" }}
-          onStart={onStartConnection} onEnd={onEndConnection} />
+          onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
       </section>
     );
   }
@@ -1004,7 +1012,7 @@ function NamedReferenceEditor({
           onChange={(target) => setReference("fallback-node-name", target, aliases.filter((key) => key !== "fallback-node-name"))}
           help="The editor writes the canonical fallback-node-name field and removes legacy aliases so only one fallback selector is set." />
         <ConnectionHandle connection={{ sourceName: node.name, kind: "setting", field: "fallback-node-name", label: "protocol fallback branch" }}
-          onStart={onStartConnection} onEnd={onEndConnection} />
+          onStart={onStartConnection} onEnd={onEndConnection} onSelect={onSelectConnection} />
       </section>
     );
   }
@@ -1212,12 +1220,22 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     event.dataTransfer.setData("text/plain", String(index));
   }
 
+  function selectConnectionTarget(connection: GraphConnection) {
+    draggedIndex.current = null;
+    setConnectionSource(connection);
+    setSelectedNames((current) => ({ ...current, [side]: connection.sourceName }));
+  }
+
   function startConnectionDrag(event: DragEvent<HTMLButtonElement>, connection: GraphConnection) {
     event.stopPropagation();
     draggedIndex.current = null;
     setConnectionSource(connection);
     event.dataTransfer.effectAllowed = "link";
-    event.dataTransfer.setData("application/x-waterwall-node-link", JSON.stringify(connection));
+    const payload = JSON.stringify(connection);
+    event.dataTransfer.setData("application/x-waterwall-node-link", payload);
+    // Keep a text/plain fallback for browser automation and drag implementations
+    // that expose only interoperable text payloads at the drop target.
+    event.dataTransfer.setData("text/plain", payload);
   }
 
   function connectNode(connection: GraphConnection, targetName: string) {
@@ -1275,15 +1293,19 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   function dropNode(event: DragEvent<HTMLDivElement>, index: number) {
     event.preventDefault();
     const linkSource = event.dataTransfer.getData("application/x-waterwall-node-link");
-    if (linkSource) {
+    const textPayload = event.dataTransfer.getData("text/plain");
+    // Some browser/automation drag implementations omit custom MIME payloads
+    // at drop time. The in-memory selection was set by this exact drag handle,
+    // so it is a safe fallback within this editor instance.
+    const connection = parseGraphConnection(linkSource || textPayload) ?? connectionSource;
+    if (connection) {
       event.stopPropagation();
-      const connection = parseGraphConnection(linkSource);
-      if (connection) connectNode(connection, activeGraph.nodes[index]?.name ?? "");
+      connectNode(connection, activeGraph.nodes[index]?.name ?? "");
       setConnectionSource(null);
       draggedIndex.current = null;
       return;
     }
-    const rawIndex = event.dataTransfer.getData("text/plain");
+    const rawIndex = textPayload;
     const parsedIndex = rawIndex.trim() === "" ? Number.NaN : Number(rawIndex);
     const from = draggedIndex.current ?? parsedIndex;
     draggedIndex.current = null;
@@ -1785,7 +1807,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
             <div className="advanced-graph-canvas">
               <div className="advanced-graph-canvas-head">
-                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>{connectionSource ? `Drop onto a destination node to set ${connectionSource.label}.` : "Drag cards to reorder; drag Link or branch handles onto a node to connect it."}</span></div>
+                <div><h3>{side === "client" ? "Client" : "Server"} graph</h3><span>{connectionSource ? `Choose a destination node for ${connectionSource.label}.` : "Drag cards to reorder; click a Connect handle then a destination, or drag a handle onto a node."}</span></div>
                 <span>{activeGraph.nodes.length} nodes</span>
               </div>
 
@@ -1808,10 +1830,20 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                         onDragStart={(event) => startDrag(event, index)}
                         onDragOver={(event) => {
                           event.preventDefault();
-                          event.dataTransfer.dropEffect = connectionSource ? "link" : "move";
+                          const isConnectionDrag =
+                            connectionSource !== null ||
+                            Array.from(event.dataTransfer.types).includes("application/x-waterwall-node-link");
+                          event.dataTransfer.dropEffect = isConnectionDrag ? "link" : "move";
                         }}
                         onDrop={(event) => dropNode(event, index)}
-                        onClick={() => setSelectedNames((current) => ({ ...current, [side]: node.name }))}
+                        onClick={() => {
+                          if (connectionSource) {
+                            connectNode(connectionSource, node.name);
+                            setConnectionSource(null);
+                            return;
+                          }
+                          setSelectedNames((current) => ({ ...current, [side]: node.name }));
+                        }}
                       >
                         <div className="advanced-graph-node-index">{index + 1}</div>
                         <div className="advanced-graph-node-main">
@@ -1828,7 +1860,9 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             title="Drag this handle onto another node to connect its next link"
                             onClick={(event) => event.stopPropagation()}
                             onDragStart={(event) => startConnectionDrag(event, { sourceName: node.name, kind: "next", label: "next edge" })}
-                            onDragEnd={() => setConnectionSource(null)}
+                            // A completed drop clears the selection; an unsuccessful
+                            // drag leaves it active for click-to-connect.
+                            onDragEnd={() => {}}
                           ><Cable size={13} /><span>Link</span></button>
                           <button type="button" aria-label={"Move " + node.name + " up"} disabled={index === 0} onClick={(event) => { event.stopPropagation(); moveNode(index, index - 1); }}><ArrowUp size={14} /></button>
                           <button type="button" aria-label={"Move " + node.name + " down"} disabled={index === activeGraph.nodes.length - 1} onClick={(event) => { event.stopPropagation(); moveNode(index, index + 1); }}><ArrowDown size={14} /></button>
@@ -1905,6 +1939,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     onChange={(settings) => updateSelectedNode({ settings })}
                     onStartConnection={startConnectionDrag}
                     onEndConnection={() => setConnectionSource(null)}
+                    onSelectConnection={selectConnectionTarget}
                   />
                   <NodeRawEditor node={selectedNode} onApply={(replacement) => {
                     const oldName = selectedNode.name;
