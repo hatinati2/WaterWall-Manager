@@ -10,6 +10,18 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
   expectedHttpFailures.set(page, new Set());
+  await page.route("**/api/core/tunnels", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        mode: "empty",
+        items: [],
+        total: 0,
+        previous_generation_available: false,
+      },
+    });
+  });
   page.on("console", (message) => {
     // Chromium also emits this generic console line for non-2xx HTTP responses.
     // HTTP failures are asserted through the response event below instead.
