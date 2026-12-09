@@ -1368,3 +1368,195 @@ test("Advanced Graph Editor registers, removes and rolls back only local Core tu
   await library.getByRole("button", { name: "Rollback previous generation" }).click();
   await expect(library).toContainText("Previous full generation restored");
 });
+
+
+test("Monitoring & Logs shows read-only host and Manager-owned Core resource snapshots", async ({ page }) => {
+  const requests: string[] = [];
+  await page.route("**/api/runtime/host-metrics", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    requests.push("host");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "complete",
+        available: true,
+        read_only: true,
+        host: {
+          cpu_logical_count: 4,
+          load_average_1m_5m_15m: [0.5, 0.3, 0.2],
+          uptime_seconds: 90061,
+          memory_total_bytes: 17179869184,
+          memory_available_bytes: 6442450944,
+          memory_used_bytes: 10737418240,
+          memory_used_percent: 62.5,
+        },
+        cgroup: {
+          available: true,
+          version: "v2",
+          cpu_quota_available: true,
+          cpu_quota_cores: 2,
+          effective_cpu_cores: 2,
+          cpu_period_us: 100000,
+          memory_metrics_available: true,
+          memory_limit_bytes: 2147483648,
+          memory_current_bytes: 536870912,
+          memory_usage_percent: 25,
+        },
+        manager_process: {
+          available: true,
+          vmrss_bytes: 268435456,
+          vmsize_bytes: 536870912,
+          threads: 5,
+          open_file_descriptors: 35,
+          open_file_limit: 4096,
+          open_file_limit_unlimited: false,
+        },
+        limitations: ["Point-in-time snapshot"],
+      },
+    });
+  });
+  await page.route("**/api/runtime/services", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    requests.push("discovery");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "found",
+        available: true,
+        read_only: true,
+        scope: "manager_owned_only",
+        services: [{
+          unit: "waterwall-manager-core.service",
+          description: "WaterWall Core managed by WaterWall Manager",
+          active_state: "active",
+          sub_state: "running",
+          unit_file_state: "enabled",
+          inspection_status: "read",
+          restart_policy: { mode: "on-failure", delay: "5s" },
+          last_exit: { result: "success", status: 0 },
+        }],
+        total: 1,
+      },
+    });
+  });
+  await page.route("**/api/runtime/services/metrics**", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    requests.push("cgroup");
+    expect(new URL(route.request().url()).searchParams.get("unit")).toBe("waterwall-manager-core.service");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "complete",
+        available: true,
+        read_only: true,
+        cgroup_version: "v2",
+        cpu: {
+          available: true, quota_available: true, quota_cores: 2, period_us: 100000,
+          usage_usec: 6300000, user_usec: 5000000, system_usec: 1300000,
+          nr_periods: 120, nr_throttled: 2, throttled_usec: 30000,
+        },
+        memory: {
+          available: true, limit_available: true, limit_bytes: 1073741824,
+          current_bytes: 536870912, peak_bytes: 671088640, usage_percent: 50, events: {},
+        },
+        processes: { available: true, limit_available: true, current: 3, limit: 64, limit_unlimited: false },
+        limitations: ["Cumulative counters"],
+      },
+    });
+  });
+  await page.route("**/api/runtime/services/process-metrics**", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    requests.push("process");
+    expect(new URL(route.request().url()).searchParams.get("unit")).toBe("waterwall-manager-core.service");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "partial",
+        available: true,
+        read_only: true,
+        scope: "systemd MainPID only",
+        cpu: { available: true, user_seconds: 30, system_seconds: 7.5, total_seconds: 37.5 },
+        memory: { available: true, rss_bytes: 268435456, peak_rss_bytes: 293601280, virtual_bytes: 536870912 },
+        threads: { available: true, current: 5 },
+        io: {
+          available: true, read_bytes: 1073741824, write_bytes: 268435456,
+          read_chars: 2048, write_chars: 1024, read_calls: 20, write_calls: 12,
+        },
+        limitations: ["MainPID only", "Cumulative"],
+      },
+    });
+  });
+  await page.route("**/api/audit?limit=100", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { items: [], total: 0, retention_days: 90 },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Monitoring & Logs");
+
+  const monitoring = page.locator(".monitoring-runtime-view");
+  await expect(monitoring.getByRole("heading", { name: "Host and WaterWall Core resources" })).toBeVisible();
+  await expect(monitoring).toContainText("Load average · 1 / 5 / 15 min");
+  await expect(monitoring).toContainText("0.50 / 0.30 / 0.20");
+  await expect(monitoring).toContainText("1d 1h 1m");
+  await expect(monitoring).toContainText("62.5%");
+  await expect(monitoring).toContainText("Manager process RSS");
+  await expect(monitoring).toContainText("Core cgroup memory");
+  await expect(monitoring).toContainText("Core cgroup processes");
+  await expect(monitoring).toContainText("Core MainPID CPU time");
+  await expect(monitoring).toContainText("Core MainPID I/O · cumulative");
+  await expect(monitoring).toContainText("Restart policy:");
+  await expect(monitoring).toContainText("cumulative counters, not throughput or utilization rates");
+  expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "process"]);
+});
+
+test("Monitoring & Logs does not query Core process metrics when no Manager-owned Core is discovered", async ({ page }) => {
+  let processMetricsRequested = false;
+  await page.route("**/api/runtime/host-metrics", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "partial", available: true, read_only: true,
+        host: {
+          cpu_logical_count: 2, load_average_1m_5m_15m: [0.1, 0.2, 0.3],
+          uptime_seconds: 60, memory_total_bytes: 1024, memory_available_bytes: 512,
+          memory_used_bytes: 512, memory_used_percent: 50,
+        },
+      },
+    });
+  });
+  await page.route("**/api/runtime/services", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { status: "available", available: true, read_only: true, services: [], total: 0 },
+    });
+  });
+  await page.route("**/api/runtime/services/process-metrics**", async (route) => {
+    processMetricsRequested = true;
+    await route.fulfill({ status: 500, contentType: "application/json", json: { detail: "unexpected" } });
+  });
+  await page.route("**/api/runtime/services/metrics**", async (route) => {
+    await route.fulfill({ status: 500, contentType: "application/json", json: { detail: "unexpected" } });
+  });
+  await page.route("**/api/audit?limit=100", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", json: { items: [], total: 0, retention_days: 90 } });
+  });
+
+  await signIn(page);
+  await navigate(page, "Monitoring & Logs");
+
+  const monitoring = page.locator(".monitoring-runtime-view");
+  await expect(monitoring).toContainText("No verified Manager-owned Core service was discovered.");
+  await expect(monitoring).toContainText("Unmanaged services are intentionally not inspected.");
+  expect(processMetricsRequested).toBe(false);
+});

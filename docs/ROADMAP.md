@@ -170,8 +170,9 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - Coordinated two-host multi-tunnel generations, per-tunnel remote lifecycle and distributed rollback remain planned.
 
 ## Phase 6 — monitoring and operations
-- Throughput, connections, CPU, RAM, uptime and restart history.
-- Config history/diff, backup/restore, alerts and diagnostic bundles.
+- [x] Add an authenticated, read-only Monitoring & Logs resource snapshot for host load, memory, uptime, Manager process usage and the locally Manager-owned Core's cgroup/MainPID CPU, memory, thread and cumulative I/O counters.
+- [x] Refresh live resource snapshots only while the Monitoring & Logs page is open; explicitly distinguish cumulative counters from throughput/utilization rates and host-wide metrics from the Core service cgroup.
+- Throughput rates, established connection counts, persistent utilization/uptime/restart history, config history/diff, alerts and diagnostic bundles.
 - [deferred] Run integration/stress tests using isolated WaterWall processes after product implementation and the temporary/permanent product test phases.
 
 ## Release gate

@@ -2797,3 +2797,170 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     align-items: stretch;
   }
 }
+
+
+/* Read-only host and Manager-owned Core monitoring snapshots */
+.monitoring-runtime-view {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid #2d4359;
+  border-radius: 9px;
+  background: rgba(12, 21, 33, .78);
+}
+.monitoring-runtime-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.monitoring-runtime-heading h2 {
+  margin: 5px 0 0;
+  color: #e4edf7;
+  font-size: 17px;
+  font-weight: 650;
+}
+.monitoring-runtime-heading p,
+.monitoring-runtime-footnote,
+.monitoring-runtime-note {
+  max-width: 760px;
+  margin: 7px 0 0;
+  color: #8798ae;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.monitoring-runtime-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.monitoring-runtime-actions > span {
+  color: #8fa4ba;
+  font-size: 9px;
+}
+.monitoring-runtime-empty {
+  padding: 12px;
+  border: 1px dashed #354960;
+  border-radius: 7px;
+  color: #9eafc3;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.monitoring-resource-section {
+  display: grid;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid #28394e;
+}
+.monitoring-resource-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.monitoring-resource-heading > div {
+  display: grid;
+  gap: 4px;
+}
+.monitoring-resource-heading h3 {
+  margin: 0;
+  color: #dce7f3;
+  font-size: 11px;
+}
+.monitoring-resource-heading p {
+  margin: 0;
+  color: #8798ae;
+  font-size: 9px;
+}
+.monitoring-metric-state {
+  padding: 3px 7px;
+  border: 1px solid #3b5066;
+  border-radius: 5px;
+  color: #a9bbce;
+  background: #182637;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+.monitoring-metric-state.complete,
+.monitoring-metric-state.active {
+  color: #a8e1d2;
+  border-color: #3a6a60;
+  background: #1b3835;
+}
+.monitoring-metric-state.partial,
+.monitoring-metric-state.failed {
+  color: #f0d093;
+  border-color: #6a583a;
+  background: #3b3224;
+}
+.monitoring-resource-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.monitoring-resource-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #293d53;
+  border-radius: 7px;
+  background: #141f2d;
+}
+.monitoring-resource-card > span {
+  color: #8fa4ba;
+  font-size: 8px;
+  line-height: 1.4;
+}
+.monitoring-resource-card > strong {
+  color: #e0eaf4;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.monitoring-resource-card > strong.monitoring-resource-value {
+  font-size: 12px;
+}
+.monitoring-resource-card > small {
+  color: #788ca3;
+  font-size: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.monitoring-runtime-service-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  padding: 9px;
+  border: 1px solid #2c4056;
+  border-radius: 6px;
+  background: rgba(10, 20, 32, .72);
+}
+.monitoring-runtime-service-meta > span {
+  color: #8fa4ba;
+  font-size: 8px;
+}
+.monitoring-runtime-service-meta b {
+  color: #c4d2e0;
+  font-weight: 600;
+}
+.monitoring-runtime-footnote {
+  max-width: none;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid #28394e;
+}
+@media (max-width: 800px) {
+  .monitoring-resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .monitoring-runtime-heading { flex-direction: column; }
+  .monitoring-runtime-actions { justify-content: flex-start; }
+  .monitoring-resource-grid { grid-template-columns: 1fr; }
+}

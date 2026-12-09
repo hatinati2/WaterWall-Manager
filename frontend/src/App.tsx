@@ -1029,7 +1029,7 @@ const sections = [
   { icon: GitBranch, title: "Tunnel Builder", detail: "Visual chains and expert JSON" },
   { icon: Blocks, title: "Node Catalog", detail: "Documented WaterWall nodes" },
   { icon: SlidersHorizontal, title: "Core Settings", detail: "Workers, memory, DNS and logs" },
-  { icon: Network, title: "Monitoring & Logs", detail: "Traffic, resources and runtime logs" },
+  { icon: Network, title: "Monitoring & Logs", detail: "Host/Core resources and audit history" },
   { icon: Database, title: "Backups", detail: "Snapshots, diffs and rollback" },
 ];
 
@@ -1559,6 +1559,13 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [auditRetentionDays, setAuditRetentionDays] = useState(90);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState("");
+  const [runtimeHostMetrics, setRuntimeHostMetrics] = useState<HostMetrics | null>(null);
+  const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
+  const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
+  const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
+  const [runtimeMetricsLoading, setRuntimeMetricsLoading] = useState(false);
+  const [runtimeMetricsError, setRuntimeMetricsError] = useState("");
+  const [runtimeMetricsUpdatedAt, setRuntimeMetricsUpdatedAt] = useState<number | null>(null);
   const [backups, setBackups] = useState<ManagerBackup[]>([]);
   const [backupTotal, setBackupTotal] = useState(0);
   const [backupMax, setBackupMax] = useState(50);
@@ -1704,8 +1711,63 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
     }
   }
 
+  async function refreshRuntimeMetrics() {
+    setRuntimeMetricsLoading(true);
+    setRuntimeMetricsError("");
+    try {
+      const [hostResponse, serviceResponse] = await Promise.all([
+        panelFetch("/api/runtime/host-metrics"),
+        panelFetch("/api/runtime/services"),
+      ]);
+      const hostPayload = await hostResponse.json() as HostMetrics & { detail?: string };
+      if (!hostResponse.ok) {
+        throw new Error(hostPayload.detail ?? `Host metrics returned ${hostResponse.status}`);
+      }
+      setRuntimeHostMetrics(hostPayload);
+
+      const servicePayload = await serviceResponse.json() as RuntimeServiceDiscovery & { detail?: string };
+      if (!serviceResponse.ok) {
+        throw new Error(servicePayload.detail ?? `Service discovery returned ${serviceResponse.status}`);
+      }
+      setRuntimeServiceDiscovery(servicePayload);
+
+      const ownedCore = servicePayload.services.find((service) =>
+        service.unit === "waterwall-manager-core.service" && service.inspection_status === "read"
+      );
+      setRuntimeCoreCgroupMetrics(null);
+      setRuntimeCoreProcessMetrics(null);
+
+      if (ownedCore?.unit) {
+        const unitQuery = `?unit=${encodeURIComponent(ownedCore.unit)}`;
+        const [cgroupResponse, processResponse] = await Promise.all([
+          panelFetch(`/api/runtime/services/metrics${unitQuery}`),
+          panelFetch(`/api/runtime/services/process-metrics${unitQuery}`),
+        ]);
+        const cgroupPayload = await cgroupResponse.json() as ServiceCgroupMetrics & { detail?: string };
+        if (!cgroupResponse.ok) {
+          throw new Error(cgroupPayload.detail ?? `Core cgroup metrics returned ${cgroupResponse.status}`);
+        }
+        const processPayload = await processResponse.json() as ServiceProcessMetrics & { detail?: string };
+        if (!processResponse.ok) {
+          throw new Error(processPayload.detail ?? `Core process metrics returned ${processResponse.status}`);
+        }
+        setRuntimeCoreCgroupMetrics(cgroupPayload);
+        setRuntimeCoreProcessMetrics(processPayload);
+      }
+      setRuntimeMetricsUpdatedAt(Date.now());
+    } catch (error) {
+      setRuntimeMetricsError(error instanceof Error ? error.message : "Runtime resource metrics are unavailable");
+    } finally {
+      setRuntimeMetricsLoading(false);
+    }
+  }
+
   useEffect(() => {
-    if (activePage === "Monitoring & Logs") void refreshAuditEvents();
+    if (activePage !== "Monitoring & Logs") return;
+    void refreshAuditEvents();
+    void refreshRuntimeMetrics();
+    const interval = window.setInterval(() => void refreshRuntimeMetrics(), 15000);
+    return () => window.clearInterval(interval);
   }, [activePage]);
 
   const families = useMemo(
@@ -1728,6 +1790,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   }, [catalogNodes, family, query]);
 
   const selectedSection = sections.find((section) => section.title === activePage);
+  const monitoredCoreService = runtimeServiceDiscovery?.services.find((service) =>
+    service.unit === "waterwall-manager-core.service" && service.inspection_status === "read"
+  );
 
   async function openNodeSchema(nodeType: string) {
     setSelectedNode(nodeType);
@@ -4420,6 +4485,133 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           {activePage === "WaterWall Core" && <CoreRuntimePanel />}
 
           {activePage === "Monitoring & Logs" && (
+            <>
+            <section className="monitoring-runtime-view" aria-label="Read-only runtime metrics">
+              <div className="monitoring-runtime-heading">
+                <div>
+                  <span className="section-title">READ-ONLY RUNTIME SNAPSHOT</span>
+                  <h2>Host and WaterWall Core resources</h2>
+                  <p>Live point-in-time resource readings. This page only reads host procfs/cgroup data and the Core service owned by this Manager.</p>
+                </div>
+                <div className="monitoring-runtime-actions">
+                  <span>{runtimeMetricsUpdatedAt ? `Updated ${new Date(runtimeMetricsUpdatedAt).toLocaleTimeString()}` : "No snapshot yet"}</span>
+                  <button className="secondary-button" onClick={() => void refreshRuntimeMetrics()} disabled={runtimeMetricsLoading}>
+                    <RefreshCw size={13} className={runtimeMetricsLoading ? "spin" : ""} />
+                    {runtimeMetricsLoading ? "Refreshing…" : "Refresh snapshot"}
+                  </button>
+                </div>
+              </div>
+
+              {runtimeMetricsError && <div className="agent-error" role="alert"><AlertTriangle size={14} /><span>{runtimeMetricsError}</span></div>}
+              {runtimeMetricsLoading && !runtimeHostMetrics ? (
+                <div className="monitoring-runtime-empty">Reading host and Manager-owned Core metrics…</div>
+              ) : !runtimeHostMetrics ? (
+                <div className="monitoring-runtime-empty">No runtime snapshot is available yet. Use Refresh snapshot to retry.</div>
+              ) : (
+                <>
+                  <section className="monitoring-resource-section" aria-label="Host resource snapshot">
+                    <div className="monitoring-resource-heading">
+                      <h3>Manager host</h3>
+                      <span className={`monitoring-metric-state ${runtimeHostMetrics.status}`}>{runtimeHostMetrics.status}</span>
+                    </div>
+                    <div className="monitoring-resource-grid">
+                      <article className="monitoring-resource-card">
+                        <span>Logical CPUs</span>
+                        <strong>{runtimeHostMetrics.host?.cpu_logical_count ?? "—"}</strong>
+                        <small>Host-visible processors</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Load average · 1 / 5 / 15 min</span>
+                        <strong className="monitoring-resource-value">
+                          {runtimeHostMetrics.host?.load_average_1m_5m_15m?.map((value) => value.toFixed(2)).join(" / ") ?? "—"}
+                        </strong>
+                        <small>Load average is not CPU utilization percent</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Host uptime</span>
+                        <strong>{formatUptime(runtimeHostMetrics.host?.uptime_seconds)}</strong>
+                        <small>Since the host booted</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Host memory used</span>
+                        <strong>{runtimeHostMetrics.host?.memory_used_percent == null ? "—" : `${runtimeHostMetrics.host.memory_used_percent.toFixed(1)}%`}</strong>
+                        <small>{formatBytes(runtimeHostMetrics.host?.memory_used_bytes)} / {formatBytes(runtimeHostMetrics.host?.memory_total_bytes)}</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Manager process RSS</span>
+                        <strong>{formatBytes(runtimeHostMetrics.manager_process?.vmrss_bytes)}</strong>
+                        <small>{runtimeHostMetrics.manager_process?.threads ?? "—"} threads · {runtimeHostMetrics.manager_process?.open_file_descriptors ?? "—"} open files</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Manager cgroup memory</span>
+                        <strong>{runtimeHostMetrics.cgroup?.memory_usage_percent == null ? "—" : `${runtimeHostMetrics.cgroup.memory_usage_percent.toFixed(1)}%`}</strong>
+                        <small>{formatBytes(runtimeHostMetrics.cgroup?.memory_current_bytes)} / {formatBytes(runtimeHostMetrics.cgroup?.memory_limit_bytes)}</small>
+                      </article>
+                    </div>
+                    {!runtimeHostMetrics.available && <p className="monitoring-runtime-note">{runtimeHostMetrics.reason ?? "Host resource metrics are unavailable."}</p>}
+                  </section>
+
+                  <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
+                    <div className="monitoring-resource-heading">
+                      <div>
+                        <h3>Manager-owned WaterWall Core</h3>
+                        <p>{monitoredCoreService ? `${monitoredCoreService.unit} · ${monitoredCoreService.active_state ?? "state unavailable"} / ${monitoredCoreService.sub_state ?? "sub-state unavailable"}` : "No verified Manager-owned Core service was discovered."}</p>
+                      </div>
+                      {monitoredCoreService && <span className={`monitoring-metric-state ${monitoredCoreService.active_state === "active" ? "complete" : "partial"}`}>{monitoredCoreService.active_state ?? "unknown"}</span>}
+                    </div>
+                    {!monitoredCoreService ? (
+                      <div className="monitoring-runtime-empty">Core-specific metrics are shown only for the fixed WaterWall service whose ownership is verified by this Manager. Unmanaged services are intentionally not inspected.</div>
+                    ) : (
+                      <>
+                        <div className="monitoring-resource-grid">
+                          <article className="monitoring-resource-card">
+                            <span>Core CPU time · cumulative</span>
+                            <strong>{formatDurationUsec(runtimeCoreCgroupMetrics?.cpu.usage_usec)}</strong>
+                            <small>{runtimeCoreCgroupMetrics?.cpu.quota_cores == null ? (runtimeCoreCgroupMetrics?.cpu.quota_available ? "No explicit cgroup CPU quota" : "Quota unavailable") : `${runtimeCoreCgroupMetrics.cpu.quota_cores.toFixed(2)} CPU cores quota`}</small>
+                          </article>
+                          <article className="monitoring-resource-card">
+                            <span>Core cgroup memory</span>
+                            <strong>{runtimeCoreCgroupMetrics?.memory.usage_percent == null ? "—" : `${runtimeCoreCgroupMetrics.memory.usage_percent.toFixed(1)}%`}</strong>
+                            <small>{formatBytes(runtimeCoreCgroupMetrics?.memory.current_bytes)} / {formatBytes(runtimeCoreCgroupMetrics?.memory.limit_bytes)}</small>
+                          </article>
+                          <article className="monitoring-resource-card">
+                            <span>Core cgroup processes</span>
+                            <strong>{runtimeCoreCgroupMetrics?.processes.current ?? "—"}</strong>
+                            <small>{runtimeCoreCgroupMetrics?.processes.limit_unlimited ? "No cgroup task limit" : `Limit ${runtimeCoreCgroupMetrics?.processes.limit ?? "unavailable"}`}</small>
+                          </article>
+                          <article className="monitoring-resource-card">
+                            <span>Core MainPID RSS</span>
+                            <strong>{formatBytes(runtimeCoreProcessMetrics?.memory.rss_bytes)}</strong>
+                            <small>{runtimeCoreProcessMetrics?.threads.current ?? "—"} threads · verified MainPID only</small>
+                          </article>
+                          <article className="monitoring-resource-card">
+                            <span>Core MainPID CPU time</span>
+                            <strong>{runtimeCoreProcessMetrics?.cpu.total_seconds == null ? "—" : `${runtimeCoreProcessMetrics.cpu.total_seconds.toFixed(2)} s`}</strong>
+                            <small>Since this process started</small>
+                          </article>
+                          <article className="monitoring-resource-card">
+                            <span>Core MainPID I/O · cumulative</span>
+                            <strong>{formatBytes(runtimeCoreProcessMetrics?.io.read_bytes)} read</strong>
+                            <small>{formatBytes(runtimeCoreProcessMetrics?.io.write_bytes)} written</small>
+                          </article>
+                        </div>
+                        <div className="monitoring-runtime-service-meta">
+                          <span>Restart policy: <b>{monitoredCoreService.restart_policy?.mode ?? "unknown"}</b></span>
+                          <span>Last systemd result: <b>{monitoredCoreService.last_exit?.result ?? "not reported"}</b></span>
+                          <span>Last exit status: <b>{monitoredCoreService.last_exit?.status ?? "—"}</b></span>
+                          <span>Unit file: <b>{monitoredCoreService.unit_file_state ?? "unknown"}</b></span>
+                        </div>
+                        {(runtimeCoreCgroupMetrics?.status === "unavailable" || runtimeCoreProcessMetrics?.status === "unavailable") && (
+                          <p className="monitoring-runtime-note">Some Core counters are unavailable. The dashboard does not request broader permissions or inspect another process to fill missing values.</p>
+                        )}
+                      </>
+                    )}
+                  </section>
+                </>
+              )}
+              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and I/O bytes are cumulative counters, not throughput or utilization rates. Network traffic, established connection counts and a persistent restart timeline are not included yet. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. All readings are local, read-only observations.</p>
+            </section>
+
             <section className="audit-view">
               <div className="audit-view-heading">
                 <div>
@@ -4427,9 +4619,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   <h2>Administrator audit log</h2>
                   <p>Recent panel login outcomes. Passwords, URL paths, raw IP addresses, Agent tokens and configuration data are never shown here.</p>
                 </div>
-                <button className="secondary-button" onClick={() => void refreshAuditEvents()} disabled={auditLoading}>
-                  <RefreshCw size={13} className={auditLoading ? "spin" : ""} />
-                  {auditLoading ? "Refreshing…" : "Refresh"}
+                <button className="secondary-button" onClick={() => { void refreshAuditEvents(); void refreshRuntimeMetrics(); }} disabled={auditLoading || runtimeMetricsLoading}>
+                  <RefreshCw size={13} className={auditLoading || runtimeMetricsLoading ? "spin" : ""} />
+                  {auditLoading || runtimeMetricsLoading ? "Refreshing…" : "Refresh"}
                 </button>
               </div>
 
@@ -4475,6 +4667,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
               )}
               <p className="audit-footnote">The client reference is a one-way keyed identifier, not an IP address. This view currently records login success, failure and rate-limit events only.</p>
             </section>
+            </>
           )}
 
           {activePage === "Backups" && (
