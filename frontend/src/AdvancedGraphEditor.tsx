@@ -1813,7 +1813,10 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                         onDragStart={(event) => startDrag(event, index)}
                         onDragOver={(event) => {
                           event.preventDefault();
-                          event.dataTransfer.dropEffect = connectionSource ? "link" : "move";
+                          const isConnectionDrag =
+                            connectionSource !== null ||
+                            Array.from(event.dataTransfer.types).includes("application/x-waterwall-node-link");
+                          event.dataTransfer.dropEffect = isConnectionDrag ? "link" : "move";
                         }}
                         onDrop={(event) => dropNode(event, index)}
                         onClick={() => setSelectedNames((current) => ({ ...current, [side]: node.name }))}
