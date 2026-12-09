@@ -27,17 +27,19 @@ Advanced mode also offers TlsClient and RealityClient. In every case the matchin
 
 The full catalogue remains visible through the module catalogue API. Pairs marked advanced-graph-only are not inserted into this TCP chain. This includes node pairs whose placement needs a datagram/packet carrier, dedicated endpoints, Router branches, control chains, or multipath structure. Listing a schema is not a claim that a given pair can be composed by this linear builder.
 
-## Runtime support remains a later release gate
+## Runtime support and isolated startup evidence
 
-The catalogue reports extracted reference schemas, not proof that an installed WaterWall executable supports every documented node. Exact-build runtime acceptance remains necessary before a configuration is considered production-ready, but runtime execution is outside the current design-authoring and transfer scope.
+The catalogue reports extracted reference schemas, not proof that an installed WaterWall executable supports every documented node. Exact-build runtime acceptance remains necessary before a configuration is considered production-ready.
 
-The active Builder UI therefore does not expose a manual runtime test button during this implementation phase. The backend runtime validator remains available for a separately planned acceptance phase. A schema/graph/pair compile result is not runtime evidence and must not be presented as production approval.
+After both graphs pass structural and pair compilation, the Advanced Graph Editor offers a **manual** isolated startup check through `POST /api/runtime/validate-pair`. It runs each submitted graph in a separate, networkless bubblewrap sandbox using this Manager's own installed Core build and reports that build's SHA-256 fingerprint. The action is never run automatically. It does not register configs, write Core files, start/stop the live service, contact the peer Manager, or modify firewall and port settings.
+
+The report's node-type entries only say that a type appeared in a combined graph that reached the startup window. They explicitly remain `independently_validated: false`; they are not per-node tests or general support guarantees. The check cannot prove peer connectivity, public listener binding, host firewall access, host port availability, TUN/device support or end-to-end data transfer. Run the same check on each Manager to inspect that Manager's local Core build. Structural compilation alone is not runtime evidence, and a passed startup window is not production approval.
 
 ## API
 
 - GET /api/builder/modules — schema-backed paired-node catalogue, with composition and runtime-gate metadata.
 - POST /api/build/modular — accepts endpoint settings and an ordered array of client_type, client_settings, and server_settings; generates both graphs in memory and compiles them through the shared validator/compiler.
-- POST /api/runtime/validate-pair — existing isolated startup validation endpoint; accepts client_config and server_config.
+- POST /api/runtime/validate-pair — manually invoked isolated startup validation; accepts client_config and server_config and runs only after a successful compile in the Advanced Graph Editor.
 
 The modular build endpoint does not write files or register configs.
 
@@ -53,7 +55,7 @@ The Advanced Graph Editor renders schema-described nested objects and arrays as 
 
 ## Next stages
 
-1. Versioned per-node capability evidence tied to the exact installed Core build, rather than a global assumption based on documentation.
+1. Independent per-node validation and a persistent, versioned evidence history keyed by each Manager's exact Core SHA-256 fingerprint. The current combined-graph observations are deliberately not independent support claims.
 2. Reviewed deployment integration, with explicit dry-run and rollback gates; the current code-transfer and saved-library operations remain draft-only and must not register or start Core.
 
 These stages must preserve the stable WWM1 flow until the new paths are separately validated.

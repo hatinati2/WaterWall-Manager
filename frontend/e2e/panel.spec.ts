@@ -981,6 +981,112 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 });
 
 
+test("Advanced Graph Editor runs a manual isolated startup check after compile and shows build-bound evidence", async ({ page }) => {
+  const expectedSha = "c".repeat(64);
+  let runtimeRequests = 0;
+  let runtimePayload: Record<string, unknown> | null = null;
+
+  await page.route("**/api/compile/pair", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        compiled: true,
+        message: "Both graphs passed structural and pair validation.",
+        errors: [],
+        warnings: [],
+        artifacts: null,
+        pair_manifest: [],
+        validation: { valid: true, client: { node_count: 1 }, server: { node_count: 1 } },
+        runtime_validation_required: true,
+      }),
+    });
+  });
+  await page.route("**/api/runtime/validate-pair", async (route) => {
+    runtimeRequests += 1;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    runtimePayload = await route.request().postDataJSON() as Record<string, unknown>;
+    const nodeEvidence = (nodeType: string) => [{
+      node_type: nodeType,
+      status: "observed_in_combined_graph_startup",
+      method: "combined_graph_startup",
+      independently_validated: false,
+    }];
+    const fingerprint = {
+      algorithm: "sha256",
+      binary_sha256: expectedSha,
+      waterwall_version: "1.46.96",
+      platform: { system: "Linux", machine: "x86_64", python_platform: "linux" },
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "startup_window_passed",
+        available: true,
+        message: "Both endpoint configs reached the node-start marker and survived the isolated observation window.",
+        waterwall_version: "1.46.96",
+        core_build_fingerprint: fingerprint,
+        capability_probe: {
+          status: "graph_startup_observed",
+          method: "isolated_graph_startup",
+          waterwall_version: "1.46.96",
+          core_build_fingerprint: fingerprint,
+          endpoints: {
+            client: {
+              startup_status: "startup_window_passed",
+              graph_startup_observed: true,
+              node_types_in_graph: ["TcpListener"],
+              node_types_truncated: false,
+              node_type_evidence: nodeEvidence("TcpListener"),
+            },
+            server: {
+              startup_status: "startup_window_passed",
+              graph_startup_observed: true,
+              node_types_in_graph: ["TcpConnector"],
+              node_types_truncated: false,
+              node_type_evidence: nodeEvidence("TcpConnector"),
+            },
+          },
+          scope: "Node labels are observations of a combined graph and are not independently validated.",
+        },
+        client: { status: "startup_window_passed" },
+        server: { status: "startup_window_passed" },
+        limitations: ["This is not an end-to-end connectivity test."],
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByLabel("Add node").selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("TcpConnector");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  await page.getByRole("button", { name: "Validate and compile both graphs" }).click();
+  await expect(page.getByText("Both graphs passed structural and pair validation", { exact: true })).toBeVisible();
+  expect(runtimeRequests).toBe(0);
+
+  await page.getByRole("button", { name: "Run isolated startup check" }).click();
+  const report = page.locator(".advanced-graph-runtime-report");
+  await expect(report).toContainText("Both graphs passed the isolated startup window");
+  await expect(report).toContainText(expectedSha);
+  await expect(report).toContainText("TcpListener");
+  await expect(report).toContainText("TcpConnector");
+  await expect(report).toContainText("not independently validated");
+  await expect(report).toContainText("not an end-to-end connectivity test");
+  expect(runtimeRequests).toBe(1);
+
+  const request = runtimePayload as { client_config?: { nodes?: Array<{ type?: string }> }; server_config?: { nodes?: Array<{ type?: string }> } };
+  expect(Object.keys(runtimePayload ?? {}).sort()).toEqual(["client_config", "server_config"]);
+  expect(request.client_config?.nodes?.[0]?.type).toBe("TcpListener");
+  expect(request.server_config?.nodes?.[0]?.type).toBe("TcpConnector");
+});
+
 test("Advanced Graph Editor stores multiple independent tunnel drafts locally", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
