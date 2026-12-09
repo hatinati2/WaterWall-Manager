@@ -1252,6 +1252,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 patch.object(helper, "LOG_ROOT", logs_root),
                 patch.object(helper, "_load_owner", return_value=marker),
                 patch.object(helper, "_save_owner"),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
                 patch.object(helper, "_verify_layout"),
                 patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
                 patch.object(helper, "_private_directory"),
