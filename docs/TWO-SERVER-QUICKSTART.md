@@ -2,40 +2,40 @@
 
 ## مسیر پیشنهادی: اتصال فقط با کپی/پیست در دو پنل
 
-در نسخه‌های جدید، Pair کردن Agent و ساخت پروفایل ارتباطی از بخش **Servers** انجام می‌شود. برای اتصال معمول ایران به خارج:
+در نسخه‌های جدید، Pair کردن Agent و ساخت پروفایل ارتباطی از بخش **Servers** انجام می‌شود. برای اتصال میان دو میزبان:
 
-- سرور خارج `REDACTED-ENDPOINT` نقش دریافت‌کننده و endpoint از نوع `server` را دارد.
-- سرور ایران `REDACTED-ENDPOINT` درخواست اتصال را می‌سازد و endpoint از نوع `client` را در توپولوژی تونل به کار می‌برد.
+- میزبان دریافت‌کننده نقش دریافت‌کننده و endpoint از نوع `server` را دارد.
+- میزبان آغازگر درخواست اتصال را می‌سازد و endpoint از نوع `client` را در توپولوژی تونل به کار می‌برد.
 
-### ۱. ساخت دعوت روی سرور خارج
+### ۱. ساخت دعوت روی میزبان دریافت‌کننده
 
-در پنل `REDACTED-ENDPOINT` به **Servers** بروید. در کارت **Prepare this Manager as the receiving server**:
+در پنل میزبان دریافت‌کننده به **Servers** بروید. در کارت **Prepare this Manager as the receiving server**:
 
 1. Bind address را روی `0.0.0.0` بگذارید تا Listener روی رابط‌های شبکه در دسترس باشد.
-2. Advertised address را روی IP عمومی یا IP شبکه خصوصی/VPN همین سرور بگذارید؛ این همان آدرسی است که سرور ایران به آن وصل خواهد شد.
+2. Advertised address را روی IP عمومی یا IP شبکه خصوصی/VPN همین سرور بگذارید؛ این همان آدرسی است که میزبان آغازگر به آن وصل خواهد شد.
 3. پورت را انتخاب کنید (پیش‌فرض `24786`).
 4. Endpoint role را روی **Server endpoint** بگذارید.
 5. روی **Prepare listener and create invitation** بزنید و کل بسته JSON را Copy کنید.
 
 پنل، TLS server identity را محلی ایجاد می‌کند، CA عمومی را نگه می‌دارد، فایل Listener را می‌سازد و فقط سرویس Agent Listener متعلق به همین Manager را فعال می‌کند. هیچ کلید خصوصی صادر نمی‌شود و هیچ قانون فایروالی تغییر نمی‌کند.
 
-### ۲. ساخت درخواست روی سرور ایران
+### ۲. ساخت درخواست روی میزبان آغازگر
 
-در پنل `REDACTED-ENDPOINT` به همان بخش **Servers** بروید. در کارت **Paste the invitation from the other VPS**، بسته دعوت را Paste کنید و یک نام برای این سرور بنویسید. روی **Create signed pairing request** بزنید و بسته درخواست را Copy کنید.
+در پنل میزبان آغازگر به همان بخش **Servers** بروید. در کارت **Paste the invitation from the other VPS**، بسته دعوت را Paste کنید و یک نام برای این سرور بنویسید. روی **Create signed pairing request** بزنید و بسته درخواست را Copy کنید.
 
-کلید خصوصی Ed25519 به‌صورت خودکار روی سرور ایران ساخته می‌شود و هرگز از همان سرور خارج نمی‌شود.
+کلید خصوصی Ed25519 به‌صورت خودکار روی میزبان آغازگر ساخته می‌شود و هرگز از همان میزبان دریافت‌کننده نمی‌شود.
 
-### ۳. پذیرش و تأیید روی سرور خارج
+### ۳. پذیرش و تأیید روی میزبان دریافت‌کننده
 
-بسته درخواست را در کارت **Paste the signed request here** در پنل `REDACTED-ENDPOINT` Paste و Accept کنید. Agent در فهرست با وضعیت **Pending approval** ظاهر می‌شود.
+بسته درخواست را در کارت **Paste the signed request here** در پنل میزبان دریافت‌کننده Paste و Accept کنید. Agent در فهرست با وضعیت **Pending approval** ظاهر می‌شود.
 
 روی **Approve Agent** کلیک کنید. پنل فقط نقش endpoint انتخاب‌شده در دعوت (در این مثال `server`) را به این Agent اعطا می‌کند.
 
 سپس روی **Create response bundle** کلیک و بسته پاسخ را Copy کنید. این بسته فقط شامل گواهی عمومی Agent و CA عمومی است؛ هیچ کلید خصوصی در آن وجود ندارد.
 
-### ۴. تکمیل اتصال روی سرور ایران
+### ۴. تکمیل اتصال روی میزبان آغازگر
 
-بسته پاسخ را در کارت **Paste the response from the receiving Manager** در پنل `REDACTED-ENDPOINT` Paste و روی **Save secure connection** کلیک کنید.
+بسته پاسخ را در کارت **Paste the response from the receiving Manager** در پنل میزبان آغازگر Paste و روی **Save secure connection** کلیک کنید.
 
 پنل گواهی را با CA بررسی می‌کند، آن را با کلید خصوصی محلی تطبیق می‌دهد و outbound peer profile ثابت را ایجاد می‌کند. بعد از موفقیت، سرور مقابل در Tunnel Builder قابل انتخاب است.
 
@@ -47,7 +47,7 @@
 
 ## ساخت تونل
 
-پس از تکمیل Pairing در هر دو پنل، در Tunnel Builder سرور ایران به‌عنوان endpoint از نوع **client** و سرور خارج به‌عنوان endpoint از نوع **server** انتخاب می‌شود. ابتدا Graph و pair را اعتبارسنجی کنید و سپس از گزینه **Create and launch tunnel across two Managers** برای استقرار هماهنگ هر دو سمت استفاده کنید.
+پس از تکمیل Pairing در هر دو پنل، در Tunnel Builder در یک سمت endpoint از نوع **client** و در سمت مقابل endpoint از نوع **server** انتخاب می‌شود. ابتدا Graph و pair را اعتبارسنجی کنید و سپس از گزینه **Create and launch tunnel across two Managers** برای استقرار هماهنگ هر دو سمت استفاده کنید.
 
 استقرار، candidateهای مالکیت‌دار هر دو Manager را آماده و اعتبارسنجی می‌کند، ابتدا سمت server و سپس سمت client را فعال می‌کند و TCP health check انجام می‌دهد. در صورت شکست، فقط generationهای متعلق به همان deployment rollback می‌شوند.
 
