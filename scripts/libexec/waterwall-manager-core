@@ -2982,6 +2982,22 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
     active_state = properties.get("ActiveState", "unknown")
     running_version = marker.get("running_version")
     restart_required = active_state == "active" and running_version != current_version
+    config_mode = marker.get("config_mode") if config_ready else "empty"
+    multi_state = _load_multi_tunnel_state(marker) if config_ready and config_mode == "multi" else None
+    previous_generation_available = (
+        _tunnel_generation_history_available(marker)
+        if config_mode == "multi" else _history_available(marker) if config_ready else False
+    )
+    active_tunnels = [
+        {
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": item["role"],
+            "node_count": item["node_count"],
+            "status": "registered",
+        }
+        for item in multi_state["entries"]
+    ] if multi_state is not None else []
     return {
         "installed": True,
         "ownership": "manager_owned",
@@ -2997,8 +3013,12 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "config_ready": config_ready,
             "config_id": marker.get("config_id") if config_ready else None,
             "config_role": marker.get("config_role") if config_ready else None,
-            "previous_config_available": _history_available(marker) if config_ready else False,
-            "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and _history_available(marker) else None,
+            "config_mode": config_mode,
+            "active_tunnel_count": len(active_tunnels) if multi_state is not None else (1 if config_ready else 0),
+            "active_tunnels": active_tunnels,
+            "previous_config_available": previous_generation_available,
+            "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and config_mode != "multi" and _history_available(marker) else None,
+            "previous_tunnel_generation_available": previous_generation_available if config_mode == "multi" else False,
             "staged_candidate": _staged_candidate_status(marker),
             "restart_required": restart_required,
             "main_pid_available": properties.get("MainPID", "0") not in {"", "0"},
