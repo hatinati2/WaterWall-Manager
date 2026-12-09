@@ -44,6 +44,15 @@ read-only. Host home directories, application configuration directories and
 private key directories are not mounted. The network namespace has no host
 interfaces or routes.
 
+The read-only runtime probe also computes a streaming SHA-256 digest of the
+Manager-owned WaterWall executable. It compares file identity metadata before and
+after hashing and again after the documented `--version` command; if the file is
+replaced or modified during the probe, the digest is invalidated and the runtime
+validator refuses to launch a config. A successful runtime result is therefore
+bound to the exact executable bytes, its reported version and the platform tuple.
+The digest identifies those bytes locally; by itself it does not prove upstream
+authenticity, a trusted release signature or independent support for every node.
+
 The validator runs the documented config-input launch form with verbose
 logging enabled, but only inside the disposable sandbox. It waits for the
 official startup marker "Core: starting workers" (emitted after the node
@@ -60,7 +69,14 @@ exit code is included only when WaterWall exits naturally before startup;
 validator-triggered termination does not appear as a process failure. The API
 also returns version-bound node-type evidence: only sanitized `type` labels
 from each submitted graph are listed, and an endpoint is marked as observed
-only when its combined graph passes the startup window.
+only when its combined graph passes the startup window. The report includes an
+entry for each sanitized node-type label with status
+`observed_in_combined_graph_startup` or `not_confirmed`; each entry explicitly
+sets `independently_validated: false`. These entries only describe participation
+in that exact combined graph observation. They are not per-node tests, general
+support declarations or a persistent historical capability registry. The exact
+Core SHA-256 fingerprint is included with the evidence so observations from
+different binary builds are not conflated.
 
 ## Result meanings
 

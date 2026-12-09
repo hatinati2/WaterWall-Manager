@@ -2280,3 +2280,68 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Exact WaterWall Core executable identity */
+.core-runtime-fingerprint-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 13px;
+  border: 1px solid #344b61;
+  border-radius: 9px;
+  background: rgba(11, 23, 36, .72);
+}
+.core-runtime-fingerprint-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.core-runtime-fingerprint-heading > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.core-runtime-fingerprint-heading strong {
+  color: #dce8f4;
+  font-size: 11px;
+}
+.core-runtime-fingerprint-heading span,
+.core-runtime-fingerprint-note,
+.core-runtime-fingerprint-message {
+  color: #8fa3b8;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.core-runtime-fingerprint-hash {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  color: #a9decf;
+  background: #08131f;
+  border: 1px solid #2d4357;
+  border-radius: 6px;
+  font: 10px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  user-select: text;
+}
+.core-runtime-fingerprint-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  color: #a9bbce;
+  font-size: 9px;
+}
+.core-runtime-fingerprint-note,
+.core-runtime-fingerprint-message {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .core-runtime-fingerprint-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

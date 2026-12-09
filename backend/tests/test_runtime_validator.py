@@ -244,13 +244,39 @@ def test_missing_manager_owned_core_is_reported_without_sandbox(monkeypatch) -> 
     assert result["available"] is False
 
 
+def test_missing_binary_fingerprint_stops_before_sandbox(monkeypatch) -> None:
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: {
+            "status": "ready",
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall"},
+            "probe": {"version": "1.46.96"},
+        },
+    )
+    monkeypatch.setattr(
+        runtime_validator,
+        "_find_bwrap",
+        lambda: (_ for _ in ()).throw(AssertionError("sandbox must not start without an exact build fingerprint")),
+    )
+
+    result = runtime_validator.validate_runtime_pair(pair_body())
+
+    assert result["status"] == "runtime_fingerprint_unavailable"
+    assert result["available"] is False
+    assert result["client"] is None
+    assert result["server"] is None
+
+
 def test_missing_bubblewrap_has_no_unsandboxed_fallback(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_validator,
         "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
-            "binary": {"path": "/usr/bin/Waterwall"},
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall", "sha256": "a" * 64},
             "probe": {"version": "1.46.9"},
         },
     )
@@ -269,7 +295,8 @@ def test_failed_namespace_smoke_test_stops_before_running_waterwall(monkeypatch)
         "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
-            "binary": {"path": "/usr/bin/Waterwall"},
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall", "sha256": "a" * 64},
             "probe": {"version": "1.46.9"},
         },
     )
@@ -293,7 +320,8 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
         "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
-            "binary": {"path": "/usr/bin/Waterwall"},
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall", "sha256": "a" * 64},
             "probe": {"version": "1.46.96"},
         },
     )
@@ -326,9 +354,34 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     assert evidence["status"] == "graph_startup_observed"
     assert evidence["method"] == "isolated_graph_startup"
     assert evidence["waterwall_version"] == "1.46.96"
+    assert evidence["core_build_fingerprint"] == {
+        "algorithm": "sha256",
+        "binary_sha256": "a" * 64,
+        "waterwall_version": "1.46.96",
+        "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+    }
+    assert result["core_build_fingerprint"] == evidence["core_build_fingerprint"]
     assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
+    assert evidence["endpoints"]["client"]["node_type_evidence"] == [
+        {
+            "node_type": "TcpConnector",
+            "status": "observed_in_combined_graph_startup",
+            "method": "combined_graph_startup",
+            "independently_validated": False,
+        },
+        {
+            "node_type": "TcpListener",
+            "status": "observed_in_combined_graph_startup",
+            "method": "combined_graph_startup",
+            "independently_validated": False,
+        },
+    ]
     assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert all(
+        item["status"] == "not_confirmed" and item["independently_validated"] is False
+        for item in evidence["endpoints"]["server"]["node_type_evidence"]
+    )
     assert result["sandbox_runtime_probe"] is None
     assert "password" not in json.dumps(evidence).lower()
     assert "settings" not in json.dumps(evidence).lower()
@@ -340,7 +393,8 @@ def test_failed_endpoint_runs_loopback_waterwall_bootstrap_probe_in_same_sandbox
         "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
-            "binary": {"path": "/usr/bin/Waterwall"},
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall", "sha256": "a" * 64},
             "probe": {"version": "1.6.2"},
         },
     )
@@ -396,7 +450,8 @@ def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) 
         "probe_manager_owned_waterwall_binary",
         lambda: {
             "status": "ready",
-            "binary": {"path": "/usr/bin/Waterwall"},
+            "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            "binary": {"path": "/usr/bin/Waterwall", "sha256": "a" * 64},
             "probe": {"version": "1.46.96"},
         },
     )

@@ -1,3 +1,5 @@
+import hashlib
+
 from fastapi.testclient import TestClient
 
 from waterwall_manager import runtime_probe
@@ -32,9 +34,65 @@ printf 'Waterwall version 1.46.96\\n'
 
     assert result["status"] == "ready"
     assert result["probe"]["version"] == "1.46.96"
+    expected_sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
+    assert result["binary"]["sha256"] == expected_sha256
+    assert result["build_fingerprint"] == {
+        "algorithm": "sha256",
+        "sha256": expected_sha256,
+        "version": "1.46.96",
+        "platform": result["platform"],
+    }
+    assert result["capabilities"]["binary_fingerprint"] == "sha256_computed"
     assert arguments_file.read_text(encoding="utf-8").splitlines() == ["--version"]
     assert result["runtime_validation"]["available"] is False
     assert result["capabilities"]["node_support"] == "unknown_until_runtime_validation"
+
+
+def test_probe_invalidates_fingerprint_when_binary_changes_during_version_check(tmp_path, monkeypatch) -> None:
+    binary = write_fake_binary(tmp_path)
+    original_probe = runtime_probe._probe_version
+
+    def replace_binary_after_version_check(path):
+        result = original_probe(path)
+        path.write_text("#!/bin/sh\\nprintf 'Waterwall version 1.46.97\\n'\\n", encoding="utf-8")
+        path.chmod(0o755)
+        return result
+
+    monkeypatch.setattr(runtime_probe, "_probe_version", replace_binary_after_version_check)
+    result = probe_waterwall_binary(
+        environ={"WATERWALL_BINARY": str(binary)},
+        candidates=(),
+    )
+
+    assert result["status"] == "probe_failed"
+    assert result["probe"]["status"] == "binary_changed_during_probe"
+    assert result["errors"][0]["code"] == "binary_changed_during_probe"
+    assert "sha256" not in result["binary"]
+    assert "build_fingerprint" not in result
+
+
+def test_probe_fails_closed_when_binary_cannot_be_fingerprinted(tmp_path, monkeypatch) -> None:
+    binary = write_fake_binary(tmp_path)
+    monkeypatch.setattr(
+        runtime_probe,
+        "_fingerprint_binary",
+        lambda _path: (_ for _ in ()).throw(OSError("private filesystem detail")),
+    )
+    monkeypatch.setattr(
+        runtime_probe,
+        "_probe_version",
+        lambda *_: (_ for _ in ()).throw(AssertionError("version command must not run")),
+    )
+
+    result = probe_waterwall_binary(
+        environ={"WATERWALL_BINARY": str(binary)},
+        candidates=(),
+    )
+
+    assert result["status"] == "fingerprint_failed"
+    assert result["errors"][0]["code"] == "binary_fingerprint_failed"
+    assert result["probe"]["attempted"] is False
+    assert "private filesystem detail" not in str(result)
 
 
 def test_probe_finds_a_conventional_candidate_without_path_search(tmp_path) -> None:
