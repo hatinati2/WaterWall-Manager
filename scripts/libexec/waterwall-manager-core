@@ -3127,11 +3127,15 @@ def _service_action(action: str) -> dict[str, Any]:
             "manager_config_required",
         )
     if action in {"start", "restart"} and _systemd_properties().get("ActiveState", "unknown") != "active":
-        try:
-            graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            raise HelperError("The current Manager-owned listener graph is unavailable; start was blocked.", 409, "ownership_conflict") from None
-        _assert_listener_ports_clear(graph)
+        if marker.get("config_mode") == "multi":
+            state = _load_multi_tunnel_state(marker)
+            _assert_listener_ports_clear_for_graphs(state["graphs"])
+        else:
+            try:
+                graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                raise HelperError("The current Manager-owned listener graph is unavailable; start was blocked.", 409, "ownership_conflict") from None
+            _assert_listener_ports_clear(graph)
     result = _systemctl([action, UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The dedicated Manager-owned Core service action failed. Check its status and logs.")
@@ -3649,6 +3653,28 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 _ok(_probe_config_deployment_health(candidate_id, deployment_id, role, prepare_token))
             else:
                 _ok(_rollback_config_deployment(candidate_id, deployment_id, role, prepare_token))
+        elif action == "list-tunnels" and len(arguments) == 1:
+            _ok({"tunnels": _list_multi_tunnel_configs()})
+        elif action == "register-tunnel" and len(arguments) == 7:
+            if (
+                arguments[1] != "--tunnel-id"
+                or arguments[3] != "--name"
+                or arguments[5] != "--role"
+                or arguments[6] not in {"client", "server"}
+            ):
+                raise HelperError("Multi-tunnel registration arguments are invalid.", 422, "invalid_action")
+            raw_config = sys.stdin.buffer.read(MAX_TUNNEL_CONFIG_BYTES + 1)
+            if len(raw_config) > MAX_TUNNEL_CONFIG_BYTES:
+                raise HelperError("The Manager-generated tunnel graph exceeds the 1 MiB limit.", 422, "config_too_large")
+            try:
+                submitted_config = json.loads(raw_config.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The Manager-generated tunnel graph is not valid UTF-8 JSON.", 422, "invalid_config") from None
+            _ok({"registration": _put_multi_tunnel_config(arguments[2], arguments[6], arguments[4], submitted_config)})
+        elif action == "remove-tunnel" and len(arguments) == 3 and arguments[1] == "--tunnel-id":
+            _ok({"removal": _remove_multi_tunnel_config(arguments[2])})
+        elif action == "rollback-tunnel-generation" and len(arguments) == 1:
+            _ok({"rollback": _rollback_multi_tunnel_generation()})
         elif action == "rollback-config" and len(arguments) == 1:
             _ok(_rollback_config())
         elif action == "migrate-unit" and len(arguments) == 1:
@@ -3664,12 +3690,22 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                     409,
                     "manager_config_required",
                 )
-            try:
-                graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                raise HelperError("The Manager-owned listener graph is unavailable; startup was blocked.", 409, "ownership_conflict") from None
-            _assert_listener_ports_clear(graph)
-            _ok({"verified": True})
+            if marker.get("config_mode") == "multi":
+                state = _load_multi_tunnel_state(marker)
+                _assert_listener_ports_clear_for_graphs(state["graphs"])
+                _ok({
+                    "verified": True,
+                    "mode": "multi",
+                    "active_tunnel_count": len(state["entries"]),
+                    "generation_id": state["manifest"]["generation_id"],
+                })
+            else:
+                try:
+                    graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    raise HelperError("The Manager-owned listener graph is unavailable; startup was blocked.", 409, "ownership_conflict") from None
+                _assert_listener_ports_clear(graph)
+                _ok({"verified": True, "mode": "single", "active_tunnel_count": 1})
         elif action == "service" and len(arguments) == 2:
             _ok({"status": _service_action(arguments[1])})
         elif action == "verify-uninstall" and len(arguments) == 1:
@@ -3741,6 +3777,9 @@ def _run_cli(arguments: list[str]) -> None:
         "prepare-config",
         "discard-prepared-config",
         "register-config",
+        "register-tunnel",
+        "remove-tunnel",
+        "rollback-tunnel-generation",
         "commit-prepared-config",
         "activate-deployment",
         "verify-deployment",
