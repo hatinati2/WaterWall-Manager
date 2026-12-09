@@ -903,6 +903,7 @@ function NamedReferenceEditor({
                 }}
                 onStart={onStartConnection}
                 onEnd={onEndConnection}
+                onSelect={onSelectConnection}
               />
               <details className="advanced-graph-condition-editor">
                 <summary>{isRouter ? "Match conditions JSON" : "Domain and detection JSON"}</summary>
