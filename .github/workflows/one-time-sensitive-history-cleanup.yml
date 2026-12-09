@@ -1,0 +1,206 @@
+name: One-time sensitive repository history cleanup
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/one-time-sensitive-history-cleanup.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sensitive-history-cleanup
+  cancel-in-progress: false
+
+jobs:
+  rewrite-all-git-refs:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Rewrite all branch and tag history, verify, then force-push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          MIRROR="$RUNNER_TEMP/wwm-history-mirror.git"
+          WORK="$RUNNER_TEMP/wwm-history-work"
+          REPLACEMENTS="$RUNNER_TEMP/wwm-history-replacements.txt"
+
+          python -m pip install --quiet git-filter-repo
+          git clone --mirror "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$MIRROR"
+
+          cat > "$RUNNER_TEMP/build_replacements.py" <<'PY'
+          import ipaddress
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          repo = sys.argv[1]
+          output = Path(sys.argv[2])
+          host_tokens = ("REDACTED-ENDPOINT", "REDACTED-ENDPOINT")
+          keep_public_resolvers = {
+              "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4",
+              "9.9.9.9", "149.112.112.112",
+              "208.67.222.222", "208.67.220.220",
+              "2606:4700:4700::1111", "2606:4700:4700::1001",
+              "2001:4860:4860::8888", "2001:4860:4860::8844",
+              "2620:fe::fe", "2620:fe::9",
+          }
+          ipv4_re = re.compile(rb"(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9.])")
+          ipv6_re = re.compile(rb"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Fa-f:])")
+
+          def git(*args: str, data: bytes | None = None) -> bytes:
+              return subprocess.check_output(["git", f"--git-dir={repo}", *args], input=data)
+
+          object_lines = git("rev-list", "--objects", "--all").decode("ascii", "ignore").splitlines()
+          object_ids = sorted({line.split(" ", 1)[0] for line in object_lines if line})
+          ref_lines = git("for-each-ref", "--format=%(refname) %(objectname)").decode("ascii", "ignore").splitlines()
+          ref_names = [line.split(" ", 1)[0] for line in ref_lines if line]
+          commit_ids = git("rev-list", "--all").decode("ascii", "ignore").splitlines()
+          tag_ids = [line.split(" ", 1)[1] for line in ref_lines if line.startswith("refs/tags/") and " " in line]
+          scan_ids = sorted(set(object_ids + commit_ids + tag_ids))
+
+          payloads: list[bytes] = []
+          if scan_ids:
+              raw = git("cat-file", "--batch", data=("".join(value + "\n" for value in scan_ids)).encode("ascii"))
+              offset = 0
+              for _ in scan_ids:
+                  end = raw.find(b"\n", offset)
+                  header = raw[offset:end].split()
+                  offset = end + 1
+                  if len(header) != 3:
+                      raise SystemExit("Git object scan could not parse a batch record.")
+                  kind = header[1]
+                  size = int(header[2])
+                  payload = raw[offset:offset + size]
+                  offset += size + 1
+                  if kind in {b"blob", b"commit", b"tag"}:
+                      payloads.append(payload)
+
+          found_ips: set[str] = set()
+          for payload in payloads:
+              for match in ipv4_re.findall(payload):
+                  candidate = match.decode("ascii")
+                  try:
+                      address = ipaddress.ip_address(candidate)
+                  except ValueError:
+                      continue
+                  if address.version == 4 and address.is_global and candidate not in keep_public_resolvers:
+                      found_ips.add(candidate)
+              for match in ipv6_re.findall(payload):
+                  candidate = match.decode("ascii")
+                  try:
+                      address = ipaddress.ip_address(candidate)
+                  except ValueError:
+                      continue
+                  canonical = str(address)
+                  if address.version == 6 and address.is_global and canonical not in keep_public_resolvers:
+                      found_ips.add(candidate)
+
+          lines = [
+              "regex:(?i)REDACTED-ENDPOINT==>REDACTED-ENDPOINT",
+              "regex:(?i)REDACTED-ENDPOINT==>REDACTED-ENDPOINT",
+          ]
+          lines.extend(f"literal:{value}==>203.0.113.20" for value in sorted(found_ips))
+          output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          # Rename any ref name that itself contains one of the personal labels.
+          for ref in ref_names:
+              if any(token in ref.casefold() for token in host_tokens):
+                  suffix = __import__("hashlib").sha256(ref.encode()).hexdigest()[:12]
+                  prefix = "refs/tags/" if ref.startswith("refs/tags/") else "refs/heads/"
+                  target = prefix + "redacted-" + suffix
+                  oid = git("rev-parse", ref).decode().strip()
+                  git("update-ref", target, oid)
+                  git("update-ref", "-d", ref)
+
+          print(f"Prepared replacements for {len(host_tokens)} personal labels and {len(found_ips)} public IP literals.")
+          PY
+
+          python "$RUNNER_TEMP/build_replacements.py" "$MIRROR" "$REPLACEMENTS"
+
+          git --git-dir="$MIRROR" filter-repo --force \
+            --replace-text "$REPLACEMENTS" \
+            --replace-message "$REPLACEMENTS"
+
+          python - "$MIRROR" <<'PY'
+          import ipaddress
+          import re
+          import subprocess
+          import sys
+
+          repo = sys.argv[1]
+          host_re = re.compile(rb"REDACTED-ENDPOINT|REDACTED-ENDPOINT", re.I)
+          ipv4_re = re.compile(rb"(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9.])")
+          ipv6_re = re.compile(rb"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Fa-f:])")
+          keep = {
+              "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4",
+              "9.9.9.9", "149.112.112.112",
+              "208.67.222.222", "208.67.220.220",
+              "2606:4700:4700::1111", "2606:4700:4700::1001",
+              "2001:4860:4860::8888", "2001:4860:4860::8844",
+              "2620:fe::fe", "2620:fe::9",
+          }
+          def git(*args: str, data: bytes | None = None) -> bytes:
+              return subprocess.check_output(["git", f"--git-dir={repo}", *args], input=data)
+          lines = git("rev-list", "--objects", "--all").decode("ascii", "ignore").splitlines()
+          oids = sorted({line.split(" ", 1)[0] for line in lines if line})
+          commits = git("rev-list", "--all").decode("ascii", "ignore").splitlines()
+          refs = git("for-each-ref", "--format=%(objectname)").decode("ascii", "ignore").splitlines()
+          oids = sorted(set(oids + commits + refs))
+          if oids:
+              raw = git("cat-file", "--batch", data=("".join(value + "\n" for value in oids)).encode("ascii"))
+              offset = 0
+              for _ in oids:
+                  end = raw.find(b"\n", offset)
+                  header = raw[offset:end].split()
+                  offset = end + 1
+                  if len(header) != 3:
+                      raise SystemExit("Verification failed while parsing Git objects.")
+                  size = int(header[2])
+                  payload = raw[offset:offset + size]
+                  offset += size + 1
+                  if header[1] not in {b"blob", b"commit", b"tag"}:
+                      continue
+                  if host_re.search(payload):
+                      raise SystemExit("Verification failed: a personal host label remains reachable.")
+                  for match in ipv4_re.findall(payload):
+                      value = match.decode()
+                      try:
+                          address = ipaddress.ip_address(value)
+                      except ValueError:
+                          continue
+                      if address.version == 4 and address.is_global and value not in keep:
+                          raise SystemExit("Verification failed: a non-allowlisted public IPv4 literal remains reachable.")
+                  for match in ipv6_re.findall(payload):
+                      value = match.decode()
+                      try:
+                          address = ipaddress.ip_address(value)
+                      except ValueError:
+                          continue
+                      if address.version == 6 and address.is_global and str(address) not in keep:
+                          raise SystemExit("Verification failed: a non-allowlisted public IPv6 literal remains reachable.")
+          heads = git("for-each-ref", "--format=%(refname)", "refs/heads").decode().splitlines()
+          tags = git("for-each-ref", "--format=%(refname)", "refs/tags").decode().splitlines()
+          print(f"Verified rewritten history: {len(heads)} branches and {len(tags)} tags; no target identifiers or non-allowlisted public IP literals remain in reachable Git objects.")
+          PY
+
+          git clone --no-hardlinks "$MIRROR" "$WORK"
+          git -C "$WORK" checkout main
+          git -C "$WORK" rm --ignore-unmatch .github/workflows/one-time-sensitive-history-cleanup.yml
+          git -C "$WORK" -c user.name="Repository history maintenance" \
+            -c user.email="actions@users.noreply.github.com" \
+            commit -m "maintenance: remove temporary history cleanup workflow"
+          git --git-dir="$MIRROR" fetch "$WORK" +refs/heads/main:refs/heads/main
+
+          git --git-dir="$MIRROR" remote add rewritten-origin \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git --git-dir="$MIRROR" push --force --atomic --all --tags rewritten-origin
+
+          echo "History rewrite and force-push completed for all branch and tag refs."
