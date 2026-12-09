@@ -3257,6 +3257,30 @@ def _require_owned_file(path: Path, *, digest: str | None = None, mode: int | No
         raise HelperError("A Manager-owned Core file could not be verified; nothing was removed.", 409, "ownership_conflict") from None
 
 
+def _verify_tunnel_history_root(marker: dict[str, Any]) -> bool:
+    if not TUNNEL_HISTORY_ROOT.exists() and not TUNNEL_HISTORY_ROOT.is_symlink():
+        if marker.get("previous_tunnel_generation") is not None or marker.get("tunnel_generation_history"):
+            raise HelperError("The Manager tunnel-generation history directory is missing.", 409, "history_unavailable")
+        return False
+    _private_directory(TUNNEL_HISTORY_ROOT)
+    try:
+        children = list(TUNNEL_HISTORY_ROOT.iterdir())
+    except OSError:
+        raise HelperError("The Manager tunnel-generation history cannot be inspected.", 409, "history_unavailable") from None
+    if len(children) > 256:
+        raise HelperError("The Manager tunnel-generation history contains too many snapshots.", 409, "history_unavailable")
+    for child in children:
+        snapshot_id = _canonical_tunnel_id(child.name)
+        _private_directory(child)
+        descriptor_payload = _private_regular_file(child / "descriptor.json")
+        pointer = {"snapshot_id": snapshot_id, "descriptor_sha256": _sha256(descriptor_payload)}
+        _read_tunnel_generation_snapshot(marker, pointer)
+    for pointer in [marker.get("previous_tunnel_generation"), *(marker.get("tunnel_generation_history") or [])]:
+        if pointer is not None:
+            _read_tunnel_generation_snapshot(marker, pointer)
+    return True
+
+
 def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     _verify_layout(marker)
     install_id = marker.get("install_id")
@@ -3304,14 +3328,33 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
         if not _config_is_manager_owned(marker):
             raise HelperError("The Core config is not fully verified as Manager-owned; nothing was removed.", 409, "ownership_conflict")
         _require_owned_file(CONFIG_FILE, digest=marker["config_sha256"], mode=0o600)
-        _require_owned_file(NODES_FILE, digest=marker["nodes_sha256"], mode=0o600)
         _require_owned_directory_entries(CONFIG_ROOT, {"core.json"})
-        _require_owned_directory_entries(RUNTIME_ROOT, {"nodes.json"})
+        if marker.get("config_mode") == "multi":
+            multi_state = _load_multi_tunnel_state(marker)
+            expected_runtime = {"tunnels"}
+            if marker.get("legacy_nodes_sha256") is not None:
+                _require_owned_file(NODES_FILE, digest=marker["legacy_nodes_sha256"], mode=0o600)
+                expected_runtime.add("nodes.json")
+            _require_owned_directory_entries(RUNTIME_ROOT, expected_runtime)
+            expected_tunnel_files = {"manifest.json", *[_tunnel_file_name(item["tunnel_id"]) for item in multi_state["entries"]]}
+            _require_owned_directory_entries(TUNNELS_ROOT, expected_tunnel_files)
+            for entry in multi_state["entries"]:
+                _require_owned_file(
+                    TUNNELS_ROOT / _tunnel_file_name(entry["tunnel_id"]),
+                    digest=entry["sha256"],
+                    mode=0o600,
+                )
+            _require_owned_file(TUNNEL_MANIFEST_FILE, digest=marker["tunnel_manifest_sha256"], mode=0o600)
+        else:
+            _require_owned_file(NODES_FILE, digest=marker["nodes_sha256"], mode=0o600)
+            _require_owned_directory_entries(RUNTIME_ROOT, {"nodes.json"})
     else:
-        if any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE)):
+        if any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE, TUNNELS_ROOT)):
             raise HelperError("A Core config exists without a matching Manager ownership record; nothing was removed.", 409, "ownership_conflict")
         _require_owned_directory_entries(CONFIG_ROOT, set())
         _require_owned_directory_entries(RUNTIME_ROOT, set())
+
+    has_tunnel_history = _verify_tunnel_history_root(marker)
 
     previous = marker.get("previous_config")
     if previous is None:
@@ -3336,6 +3379,8 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
         expected_state.add("config-history")
     if staged is not None:
         expected_state.add("staged-candidate")
+    if has_tunnel_history:
+        expected_state.add("tunnel-generations")
     _require_owned_directory_entries(STATE_ROOT, expected_state)
     _require_owned_file(OWNER_FILE, mode=0o600)
 
