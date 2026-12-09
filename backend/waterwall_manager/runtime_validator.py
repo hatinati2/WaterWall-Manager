@@ -898,7 +898,8 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "status": "sandbox_unavailable",
             "available": False,
             "reason": "The required user, PID, mount and network namespaces could not be created. No WaterWall config was run.",
-            "waterwall_version": runtime["probe"]["version"],
+            "waterwall_version": version,
+            "core_build_fingerprint": core_build_fingerprint,
             "client": None,
             "server": None,
         }

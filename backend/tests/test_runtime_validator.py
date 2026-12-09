@@ -378,10 +378,6 @@ def test_passed_sandbox_smoke_runs_both_configs_and_returns_no_config_secrets(mo
     ]
     assert evidence["endpoints"]["client"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
-    assert all(
-        item["status"] == "not_confirmed" and item["independently_validated"] is False
-        for item in evidence["endpoints"]["server"]["node_type_evidence"]
-    )
     assert result["sandbox_runtime_probe"] is None
     assert "password" not in json.dumps(evidence).lower()
     assert "settings" not in json.dumps(evidence).lower()
@@ -479,6 +475,14 @@ def test_capability_evidence_is_not_confirmed_when_one_graph_fails(monkeypatch) 
     assert evidence["endpoints"]["client"]["graph_startup_observed"] is True
     assert evidence["endpoints"]["server"]["graph_startup_observed"] is False
     assert evidence["endpoints"]["server"]["node_types_in_graph"] == ["TcpConnector", "TcpListener"]
+    assert all(
+        item["status"] == "observed_in_combined_graph_startup" and item["independently_validated"] is False
+        for item in evidence["endpoints"]["client"]["node_type_evidence"]
+    )
+    assert all(
+        item["status"] == "not_confirmed" and item["independently_validated"] is False
+        for item in evidence["endpoints"]["server"]["node_type_evidence"]
+    )
 
 
 def test_node_type_evidence_uses_only_sanitized_type_labels() -> None:
