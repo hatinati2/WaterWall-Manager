@@ -27,9 +27,9 @@ The full catalogue remains visible through the module catalogue API. Pairs marke
 
 ## Runtime support remains a later release gate
 
-The catalogue reports extracted reference schemas, not proof that an installed WaterWall executable supports every documented node. Runtime acceptance remains necessary before a configuration is considered production-ready, but manual Sandbox execution is intentionally postponed until the product implementation and the temporary/permanent product test phases are complete.
+The catalogue reports extracted reference schemas, not proof that an installed WaterWall executable supports every documented node. Exact-build runtime acceptance remains necessary before a configuration is considered production-ready, but runtime execution is outside the current design-authoring and transfer scope.
 
-The active Builder UI therefore does not expose a manual Sandbox test button during this implementation phase. The backend runtime validator remains available for the later acceptance phase. A schema/graph/pair compile result is not runtime evidence and must not be presented as production approval.
+The active Builder UI therefore does not expose a manual runtime test button during this implementation phase. The backend runtime validator remains available for a separately planned acceptance phase. A schema/graph/pair compile result is not runtime evidence and must not be presented as production approval.
 
 ## API
 
