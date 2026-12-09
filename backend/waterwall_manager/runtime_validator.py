@@ -847,6 +847,39 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "server": None,
         }
 
+    binary_sha256 = runtime.get("binary", {}).get("sha256")
+    version = runtime.get("probe", {}).get("version")
+    platform_info = runtime.get("platform")
+    platform_fields = ("system", "machine", "python_platform")
+    valid_platform = isinstance(platform_info, dict) and all(
+        isinstance(platform_info.get(field), str)
+        and 0 < len(platform_info[field]) <= 64
+        for field in platform_fields
+    )
+    if (
+        not isinstance(binary_sha256, str)
+        or re.fullmatch(r"[0-9a-f]{64}", binary_sha256) is None
+        or not isinstance(version, str)
+        or not version
+        or len(version) > 64
+        or not valid_platform
+    ):
+        return {
+            "status": "runtime_fingerprint_unavailable",
+            "available": False,
+            "reason": "The Manager-owned WaterWall executable does not have a complete, stable SHA-256 build identity. No config was passed to WaterWall.",
+            "binary_probe_status": runtime.get("status"),
+            "client": None,
+            "server": None,
+        }
+
+    core_build_fingerprint = {
+        "algorithm": "sha256",
+        "binary_sha256": binary_sha256,
+        "waterwall_version": version,
+        "platform": {field: platform_info[field] for field in platform_fields},
+    }
+
     binary = Path(runtime["binary"]["path"])
     bwrap = _find_bwrap()
     if bwrap is None:
@@ -854,7 +887,8 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "status": "sandbox_unavailable",
             "available": False,
             "reason": "bubblewrap is not installed at a trusted system path. No unsandboxed fallback is permitted.",
-            "waterwall_version": runtime["probe"]["version"],
+            "waterwall_version": version,
+            "core_build_fingerprint": core_build_fingerprint,
             "client": None,
             "server": None,
         }
@@ -864,7 +898,8 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "status": "sandbox_unavailable",
             "available": False,
             "reason": "The required user, PID, mount and network namespaces could not be created. No WaterWall config was run.",
-            "waterwall_version": runtime["probe"]["version"],
+            "waterwall_version": version,
+            "core_build_fingerprint": core_build_fingerprint,
             "client": None,
             "server": None,
         }
@@ -883,24 +918,37 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
     if not passed:
         sandbox_runtime_probe = _run_one_config(binary, bwrap, _sandbox_bootstrap_graph())
 
+    endpoint_evidence = {}
+    for role in ("client", "server"):
+        graph_observed = results[role]["status"] == "startup_window_passed"
+        endpoint_evidence[role] = {
+            "startup_status": results[role]["status"],
+            "graph_startup_observed": graph_observed,
+            "node_types_in_graph": node_type_labels[role][0],
+            "node_types_truncated": node_type_labels[role][1],
+            "node_type_evidence": [
+                {
+                    "node_type": node_type,
+                    "status": "observed_in_combined_graph_startup" if graph_observed else "not_confirmed",
+                    "method": "combined_graph_startup",
+                    "independently_validated": False,
+                }
+                for node_type in node_type_labels[role][0]
+            ],
+        }
+
     capability_probe = {
         "status": "graph_startup_observed" if passed else "not_confirmed",
         "method": "isolated_graph_startup",
-        "waterwall_version": runtime["probe"]["version"],
-        "endpoints": {
-            role: {
-                "startup_status": results[role]["status"],
-                "graph_startup_observed": results[role]["status"] == "startup_window_passed",
-                "node_types_in_graph": node_type_labels[role][0],
-                "node_types_truncated": node_type_labels[role][1],
-            }
-            for role in ("client", "server")
-        },
+        "waterwall_version": version,
+        "core_build_fingerprint": core_build_fingerprint,
+        "endpoints": endpoint_evidence,
         "scope": (
-            "Lists only type labels present in the exact submitted endpoint graphs. "
-            "A passed endpoint means its combined graph reached the startup marker "
-            "and survived the isolated observation window. This does not independently "
-            "prove each node type, protocol connectivity, or any untested node type."
+            "Lists only sanitized type labels present in the exact submitted endpoint graphs. "
+            "An observed type means only that the combined endpoint graph containing it reached "
+            "the startup marker and survived the isolated observation window. Each entry sets "
+            "independently_validated=false: it is not an isolated per-node test or a general "
+            "support guarantee. The evidence is bound to the exact SHA-256 executable fingerprint."
         ),
     }
     inconclusive = any(
@@ -918,7 +966,8 @@ def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
             "capabilities": "dropped",
             "host_sysctls": "read-only",
         },
-        "waterwall_version": runtime["probe"]["version"],
+        "waterwall_version": version,
+        "core_build_fingerprint": core_build_fingerprint,
         "capability_probe": capability_probe,
         "sandbox_runtime_probe": sandbox_runtime_probe,
         "client": results["client"],

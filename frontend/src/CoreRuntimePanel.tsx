@@ -30,6 +30,14 @@ type CoreLogs = {
   message: string | null;
 };
 
+type RuntimeProbe = {
+  status: string;
+  binary?: { sha256?: string } | null;
+  probe?: { version?: string; status?: string } | null;
+  platform?: { system?: string; machine?: string; python_platform?: string } | null;
+  errors?: Array<{ code?: string; message?: string }>;
+};
+
 function corePanelFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers ?? {});
   const method = (init.method ?? "GET").toUpperCase();
@@ -64,20 +72,59 @@ export default function CoreRuntimePanel() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState("");
   const [showLogs, setShowLogs] = useState(false);
+  const [buildProbe, setBuildProbe] = useState<RuntimeProbe | null>(null);
+  const [buildProbeError, setBuildProbeError] = useState("");
+  const [buildProbeLoading, setBuildProbeLoading] = useState(false);
+
+  const refreshBuildFingerprint = useCallback(async () => {
+    setBuildProbeLoading(true);
+    setBuildProbeError("");
+    try {
+      const response = await corePanelFetch("/api/runtime/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) throw await responseError(response, "اثر انگشت فایل Core دریافت نشد.");
+      const payload = await response.json() as RuntimeProbe;
+      setBuildProbe(payload);
+      if (
+        payload.status !== "ready"
+        || !payload.binary?.sha256
+        || !/^[0-9a-f]{64}$/.test(payload.binary.sha256)
+      ) {
+        setBuildProbeError(
+          payload.errors?.[0]?.message ?? "هویت دقیق فایل اجرایی Core فعلاً قابل تأیید نیست.",
+        );
+      }
+    } catch (requestError) {
+      setBuildProbe(null);
+      setBuildProbeError(requestError instanceof Error ? requestError.message : "هویت دقیق فایل Core دریافت نشد.");
+    } finally {
+      setBuildProbeLoading(false);
+    }
+  }, []);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
       const response = await corePanelFetch("/api/core/status");
       if (!response.ok) throw await responseError(response, "وضعیت Core دریافت نشد.");
-      setStatus(await response.json() as CoreStatus);
+      const nextStatus = await response.json() as CoreStatus;
+      setStatus(nextStatus);
       setError("");
+      if (nextStatus.installed && !quiet) {
+        await refreshBuildFingerprint();
+      } else if (!nextStatus.installed) {
+        setBuildProbe(null);
+        setBuildProbeError("");
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "ارتباط با Core برقرار نشد.");
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, []);
+  }, [refreshBuildFingerprint]);
 
   useEffect(() => {
     void refresh();
@@ -102,6 +149,7 @@ export default function CoreRuntimePanel() {
       setLogs(null);
       setLogsError("");
       await refresh(true);
+      await refreshBuildFingerprint();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "نصب Core ناموفق بود.");
     } finally {
@@ -200,6 +248,42 @@ export default function CoreRuntimePanel() {
             <div><span>معماری</span><strong>{status.architecture}</strong></div>
             <div><span>وضعیت سرویس</span><strong className={serviceActive ? "is-active" : "is-inactive"}>{serviceActive ? "در حال اجرا" : "متوقف"}</strong></div>
           </div>
+
+          <section className="core-runtime-fingerprint-card" aria-label="WaterWall Core build fingerprint">
+            <div className="core-runtime-fingerprint-heading">
+              <div>
+                <strong>شناسهٔ دقیق فایل اجرایی Core</strong>
+                <span>اثر انگشت SHA-256 همین فایل نصب‌شده در این Manager</span>
+              </div>
+              <button
+                className="secondary-button"
+                onClick={() => void refreshBuildFingerprint()}
+                disabled={buildProbeLoading || working !== ""}
+              >
+                <RefreshCw size={13} className={buildProbeLoading ? "spin" : ""} />
+                بررسی مجدد
+              </button>
+            </div>
+            {buildProbeLoading && <p className="core-runtime-fingerprint-message">در حال محاسبه و بررسی شناسهٔ فایل…</p>}
+            {buildProbe?.status === "ready" && buildProbe.binary?.sha256 && (
+              <>
+                <code className="core-runtime-fingerprint-hash" aria-label="WaterWall Core binary SHA-256">
+                  {buildProbe.binary.sha256}
+                </code>
+                <div className="core-runtime-fingerprint-meta">
+                  <span>نسخه: {buildProbe.probe?.version ?? status.version ?? "نامشخص"}</span>
+                  <span>سیستم: {buildProbe.platform?.system ?? "نامشخص"}</span>
+                  <span>معماری: {buildProbe.platform?.machine ?? status.architecture}</span>
+                </div>
+              </>
+            )}
+            {!buildProbeLoading && buildProbeError && (
+              <p className="core-runtime-fingerprint-message" role="status">{buildProbeError}</p>
+            )}
+            <p className="core-runtime-fingerprint-note">
+              این هش، بایت‌های فایل اجرایی را مشخص می‌کند؛ به‌تنهایی اصالت انتشار یا پشتیبانی مستقل هر Node را ثابت نمی‌کند.
+            </p>
+          </section>
 
           {!configReady ? (
             <div className="core-runtime-config-gate">

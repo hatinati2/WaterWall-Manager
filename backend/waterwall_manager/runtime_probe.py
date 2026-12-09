@@ -6,6 +6,7 @@ module deliberately does not attempt a config "dry run".
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import re
@@ -109,6 +110,42 @@ def _resolve_executable(candidate: Path) -> tuple[Path | None, dict[str, str] | 
         )
 
     return resolved, None
+
+
+def _same_file_identity(first: os.stat_result, second: os.stat_result) -> bool:
+    """Compare metadata that detects replacement or mutation of the probed executable."""
+    fields = (
+        "st_dev",
+        "st_ino",
+        "st_mode",
+        "st_uid",
+        "st_gid",
+        "st_size",
+        "st_nlink",
+        "st_mtime_ns",
+        "st_ctime_ns",
+    )
+    return all(getattr(first, field, None) == getattr(second, field, None) for field in fields)
+
+
+def _fingerprint_binary(binary: Path) -> tuple[str, os.stat_result]:
+    """Hash a regular executable incrementally and reject changes during the read."""
+    digest = hashlib.sha256()
+    with binary.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            raise OSError("The WaterWall executable is not a regular file.")
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+        after = os.fstat(stream.fileno())
+
+    path_after = binary.stat()
+    if not _same_file_identity(before, after) or not _same_file_identity(after, path_after):
+        raise RuntimeError("The WaterWall executable changed while it was being fingerprinted.")
+    return digest.hexdigest(), after
 
 
 def _probe_version(binary: Path) -> dict[str, Any]:
@@ -226,6 +263,7 @@ def probe_waterwall_binary(
         },
         "capabilities": {
             "version_probe": "documented",
+            "binary_fingerprint": "not_attempted",
             "config_file_input": "documented",
             "config_validation_only": "not_available_in_official_cli",
             "node_support": "unknown_until_runtime_validation",
@@ -267,17 +305,69 @@ def probe_waterwall_binary(
         base["errors"] = [path_error or _issue("binary_unavailable", "Binary unavailable.")]
         return base
 
-    file_info = resolved.stat()
+    try:
+        binary_sha256, file_info = _fingerprint_binary(resolved)
+    except (OSError, RuntimeError):
+        base["binary"] = {"configured_or_candidate_path": str(candidate)}
+        base["status"] = "fingerprint_failed"
+        base["capabilities"]["binary_fingerprint"] = "failed"
+        base["errors"] = [
+            _issue(
+                "binary_fingerprint_failed",
+                "The WaterWall executable could not be fingerprinted safely; no version command was run.",
+            )
+        ]
+        return base
+
     base["binary"] = {
         "path": str(resolved),
         "size_bytes": file_info.st_size,
         "mode": oct(stat.S_IMODE(file_info.st_mode)),
         "owner_uid": file_info.st_uid,
+        "sha256": binary_sha256,
     }
+    base["capabilities"]["binary_fingerprint"] = "sha256_computed"
+
     probe = _probe_version(resolved)
+    try:
+        file_info_after_probe = resolved.stat()
+        binary_unchanged = _same_file_identity(file_info, file_info_after_probe)
+    except OSError:
+        binary_unchanged = False
+
+    if not binary_unchanged:
+        base["binary"].pop("sha256", None)
+        base["probe"] = {
+            "status": "binary_changed_during_probe",
+            "attempted": True,
+            "exit_code": None,
+            "version": None,
+            "stdout": "",
+            "stderr": "",
+            "duration_ms": probe.get("duration_ms", 0),
+            "message": "The WaterWall executable changed while its version was being probed; its build identity is not trusted.",
+        }
+        base["status"] = "probe_failed"
+        base["capabilities"]["binary_fingerprint"] = "invalidated_during_probe"
+        base["capabilities"]["version_probe"] = "documented_probe_failed"
+        base["errors"] = [
+            _issue(
+                "binary_changed_during_probe",
+                "The WaterWall executable changed during the read-only probe; no build fingerprint was accepted.",
+            )
+        ]
+        return base
+
     base["probe"] = probe
     base["status"] = "ready" if probe["status"] == "success" else "probe_failed"
     base["capabilities"]["version_probe"] = (
         "documented_and_probed" if probe["status"] == "success" else "documented_probe_failed"
     )
+    if probe["status"] == "success" and probe.get("version"):
+        base["build_fingerprint"] = {
+            "algorithm": "sha256",
+            "sha256": binary_sha256,
+            "version": probe["version"],
+            "platform": dict(base["platform"]),
+        }
     return base

@@ -347,6 +347,29 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
       body: JSON.stringify(statusPayload()),
     });
   });
+  const expectedBuildSha = "a".repeat(64);
+  let probeRequests = 0;
+  await page.route("**/api/runtime/probe", async (route) => {
+    probeRequests += 1;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ready",
+        platform: { system: "Linux", machine: "x86_64", python_platform: "linux" },
+        binary: { sha256: expectedBuildSha },
+        probe: { status: "success", version: "1.46.96" },
+        build_fingerprint: {
+          algorithm: "sha256",
+          sha256: expectedBuildSha,
+          version: "1.46.96",
+          platform: { system: "Linux", machine: "x86_64", python_platform: "linux" },
+        },
+      }),
+    });
+  });
   await page.route("**/api/core/logs**", async (route) => {
     logRequests += 1;
     await route.fulfill({
@@ -374,6 +397,10 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
   await page.getByRole("button", { name: "نصب خودکار Core" }).click();
   await expect(page.getByRole("status")).toContainText("نصب شد");
   await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("WaterWall Core binary SHA-256")).toHaveText(expectedBuildSha);
+  await expect(page.locator(".core-runtime-fingerprint-card")).toContainText("نسخه: 1.46.96");
+  await expect(page.locator(".core-runtime-fingerprint-card")).toContainText("پشتیبانی مستقل هر Node");
+  expect(probeRequests).toBe(1);
   await expect(page.getByText("Core نصب شده است، اما مسیر کامل ساخت و استقرار تونل در پنل هنوز آماده نیست.")).toBeVisible();
   await expect(page.locator(".core-runtime-actions")).toHaveCount(0);
   expect(logRequests).toBe(0);
