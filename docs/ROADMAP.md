@@ -166,7 +166,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add compensating cross-host rollback on any Commit/Verify/Activate/Health failure. Rollback stops only each exact Manager-owned Core unit, restores only its immediately previous Manager-owned config generation (or removes the first newly committed generation), and leaves the services stopped. A disconnected peer is reported as rollback_required with an explicit same-deployment retry endpoint; distributed all-or-nothing guarantees cannot be made across a network partition.
 - [x] Add the Tunnel Builder's explicit 'Create and launch tunnel' workflow, paired opposite-role profile selection, per-Agent Client/Server deployment grants, two-host progress/health reporting and incomplete-rollback retry UI.
 - [x] Add a private persistent library for up to 100 independent Client/Server tunnel design drafts per Manager, with list/get/update/delete APIs and no Core side effects.
-- Multiple independently registered node-config files per Manager-owned Core, per-tunnel listener ownership/conflict checks, atomic apply/remove, retained history/rollback and coordinated two-host lifecycle remain planned.
+- [x] Add local multi-tunnel Core generations with up to 32 independently registered Manager-owned node graphs, canonical hash-bound manifests, combined listener-conflict checks, stopped-service add/update/remove and eight retained whole-generation rollback snapshots.
+- Coordinated two-host multi-tunnel generations, per-tunnel remote lifecycle and distributed rollback remain planned.
 
 ## Phase 6 — monitoring and operations
 - Throughput, connections, CPU, RAM, uptime and restart history.

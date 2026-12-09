@@ -17,7 +17,7 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 
 ## Safety boundary
 
-This editor is an authoring and compile-validation tool only. It does not write host Core files, register a Core config, contact a peer Manager, deploy, start, stop or restart a service. Saved library entries are drafts only; they are not active tunnels. The library stores both endpoint graphs in the Manager's owner-only state database. Those graphs may contain passwords or private keys, and Manager state backups are not encrypted.
+This editor is primarily an authoring and compile-validation workspace. Saved library entries remain drafts until the administrator explicitly selects **Register on this local Core**. That action loads the saved design, recompiles both endpoint graphs and pair mappings, then registers only this Manager's selected local endpoint role in its own Manager-owned Core. The registered-tunnel list, single-tunnel removal and whole-generation rollback operate only on that local Core. Add/update/remove/rollback require the local Core service to be stopped; registration and rollback never start it automatically and never contact the peer Manager. The library stores both endpoint graphs in the Manager's owner-only state database. Those graphs may contain passwords or private keys, and Manager state backups are not encrypted.
 
 Manual Sandbox/runtime acceptance is deferred until the remaining product implementation and the temporary/permanent product test phases have finished. The existing backend runtime validator remains in the codebase for that later phase, but its manual buttons are not exposed in the active Builder workflow.
 
@@ -29,4 +29,5 @@ A successful compile means only that the submitted graph structure, extracted sc
 - The compile report displays each returned Client/Server connection and registered-branch check with Compatible, Incompatible, Ambiguous or Needs review status, involved node types, input/output contracts, relation edges, graph paths and suggested bridge node types where available.
 Independent per-node runtime acceptance remains planned; combined-graph startup observations are not individual node support claims.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
+- Local Core registration supports up to 32 independent tunnels per Manager with an eight-generation rollback history. Two-host coordinated multi-tunnel deployment is not yet supported; the existing deployment coordinator must not be used to replace a multi-tunnel generation.
 - Full runtime acceptance remains in the deferred validation phase.
