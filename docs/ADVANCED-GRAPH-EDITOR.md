@@ -12,6 +12,7 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 - Provides named branch handles for Router/SniffRouter routes, PacketSplitStream `up`/`down`, Bridge pairs, HalfDuplex paths, Reality visitor destinations and protocol fallbacks. A handle can be clicked before choosing a destination node, or used as a drag source; detailed route match criteria remain schema/raw-JSON editable.
 - Suggests explicit Client/Server pair mappings from the catalogue's \`paired_node\` metadata; operators can review and edit those mappings.
 - Calls the existing in-memory pair compiler, which performs schema, graph, layer-compatibility and declared pair checks before returning two downloadable JSON documents.
+- Displays each endpoint's returned connection checks with a clear status, node chain, input/output layer contract, source paths and suggested bridge node types. Relative-layer and registered named-branch relations are shown separately when the validator provides them.
 - Saves and loads a versioned design bundle. Design files may include credentials and must be treated as secrets.
 - Stores multiple independent tunnel drafts in the Manager's private local library, with per-draft name and local endpoint role; list responses omit graph data and credentials.
 
@@ -26,7 +27,7 @@ A successful compile means only that the submitted graph structure, extracted sc
 ## Current limitations and next work
 
 - The visual canvas reorders nodes and supports ordinary `next` links plus named-branch connection handles. Special handles support click-to-connect and native drag-to-connect; the click path is covered by browser regression tests. Detailed route match criteria and complex schema structures remain in schema/raw-JSON editors.
-- Rich per-edge compatibility diagnostics remain planned.
-- The next UI slice should add visual branch/edge handles, per-family connection controls, and clearer graph-level compatibility diagnostics.
+- Unknown and ambiguous checks remain explicitly marked for review; they are never presented as compatible. The report reflects the Manager's pinned layer-contract registry only and is not proof that the installed Core accepts the config.
+- Further work can expand protocol-specific Client/Server settings comparisons and dedicated controls for remaining node families.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
 - Full runtime acceptance remains in the deferred validation phase.

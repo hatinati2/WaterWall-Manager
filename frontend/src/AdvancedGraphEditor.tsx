@@ -112,6 +112,38 @@ type SavedTunnelRecord = SavedTunnelSummary & { design: {
   pairs: PairMapping[];
 } };
 type CompileArtifact = { file_name: string; sha256: string; config: GraphConfig };
+type GraphConnectionCheck = {
+  status?: string;
+  kind?: string;
+  from_node?: string;
+  to_node?: string;
+  through_node?: string;
+  from_type?: string;
+  to_type?: string;
+  through_type?: string;
+  from_output?: string;
+  to_input?: string;
+  left_edge?: string;
+  right_edge?: string;
+  left_side?: string;
+  right_side?: string;
+  relation?: string;
+  reason?: string;
+  paths?: string[];
+  recommended_bridges?: string[];
+  message?: string;
+};
+type EndpointGraphValidation = {
+  node_count?: number;
+  connections_checked?: number;
+  connection_checks?: GraphConnectionCheck[];
+} | null;
+type PairValidationSummary = {
+  valid?: boolean;
+  pair_count?: number;
+  client_graph?: EndpointGraphValidation;
+  server_graph?: EndpointGraphValidation;
+};
 type CompileResult = {
   compiled: boolean;
   message: string;
@@ -119,9 +151,110 @@ type CompileResult = {
   warnings: Array<{ path: string; message: string }>;
   artifacts: { client: CompileArtifact; server: CompileArtifact } | null;
   pair_manifest: Array<{ client_node: string; server_node: string; client_type: string; server_type: string }>;
-  validation?: { valid?: boolean; client?: { node_count?: number }; server?: { node_count?: number } };
+  validation?: PairValidationSummary;
   runtime_validation_required?: boolean;
 };
+
+
+function ConnectionDiagnostics({
+  title, validation,
+}: {
+  title: string;
+  validation?: EndpointGraphValidation;
+}) {
+  if (!validation) {
+    return (
+      <section className="advanced-graph-connection-diagnostics" aria-label={`${title} graph connection diagnostics`}>
+        <h4>{title} graph connections</h4>
+        <p>Graph-level connection diagnostics were not returned. This is not confirmation of compatibility.</p>
+      </section>
+    );
+  }
+
+  const checks = Array.isArray(validation.connection_checks) ? validation.connection_checks : [];
+  const checked = typeof validation.connections_checked === "number"
+    ? validation.connections_checked
+    : checks.length;
+  const compatible = checks.filter((check) => check.status === "compatible").length;
+  const incompatible = checks.filter((check) => check.status === "incompatible").length;
+  const review = checks.length - compatible - incompatible;
+
+  function statusLabel(status?: string) {
+    if (status === "compatible") return "Compatible";
+    if (status === "incompatible") return "Incompatible";
+    if (status === "ambiguous") return "Ambiguous";
+    return "Needs review";
+  }
+
+  function nodeLabel(name?: string, type?: string) {
+    if (!name) return "";
+    return type ? `${name} (${type})` : name;
+  }
+
+  return (
+    <section className="advanced-graph-connection-diagnostics" aria-label={`${title} graph connection diagnostics`}>
+      <div className="advanced-graph-connection-diagnostics-heading">
+        <h4>{title} graph connections</h4>
+        <span>{checked} checked · {compatible} compatible · {incompatible} incompatible · {review} need review</span>
+      </div>
+      {checks.length === 0 ? (
+        <p className="advanced-graph-connection-empty">No connection checks were returned for this graph. This is not a compatibility guarantee.</p>
+      ) : (
+        <div className="advanced-graph-connection-list">
+          {checks.map((check, index) => {
+            const statusClass = ["compatible", "incompatible", "ambiguous"].includes(check.status ?? "")
+              ? check.status!
+              : "unknown";
+            const nodeChain = [
+              nodeLabel(check.from_node, check.from_type),
+              nodeLabel(check.through_node, check.through_type),
+              nodeLabel(check.to_node, check.to_type),
+            ].filter(Boolean).join(" → ");
+            const relationEdges = [check.left_edge, check.right_edge].filter(Boolean);
+            const kindLabel = check.kind === "relative-layer-relation"
+              ? "Relative layer relation"
+              : check.kind === "registered-layer-relation"
+                ? (check.reason ? `Registered relation · ${check.reason}` : "Registered layer relation")
+                : "Direct connection";
+            return (
+              <article className={`advanced-graph-connection-check ${statusClass}`} key={`${check.from_node ?? "edge"}-${check.to_node ?? "target"}-${index}`}>
+                <div className="advanced-graph-connection-check-heading">
+                  <span className={`advanced-graph-connection-status ${statusClass}`}>{statusLabel(check.status)}</span>
+                  <span className="advanced-graph-connection-kind">{kindLabel}</span>
+                </div>
+                {nodeChain && <strong className="advanced-graph-connection-chain">{nodeChain}</strong>}
+                {relationEdges.length > 0 && (
+                  <div className="advanced-graph-connection-relation">
+                    {relationEdges.map((edge, edgeIndex) => <code key={edgeIndex}>{edge}</code>)}
+                    {check.relation && <small>Required relation: {check.relation}</small>}
+                  </div>
+                )}
+                {(check.from_output || check.to_input) && (
+                  <div className="advanced-graph-connection-contracts">
+                    {check.from_output && <span><b>Output</b> {check.from_output}</span>}
+                    {check.to_input && <span><b>Input</b> {check.to_input}</span>}
+                  </div>
+                )}
+                <p>{check.message || "The validator did not provide a detail message for this connection."}</p>
+                {Array.isArray(check.paths) && check.paths.length > 0 && (
+                  <div className="advanced-graph-connection-paths">
+                    {check.paths.map((path) => <code key={path}>{path}</code>)}
+                  </div>
+                )}
+                {Array.isArray(check.recommended_bridges) && check.recommended_bridges.length > 0 && (
+                  <div className="advanced-graph-connection-bridges">
+                    <b>Suggested bridge nodes</b>
+                    <span>{check.recommended_bridges.join(" · ")}</span>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
 
 type RuntimeNodeTypeEvidence = {
   node_type: string;
@@ -2056,6 +2189,12 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                 <h4>Compatibility notes</h4>
                 {compileResult.warnings.map((item, index) => <div key={item.path + "-" + index}><code>{item.path}</code><span>{item.message}</span></div>)}
               </div>}
+              {compileResult.validation && (
+                <div className="advanced-graph-connection-diagnostics-grid">
+                  <ConnectionDiagnostics title="Client" validation={compileResult.validation.client_graph} />
+                  <ConnectionDiagnostics title="Server" validation={compileResult.validation.server_graph} />
+                </div>
+              )}
               {compileResult.compiled && compileResult.artifacts && (
                 <div className="advanced-graph-actions">
                   <button type="button" className="advanced-graph-secondary" onClick={() => saveText(compileResult.artifacts!.client.file_name, compileResult.artifacts!.client.config)}><Download size={15} /> Download Client config</button>

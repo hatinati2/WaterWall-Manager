@@ -2494,3 +2494,134 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     flex-direction: column;
   }
 }
+
+/* Per-endpoint, per-connection layer compatibility reports */
+.advanced-graph-connection-diagnostics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.advanced-graph-connection-diagnostics {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #34465b;
+  border-radius: 8px;
+  background: rgba(15, 24, 36, .86);
+}
+.advanced-graph-connection-diagnostics-heading {
+  display: grid;
+  gap: 4px;
+}
+.advanced-graph-connection-diagnostics-heading h4 {
+  margin: 0;
+  color: #dce8f4;
+  font-size: 11px;
+}
+.advanced-graph-connection-diagnostics-heading > span {
+  color: #8fa4ba;
+  font-size: 9px;
+  line-height: 1.45;
+}
+.advanced-graph-connection-list {
+  display: grid;
+  gap: 7px;
+}
+.advanced-graph-connection-check {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #33475b;
+  border-radius: 6px;
+  background: #182536;
+}
+.advanced-graph-connection-check.compatible { border-left: 3px solid #549d83; }
+.advanced-graph-connection-check.incompatible { border-left: 3px solid #bd6666; }
+.advanced-graph-connection-check.unknown,
+.advanced-graph-connection-check.ambiguous { border-left: 3px solid #b18b52; }
+.advanced-graph-connection-check-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.advanced-graph-connection-status {
+  display: inline-flex;
+  width: fit-content;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 650;
+}
+.advanced-graph-connection-status.compatible { color: #a7e1ca; background: #18372f; }
+.advanced-graph-connection-status.incompatible { color: #f0b4b4; background: #3a2229; }
+.advanced-graph-connection-status.unknown,
+.advanced-graph-connection-status.ambiguous { color: #e6ca96; background: #3b3020; }
+.advanced-graph-connection-kind {
+  color: #8fa5bc;
+  font-size: 9px;
+}
+.advanced-graph-connection-chain {
+  color: #d4e4f3;
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-connection-check > p {
+  margin: 0;
+  color: #aebccd;
+  font-size: 9px;
+  line-height: 1.55;
+}
+.advanced-graph-connection-contracts,
+.advanced-graph-connection-relation,
+.advanced-graph-connection-paths,
+.advanced-graph-connection-bridges {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.advanced-graph-connection-contracts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.advanced-graph-connection-contracts span,
+.advanced-graph-connection-relation small {
+  color: #8fa5bc;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-connection-contracts b,
+.advanced-graph-connection-bridges b {
+  color: #b7c9dc;
+  font-size: 9px;
+}
+.advanced-graph-connection-relation code,
+.advanced-graph-connection-paths code {
+  color: #9ab8d5;
+  font: 9px ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-connection-bridges {
+  padding: 6px;
+  border-radius: 5px;
+  background: #203047;
+}
+.advanced-graph-connection-bridges > span {
+  color: #bdd2e8;
+  font-size: 9px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-connection-empty {
+  margin: 0;
+  color: #9aacc0;
+  font-size: 9px;
+  line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .advanced-graph-connection-diagnostics-grid { grid-template-columns: 1fr; }
+}

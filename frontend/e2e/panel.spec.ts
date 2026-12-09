@@ -1027,7 +1027,58 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
         warnings: [],
         artifacts: null,
         pair_manifest: [],
-        validation: { valid: true, client: { node_count: 1 }, server: { node_count: 1 } },
+        validation: {
+          valid: true,
+          client_graph: {
+            node_count: 2,
+            connections_checked: 2,
+            connection_checks: [
+              {
+                status: "compatible",
+                from_node: "client-listener",
+                to_node: "client-connector",
+                from_type: "TcpListener",
+                to_type: "TcpConnector",
+                from_output: "L4 (stream)",
+                to_input: "L4 (stream)",
+                paths: ["nodes[0].next"],
+                message: "Connection is compatible: L4 (stream) can connect to L4 (stream).",
+              },
+              {
+                status: "unknown",
+                kind: "registered-layer-relation",
+                from_node: "bridge-a",
+                to_node: "bridge-b",
+                from_type: "Bridge",
+                to_type: "Bridge",
+                left_edge: "client-listener → bridge-a",
+                right_edge: "bridge-b → client-connector",
+                relation: "same",
+                reason: "Bridge pairing",
+                paths: ["nodes[1].settings.pair"],
+                message: "The registered Bridge relation needs review because one side cannot be resolved.",
+              },
+            ],
+          },
+          server_graph: {
+            node_count: 2,
+            connections_checked: 1,
+            connection_checks: [
+              {
+                status: "incompatible",
+                from_node: "server-listener",
+                to_node: "server-stream",
+                from_type: "UdpListener",
+                to_type: "TcpConnector",
+                from_output: "L4 (datagram)",
+                to_input: "L4 (stream)",
+                recommended_bridges: ["StreamToPackets"],
+                paths: ["nodes[0].next"],
+                message: "The payload kinds differ. Recommended intermediary: StreamToPackets.",
+              },
+            ],
+          },
+        },
         runtime_validation_required: true,
       }),
     });
@@ -1098,6 +1149,17 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
 
   await page.getByRole("button", { name: "Validate and compile both graphs" }).click();
   await expect(page.getByText("Both graphs passed structural and pair validation", { exact: true })).toBeVisible();
+  const clientDiagnostics = page.getByRole("region", { name: "Client graph connection diagnostics" });
+  const serverDiagnostics = page.getByRole("region", { name: "Server graph connection diagnostics" });
+  await expect(clientDiagnostics).toContainText("2 checked");
+  await expect(clientDiagnostics).toContainText("1 compatible");
+  await expect(clientDiagnostics).toContainText("Needs review");
+  await expect(clientDiagnostics).toContainText("client-listener (TcpListener) → client-connector (TcpConnector)");
+  await expect(clientDiagnostics).toContainText("Output");
+  await expect(clientDiagnostics).toContainText("nodes[1].settings.pair");
+  await expect(serverDiagnostics).toContainText("Incompatible");
+  await expect(serverDiagnostics).toContainText("Suggested bridge nodes");
+  await expect(serverDiagnostics).toContainText("StreamToPackets");
   expect(runtimeRequests).toBe(0);
 
   await page.getByRole("button", { name: "Run isolated startup check" }).click();

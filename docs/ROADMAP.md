@@ -134,7 +134,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add dedicated visual controls for Router/SniffRouter routes, PacketSplitStream up/down branches, Bridge pairs, HalfDuplex paths, RealityServer destination and protocol-server fallback targets. Detailed match criteria remain schema/raw-JSON editable.
 - [x] Add drag-to-connect handles for ordinary `next` edges on the Advanced Graph Editor canvas.
 - [x] Add named connection handles for Router/SniffRouter routes, PacketSplitStream branches, Bridge pairs and other supported special references, with click-to-connect and drag-to-connect affordances.
-- Richer per-edge compatibility diagnostics remain planned.
+- [x] Show per-edge Client/Server compatibility results from the existing layer validator, including compatible/incompatible/ambiguous/unknown status, edge paths, input/output contracts and recommended bridges.
 - [x] Add schema-derived controls for common scalar/enumerated/object settings; complete conditional and family-specific dynamic forms remain planned.
 - Simple/Advanced modes and raw JSON editor.
 - [x] Two-sided config compiler and custom-node support with validation.
