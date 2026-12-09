@@ -2,19 +2,14 @@ name: One-time privacy cleanup of temporary Actions logs
 
 on:
   push:
-    branches: [main]
-    paths:
-      - ".github/workflows/one-time-actions-log-cleanup.yml"
+    branches:
+      - main
 
 permissions:
   actions: write
 
 jobs:
-  delete-temporary-log-records:
-    if: github.ref == 'refs/heads/main' && (
-      contains(github.event.head_commit.added, '.github/workflows/one-time-actions-log-cleanup.yml') ||
-      contains(github.event.head_commit.modified, '.github/workflows/one-time-actions-log-cleanup.yml')
-    )
+  cleanup:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
