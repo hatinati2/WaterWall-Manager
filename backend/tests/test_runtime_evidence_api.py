@@ -107,6 +107,28 @@ def test_runtime_validation_api_does_not_store_results_without_stable_fingerprin
     assert listed.json()["total"] == 0
 
 
+def test_runtime_validation_keeps_result_when_state_directory_is_unavailable(monkeypatch) -> None:
+    monkeypatch.setattr(manager_main.admin_auth, "auth_ready", lambda: True)
+    monkeypatch.setattr(manager_main.admin_auth, "validate_session", lambda _value: True)
+    monkeypatch.setattr(manager_main.admin_auth, "csrf_valid", lambda _cookie, _header: True)
+    monkeypatch.setattr(
+        manager_main,
+        "_runtime_evidence_database_path",
+        lambda: (_ for _ in ()).throw(manager_main.HTTPException(status_code=503, detail="state unavailable")),
+    )
+    monkeypatch.setattr(manager_main, "validate_runtime_pair", lambda _body: _fingerprinted_result())
+
+    response = client.post(
+        "/api/runtime/validate-pair",
+        json={"client_config": {"nodes": []}, "server_config": {"nodes": []}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "startup_window_passed"
+    assert response.json()["evidence_history"]["stored"] is False
+    assert "could not be saved" in response.json()["evidence_history"]["message"]
+
+
 def test_runtime_evidence_api_rejects_invalid_build_filter(monkeypatch, tmp_path) -> None:
     tmp_path.chmod(0o700)
     _authenticated_api(monkeypatch, tmp_path / "runtime-evidence.sqlite3")

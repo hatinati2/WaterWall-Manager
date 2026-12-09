@@ -22,11 +22,11 @@ MAX_RUNTIME_EVIDENCE_BYTES = 128 * 1024
 RUNTIME_EVIDENCE_RETENTION_SECONDS = 90 * 24 * 60 * 60
 MAX_LIST_LIMIT = 100
 
-_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\\Z")
-_VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\\Z")
-_PLATFORM_VALUE_PATTERN = re.compile(r"[A-Za-z0-9_.+ -]{1,64}\\Z")
-_NODE_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}\\Z")
-_STATUS_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}\\Z")
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
+_VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
+_PLATFORM_VALUE_PATTERN = re.compile(r"[A-Za-z0-9_.+ -]{1,64}\Z")
+_NODE_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]{0,63}\Z")
+_STATUS_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
 _ALLOWED_RESULT_STATUSES = frozenset({
     "startup_window_passed",
     "rejected",

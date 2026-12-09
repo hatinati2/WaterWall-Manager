@@ -1551,7 +1551,7 @@ def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
     if isinstance(result, dict) and isinstance(result.get("core_build_fingerprint"), dict):
         try:
             stored = record_runtime_evidence(_runtime_evidence_database_path(), result)
-        except RuntimeEvidenceStoreError:
+        except (RuntimeEvidenceStoreError, HTTPException):
             result["evidence_history"] = {
                 "stored": False,
                 "message": "Runtime validation completed, but its sanitized local history could not be saved.",
