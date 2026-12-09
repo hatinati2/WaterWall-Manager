@@ -455,7 +455,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
       {
         name: "remote-transport",
         type: "TcpConnector",
-        settings: { address: "91.107.144.214", port: 24787, nodelay: true },
+        settings: { address: "203.0.113.20", port: 24787, nodelay: true },
       },
     ],
   };
@@ -571,7 +571,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
       body: JSON.stringify({
         imported: true,
         role: "client",
-        server: { address: "91.107.144.214", port: 24787 },
+        server: { address: "203.0.113.20", port: 24787 },
         config_id: "client-local-config",
       }),
     });
@@ -581,7 +581,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
   await navigate(page, "Tunnel Builder");
 
   await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
-  await page.getByLabel("Public IP address or domain of this Server").fill("91.107.144.214");
+  await page.getByLabel("Public IP address or domain of this Server").fill("203.0.113.20");
   await page.getByRole("button", { name: "Create & start Server, generate Client code" }).click();
 
   await expect(page.getByLabel("Client WWM1 share code")).toHaveValue(shareCode);
