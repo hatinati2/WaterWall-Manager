@@ -2093,3 +2093,66 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     flex-direction: column;
   }
 }
+
+
+/* Full two-endpoint advanced design code transfer */
+.advanced-graph-transfer {
+  display: grid;
+  gap: 11px;
+  margin: 15px 0;
+  padding: 14px;
+  border: 1px solid #365064;
+  border-radius: 9px;
+  background: rgba(15, 27, 40, .78);
+}
+.advanced-graph-transfer .advanced-graph-section-title {
+  align-items: center;
+  margin-bottom: 0;
+}
+.advanced-graph-transfer .advanced-graph-section-title h3 {
+  margin: 0;
+}
+.advanced-graph-transfer .advanced-graph-section-title p {
+  margin: 5px 0 0;
+}
+.advanced-graph-transfer .advanced-graph-actions {
+  margin-top: 0;
+}
+.advanced-graph-transfer-field {
+  display: grid;
+  gap: 6px;
+  color: #a9bdcf;
+  font-size: 10px;
+}
+.advanced-graph-transfer-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 120px;
+  padding: 10px;
+  color: #e4edf8;
+  background: #0c1421;
+  border: 1px solid #34445c;
+  border-radius: 6px;
+  font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-transfer-field textarea:focus {
+  outline: 2px solid #4d8a7d;
+  outline-offset: 1px;
+}
+.advanced-graph-transfer .advanced-graph-security-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid #2b3d51;
+}
+.advanced-graph-transfer .advanced-graph-error,
+.advanced-graph-transfer .advanced-graph-message {
+  margin-top: 0;
+}
+@media (max-width: 520px) {
+  .advanced-graph-transfer .advanced-graph-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

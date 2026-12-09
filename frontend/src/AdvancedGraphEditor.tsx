@@ -520,6 +520,10 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [compileError, setCompileError] = useState("");
   const [fileError, setFileError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
+  const [transferCode, setTransferCode] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState("");
+  const [transferMessage, setTransferMessage] = useState("");
   const [savedTunnels, setSavedTunnels] = useState<SavedTunnelSummary[]>([]);
   const [savedTunnelId, setSavedTunnelId] = useState("");
   const [savedTunnelName, setSavedTunnelName] = useState("");
@@ -872,6 +876,72 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     setCompileError("");
   }
 
+  async function generateTransferCode() {
+    setTransferBusy(true);
+    setTransferError("");
+    setTransferMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/advanced/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ design: currentDesign() }),
+      });
+      const payload = await response.json() as { code?: string; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The advanced design could not be exported.");
+      if (typeof payload.code !== "string" || !payload.code.startsWith("WWM-ADVANCED1:")) {
+        throw new Error("The Manager returned an invalid advanced design code.");
+      }
+      setTransferCode(payload.code);
+      setTransferMessage("Full Client and Server design code generated. Copy the complete text and share it privately.");
+    } catch (error) {
+      setTransferError(error instanceof Error ? error.message : "Could not generate the advanced design code.");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function importTransferCode() {
+    if (!transferCode.trim()) {
+      setTransferError("Paste a WWM-ADVANCED1 code first.");
+      setTransferMessage("");
+      return;
+    }
+    setTransferBusy(true);
+    setTransferError("");
+    setTransferMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/advanced/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: transferCode }),
+      });
+      const payload = await response.json() as {
+        imported?: boolean;
+        design?: SavedTunnelRecord["design"];
+        detail?: string;
+      };
+      if (!response.ok) throw new Error(payload.detail ?? "The advanced design code could not be imported.");
+      const design = payload.design;
+      if (
+        payload.imported !== true
+        || !design
+        || !validGraphConfig(design.client_config)
+        || !validGraphConfig(design.server_config)
+        || !Array.isArray(design.pairs)
+      ) {
+        throw new Error("The Manager returned an incomplete advanced design.");
+      }
+      applyDesignToEditor(design);
+      setSavedTunnelId("");
+      setSavedTunnelName("");
+      setTransferMessage("Both endpoint graphs and pair mappings were validated and loaded into the editor. Review and compile them before use.");
+    } catch (error) {
+      setTransferError(error instanceof Error ? error.message : "Could not import the advanced design code.");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
   async function refreshSavedTunnelLibrary() {
     setLoadingTunnelLibrary(true);
     setTunnelLibraryError("");
@@ -1006,7 +1076,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
       <div className="advanced-graph-note">
         <GitBranch size={19} />
-        <p><strong>Full graph, no guessed topology.</strong> Add the required nodes, connect them by name, and use raw node JSON for Router branches, PacketSplitStream paths, Bridge pairs and other special references. Validation and compilation are in-memory only. Sandbox testing is deferred; a successful compile is not runtime or production approval.</p>
+        <p><strong>Full graph, no guessed topology.</strong> Add the required nodes, connect them by name, and use raw node JSON for Router branches, PacketSplitStream paths, Bridge pairs and other special references. Validation and compilation are in-memory only. Runtime acceptance is a separate release gate; a successful compile is not runtime or production approval.</p>
       </div>
 
       {loadingCatalog && <div className="advanced-graph-empty">Loading the WaterWall node catalogue…</div>}
@@ -1291,6 +1361,39 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
               <input type="file" accept=".json,application/json" onChange={(event) => void importDesign(event.target.files?.[0])} />
             </label>
           </div>
+          <section className="advanced-graph-transfer" aria-label="Advanced design code transfer">
+            <div className="advanced-graph-section-title">
+              <div>
+                <h3>Transfer the complete design with a code</h3>
+                <p>Includes both endpoint graphs, settings, endpoint labels and node-pair mappings.</p>
+              </div>
+            </div>
+            <div className="advanced-graph-actions">
+              <button type="button" className="advanced-graph-primary" onClick={() => void generateTransferCode()} disabled={transferBusy}>
+                {transferBusy ? "Processing…" : "Generate full design code"}
+              </button>
+              <button type="button" className="advanced-graph-secondary" onClick={() => void importTransferCode()} disabled={transferBusy || !transferCode.trim()}>
+                Validate and load code
+              </button>
+            </div>
+            <label className="advanced-graph-transfer-field">Advanced tunnel transfer code
+              <textarea
+                aria-label="Advanced tunnel transfer code"
+                value={transferCode}
+                onChange={(event) => {
+                  setTransferCode(event.target.value);
+                  setTransferError("");
+                  setTransferMessage("");
+                }}
+                rows={5}
+                spellCheck={false}
+                placeholder="WWM-ADVANCED1:…"
+              />
+            </label>
+            {transferError && <div className="advanced-graph-error" role="alert"><XCircle size={16} />{transferError}</div>}
+            {transferMessage && <div className="advanced-graph-message" role="status">{transferMessage}</div>}
+            <p className="advanced-graph-security-note">This code is Base64, not encryption. It may contain passwords, private keys and shared secrets from both endpoints. Copy the complete text and send it only through a private channel. Import only loads a validated design into this editor; it does not register or start Core.</p>
+          </section>
           {(fileError || compileError) && <div className="advanced-graph-error"><XCircle size={16} />{fileError || compileError}</div>}
           {fileMessage && <div className="advanced-graph-message" role="status">{fileMessage}</div>}
           {compileResult && (
