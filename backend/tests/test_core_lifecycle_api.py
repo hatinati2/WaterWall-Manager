@@ -686,6 +686,7 @@ def test_multi_tunnel_core_register_uses_compiled_local_endpoint_from_saved_draf
     draft = _saved_draft("server")
     selected = {"name": "normalized-server", "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}]}
     calls: list[tuple[str, str, dict, str]] = []
+    monkeypatch.setattr(main, "_tunnel_database_path", lambda: Path("/tmp/manager-tunnels-test.sqlite3"))
     monkeypatch.setattr(main, "get_tunnel_design", lambda _path, _tunnel_id: draft)
     monkeypatch.setattr(main, "compile_config_pair", lambda payload: {
         "compiled": True,
@@ -713,6 +714,7 @@ def test_multi_tunnel_core_register_uses_compiled_local_endpoint_from_saved_draf
 def test_multi_tunnel_core_registration_requires_valid_pair_compile(monkeypatch) -> None:
     draft = _saved_draft("client")
     called = False
+    monkeypatch.setattr(main, "_tunnel_database_path", lambda: Path("/tmp/manager-tunnels-test.sqlite3"))
     monkeypatch.setattr(main, "get_tunnel_design", lambda _path, _tunnel_id: draft)
     monkeypatch.setattr(main, "compile_config_pair", lambda _payload: {
         "compiled": False,
