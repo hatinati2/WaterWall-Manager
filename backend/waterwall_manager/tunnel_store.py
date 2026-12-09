@@ -262,6 +262,12 @@ def _validate_design(value: object) -> tuple[dict[str, Any], int, int]:
     return normalized, client_count, server_count
 
 
+def validate_tunnel_design(value: object) -> dict[str, Any]:
+    """Return a normalized, bounded advanced design without storing it."""
+    normalized, _client_count, _server_count = _validate_design(value)
+    return normalized
+
+
 def _validate_tunnel_id(value: str) -> str:
     if not isinstance(value, str):
         raise TunnelDesignInvalid("Tunnel ID is invalid")

@@ -9,6 +9,11 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
+from waterwall_manager.advanced_tunnel_bundle import (
+    AdvancedTunnelBundleError,
+    create_advanced_tunnel_bundle,
+    parse_advanced_tunnel_bundle,
+)
 from waterwall_manager.agent_pairing import (
     AgentPairingError,
     accept_pairing_request,
@@ -128,6 +133,7 @@ from waterwall_manager.tunnel_store import (
     get_tunnel_design,
     list_tunnel_designs,
     update_tunnel_design,
+    validate_tunnel_design,
 )
 
 app = FastAPI(
@@ -1050,6 +1056,84 @@ def export_client_tunnel_bundle(body: dict[str, Any]) -> dict[str, Any]:
             "Base64 is not encryption and the SHA-256 checksum is not a digital signature. "
             "The code includes the shared tunnel credential; share it only with the intended Client operator."
         ),
+    }
+
+
+
+@app.post("/api/tunnel-bundle/advanced/export", tags=["tunnels"])
+def export_advanced_tunnel_bundle(body: dict[str, Any]) -> Any:
+    """Create a copy/paste bundle containing both complete endpoint graphs and pair mappings."""
+    if set(body) != {"design"}:
+        raise HTTPException(status_code=422, detail="Only the design field is accepted.")
+    try:
+        design = validate_tunnel_design(body.get("design"))
+    except TunnelDesignInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    try:
+        compilation = compile_config_pair(design)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="Config pair compiler is unavailable.") from None
+    if compilation.get("compiled") is not True:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Both endpoint graphs and their declared node pairs must pass validation before export.",
+                "errors": compilation.get("errors", []),
+                "warnings": compilation.get("warnings", []),
+            },
+        )
+    try:
+        bundle = create_advanced_tunnel_bundle(design)
+    except AdvancedTunnelBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        **bundle,
+        "message": "The code contains both endpoint graphs, endpoint labels, node-pair mappings and their settings.",
+        "security_note": (
+            "Base64 is not encryption and the SHA-256 checksum is not a digital signature. "
+            "The code may contain passwords, private keys or shared secrets from either endpoint. "
+            "Anyone who receives it can read those values; share it only through a private channel with the intended recipient."
+        ),
+    }
+
+
+@app.post("/api/tunnel-bundle/advanced/import", tags=["tunnels"])
+def import_advanced_tunnel_bundle(body: dict[str, Any]) -> Any:
+    """Decode and validate a full advanced design for the editor; never deploy or register it."""
+    if set(body) != {"code"}:
+        raise HTTPException(status_code=422, detail="Only the code field is accepted.")
+    try:
+        bundle = parse_advanced_tunnel_bundle(body.get("code"))
+    except AdvancedTunnelBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    design = bundle["design"]
+    try:
+        compilation = compile_config_pair(design)
+    except ConfigCompileError:
+        raise HTTPException(status_code=503, detail="Config pair compiler is unavailable.") from None
+    if compilation.get("compiled") is not True:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "The imported endpoint graphs and node-pair mappings did not pass validation.",
+                "errors": compilation.get("errors", []),
+                "warnings": compilation.get("warnings", []),
+            },
+        )
+    return {
+        "imported": True,
+        "design": design,
+        "validation": {
+            "valid": True,
+            "client_node_count": len(design["client_config"]["nodes"]),
+            "server_node_count": len(design["server_config"]["nodes"]),
+            "pair_count": len(design["pairs"]),
+        },
+        "message": (
+            "The full design code passed local graph, schema and pair compilation checks and was loaded into the editor. "
+            "No Core config was registered, no file was written and no service or remote host was changed."
+        ),
+        "security_note": "The imported design contains the original endpoint settings and may include secrets. Keep it private.",
     }
 
 
