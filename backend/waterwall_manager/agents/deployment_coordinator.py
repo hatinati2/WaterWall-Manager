@@ -1866,6 +1866,7 @@ def _apply_local_multi_tunnel_deployment_action(
     action: str,
 ) -> dict[str, Any]:
     from waterwall_manager.core_lifecycle import (
+        CoreLifecycleError,
         activate_core_multi_tunnel_deployment,
         commit_prepared_core_multi_tunnel_candidate,
         probe_core_multi_tunnel_deployment_health,
@@ -1890,7 +1891,7 @@ def _apply_local_multi_tunnel_deployment_action(
             receipt["manifest_sha256"],
             receipt["generation_sha256"],
         )
-    except Exception:
+    except CoreLifecycleError:
         raise AgentDeploymentCoordinatorError(f"Local multi-tunnel {action} operation failed") from None
     return _verified_multi_tunnel_apply_result(
         result,
@@ -1910,7 +1911,10 @@ async def _apply_remote_multi_tunnel_deployment_action(
     *,
     timeout_seconds: float,
 ) -> dict[str, Any]:
-    from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError, parse_multi_tunnel_deployment_request
+    from waterwall_manager.agents.deployment_protocol import (
+        DeploymentProtocolError,
+        parse_multi_tunnel_deployment_request,
+    )
 
     payload = _multi_tunnel_apply_request_payload(deployment_id, receipt, role, action)
     try:
@@ -2031,7 +2035,7 @@ async def _rollback_multi_tunnel_two_host_locked(
                 peer["state"] = "rolled_back"
             else:
                 raise AgentDeploymentCoordinatorError("Commit was not attempted for this peer")
-        except Exception:
+        except (AgentDeploymentCoordinatorError, AgentPeerConnectionError, AgentPeerProfileError):
             # A request with an unknown Commit outcome may still be only staged.
             # Exact-token cancellation is safe in that case and fails closed if
             # the candidate was already committed.
@@ -2053,7 +2057,7 @@ async def _rollback_multi_tunnel_two_host_locked(
                 peer["rollback_state"] = "cancelled"
                 peer["state"] = "cancelled"
                 peer.setdefault("lifecycle", {})["cancel"] = {"cancelled": True}
-            except Exception:
+            except (AgentDeploymentCoordinatorError, AgentPeerConnectionError, AgentPeerProfileError):
                 peer["rollback_state"] = "rollback_required"
                 peer["state"] = "rollback_required"
                 peer["error_code"] = "rollback_failed"
@@ -2192,7 +2196,7 @@ async def _deploy_multi_tunnel_two_host_locked(
         record["rollback_complete"] = False
         _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
         return _multi_tunnel_public_record(record)
-    except Exception:
+    except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
         record["failure_phase"] = phase
         record["failure_code"] = f"{phase}_failed"
         record["state"] = "rollback_in_progress"
