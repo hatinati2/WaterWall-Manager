@@ -432,6 +432,13 @@ def discard_prepared_core_multi_tunnel_candidate(
     if (
         result.get("candidate_id") != candidate_id
         or result.get("deployment_id") != deployment_id
+        or not isinstance(result.get("generation_id"), str)
+        or not re.fullmatch(uuid_pattern, result["generation_id"])
+        or result.get("local_role") not in {"client", "server"}
+        or not isinstance(result.get("generation_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", result["generation_sha256"])
+        or not isinstance(result.get("manifest_sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", result["manifest_sha256"])
         or result.get("discarded") is not True
         or type(result.get("already_discarded")) is not bool
     ):
