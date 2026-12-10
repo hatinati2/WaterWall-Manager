@@ -239,6 +239,7 @@ def prepare_core_config_candidate(
         or not re.fullmatch(r"[0-9a-f]{64}", result["config_sha256"])
         or not re.fullmatch(r"[0-9a-f]{64}", result["nodes_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["waterwall_binary_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
         or isinstance(result.get("node_count"), bool)
         or not isinstance(result.get("node_count"), int)
@@ -378,7 +379,7 @@ def prepare_core_multi_tunnel_candidate(
     required_strings = (
         "candidate_id", "deployment_id", "generation_id", "local_role",
         "manifest_sha256", "generation_sha256", "core_config_sha256",
-        "waterwall_version", "prepare_token",
+        "waterwall_version", "waterwall_binary_sha256", "prepare_token",
     )
     if any(not isinstance(result.get(field), str) for field in required_strings):
         raise CoreLifecycleError("The prepared multi-tunnel candidate receipt is incomplete.")
