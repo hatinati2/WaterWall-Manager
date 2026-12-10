@@ -192,6 +192,27 @@ def _validate_arguments(arguments: Any) -> list[str]:
             and arguments[1] == "--tunnel-id"
             and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
         )
+    elif action in {
+        "commit-prepared-multi-tunnel",
+        "verify-multi-tunnel-deployment",
+        "activate-multi-tunnel-deployment",
+        "probe-multi-tunnel-deployment-health",
+        "rollback-multi-tunnel-deployment",
+    }:
+        valid = (
+            len(arguments) == 12
+            and arguments[1] == "--candidate-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+            and arguments[3] == "--deployment-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
+            and arguments[5] == "--generation-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[6]) is not None
+            and arguments[7] == "--manifest-sha256"
+            and SHA256_PATTERN.fullmatch(arguments[8]) is not None
+            and arguments[9] == "--generation-sha256"
+            and SHA256_PATTERN.fullmatch(arguments[10]) is not None
+            and arguments[11] in {"client", "server"}
+        )
     elif action in DEPLOYMENT_ACTIONS:
         valid = (
             len(arguments) == 6
@@ -199,18 +220,6 @@ def _validate_arguments(arguments: Any) -> list[str]:
             and arguments[3] == "--deployment-id"
             and arguments[5] in {"client", "server"}
         )
-        if action in {
-            "commit-prepared-multi-tunnel",
-            "verify-multi-tunnel-deployment",
-            "activate-multi-tunnel-deployment",
-            "probe-multi-tunnel-deployment-health",
-            "rollback-multi-tunnel-deployment",
-        }:
-            valid = (
-                valid
-                and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
-                and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
-            )
     elif action == "service":
         valid = len(arguments) == 2 and arguments[1] in {"start", "stop", "restart"}
     elif action == "agent-service":
