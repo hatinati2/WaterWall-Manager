@@ -927,10 +927,16 @@ def update_core_tunnel(tunnel_id: str, name: str, config: dict[str, Any]) -> dic
     current = get_core_tunnel(tunnel_id)
     role = current["tunnel"]["role"]
     registration = register_core_tunnel(tunnel_id, name, config, role)
+    tunnel = registration["tunnel"]
     return {
         "updated": True,
-        "tunnel": registration.get("tunnel"),
-        "registration": registration,
+        "tunnel": {
+            key: tunnel[key]
+            for key in ("tunnel_id", "name", "role", "node_count")
+            if key in tunnel
+        },
+        "generation_id": registration.get("generation_id"),
+        "active_tunnel_count": registration.get("active_tunnel_count"),
         "service_state": "stopped",
         "message": "Only the selected Manager-owned tunnel was updated. The previous generation is retained for verified rollback; the Core service remains stopped.",
     }
