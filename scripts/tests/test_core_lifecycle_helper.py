@@ -1555,6 +1555,10 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000003
                 )
                 self.assertTrue(retry["already_discarded"])
+                self.assertEqual(retry["generation_id"], first["generation_id"])
+                self.assertEqual(retry["local_role"], "client")
+                self.assertEqual(retry["generation_sha256"], payload["generation_sha256"])
+                self.assertEqual(retry["manifest_sha256"], payload["manifest_sha256"])
                 self.assertEqual(
                     marker["staged_multi_tunnel_candidate"]["candidate_id"],
                     second["candidate_id"],
