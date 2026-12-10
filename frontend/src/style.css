@@ -3028,3 +3028,22 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   font-size: 8px;
   line-height: 1.45;
 }
+
+/* Discriminated object oneOf forms (e.g. nested DNS behaviour). */
+.advanced-graph-schema-union-object {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #354c63;
+  border-radius: 8px;
+  background: rgba(15, 25, 38, .72);
+}
+.advanced-graph-schema-union-object-description {
+  color: #a7bdd3;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.advanced-graph-schema-union-object .advanced-graph-schema-nested-grid {
+  margin-top: 0;
+}

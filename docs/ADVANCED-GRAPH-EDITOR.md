@@ -29,9 +29,10 @@ A successful compile means only that the submitted graph structure, extracted sc
 - The visual canvas reorders nodes and supports ordinary `next` links plus named-branch connection handles. Special handles support click-to-connect and native drag-to-connect; the click path is covered by browser regression tests. Detailed route match criteria and complex schema structures remain in schema/raw-JSON editors.
 - The compile report displays each returned Client/Server connection and registered-branch check with Compatible, Incompatible, Ambiguous or Needs review status, involved node types, input/output contracts, relation edges, graph paths and suggested bridge node types where available.
 - Conditional fields use the active mode/setting to update required markers; fields explicitly prohibited by the active schema branch are hidden when absent. Existing conflicting values are preserved and shown with an explicit removal action.
+- Nested object `oneOf` controls show the selected schema variant and its conditional fields. Switching a populated object to another variant requires an explicit replace action; existing values are preserved until that confirmation.
 Independent per-node runtime acceptance remains planned; combined-graph startup observations are not individual node support claims.
-- The current conditional-form slice covers MuxClient, HeaderClient, nested TlsClient fragment, SOCKS5 target/credential alias, and HTTP Proxy body-mode/HEAD settings.
-- Complex nested DNS `oneOf` objects, multi-level `not.anyOf` predicates and other unsupported schema constructs remain backend-validated and may require raw JSON editing.
+- The current conditional-form slice covers MuxClient, HeaderClient, nested TlsClient fragment, SOCKS5 target/credential alias, HTTP Proxy body-mode/HEAD settings, and schema-backed nested DNS object `oneOf` variants for SOCKS5/HTTP Proxy.
+- Complex nested DNS unions beyond the supported object-variant subset, multi-level `not.anyOf` predicates and other unsupported schema constructs remain backend-validated and may require raw JSON editing.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
 - Local Core registration supports up to 32 independent tunnels per Manager with an eight-generation rollback history. Two-host coordinated multi-tunnel deployment is not yet supported; the existing deployment coordinator must not be used to replace a multi-tunnel generation.
 - Full runtime acceptance remains in the deferred validation phase.

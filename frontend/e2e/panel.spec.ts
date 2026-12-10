@@ -992,6 +992,64 @@ test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEA
   await expect(bodyMode.getByRole("option", { name: "chunked", exact: true })).toHaveCount(0);
 });
 
+
+test("Advanced Graph Editor renders nested SOCKS5 DNS oneOf variants and preserves values on mode switch", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("Socks5Client");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const dns = nodeEditor.getByRole("group", { name: "dns-behaviour variant" });
+  const variant = dns.getByLabel("dns-behaviour variant", { exact: true });
+
+  await variant.selectOption("1");
+  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("true");
+  const mode = dns.getByLabel(/^mode/);
+  await expect(mode).toHaveValue(JSON.stringify("native"));
+  await expect(dns.getByLabel(/^servers/)).toHaveCount(0);
+  await expect(dns.getByLabel(/^dns-next/)).toHaveCount(0);
+
+  await mode.selectOption(JSON.stringify("chain"));
+  await expect(dns.getByText("Required when mode is direct or chain.", { exact: true })).toBeVisible();
+  await dns.getByLabel(/^dns-next/).fill("dns.internal");
+
+  await mode.selectOption(JSON.stringify("direct"));
+  await expect(dns.getByRole("alert")).toContainText("dns-next is not allowed for the selected settings");
+  await expect(dns.getByRole("alert")).toContainText("dns.internal");
+  await expect(dns.getByLabel(/^servers/)).toBeVisible();
+  await dns.getByRole("button", { name: "Remove conflicting dns-next" }).click();
+  await expect(dns.getByRole("alert")).toHaveCount(0);
+
+  await variant.selectOption("0");
+  await expect(dns.getByRole("alert")).toContainText("Replace the existing dns-behaviour settings");
+  await expect(dns.getByRole("alert")).toContainText("dns.internal");
+  await expect(dns.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" })).toBeVisible();
+  await dns.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" }).click();
+  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("false");
+  await expect(dns.getByLabel(/^mode/)).toHaveCount(0);
+});
+
+test("Advanced Graph Editor reuses nested DNS oneOf forms in HTTP Proxy Client", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("HttpProxyClient");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const dns = nodeEditor.getByRole("group", { name: "dns-behaviour variant" });
+  const variant = dns.getByLabel("dns-behaviour variant", { exact: true });
+  await variant.selectOption("1");
+  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("true");
+
+  const mode = dns.getByLabel(/^mode/);
+  await mode.selectOption(JSON.stringify("direct"));
+  await expect(dns.getByLabel(/^servers/)).toBeVisible();
+  await expect(dns.getByText("Required when mode is direct or chain.", { exact: true })).toBeVisible();
+});
+
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

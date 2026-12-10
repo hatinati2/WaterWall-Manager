@@ -21,7 +21,7 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Advanced node settings use recursive schema forms for nested objects, arrays and arrays of objects (including WireGuard peer entries). Optional objects and lists can be added/removed in place; schema ranges, choices and required child fields are shown.
 - After pair compilation, the Builder shows per-endpoint connection/layer diagnostics, with Compatible, Incompatible, Ambiguous and Needs review states, edge context, source paths and suggested bridge node types where available.
 - Simple `oneOf` alternatives use a type-aware form: enum presets versus pattern-constrained custom strings, numeric scalar versus two-number range, and explicit boolean alternatives. More complex or ambiguous unions retain the JSON editor fallback so no structure is silently rewritten.
-- Conditional forms cover MuxClient modes, HeaderClient modes, nested TLS fragment settings, SOCKS5 alternative targets and credential aliases, and HTTP Proxy body-mode/content-length/HEAD constraints. Existing values made invalid by a mode change are preserved and shown with an explicit remove or set action.
+- Conditional forms cover MuxClient modes, HeaderClient modes, nested TLS fragment settings, SOCKS5 alternative targets and credential aliases, HTTP Proxy body-mode/content-length/HEAD constraints, and nested DNS object `oneOf` variants for SOCKS5 and HTTP Proxy. Existing values made invalid by a mode change are preserved and shown with an explicit remove, set or variant-replace action.
 
 ## Current linear composer module set
 
