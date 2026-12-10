@@ -1691,7 +1691,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
                 self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
 
-    def test_multi_tunnel_candidate_rejects_active_core_and_listener_conflicts(self) -> None:
+    def test_multi_tunnel_candidate_rejects_active_unowned_core(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             marker = helper._new_installation_marker()
@@ -1711,9 +1711,35 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                         payload["manifest_sha256"], payload["generation_sha256"], 300,
                         now_epoch=1800000000,
                     )
-            self.assertEqual(raised.exception.code, "core_running")
+            self.assertEqual(raised.exception.code, "ownership_conflict")
             self.assertFalse((root / "staged-multi").exists())
 
+
+
+    def test_multi_tunnel_candidate_can_stage_while_manager_owned_core_is_active(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(
+                    patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"})
+                )
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                self.assertEqual(prepared["tunnel_count"], 2)
+                self.assertTrue(staged_root.is_dir())
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+                self.assertEqual(marker.get("config_sha256"), None)
 
 
 if __name__ == "__main__":
