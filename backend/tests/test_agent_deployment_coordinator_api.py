@@ -306,3 +306,185 @@ def test_two_host_recovery_profile_endpoint_accepts_only_profile_id(monkeypatch,
         json={"remote_profile_id": profile_id, "host": "attacker.example.test"},
     )
     assert rejected.status_code == 422
+
+
+
+def _multi_manifest():
+    return {
+        "manifest_version": 1,
+        "tunnels": [
+            {"name": "Telegram", "design_sha256": "1" * 64},
+            {"name": "Service B", "design_sha256": "2" * 64},
+        ],
+    }
+
+
+def test_multi_tunnel_two_host_prepare_api_accepts_manifest_role_and_peer_profile(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+    captured = []
+
+    async def fake_prepare(state_directory, **kwargs):
+        captured.append((state_directory, kwargs))
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": kwargs["deployment_id"],
+            "state": "prepared",
+            "local_role": kwargs["local_role"],
+            "manifest_sha256": "a" * 64,
+            "tunnel_count": 2,
+            "peers": [],
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "commit_performed": False,
+            "cleanup_required": False,
+        }
+
+    monkeypatch.setattr(main, "prepare_multi_tunnel_two_host_deployment", fake_prepare)
+    body = {
+        "deployment_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "manifest": _multi_manifest(),
+        "local_role": "client",
+        "remote_profile_id": "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "timeout_seconds": 12,
+    }
+    response = client.post("/api/core/multi-tunnel/deployment/prepare", json=body)
+    assert response.status_code == 200
+    assert response.json()["state"] == "prepared"
+    assert response.json()["runtime_validation_required"] is True
+    assert response.json()["runtime_validation_performed"] is False
+    assert response.json()["commit_performed"] is False
+    assert captured == [(
+        state,
+        {
+            "deployment_id": body["deployment_id"],
+            "manifest": body["manifest"],
+            "local_role": "client",
+            "remote_profile_id": body["remote_profile_id"],
+            "timeout_seconds": 12.0,
+        },
+    )]
+
+    rejected = client.post(
+        "/api/core/multi-tunnel/deployment/prepare",
+        json={**body, "host": "attacker.example.test"},
+    )
+    assert rejected.status_code == 422
+
+    rejected_runtime_skip = client.post(
+        "/api/core/multi-tunnel/deployment/prepare",
+        json={**body, "skip_runtime_validation": True},
+    )
+    assert rejected_runtime_skip.status_code == 422
+
+
+def test_multi_tunnel_two_host_prepare_api_reports_partial_peer_outcome_without_tokens(
+    monkeypatch, tmp_path
+):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+
+    async def fake_prepare(*_args, **_kwargs):
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "state": "partial_outcome_unknown",
+            "manifest_sha256": "a" * 64,
+            "tunnel_count": 2,
+            "peers": [
+                {"peer_type": "local", "state": "cancelled", "receipt": {"candidate_id": "a" * 36}},
+                {"peer_type": "remote", "state": "outcome_unknown", "receipt": None},
+            ],
+            "unknown_peer_outcomes": [{"peer_type": "remote", "local_role": "server"}],
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main, "prepare_multi_tunnel_two_host_deployment", fake_prepare)
+    response = client.post(
+        "/api/core/multi-tunnel/deployment/prepare",
+        json={
+            "deployment_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "manifest": _multi_manifest(),
+            "local_role": "client",
+            "remote_profile_id": "d73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        },
+    )
+    assert response.status_code == 502
+    assert response.json()["state"] == "partial_outcome_unknown"
+    assert "prepare_token" not in response.text
+
+
+def test_multi_tunnel_two_host_status_and_cancel_routes_are_sanitized(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+    deployment_id = "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    captured = []
+
+    monkeypatch.setattr(
+        main,
+        "get_multi_tunnel_two_host_deployment",
+        lambda path, identifier: captured.append(("status", path, identifier)) or {
+            "deployment_protocol_version": 2,
+            "deployment_id": identifier,
+            "state": "prepared",
+            "peers": [{"receipt": {"candidate_id": "a" * 36}}],
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "commit_performed": False,
+        },
+    )
+
+    async def fake_cancel(path, identifier):
+        captured.append(("cancel", path, identifier))
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": identifier,
+            "state": "cancelled",
+            "peers": [{"state": "cancelled", "receipt": {"candidate_id": "a" * 36}}],
+            "cleanup_required": False,
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main, "cancel_multi_tunnel_two_host_deployment", fake_cancel)
+
+    status = client.get(f"/api/core/multi-tunnel/deployments/{deployment_id}")
+    cancelled = client.post(f"/api/core/multi-tunnel/deployments/{deployment_id}/cancel")
+    assert status.status_code == 200
+    assert cancelled.status_code == 200
+    assert cancelled.json()["state"] == "cancelled"
+    assert "prepare_token" not in status.text + cancelled.text
+    assert captured == [("status", state, deployment_id), ("cancel", state, deployment_id)]
+
+
+def test_multi_tunnel_two_host_cancel_api_reports_incomplete_cleanup(monkeypatch, tmp_path):
+    state = tmp_path / "manager-state"
+    state.mkdir(mode=0o700)
+    state.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(state))
+
+    async def fake_cancel(*_args, **_kwargs):
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "state": "cleanup_required",
+            "cleanup_required": True,
+            "peers": [{"state": "cleanup_required", "receipt": None}],
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main, "cancel_multi_tunnel_two_host_deployment", fake_cancel)
+    response = client.post(
+        "/api/core/multi-tunnel/deployments/f73e8b02-7a17-4dc8-8ea9-04b4ab676a12/cancel"
+    )
+    assert response.status_code == 503
+    assert response.json()["state"] == "cleanup_required"
