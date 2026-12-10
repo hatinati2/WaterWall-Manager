@@ -1480,6 +1480,22 @@ def _get_multi_tunnel_record_locked(
                 item["error_code"] = "coordinator_interrupted"
         record["state"] = "partial_outcome_unknown"
         changed = True
+    if (
+        record.get("state") == "runtime_validating"
+        and isinstance(record.get("runtime_validation_started_at"), int)
+        and now - record["runtime_validation_started_at"] > 180
+    ):
+        for item in record["peers"]:
+            runtime = item.get("runtime_validation")
+            if isinstance(runtime, dict) and runtime.get("status") == "running":
+                runtime["status"] = "outcome_unknown"
+                runtime["runtime_validation_performed"] = False
+                runtime["runtime_validation_passed"] = False
+                runtime["message"] = "The Manager restarted or the validation request was interrupted before a result was recorded."
+                item["error_code"] = "runtime_validation_outcome_unknown"
+        record["state"] = "runtime_validation_incomplete"
+        record["runtime_validation_completed_at"] = now
+        changed = True
     for item in record["peers"]:
         if (
             item.get("state") == "outcome_unknown"
