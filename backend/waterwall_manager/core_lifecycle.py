@@ -392,6 +392,7 @@ def prepare_core_multi_tunnel_candidate(
         or result["generation_sha256"] != generation_sha256
         or not re.fullmatch(r"[0-9a-f]{64}", result["core_config_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["waterwall_binary_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
         or isinstance(result.get("tunnel_count"), bool)
         or not isinstance(result.get("tunnel_count"), int)
