@@ -1235,10 +1235,24 @@ def _get_multi_tunnel_record_locked(
             item["error_code"] = "candidate_ttl_elapsed"
             changed = True
         receipt = item.get("receipt")
-        if isinstance(receipt, dict) and receipt.get("prepare_token") and receipt.get("expires_at", 0) <= now:
+        capability_expiry = (
+            item.get("capability_expires_at")
+            if item.get("commit_attempted") is True
+            else receipt.get("expires_at", 0) if isinstance(receipt, dict) else 0
+        )
+        if (
+            isinstance(receipt, dict)
+            and receipt.get("prepare_token")
+            and isinstance(capability_expiry, int)
+            and capability_expiry <= now
+        ):
             receipt.pop("prepare_token", None)
-            item["state"] = "expired"
-            item["error_code"] = "candidate_expired"
+            item["state"] = "rollback_expired" if item.get("commit_attempted") is True else "expired"
+            item["error_code"] = (
+                "rollback_capability_expired" if item.get("commit_attempted") is True else "candidate_expired"
+            )
+            if item.get("commit_attempted") is True:
+                record["state"] = "rollback_expired"
             changed = True
     if changed:
         has_live_tokens = any(
@@ -1247,12 +1261,13 @@ def _get_multi_tunnel_record_locked(
         )
         unknown_outcome = any(item.get("state") == "outcome_unknown" for item in record["peers"])
         expired_outcome = any(item.get("state") == "expired" for item in record["peers"])
-        record["state"] = (
-            "cleanup_required" if has_live_tokens
-            else "partial_outcome_unknown" if unknown_outcome
-            else "expired" if expired_outcome
-            else record.get("state")
-        )
+        if record.get("state") != "rollback_expired":
+            record["state"] = (
+                "cleanup_required" if has_live_tokens
+                else "partial_outcome_unknown" if unknown_outcome
+                else "expired" if expired_outcome
+                else record.get("state")
+            )
         _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
     return _multi_tunnel_public_record(record)
 
@@ -1290,6 +1305,8 @@ async def _cancel_multi_tunnel_two_host_locked(
     record = _load_multi_tunnel_record(state_root, deployment_id)
     if _local_manager_id(state_root) != record.get("local_manager_id"):
         raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+    if record.get("state") in {"committing", "verifying", "activating", "checking_health", "active", "rollback_in_progress", "rollback_required", "rollback_expired", "rolled_back"} or record.get("commit_performed") is True:
+        raise AgentDeploymentCoordinatorError("A committed multi-tunnel deployment must use exact-generation Rollback, not candidate cancellation")
     if record.get("state") in {"prepare_failed", "cancelled", "cancelled_after_partial_prepare", "expired"}:
         return _multi_tunnel_public_record(record)
     now = int(time.time())
