@@ -11,8 +11,8 @@ from waterwall_manager.tunnel_store import (
     delete_tunnel_design,
     get_tunnel_design,
     list_tunnel_designs,
-    update_tunnel_design,
     tunnel_design_sha256,
+    update_tunnel_design,
 )
 
 
