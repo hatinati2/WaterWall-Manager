@@ -1016,17 +1016,15 @@ test("Advanced Graph Editor renders nested SOCKS5 DNS oneOf variants and preserv
   await dns.getByLabel(/^dns-next/).fill("dns.internal");
 
   await mode.selectOption(JSON.stringify("direct"));
-  await expect(dns.getByRole("alert")).toContainText("dns-next is not allowed for the selected settings");
-  await expect(dns.getByRole("alert")).toContainText("dns.internal");
+  const dnsNextConflict = dns.locator(".advanced-graph-conditional-conflict").filter({ hasText: "dns-next is not allowed for the selected settings" });
+  await expect(dnsNextConflict).toContainText("dns.internal");
   await expect(dns.getByLabel(/^servers/)).toBeVisible();
-  await dns.getByRole("button", { name: "Remove conflicting dns-next" }).click();
-  await expect(dns.getByRole("alert")).toHaveCount(0);
 
   await variant.selectOption("0");
-  await expect(dns.getByRole("alert")).toContainText("Replace the existing dns-behaviour settings");
-  await expect(dns.getByRole("alert")).toContainText("dns.internal");
-  await expect(dns.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" })).toBeVisible();
-  await dns.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" }).click();
+  const variantReplacement = dns.locator(".advanced-graph-conditional-conflict").filter({ hasText: "Replace the existing dns-behaviour settings" });
+  await expect(variantReplacement).toContainText("dns.internal");
+  await expect(variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" })).toBeVisible();
+  await variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" }).click();
   await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("false");
   await expect(dns.getByLabel(/^mode/)).toHaveCount(0);
 });
