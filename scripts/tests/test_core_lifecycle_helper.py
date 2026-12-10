@@ -1307,6 +1307,110 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     [f"tunnels/{first_id}.json", f"tunnels/{second_id}.json"],
                 )
 
+    def test_legacy_single_tunnel_can_be_read_removed_and_exactly_restored(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime_root = root / "runtime"
+            config_root = root / "config"
+            state_root = root / "state"
+            logs_root = root / "logs"
+            for directory in (runtime_root, config_root, state_root, logs_root):
+                directory.mkdir()
+            config_path = config_root / "core.json"
+            nodes_path = runtime_root / "nodes.json"
+            tunnels_root = runtime_root / "tunnels"
+            history_root = state_root / "tunnel-generations"
+            tunnel_id = "00000000-0000-4000-8000-000000000123"
+            graph = {
+                "name": "legacy-server",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [{
+                    "name": "legacy-listener",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 14021, "nodelay": True},
+                }],
+            }
+            core_payload = json.dumps({"configs": ["nodes.json"]}, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
+            nodes_payload = json.dumps(graph, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
+            config_path.write_bytes(core_payload)
+            nodes_path.write_bytes(nodes_payload)
+            config_path.chmod(0o600)
+            nodes_path.chmod(0o600)
+            marker_record = helper._new_installation_marker()
+            marker_record.update({
+                "config_sha256": helper._sha256(core_payload),
+                "nodes_sha256": helper._sha256(nodes_payload),
+                "config_id": tunnel_id,
+                "config_role": "server",
+                "config_source": "manager_topology_builder",
+                "config_registered_at": 1800000000,
+            })
+
+            def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                path.write_bytes(payload)
+                path.chmod(mode)
+
+            def read_private_file(path: Path, expected_sha256: str | None = None) -> bytes:
+                payload = Path(path).read_bytes()
+                if expected_sha256 is not None and helper._sha256(payload) != expected_sha256:
+                    raise helper.HelperError("test hash mismatch", 409, "ownership_conflict")
+                return payload
+
+            with (
+                patch.object(helper, "RUNTIME_ROOT", runtime_root),
+                patch.object(helper, "TUNNELS_ROOT", tunnels_root),
+                patch.object(helper, "CONFIG_ROOT", config_root),
+                patch.object(helper, "CONFIG_FILE", config_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "STATE_ROOT", state_root),
+                patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "_load_owner", return_value=marker_record),
+                patch.object(helper, "_save_owner"),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": False}}),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_private_directory"),
+                patch.object(helper, "_private_regular_file", side_effect=read_private_file),
+                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+                patch.object(helper.os, "chown"),
+            ):
+                detail = helper._get_multi_tunnel_config(tunnel_id)
+                self.assertEqual(detail["tunnel"]["status"], "registered-legacy")
+                self.assertEqual(detail["tunnel"]["role"], "server")
+                self.assertEqual(detail["config"], graph)
+
+                with patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}):
+                    with self.assertRaises(helper.HelperError) as active:
+                        helper._remove_multi_tunnel_config(tunnel_id)
+                self.assertEqual(active.exception.code, "core_running")
+                self.assertTrue(config_path.exists())
+                self.assertTrue(nodes_path.exists())
+
+                with patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}):
+                    removed = helper._remove_multi_tunnel_config(tunnel_id)
+                    self.assertTrue(removed["removed"])
+                    self.assertEqual(removed["active_tunnel_count"], 0)
+                    self.assertFalse(config_path.exists())
+                    self.assertFalse(nodes_path.exists())
+
+                    empty = helper._list_multi_tunnel_configs()
+                    self.assertEqual(empty["mode"], "empty")
+                    self.assertTrue(empty["previous_generation_available"])
+
+                    restored = helper._rollback_multi_tunnel_generation()
+                    self.assertTrue(restored["restored"])
+                    self.assertTrue(config_path.exists())
+                    self.assertTrue(nodes_path.exists())
+                    self.assertEqual(json.loads(nodes_path.read_text(encoding="utf-8")), graph)
+
+                    listed = helper._list_multi_tunnel_configs()
+                    self.assertEqual(listed["mode"], "single")
+                    self.assertEqual(listed["items"][0]["tunnel_id"], tunnel_id)
+                    self.assertEqual(listed["items"][0]["status"], "registered-legacy")
+
     def test_multi_tunnel_mutations_are_blocked_while_core_is_active(self) -> None:
         marker = helper._new_installation_marker()
         graph = {
