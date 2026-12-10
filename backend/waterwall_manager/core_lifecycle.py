@@ -407,6 +407,98 @@ def prepare_core_multi_tunnel_candidate(
     return result
 
 
+
+def verify_prepared_core_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Verify one exact staged multi-tunnel candidate before isolated runtime acceptance."""
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(candidate_id, str) or not re.fullmatch(uuid_pattern, candidate_id):
+        raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
+        raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    result = _invoke(
+        [
+            "verify-prepared-multi-tunnel",
+            "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+        ],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    required_strings = (
+        "candidate_id",
+        "deployment_id",
+        "generation_id",
+        "local_role",
+        "manifest_sha256",
+        "generation_sha256",
+        "core_config_sha256",
+        "manifest_file_sha256",
+        "waterwall_version",
+        "waterwall_binary_sha256",
+    )
+    if (
+        result.get("verified") is not True
+        or any(not isinstance(result.get(field), str) for field in required_strings)
+        or result["candidate_id"] != candidate_id
+        or result["deployment_id"] != deployment_id
+        or not re.fullmatch(uuid_pattern, result["generation_id"])
+        or result["local_role"] not in {"client", "server"}
+        or any(
+            not re.fullmatch(r"[0-9a-f]{64}", result[field])
+            for field in (
+                "manifest_sha256",
+                "generation_sha256",
+                "core_config_sha256",
+                "manifest_file_sha256",
+                "waterwall_binary_sha256",
+            )
+        )
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or isinstance(result.get("tunnel_count"), bool)
+        or not isinstance(result.get("tunnel_count"), int)
+        or not 1 <= result["tunnel_count"] <= 32
+        or not isinstance(result.get("tunnels"), list)
+        or len(result["tunnels"]) != result["tunnel_count"]
+        or isinstance(result.get("prepared_at"), bool)
+        or not isinstance(result.get("prepared_at"), int)
+        or isinstance(result.get("expires_at"), bool)
+        or not isinstance(result.get("expires_at"), int)
+        or result["expires_at"] <= result["prepared_at"]
+    ):
+        raise CoreLifecycleError("The verified multi-tunnel candidate response is invalid.")
+    seen_ids: set[str] = set()
+    for item in result["tunnels"]:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"tunnel_id", "name", "role", "design_sha256", "config_sha256", "node_count"}
+            or not isinstance(item.get("tunnel_id"), str)
+            or not re.fullmatch(uuid_pattern, item["tunnel_id"])
+            or item["tunnel_id"] in seen_ids
+            or not isinstance(item.get("name"), str)
+            or not item["name"]
+            or item["role"] != result["local_role"]
+            or any(
+                not isinstance(item.get(field), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", item[field])
+                for field in ("design_sha256", "config_sha256")
+            )
+            or isinstance(item.get("node_count"), bool)
+            or not isinstance(item.get("node_count"), int)
+            or not 1 <= item["node_count"] <= 256
+        ):
+            raise CoreLifecycleError("The verified multi-tunnel candidate graph metadata is invalid.")
+        seen_ids.add(item["tunnel_id"])
+    if [item["tunnel_id"] for item in result["tunnels"]] != sorted(seen_ids):
+        raise CoreLifecycleError("The verified multi-tunnel candidate graph metadata is not canonically ordered.")
+    return result
+
+
 def discard_prepared_core_multi_tunnel_candidate(
     candidate_id: str,
     deployment_id: str,
