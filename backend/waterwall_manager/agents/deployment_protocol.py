@@ -355,6 +355,47 @@ class PrepareMultiTunnelDeploymentRequest(_StrictModel):
         return self
 
 
+class ValidatePreparedMultiTunnelDeploymentRequest(_StrictModel):
+    """Run isolated runtime acceptance for one exact prepared multi-tunnel generation."""
+
+    deployment_protocol_version: Literal[2]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal["waterwall.multi_tunnel.runtime.validate"]
+    candidate_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    generation_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    local_role: Literal["client", "server"]
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    generation_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    manifest: MultiTunnelGenerationManifest
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> ValidatePreparedMultiTunnelDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        for field in ("request_id", "deployment_id", "candidate_id", "generation_id"):
+            value = getattr(self, field)
+            try:
+                if str(uuid.UUID(value)) != value:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError(f"{field} must be a canonical lowercase UUID") from None
+        if multi_tunnel_manifest_sha256(self.manifest) != self.manifest_sha256:
+            raise ValueError("Manifest content does not match the candidate manifest fingerprint")
+        return self
+
+
 class CancelPreparedMultiTunnelDeploymentRequest(_StrictModel):
     """Cancel one exact multi-tunnel candidate using its local one-time capability."""
 
@@ -394,7 +435,9 @@ class CancelPreparedMultiTunnelDeploymentRequest(_StrictModel):
 
 
 MultiTunnelDeploymentRequest = Annotated[
-    PrepareMultiTunnelDeploymentRequest | CancelPreparedMultiTunnelDeploymentRequest,
+    PrepareMultiTunnelDeploymentRequest
+    | ValidatePreparedMultiTunnelDeploymentRequest
+    | CancelPreparedMultiTunnelDeploymentRequest,
     Field(discriminator="operation"),
 ]
 
