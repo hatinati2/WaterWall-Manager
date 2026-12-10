@@ -903,6 +903,39 @@ def list_core_tunnels() -> dict[str, Any]:
     return tunnels
 
 
+def get_core_tunnel(tunnel_id: str) -> dict[str, Any]:
+    """Read one exact Manager-owned registered tunnel, including its private graph for the local admin editor."""
+    tunnel_id = _validate_tunnel_id(tunnel_id)
+    result = _invoke(["get-tunnel", "--tunnel-id", tunnel_id], timeout=COMMAND_TIMEOUT_SECONDS)
+    tunnel = result.get("tunnel")
+    config = result.get("config")
+    if (
+        not isinstance(tunnel, dict)
+        or tunnel.get("tunnel_id") != tunnel_id
+        or tunnel.get("role") not in {"client", "server"}
+        or tunnel.get("status") not in {"registered", "registered-legacy"}
+        or not isinstance(tunnel.get("name"), str)
+        or not isinstance(tunnel.get("node_count"), int)
+        or not isinstance(config, dict)
+    ):
+        raise CoreLifecycleError("The Manager-owned tunnel detail response is invalid.")
+    return {"tunnel": tunnel, "config": config}
+
+
+def update_core_tunnel(tunnel_id: str, name: str, config: dict[str, Any]) -> dict[str, Any]:
+    """Replace only the selected Manager-owned tunnel after exact ownership lookup."""
+    current = get_core_tunnel(tunnel_id)
+    role = current["tunnel"]["role"]
+    registration = register_core_tunnel(tunnel_id, name, config, role)
+    return {
+        "updated": True,
+        "tunnel": registration.get("tunnel"),
+        "registration": registration,
+        "service_state": "stopped",
+        "message": "Only the selected Manager-owned tunnel was updated. The previous generation is retained for verified rollback; the Core service remains stopped.",
+    }
+
+
 def register_core_tunnel(
     tunnel_id: str,
     name: str,
