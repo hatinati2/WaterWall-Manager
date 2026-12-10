@@ -50,6 +50,11 @@ ACTIONS = {
     "verify-deployment",
     "probe-deployment-health",
     "rollback-deployment",
+    "commit-prepared-multi-tunnel",
+    "verify-multi-tunnel-deployment",
+    "activate-multi-tunnel-deployment",
+    "probe-multi-tunnel-deployment-health",
+    "rollback-multi-tunnel-deployment",
     "rollback-config",
     "list-tunnels",
     "register-tunnel",
@@ -64,6 +69,11 @@ DEPLOYMENT_ACTIONS = {
     "verify-deployment",
     "probe-deployment-health",
     "rollback-deployment",
+    "commit-prepared-multi-tunnel",
+    "verify-multi-tunnel-deployment",
+    "activate-multi-tunnel-deployment",
+    "probe-multi-tunnel-deployment-health",
+    "rollback-multi-tunnel-deployment",
 }
 CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
 TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
