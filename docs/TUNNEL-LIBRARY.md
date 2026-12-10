@@ -37,15 +37,34 @@ A saved design still needs the in-memory graph and pair compiler before it can b
 
 All routes require the normal authenticated Manager session and CSRF protection for writes.
 
-## Next implementation stage
+## Multi-Tunnel v2 integration
 
-This library is the first slice of multi-tunnel management, not the complete feature. The active Core lifecycle still registers one Manager-owned configuration generation. A later stage must safely manage multiple independent node-config files for one Manager-owned Core instance, including:
+The draft list now includes a canonical `design_sha256` for each saved entry.
+The fingerprint is computed from the normalized complete design, including its
+settings, so the two Managers can compare design identity without transferring
+graphs or credentials. The list still returns no graph JSON or secret values.
+A fingerprint is an identity check only; it is not encryption or a digital
+signature.
 
-1. a hash-bound, ownership-verified manifest for every tunnel file;
-2. a core.json configs[] list that references only the exact Manager-owned files;
-3. listener conflict checks across every saved/registered tunnel;
-4. atomic add, update and remove operations while preserving all other tunnels;
-5. whole-generation backup and rollback, including installer upgrade and uninstall behavior;
-6. two-host Prepare/Commit/Verify/Activate/Health/Rollback behavior that changes only the selected tunnel and preserves unrelated tunnels on both hosts.
+The v2 backend resolves each manifest locally, verifies that every selected
+name and fingerprint exists exactly once, recompiles the Client/Server pair,
+and stages a hash-bound multi-tunnel candidate. The two-host coordinator uses
+the same manifest over authenticated mTLS and implements exact-generation
+Commit, Verify, Server-first Activate, TCP Health and Rollback. The browser
+workflow uses this library and the explicit v2 Prepare/Deploy/Rollback APIs.
 
-WaterWall's configuration model explicitly separates core.json from node config files and allows core.json to list config files. See the official configuration model: https://radkesvat.github.io/WaterWall-Docs/docs/intro. This design informs the next implementation stage; it is not evidence that the Manager's multi-file lifecycle is already implemented.
+## Remaining release gates
+
+- Complete CI and code review for the browser integration before merging it.
+- Exercise the complete workflow on dedicated staging Managers, including
+  Core startup failures, unreachable TCP targets, lost responses, remote
+  unavailability and retryable exact rollback.
+- Add appropriate health coverage for UDP and other non-TCP node families.
+- Distinguish process/service state from real application-level traffic tests.
+- Do not use the new Deploy operation against production until backups,
+  staging acceptance and an approved maintenance window are in place.
+
+The v2 workflow does not use Bubblewrap, a Sandbox or a second disposable Core
+process. Commit and Activate are live service operations and can interrupt
+existing traffic. Saving or resolving drafts remains non-disruptive and never
+starts, stops or changes a Core service.

@@ -1712,3 +1712,297 @@ test("Monitoring & Logs does not query Core process metrics when no Manager-owne
   await expect(monitoring).toContainText("Unmanaged services are intentionally not inspected.");
   expect(processMetricsRequested).toBe(false);
 });
+
+
+const MULTI_TUNNEL_DRAFT_ID = "00000000-0000-4000-8000-000000000101";
+const MULTI_TUNNEL_PROFILE_ID = "00000000-0000-4000-8000-000000000102";
+const MULTI_TUNNEL_DEPLOYMENT_ID = "00000000-0000-4000-8000-000000000103";
+const MULTI_TUNNEL_DESIGN_HASH = "a".repeat(64);
+const MULTI_TUNNEL_MANIFEST_HASH = "b".repeat(64);
+
+function multiTunnelPeer(peerType: "local" | "remote", role: "client" | "server", state: string) {
+  return {
+    peer_type: peerType,
+    profile_id: peerType === "remote" ? MULTI_TUNNEL_PROFILE_ID : null,
+    manager_id: peerType === "local"
+      ? "00000000-0000-4000-8000-000000000201"
+      : "00000000-0000-4000-8000-000000000202",
+    local_role: role,
+    state,
+    commit_attempted: state !== "prepared",
+    rollback_state: null,
+    lifecycle: {},
+    receipt: {
+      candidate_id: peerType === "local"
+        ? "00000000-0000-4000-8000-000000000301"
+        : "00000000-0000-4000-8000-000000000302",
+      generation_id: peerType === "local"
+        ? "00000000-0000-4000-8000-000000000401"
+        : "00000000-0000-4000-8000-000000000402",
+      local_role: role,
+      tunnel_count: 1,
+      waterwall_version: "1.46.96",
+      waterwall_binary_sha256: "c".repeat(64),
+      manifest_sha256: MULTI_TUNNEL_MANIFEST_HASH,
+      generation_sha256: "d".repeat(64),
+      expires_at: Math.floor(Date.now() / 1000) + 300,
+    },
+    error_code: null,
+  };
+}
+
+function multiTunnelRecord(state: string, peerState: string = "prepared") {
+  return {
+    deployment_protocol_version: 2,
+    deployment_id: MULTI_TUNNEL_DEPLOYMENT_ID,
+    local_manager_id: "00000000-0000-4000-8000-000000000201",
+    local_role: "client" as const,
+    state,
+    phase: state === "active" ? "complete" : state === "rolled_back" ? "rollback" : "prepare",
+    manifest_sha256: MULTI_TUNNEL_MANIFEST_HASH,
+    tunnel_count: 1,
+    created_at: Math.floor(Date.now() / 1000),
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+    activated_at: state === "active" ? Math.floor(Date.now() / 1000) : null,
+    failure_phase: state === "rollback_required" ? "health" : null,
+    failure_code: state === "rollback_required" ? "health_failed" : null,
+    peers: [
+      multiTunnelPeer("local", "client", peerState),
+      multiTunnelPeer("remote", "server", peerState),
+    ],
+    pair_error: null,
+    cleanup_required: false,
+    commit_performed: state !== "prepared",
+    rollback_complete: state === "rolled_back" ? true : state === "rollback_required" ? false : null,
+    rollback_required: state === "rollback_required",
+    runtime_validation_required: true,
+    runtime_validation_performed: state === "active",
+    runtime_validation_scope: state === "active"
+      ? "Manager-owned Core service state and configured TCP listener/connector reachability; no application payload sent."
+      : null,
+    unknown_peer_outcomes: [],
+    note: null,
+  };
+}
+
+async function installMultiTunnelUiFixtures(page: Page, deployResult: "active" | "rollback_required") {
+  await page.route("**/api/tunnels", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        items: [{
+          tunnel_id: MULTI_TUNNEL_DRAFT_ID,
+          name: "Telegram design",
+          local_role: "client",
+          status: "draft",
+          client_node_count: 5,
+          server_node_count: 5,
+          design_sha256: MULTI_TUNNEL_DESIGN_HASH,
+          created_at: Math.floor(Date.now() / 1000) - 60,
+          updated_at: Math.floor(Date.now() / 1000),
+        }],
+        total: 1,
+        limit: 100,
+      },
+    });
+  });
+  await page.route("**/api/agents/outbound-peers", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        profiles: [{
+          profile_id: MULTI_TUNNEL_PROFILE_ID,
+          remote_manager_id: "00000000-0000-4000-8000-000000000202",
+          remote_agent_id: "00000000-0000-4000-8000-000000000203",
+          remote_role: "server",
+          host: "manager.example.test",
+          port: 7443,
+          server_hostname: "manager.example.test",
+          trust_mode: "paired-ca",
+        }],
+      },
+    });
+  });
+  await page.route("**/api/core/tunnels/resolve", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    const body = route.request().postDataJSON() as {
+      manifest: { manifest_version: number; tunnels: Array<{ name: string; design_sha256: string }> };
+      local_role: string;
+    };
+    expect(body.local_role).toBe("client");
+    expect(body.manifest).toEqual({
+      manifest_version: 1,
+      tunnels: [{ name: "Telegram design", design_sha256: MULTI_TUNNEL_DESIGN_HASH }],
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        resolved: true,
+        local_role: "client",
+        manifest_sha256: MULTI_TUNNEL_MANIFEST_HASH,
+        generation_sha256: "e".repeat(64),
+        tunnel_count: 1,
+        tunnels: [{
+          name: "Telegram design",
+          design_sha256: MULTI_TUNNEL_DESIGN_HASH,
+          config_sha256: "f".repeat(64),
+          node_count: 5,
+        }],
+        core_files_written: false,
+        core_service_changed: false,
+        peer_contacted: false,
+        runtime_validation_required: true,
+        runtime_validation_performed: false,
+      },
+    });
+  });
+  await page.route("**/api/core/multi-tunnel/deployment/prepare", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    const body = route.request().postDataJSON() as {
+      deployment_id: string;
+      manifest: { manifest_version: number; tunnels: unknown[] };
+      local_role: string;
+      remote_profile_id: string;
+    };
+    expect(body.deployment_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.local_role).toBe("client");
+    expect(body.remote_profile_id).toBe(MULTI_TUNNEL_PROFILE_ID);
+    expect(body.manifest.manifest_version).toBe(1);
+    expect(body.manifest.tunnels).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toContain("prepare_token");
+    const prepared = multiTunnelRecord("prepared");
+    prepared.deployment_id = body.deployment_id;
+    await route.fulfill({ status: 200, contentType: "application/json", json: prepared });
+  });
+  await page.route("**/api/core/multi-tunnel/deployments/*/deploy", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    const deploymentId = new URL(route.request().url()).pathname.split("/").filter(Boolean).slice(-2)[0];
+    const result = multiTunnelRecord(deployResult, deployResult === "active" ? "healthy" : "rollback_required");
+    result.deployment_id = deploymentId;
+    if (deployResult === "active") {
+      result.phase = "complete";
+      result.peers = [
+        { ...multiTunnelPeer("local", "client", "healthy"), lifecycle: { health: { status: "healthy" } } },
+        { ...multiTunnelPeer("remote", "server", "healthy"), lifecycle: { health: { status: "healthy" } } },
+      ];
+    } else {
+      result.phase = "rollback";
+      result.peers = [
+        { ...multiTunnelPeer("local", "client", "rollback_required"), rollback_state: "rollback_required" },
+        { ...multiTunnelPeer("remote", "server", "rollback_required"), rollback_state: "rollback_required" },
+      ];
+    }
+    await route.fulfill({
+      status: deployResult === "active" ? 200 : 503,
+      contentType: "application/json",
+      json: result,
+    });
+  });
+  await page.route("**/api/core/multi-tunnel/deployments/*/rollback", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const deploymentId = new URL(route.request().url()).pathname.split("/").filter(Boolean).slice(-2)[0];
+    const result = multiTunnelRecord("rolled_back", "rolled_back");
+    result.deployment_id = deploymentId;
+    result.commit_performed = true;
+    result.rollback_complete = true;
+    result.peers = [
+      { ...multiTunnelPeer("local", "client", "rolled_back"), rollback_state: "rolled_back" },
+      { ...multiTunnelPeer("remote", "server", "rolled_back"), rollback_state: "rolled_back" },
+    ];
+    await route.fulfill({ status: 200, contentType: "application/json", json: result });
+  });
+  await page.route("**/api/core/multi-tunnel/deployments/*/cancel", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const deploymentId = new URL(route.request().url()).pathname.split("/").filter(Boolean).slice(-2)[0];
+    const result = multiTunnelRecord("cancelled", "cancelled");
+    result.deployment_id = deploymentId;
+    result.commit_performed = false;
+    result.rollback_complete = null;
+    result.peers = [
+      { ...multiTunnelPeer("local", "client", "cancelled"), rollback_state: "cancelled" },
+      { ...multiTunnelPeer("remote", "server", "cancelled"), rollback_state: "cancelled" },
+    ];
+    await route.fulfill({ status: 200, contentType: "application/json", json: result });
+  });
+
+}
+
+test("Multi-Tunnel v2 validates, prepares both endpoints, deploys Server-first, and supports exact rollback", async ({ page }) => {
+  await installMultiTunnelUiFixtures(page, "active");
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const panel = page.locator(".multi-tunnel-deployment");
+  await expect(panel.getByRole("heading", { name: "Multi-Tunnel Deployment" })).toBeVisible();
+  await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
+  await expect(panel.getByRole("button", { name: "Validate local selection" })).toBeEnabled();
+
+  await panel.getByRole("button", { name: "Validate local selection" }).click();
+  await expect(panel).toContainText("Local manifest resolved");
+  await expect(panel).toContainText("No Core files written, no service changed, no peer contacted");
+
+  await panel.getByRole("button", { name: "Prepare both endpoints" }).click();
+  await expect(panel).toContainText("Both Manager endpoints prepared matching, hash-bound generations");
+  await expect(panel).toContainText("Deployment status:");
+  await expect(panel).toContainText("prepared");
+  await expect(panel).toContainText("WaterWall Core");
+  await expect(panel.getByRole("button", { name: "Confirm live Deploy" })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Confirm live Deploy" }).click();
+  await expect(panel).toContainText("Deployment completed. Server was activated before Client");
+  await expect(panel).toContainText("active");
+  await expect(panel).toContainText("not an application-level Telegram test");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Rollback this generation" }).click();
+  await expect(panel).toContainText("Exact-generation rollback is confirmed on both endpoint Managers");
+  await expect(panel).toContainText("rolled back");
+});
+
+test("Multi-Tunnel v2 keeps incomplete rollback visible and offers an exact-generation retry", async ({ page }) => {
+  allowExpectedHttpFailure(page, "/api/core/multi-tunnel/deployments/*/deploy", 503);
+  await installMultiTunnelUiFixtures(page, "rollback_required");
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const panel = page.locator(".multi-tunnel-deployment");
+  await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
+  await panel.getByRole("button", { name: "Prepare both endpoints" }).click();
+  await expect(panel).toContainText("Both Manager endpoints prepared matching, hash-bound generations");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Confirm live Deploy" }).click();
+  await expect(panel).toContainText("Retry exact rollback");
+  await expect(panel).toContainText("rollback required");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Retry exact rollback" }).click();
+  await expect(panel).toContainText("Exact-generation rollback is confirmed on both endpoint Managers");
+  await expect(panel).toContainText("rolled back");
+});
+
+
+test("Multi-Tunnel v2 lets the operator cancel prepared candidates without a live cutover", async ({ page }) => {
+  await installMultiTunnelUiFixtures(page, "active");
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const panel = page.locator(".multi-tunnel-deployment");
+  await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
+  await panel.getByRole("button", { name: "Prepare both endpoints" }).click();
+  await expect(panel).toContainText("Both Manager endpoints prepared matching, hash-bound generations");
+  await expect(panel.getByRole("button", { name: "Cancel prepared candidates" })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await panel.getByRole("button", { name: "Cancel prepared candidates" }).click();
+  await expect(panel).toContainText("Prepared candidates were cancelled or safely expired");
+  await expect(panel).toContainText("cancelled");
+  await expect(panel.getByRole("button", { name: "Confirm live Deploy" })).toHaveCount(0);
+});

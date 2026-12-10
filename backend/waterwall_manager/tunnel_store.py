@@ -320,7 +320,7 @@ def list_tunnel_designs(database_path: str | os.PathLike[str]) -> dict[str, Any]
         total_row = connection.execute("SELECT COUNT(*) AS total FROM tunnel_designs").fetchone()
         rows = connection.execute(
             """
-            SELECT tunnel_id, display_name, local_role,
+            SELECT tunnel_id, display_name, local_role, design_json,
                    client_node_count, server_node_count, created_at, updated_at
             FROM tunnel_designs
             ORDER BY updated_at DESC, tunnel_id
@@ -328,7 +328,14 @@ def list_tunnel_designs(database_path: str | os.PathLike[str]) -> dict[str, Any]
             """,
             (MAX_TUNNEL_DESIGNS,),
         ).fetchall()
-    return {"items": [_row_summary(row) for row in rows], "total": int(total_row["total"]), "limit": MAX_TUNNEL_DESIGNS}
+    items = []
+    for row in rows:
+        summary = _row_summary(row)
+        # A canonical content fingerprint is safe manifest metadata. Never return
+        # design_json here: saved graphs may contain passwords and private keys.
+        summary["design_sha256"] = tunnel_design_sha256(json.loads(str(row["design_json"])))
+        items.append(summary)
+    return {"items": items, "total": int(total_row["total"]), "limit": MAX_TUNNEL_DESIGNS}
 
 
 def get_tunnel_design(database_path: str | os.PathLike[str], tunnel_id: str) -> dict[str, Any]:

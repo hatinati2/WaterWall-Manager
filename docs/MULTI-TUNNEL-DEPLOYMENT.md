@@ -1,18 +1,26 @@
 # Multi-tunnel deployment contract
 
-## Scope of this increment
+## Current implementation scope
 
-This increment defines a versioned protocol and a prepare-only workflow
-for coordinating a saved multi-tunnel design set between two independently
-managed WaterWall Manager instances. It includes manifest-only mTLS Prepare
-and Cancel, local candidate staging, and an initiating Manager coordinator
-that compares both prepared receipts and stores the one-time capabilities in a
-private encrypted recovery record.
+The Multi-Tunnel v2 backend now supports the complete two-Manager lifecycle:
+manifest resolution against each Manager's private design library, local
+candidate staging, authenticated mTLS Prepare/Cancel, exact-generation
+Commit/Verify/Activate/Health/Rollback, and an encrypted coordinator recovery
+record. The explicit Deploy sequence commits and verifies both stopped
+endpoints, activates Server before Client, checks both endpoint health receipts,
+and attempts exact-generation rollback when a phase fails.
 
-It does **not** perform isolated runtime acceptance of the installed Core
-binary, commit or activate a generation, change a systemd service, or claim
-end-to-end tunnel health. The existing protocol v1 and single-tunnel deployment
-workflow remain unchanged.
+The browser workflow is connected to the v2 API. It selects saved drafts,
+validates the local manifest, prepares both endpoints, displays both sanitized
+receipts, and requires a separate operator confirmation for live Deploy. It
+also exposes candidate cancellation, status refresh and exact rollback retry.
+
+This is not a claim of application-level connectivity. Current health coverage
+is limited to the Manager-owned Core service and configured TCP listener and
+connector reachability; it sends no application payload. UDP-specific health,
+per-node runtime support evidence, isolated startup acceptance and real
+end-to-end Telegram/application validation remain separate work. The existing
+protocol v1 and WWM1 workflows remain independent.
 
 ## Why the request carries fingerprints, not graphs
 
@@ -181,9 +189,11 @@ explicit Rollback request can retry recovery. The public Manager API exposes
 separate explicit Deploy and Rollback routes. Prepare alone never starts or
 stops Core.
 
-The current implementation is still undergoing CI and review. It has not been
-merged to `main`, deployed to either VPS, or exercised against the production
-tunnel. No production service was changed while implementing it.
+The backend lifecycle implementation is merged to `main`; the browser
+integration is developed separately and must pass its own CI and review before
+it is released. Neither implementation has been deployed to either production
+VPS or exercised against the working Telegram tunnel. No production service
+was changed while implementing this workflow.
 
 This path does not use Bubblewrap, a Sandbox or a second disposable Core
 process. Commit/Activate are live service operations and may briefly interrupt
