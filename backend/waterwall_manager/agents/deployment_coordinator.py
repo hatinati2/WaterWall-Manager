@@ -755,13 +755,16 @@ async def _prepare_local_multi_tunnel_candidate(
         receipt = validate_prepared_multi_tunnel_deployment_receipt(payload)
     except DeploymentProtocolError:
         raise AgentDeploymentCoordinatorError("Local multi-tunnel prepared receipt is invalid") from None
+    now = int(time.time())
     if (
         receipt.manifest_sha256 != manifest_digest
         or receipt.tunnel_count != expected_tunnel_count
         or receipt.local_role != local_role
         or receipt.deployment_id != deployment_id
+        or receipt.expires_at <= now
+        or receipt.prepared_at > now + 30
     ):
-        raise AgentDeploymentCoordinatorError("Local multi-tunnel receipt does not match the requested generation manifest")
+        raise AgentDeploymentCoordinatorError("Local multi-tunnel receipt does not match the requested generation manifest or time window")
     return receipt.model_dump(mode="json")
 
 
@@ -817,15 +820,36 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
 
 def _load_multi_tunnel_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
     record = _load_record(state_root, deployment_id, protocol_version=2)
+    try:
+        from waterwall_manager.agents.deployment_protocol import (
+            MultiTunnelGenerationManifest,
+            multi_tunnel_manifest_sha256,
+        )
+        manifest = MultiTunnelGenerationManifest.model_validate(record.get("manifest"), strict=True)
+        manifest_digest = multi_tunnel_manifest_sha256(manifest.model_dump(mode="json"))
+    except (ValueError, DeploymentProtocolError):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record manifest is invalid") from None
     if (
         record.get("protocol_version") != 2
         or not isinstance(record.get("peers"), list)
         or len(record["peers"]) != 2
         or record.get("local_role") not in {"client", "server"}
         or not isinstance(record.get("manifest_sha256"), str)
+        or not all(character in "0123456789abcdef" for character in record["manifest_sha256"])
         or len(record["manifest_sha256"]) != 64
+        or record.get("manifest_sha256") != manifest_digest
         or type(record.get("tunnel_count")) is not int
+        or record["tunnel_count"] != len(manifest.tunnels)
         or not 1 <= record["tunnel_count"] <= 32
+        or any(
+            not isinstance(item, dict)
+            or item.get("peer_type") not in {"local", "remote"}
+            or item.get("local_role") not in {"client", "server"}
+            for item in record["peers"]
+        )
+        or {item.get("peer_type") for item in record["peers"]} != {"local", "remote"}
+        or {item.get("local_role") for item in record["peers"]} != {"client", "server"}
+        or next(item for item in record["peers"] if item.get("peer_type") == "local").get("local_role") != record["local_role"]
     ):
         raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record metadata is invalid")
     return record
