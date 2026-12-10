@@ -94,7 +94,13 @@ def test_create_and_list_multiple_independent_drafts_without_returning_secrets(t
     listing = list_tunnel_designs(database)
     assert listing["total"] == 2
     assert [item["name"] for item in listing["items"]] == ["Second tunnel", "First tunnel"]
-    assert all("design" not in item and "secret" not in str(item) for item in listing["items"])
+    assert listing["items"][0]["design_sha256"] == tunnel_design_sha256(design("second-secret"))
+    assert listing["items"][1]["design_sha256"] == tunnel_design_sha256(design("first-secret"))
+    assert all(
+        isinstance(item.get("design_sha256"), str) and len(item["design_sha256"]) == 64
+        and "design" not in item and "secret" not in str(item)
+        for item in listing["items"]
+    )
     assert (tmp_path / "tunnels.sqlite3").stat().st_mode & 0o777 == 0o600
 
 

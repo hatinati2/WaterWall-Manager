@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from fastapi.testclient import TestClient
 
 import waterwall_manager.main as main_module
@@ -80,6 +82,7 @@ def test_tunnel_draft_api_saves_lists_and_loads_multiple_designs(monkeypatch, tm
     assert listing.status_code == 200
     assert listing.json()["total"] == 2
     assert {item["name"] for item in listing.json()["items"]} == {"Web tunnel", "Telegram tunnel"}
+    assert all(re.fullmatch(r"[0-9a-f]{64}", item["design_sha256"]) for item in listing.json()["items"])
     assert "secret-one" not in listing.text
     assert "secret-two" not in listing.text
     assert all("design" not in item for item in listing.json()["items"])
