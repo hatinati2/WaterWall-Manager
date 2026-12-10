@@ -81,12 +81,14 @@ from waterwall_manager.core_lifecycle import (
     discard_prepared_core_multi_tunnel_candidate,
     get_core_logs,
     get_core_status,
+    get_core_tunnel,
     install_core,
     list_core_tunnels,
     prepare_core_config_candidate,
     prepare_core_multi_tunnel_candidate,
     register_core_config,
     register_core_tunnel,
+    update_core_tunnel,
     remove_core_tunnel,
     rollback_core_config,
     rollback_core_tunnel_generation,
@@ -1019,6 +1021,22 @@ def manager_core_multi_tunnel_candidate_discard(
 def manager_core_tunnels_list() -> dict[str, Any]:
     """List metadata for this host's registered Manager-owned Core tunnels."""
     return _core_api_call(list_core_tunnels)
+
+
+@app.get("/api/core/tunnels/{tunnel_id}", tags=["core"])
+def manager_core_tunnel_detail(tunnel_id: str) -> dict[str, Any]:
+    """Return one exact Manager-owned tunnel graph to the authenticated local editor."""
+    return _core_api_call(get_core_tunnel, tunnel_id)
+
+
+@app.put("/api/core/tunnels/{tunnel_id}", tags=["core"])
+def manager_core_tunnel_update(tunnel_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Update only one Manager-owned tunnel; the Core must already be stopped."""
+    if set(body) != {"name", "config"}:
+        raise HTTPException(status_code=422, detail="Only name and config fields are accepted.")
+    if not isinstance(body.get("name"), str) or not isinstance(body.get("config"), dict):
+        raise HTTPException(status_code=422, detail="Tunnel name and configuration are required.")
+    return _core_api_call(update_core_tunnel, tunnel_id, body["name"], body["config"])
 
 
 @app.post("/api/core/tunnels/register", tags=["core"])
