@@ -212,6 +212,128 @@ def test_rollback_core_config_invokes_only_fixed_rollback_command(monkeypatch) -
     assert result == expected
 
 
+def test_prepare_core_multi_tunnel_candidate_sends_bounded_graph_batch_and_validates_receipt(monkeypatch) -> None:
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    receipt = {
+        "candidate_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "deployment_id": deployment_id,
+        "generation_id": "a85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "local_role": "client",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "c" * 64,
+        "tunnel_count": 1,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+    }
+    captured = mock_helper_socket(monkeypatch, {"ok": True, "result": receipt})
+    graph = {
+        "name": "client-config",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [{"name": "local-listener", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080}}],
+    }
+    tunnels = [{
+        "name": "Telegram",
+        "tunnel_id": "00000000-0000-4000-8000-000000000001",
+        "local_role": "client",
+        "design_sha256": "d" * 64,
+        "config_sha256": "e" * 64,
+        "node_count": 1,
+        "config": graph,
+    }]
+
+    result = core_lifecycle.prepare_core_multi_tunnel_candidate(
+        tunnels, "client", deployment_id, "a" * 64, "b" * 64, 300
+    )
+
+    request = request_from(captured)
+    assert request["arguments"] == [
+        "prepare-multi-tunnel",
+        "--role", "client",
+        "--deployment-id", deployment_id,
+        "--manifest-sha256", "a" * 64,
+        "--generation-sha256", "b" * 64,
+        "--ttl-seconds", "300",
+    ]
+    payload = json.loads(request["input"])
+    assert payload["manifest_sha256"] == "a" * 64
+    assert payload["generation_sha256"] == "b" * 64
+    assert payload["tunnels"][0]["config"] == graph
+    assert result == receipt
+
+
+def test_prepare_core_multi_tunnel_candidate_rejects_bad_inputs_before_helper(monkeypatch) -> None:
+    monkeypatch.setattr(
+        core_lifecycle,
+        "_invoke",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("helper must not run")),
+    )
+    graph = {
+        "name": "client-config",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [{"name": "local-listener", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080}}],
+    }
+    base = {
+        "name": "Tunnel",
+        "tunnel_id": "00000000-0000-4000-8000-000000000001",
+        "local_role": "client",
+        "design_sha256": "d" * 64,
+        "config_sha256": "e" * 64,
+        "node_count": 1,
+        "config": graph,
+    }
+    for tunnels, role, ttl in (
+        ([base], "client", True),
+        ([base, dict(base, name="Duplicate")], "client", 300),
+        ([dict(base, local_role="server")], "client", 300),
+        ([], "client", 300),
+    ):
+        try:
+            core_lifecycle.prepare_core_multi_tunnel_candidate(
+                tunnels, role,
+                "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+                "a" * 64, "b" * 64, ttl,
+            )
+        except core_lifecycle.CoreLifecycleError:
+            pass
+        else:
+            raise AssertionError("invalid multi-tunnel candidate input was accepted")
+
+
+def test_discard_prepared_core_multi_tunnel_candidate_keeps_token_out_of_command_arguments(monkeypatch) -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    token = "A" * 43
+    expected = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "discarded": True,
+        "already_discarded": False,
+    }
+    captured = mock_helper_socket(monkeypatch, {"ok": True, "result": expected})
+
+    result = core_lifecycle.discard_prepared_core_multi_tunnel_candidate(
+        candidate_id, deployment_id, token
+    )
+
+    request = request_from(captured)
+    assert request["arguments"] == [
+        "discard-prepared-multi-tunnel",
+        "--candidate-id", candidate_id,
+        "--deployment-id", deployment_id,
+    ]
+    assert request["input"] == token
+    assert token not in " ".join(request["arguments"])
+    assert result == expected
+
+
+
 def test_helper_error_from_socket_is_preserved_safely(monkeypatch) -> None:
     mock_helper_socket(monkeypatch, {
         "ok": False,
