@@ -83,6 +83,7 @@ from waterwall_manager.core_lifecycle import (
     list_core_tunnels,
     prepare_core_config_candidate,
     prepare_core_multi_tunnel_candidate,
+    verify_prepared_core_multi_tunnel_candidate,
     register_core_config,
     register_core_tunnel,
     remove_core_tunnel,
@@ -120,7 +121,7 @@ from waterwall_manager.runtime_evidence_store import (
     record_runtime_evidence,
 )
 from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
-from waterwall_manager.runtime_validator import validate_runtime_pair
+from waterwall_manager.runtime_validator import validate_runtime_multi_tunnel, validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
@@ -988,6 +989,149 @@ def manager_core_tunnels_prepare(body: dict[str, Any]) -> dict[str, Any]:
         "runtime_validation_required": True,
         "runtime_validation_performed": False,
         "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed; isolated runtime validation is still required.",
+    }
+
+
+@app.post("/api/core/tunnels/candidates/{candidate_id}/runtime-validate", tags=["core"])
+def manager_core_multi_tunnel_candidate_runtime_validate(
+    candidate_id: str,
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """Accept an exact staged generation only after build-bound isolated Core startup."""
+    if set(body) != {"deployment_id", "manifest", "prepare_token"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only deployment_id, manifest and prepare_token are accepted.",
+        )
+    deployment_id = body.get("deployment_id")
+    manifest = body.get("manifest")
+    prepare_token = body.get("prepare_token")
+    if (
+        not isinstance(deployment_id, str)
+        or not isinstance(manifest, dict)
+        or not isinstance(prepare_token, str)
+    ):
+        raise HTTPException(status_code=422, detail="A deployment ID, manifest and one-time prepare token are required.")
+
+    verified = _core_api_call(
+        verify_prepared_core_multi_tunnel_candidate,
+        candidate_id,
+        deployment_id,
+        prepare_token,
+    )
+    try:
+        resolved = resolve_local_multi_tunnel_manifest(
+            _tunnel_database_path(),
+            manifest,
+            verified["local_role"],
+        )
+    except MultiTunnelResolutionError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+
+    expected_metadata = [
+        {
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": item["local_role"],
+            "design_sha256": item["design_sha256"],
+            "config_sha256": item["config_sha256"],
+            "node_count": item["node_count"],
+        }
+        for item in sorted(resolved["tunnels"], key=lambda item: item["tunnel_id"])
+    ]
+    if (
+        resolved["manifest_sha256"] != verified["manifest_sha256"]
+        or resolved["generation_sha256"] != verified["generation_sha256"]
+        or resolved["tunnel_count"] != verified["tunnel_count"]
+        or expected_metadata != verified["tunnels"]
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The saved local designs no longer match the exact staged multi-tunnel candidate.",
+        )
+
+    try:
+        runtime = validate_runtime_multi_tunnel(
+            [
+                {
+                    "name": item["name"],
+                    "tunnel_id": item["tunnel_id"],
+                    "config": item["config"],
+                }
+                for item in resolved["tunnels"]
+            ],
+            expected_waterwall_version=verified["waterwall_version"],
+            expected_binary_sha256=verified["waterwall_binary_sha256"],
+        )
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="The isolated multi-tunnel runtime validator could not complete safely.",
+        ) from None
+
+    # Re-read the root-owned candidate after the sandbox exits. A concurrent
+    # cancel, expiry, ownership change or binary replacement invalidates the
+    # evidence even when the disposable startup window itself passed.
+    verified_after = _core_api_call(
+        verify_prepared_core_multi_tunnel_candidate,
+        candidate_id,
+        deployment_id,
+        prepare_token,
+    )
+    bound_fields = (
+        "candidate_id",
+        "deployment_id",
+        "generation_id",
+        "local_role",
+        "manifest_sha256",
+        "generation_sha256",
+        "core_config_sha256",
+        "waterwall_version",
+        "waterwall_binary_sha256",
+    )
+    if any(verified_after.get(field) != verified.get(field) for field in bound_fields):
+        raise HTTPException(
+            status_code=409,
+            detail="The staged multi-tunnel candidate changed during runtime validation; no acceptance was recorded.",
+        )
+
+    return {
+        "deployment_protocol_version": 2,
+        "candidate": {
+            field: verified[field]
+            for field in (
+                "candidate_id",
+                "deployment_id",
+                "generation_id",
+                "local_role",
+                "manifest_sha256",
+                "generation_sha256",
+                "core_config_sha256",
+                "tunnel_count",
+                "waterwall_version",
+                "waterwall_binary_sha256",
+                "prepared_at",
+                "expires_at",
+            )
+        },
+        "runtime_validation": runtime,
+        "runtime_validation_required": True,
+        "runtime_validation_performed": runtime.get("runtime_validation_performed") is True,
+        "runtime_validation_passed": runtime.get("runtime_validation_passed") is True,
+        "active_core_files_changed": False,
+        "core_service_changed": False,
+        "peer_contacted": False,
+        "commit_performed": False,
+        "message": (
+            "The exact staged generation passed an isolated startup test against this Manager's exact Core binary."
+            if runtime.get("runtime_validation_passed") is True
+            else "No positive runtime acceptance was recorded for this staged generation."
+        ),
     }
 
 
