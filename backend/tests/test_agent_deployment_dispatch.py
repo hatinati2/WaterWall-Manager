@@ -530,3 +530,54 @@ def test_multi_tunnel_v2_cancel_rejects_mismatched_generation_without_discard(mo
             database_path=str(tmp_path / "agents.sqlite3"),
         )
 
+
+
+def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.prepare.cancel")
+    monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
+        "staged_multi_tunnel_candidate": {
+            "available": False,
+            "expired": False,
+            "cleanup_pending": False,
+            "candidate_id": None,
+            "deployment_id": None,
+            "generation_id": None,
+            "local_role": None,
+            "manifest_sha256": None,
+            "generation_sha256": None,
+        },
+    })
+    calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda candidate, deployment, token: calls.append((candidate, deployment, token)) or {
+            "candidate_id": candidate,
+            "deployment_id": deployment,
+            "generation_id": request.request.generation_id,
+            "local_role": request.request.local_role,
+            "generation_sha256": request.request.generation_sha256,
+            "manifest_sha256": request.request.manifest_sha256,
+            "discarded": True,
+            "already_discarded": True,
+        },
+    )
+
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        request,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert response["cancelled"] is True
+    assert response["already_cancelled"] is True
+    assert response["generation_id"] == request.request.generation_id
+    assert calls == [(
+        request.request.candidate_id,
+        request.request.deployment_id,
+        request.request.prepare_token,
+    )]
+
