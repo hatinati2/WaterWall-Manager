@@ -359,6 +359,7 @@ class PreparedMultiTunnelDeploymentReceipt(_StrictModel):
     operation: Literal["waterwall.multi_tunnel.prepared"]
     local_role: Literal["client", "server"]
     manifest_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    generation_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
     core_config_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
     tunnel_count: Annotated[int, Field(ge=1, le=MAX_MULTI_TUNNEL_COUNT)]
     waterwall_version: Annotated[
