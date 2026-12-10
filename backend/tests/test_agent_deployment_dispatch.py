@@ -473,6 +473,10 @@ def test_multi_tunnel_v2_cancel_checks_exact_generation_before_discard(monkeypat
         lambda candidate, deployment, token: calls.append((candidate, deployment, token)) or {
             "candidate_id": candidate,
             "deployment_id": deployment,
+            "generation_id": request.request.generation_id,
+            "local_role": request.request.local_role,
+            "generation_sha256": request.request.generation_sha256,
+            "manifest_sha256": request.request.manifest_sha256,
             "discarded": True,
             "already_discarded": False,
         },
