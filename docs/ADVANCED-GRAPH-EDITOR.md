@@ -22,6 +22,18 @@ This editor is primarily an authoring and compile-validation workspace. Saved li
 
 Manual Sandbox/runtime acceptance is deferred until the remaining product implementation and the temporary/permanent product test phases have finished. The existing backend runtime validator remains in the codebase for that later phase, but its manual buttons are not exposed in the active Builder workflow.
 
+
+
+## Managing tunnels already registered on Core
+
+The **Registered on this Core** inventory is separate from the saved-draft library and Agent peer profiles. It lists only configurations whose ownership and file hashes are verified by this Manager. A legacy single-config installation appears as **Migrated existing tunnel** with status `registered-legacy`; it is not silently adopted if its ownership marker or file hashes do not match.
+
+- **Edit** loads the exact local endpoint graph into a private editor form. The graph may contain passwords or other credentials and is returned only to the authenticated local Manager session.
+- **Update this Core tunnel** replaces only the selected entry, preserves its tunnel identity and creates a verified previous-generation snapshot. Updating a legacy single tunnel converts that Manager-owned entry into the multi-tunnel inventory while preserving its prior generation.
+- **Remove** removes only the selected Manager-owned entry. Legacy single-config removal creates a hash-verified generation snapshot, just like multi-tunnel removal.
+- Update and Remove require the Manager-owned Core service to already be stopped. These operations never stop or start Core automatically, never contact the paired Manager, and never modify independent WaterWall services, firewall rules or ports. Core remains stopped after a successful change; starting it is a separate operator action.
+- The exact previous generation can be restored using the verified generation rollback control while Core is stopped. Draft Save/Update/Delete remain separate and do not alter registered Core configuration.
+
 A successful compile means only that the submitted graph structure, extracted schemas, layer contracts and explicitly supplied pair mappings passed the Manager's documented validators. It does not prove that the installed WaterWall binary accepts the graph, nor that the two endpoints can connect or carry application traffic. Do not deploy a config solely on the strength of this compile result.
 
 ## Current limitations and next work
