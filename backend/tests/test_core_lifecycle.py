@@ -308,6 +308,92 @@ def test_prepare_core_multi_tunnel_candidate_rejects_bad_inputs_before_helper(mo
             raise AssertionError("invalid multi-tunnel candidate input was accepted")
 
 
+
+def test_verify_prepared_core_multi_tunnel_candidate_keeps_token_out_of_command_arguments(monkeypatch) -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    generation_id = "a85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    token = "A" * 43
+    result_payload = {
+        "verified": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": generation_id,
+        "local_role": "client",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "c" * 64,
+        "manifest_file_sha256": "d" * 64,
+        "tunnel_count": 1,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "e" * 64,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+        "tunnels": [{
+            "tunnel_id": "00000000-0000-4000-8000-000000000001",
+            "name": "Telegram",
+            "role": "client",
+            "design_sha256": "f" * 64,
+            "config_sha256": "1" * 64,
+            "node_count": 2,
+        }],
+    }
+    captured = mock_helper_socket(monkeypatch, {"ok": True, "result": result_payload})
+
+    verified = core_lifecycle.verify_prepared_core_multi_tunnel_candidate(
+        candidate_id, deployment_id, token
+    )
+
+    request = request_from(captured)
+    assert request["arguments"] == [
+        "verify-prepared-multi-tunnel",
+        "--candidate-id", candidate_id,
+        "--deployment-id", deployment_id,
+    ]
+    assert request["input"] == token
+    assert token not in " ".join(request["arguments"])
+    assert verified == result_payload
+
+
+def test_verify_prepared_core_multi_tunnel_candidate_rejects_mismatched_metadata(monkeypatch) -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    bad = {
+        "verified": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": "a85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "local_role": "client",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "c" * 64,
+        "manifest_file_sha256": "d" * 64,
+        "tunnel_count": 1,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "e" * 64,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+        "tunnels": [{
+            "tunnel_id": "00000000-0000-4000-8000-000000000001",
+            "name": "Telegram",
+            "role": "server",
+            "design_sha256": "f" * 64,
+            "config_sha256": "1" * 64,
+            "node_count": 2,
+        }],
+    }
+    mock_helper_socket(monkeypatch, {"ok": True, "result": bad})
+
+    try:
+        core_lifecycle.verify_prepared_core_multi_tunnel_candidate(
+            candidate_id, deployment_id, "A" * 43
+        )
+    except core_lifecycle.CoreLifecycleError:
+        pass
+    else:
+        raise AssertionError("candidate with wrong graph role was accepted")
+
+
 def test_discard_prepared_core_multi_tunnel_candidate_keeps_token_out_of_command_arguments(monkeypatch) -> None:
     candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
     deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
