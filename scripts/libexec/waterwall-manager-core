@@ -1758,11 +1758,8 @@ def _commit_prepared_multi_tunnel_candidate(
         if (
             state["manifest"]["generation_id"] != existing["generation_id"]
             or state["core_sha256"] != existing["core_config_sha256"]
-            or state["manifest_sha256"] is None
-            or existing.get("cleanup_pending") is not True
         ):
-            if existing.get("cleanup_pending") is not True:
-                raise HelperError("The committed multi-tunnel generation is no longer current.", 409, "deployment_superseded")
+            raise HelperError("The committed multi-tunnel generation is no longer current.", 409, "deployment_superseded")
         if existing.get("cleanup_pending") is True:
             descriptor = marker.get("staged_multi_tunnel_candidate")
             if not isinstance(descriptor, dict) or descriptor.get("candidate_id") != candidate_id:
@@ -1829,6 +1826,9 @@ def _commit_prepared_multi_tunnel_candidate(
     committed = False
     old_marker = json.loads(json.dumps(marker))
     try:
+        # Capture the previous Manager-owned generation before any operation that
+        # can fail after the old service has been stopped.
+        previous = _create_tunnel_generation_snapshot(marker)
         _assert_listener_ports_clear_for_graphs(staged_graphs, include_host_sockets=True)
         if marker.get("config_mode") == "multi":
             _load_multi_tunnel_state(marker)
@@ -1838,7 +1838,6 @@ def _commit_prepared_multi_tunnel_candidate(
         elif any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE, TUNNELS_ROOT)):
             raise HelperError("Unowned Core config files block multi-tunnel Commit.", 409, "ownership_conflict")
 
-        previous = _create_tunnel_generation_snapshot(marker)
         if marker.get("config_mode") == "multi":
             _remove_partial_tunnel_directory()
         elif _path_exists(TUNNELS_ROOT):
