@@ -691,7 +691,7 @@ def test_registered_core_tunnel_detail_and_update_are_scoped(monkeypatch) -> Non
         "author": "waterwall-manager",
         "config-version": 1,
         "core-minimum-version": 0,
-        "nodes": [{"name": "listener", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 14021, "nodelay": True}}],
+        "nodes": [{"name": "listener", "type": "TcpListener", "settings": {"address": "localhost", "port": 14021, "nodelay": True}}],
     }
     detail = {
         "tunnel": {
