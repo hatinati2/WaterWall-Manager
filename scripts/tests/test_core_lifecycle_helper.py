@@ -1854,6 +1854,15 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertTrue(healthy["healthy"])
                 self.assertEqual(healthy["checks"]["manager_core_service"], "active")
 
+                state["graphs"][0]["nodes"].append({"type": "UdpListener", "settings": {}})
+                with self.assertRaises(helper.HelperError) as unsupported_health:
+                    helper._probe_multi_tunnel_deployment_health(
+                        prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                        **expected_generation,
+                    )
+                self.assertEqual(unsupported_health.exception.code, "health_check_unsupported")
+                state["graphs"][0]["nodes"].pop()
+
                 properties_after_stop = iter([
                     {"ActiveState": "active", "MainPID": "123"},
                     {"ActiveState": "inactive"},
