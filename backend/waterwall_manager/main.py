@@ -32,9 +32,9 @@ from waterwall_manager.agents.deployment_coordinator import (
     get_two_host_deployment,
     prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
-    validate_multi_tunnel_two_host_runtime,
     rebind_two_host_deployment_profile,
     rollback_two_host_deployment,
+    validate_multi_tunnel_two_host_runtime,
 )
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
