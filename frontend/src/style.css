@@ -2766,6 +2766,48 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   gap: 4px;
   min-width: 0;
 }
+.advanced-graph-registered-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.advanced-graph-core-edit {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #3b566c;
+  border-radius: 8px;
+  background: rgba(10, 23, 36, .72);
+}
+.advanced-graph-core-edit > label {
+  display: grid;
+  gap: 6px;
+  color: #a9bdcf;
+  font-size: 10px;
+}
+.advanced-graph-core-edit input,
+.advanced-graph-core-edit textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  color: #e4edf8;
+  background: #0c1421;
+  border: 1px solid #34445c;
+  border-radius: 6px;
+  font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.advanced-graph-core-edit textarea {
+  min-height: 220px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-core-edit textarea:focus,
+.advanced-graph-core-edit input:focus {
+  outline: 2px solid #4d8a7d;
+  outline-offset: 1px;
+}
 .advanced-graph-registered-row strong {
   color: #d3e8e2;
   font-size: 10px;
