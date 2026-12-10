@@ -24,6 +24,7 @@ from waterwall_manager.agents.deployment_coordinator import (
     prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
+    validate_multi_tunnel_two_host_runtime,
 )
 from waterwall_manager.agents.deployment_protocol import (
     multi_tunnel_manifest_sha256,
@@ -303,6 +304,7 @@ def _fake_transport(
     candidate_id: str | None = None,
 ):
     calls: list[tuple[str, str, str]] = []
+    remote_receipt: dict[str, Any] | None = None
 
     async def exchange(profile, payload, *, timeout_seconds=8.0):
         operation = payload["operation"]
@@ -464,17 +466,11 @@ def _fake_multi_tunnel_transport(
         operation = payload["operation"]
         calls.append((profile.profile_id, operation, payload["request_id"]))
         if operation == "waterwall.multi_tunnel.prepare":
+            nonlocal remote_receipt
             if prepare_error is not None:
                 raise prepare_error
             now = int(datetime.now(UTC).timestamp())
-            return {
-                "deployment_protocol_version": 2,
-                "manager_id": manager_id or profile.remote_manager_id,
-                "request_id": payload["request_id"],
-                "operation": "waterwall.multi_tunnel.prepared",
-                "runtime_validation_required": True,
-                "runtime_validation_performed": False,
-                "receipt": {
+            remote_receipt = {
                     "deployment_protocol_version": 2,
                     "request_id": payload["request_id"],
                     "deployment_id": payload["deployment_id"],
@@ -491,7 +487,55 @@ def _fake_multi_tunnel_transport(
                     "prepare_token": REMOTE_MULTI_TOKEN,
                     "prepared_at": now,
                     "expires_at": now + 300,
+            }
+            return {
+                "deployment_protocol_version": 2,
+                "manager_id": manager_id or profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.multi_tunnel.prepared",
+                "runtime_validation_required": True,
+                "runtime_validation_performed": False,
+                "receipt": remote_receipt,
+            }
+        if operation == "waterwall.multi_tunnel.runtime.validate":
+            if remote_receipt is None:
+                raise AssertionError("runtime validation must follow remote prepare")
+            return {
+                "deployment_protocol_version": 2,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.multi_tunnel.runtime.validated",
+                "deployment_id": payload["deployment_id"],
+                "candidate": {
+                    key: remote_receipt[key]
+                    for key in (
+                        "candidate_id", "deployment_id", "generation_id", "local_role",
+                        "manifest_sha256", "generation_sha256", "core_config_sha256",
+                        "tunnel_count", "waterwall_version", "waterwall_binary_sha256",
+                        "prepared_at", "expires_at",
+                    )
                 },
+                "runtime_validation": {
+                    "status": "startup_window_passed",
+                    "runtime_validation_performed": True,
+                    "runtime_validation_passed": True,
+                    "core_build_fingerprint": {
+                        "algorithm": "sha256",
+                        "binary_sha256": remote_receipt["waterwall_binary_sha256"],
+                        "waterwall_version": remote_receipt["waterwall_version"],
+                        "platform": {
+                            "system": "Linux",
+                            "machine": "aarch64",
+                            "python_platform": "linux",
+                        },
+                    },
+                    "tunnel_count": remote_receipt["tunnel_count"],
+                    "message": "Both remote graphs passed.",
+                },
+                "runtime_validation_required": True,
+                "runtime_validation_performed": True,
+                "runtime_validation_passed": True,
+                "commit_performed": False,
             }
         if operation == "waterwall.multi_tunnel.prepare.cancel":
             if cancel_error is not None:
@@ -1541,6 +1585,66 @@ def test_recovery_rebind_rejects_expired_remote_tokens(tmp_path, monkeypatch):
 
 
 
+
+def _install_local_multi_tunnel_runtime_validation(monkeypatch, *, status: str = "startup_window_passed"):
+    from waterwall_manager import main
+
+    calls = []
+
+    def validate(candidate_id, body):
+        calls.append((candidate_id, body))
+        runtime_passed = status == "startup_window_passed"
+        return {
+            "deployment_protocol_version": 2,
+            "candidate": {
+                "candidate_id": LOCAL_MULTI_CANDIDATE_ID,
+                "deployment_id": body["deployment_id"],
+                "generation_id": LOCAL_MULTI_GENERATION_ID,
+                "local_role": "client",
+                "manifest_sha256": multi_tunnel_manifest_sha256(body["manifest"]),
+                "generation_sha256": "3" * 64,
+                "core_config_sha256": "4" * 64,
+                "tunnel_count": len(body["manifest"]["tunnels"]),
+                "waterwall_version": "1.6.96",
+                "waterwall_binary_sha256": "5" * 64,
+                "prepared_at": 1800000000,
+                "expires_at": 1800000300,
+            },
+            "runtime_validation": {
+                "status": status,
+                "runtime_validation_performed": True,
+                "runtime_validation_passed": runtime_passed,
+                "core_build_fingerprint": {
+                    "algorithm": "sha256",
+                    "binary_sha256": "5" * 64,
+                    "waterwall_version": "1.6.96",
+                    "platform": {
+                        "system": "Linux",
+                        "machine": "x86_64",
+                        "python_platform": "linux",
+                    },
+                },
+                "tunnel_count": len(body["manifest"]["tunnels"]),
+                "message": "Local runtime result.",
+            },
+            "runtime_validation_required": True,
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": runtime_passed,
+            "active_core_files_changed": False,
+            "core_service_changed": False,
+            "peer_contacted": False,
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main, "manager_core_multi_tunnel_candidate_runtime_validate", validate)
+    return calls
+
+
+def _run_multi_runtime_validation(state: Path):
+    return asyncio.run(validate_multi_tunnel_two_host_runtime(state, MULTI_DEPLOYMENT_ID))
+
+
+
 def _run_multi_prepare(
     state: Path,
     *,
@@ -1704,6 +1808,142 @@ def test_multi_tunnel_two_host_version_mismatch_cancels_both(tmp_path, monkeypat
         "waterwall.multi_tunnel.prepare",
         "waterwall.multi_tunnel.prepare.cancel",
     ]
+
+
+
+def test_multi_tunnel_two_host_runtime_validation_requires_both_exact_builds_and_persists_results(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+    local_calls = _install_local_multi_tunnel_runtime_validation(monkeypatch)
+
+    prepared = _run_multi_prepare(local_state)
+    validated = _run_multi_runtime_validation(local_state)
+
+    assert prepared["state"] == "prepared"
+    assert validated["state"] == "runtime_validated"
+    assert validated["runtime_validation_required"] is True
+    assert validated["runtime_validation_performed"] is True
+    assert validated["runtime_validation_passed"] is True
+    assert validated["commit_performed"] is False
+    assert len(remote_calls) == 2
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.runtime.validate",
+    ]
+    assert len(local_calls) == 1
+    assert local_calls[0][0] == LOCAL_MULTI_CANDIDATE_ID
+    assert local_calls[0][1]["prepare_token"] == LOCAL_MULTI_TOKEN
+    assert local_calls[0][1]["manifest"] == _multi_manifest()
+    assert {peer["runtime_validation"]["status"] for peer in validated["peers"]} == {"passed"}
+    fingerprints = {
+        peer["runtime_validation"]["core_build_fingerprint"]["binary_sha256"]
+        for peer in validated["peers"]
+    }
+    assert fingerprints == {"5" * 64, "8" * 64}
+    platforms = {
+        peer["runtime_validation"]["core_build_fingerprint"]["platform"]["machine"]
+        for peer in validated["peers"]
+    }
+    assert platforms == {"x86_64", "aarch64"}
+    assert local_manager_id == validated["local_manager_id"]
+    assert remote.remote_manager_id == next(
+        item["manager_id"] for item in validated["peers"] if item["peer_type"] == "remote"
+    )
+    assert LOCAL_MULTI_TOKEN not in json.dumps(validated)
+    assert REMOTE_MULTI_TOKEN not in json.dumps(validated)
+
+    record_path = local_state / "agent-multi-tunnel-deployments" / MULTI_DEPLOYMENT_ID / "record.bin"
+    encrypted = record_path.read_bytes()
+    assert LOCAL_MULTI_TOKEN.encode() not in encrypted
+    assert REMOTE_MULTI_TOKEN.encode() not in encrypted
+    stored = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    assert stored["state"] == "runtime_validated"
+    assert stored["runtime_validation_passed"] is True
+
+
+def test_multi_tunnel_two_host_runtime_validation_never_passes_if_local_graphs_are_rejected(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+    _install_local_multi_tunnel_runtime_validation(monkeypatch, status="rejected")
+
+    _run_multi_prepare(local_state)
+    result = _run_multi_runtime_validation(local_state)
+
+    assert result["state"] == "runtime_validation_rejected"
+    assert result["runtime_validation_performed"] is True
+    assert result["runtime_validation_passed"] is False
+    assert next(item for item in result["peers"] if item["peer_type"] == "local")["runtime_validation"]["status"] == "rejected"
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.runtime.validate",
+    ]
+    assert result["commit_performed"] is False
+
+
+def test_multi_tunnel_two_host_runtime_validation_marks_remote_timeout_incomplete(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    calls = _fake_multi_tunnel_transport(monkeypatch)
+    _install_local_multi_tunnel_runtime_validation(monkeypatch)
+    original = coordinator.exchange_deployment_request
+
+    async def outage(profile, payload, *, timeout_seconds=8.0):
+        if payload["operation"] == "waterwall.multi_tunnel.runtime.validate":
+            raise AgentPeerConnectionError("simulated runtime response loss")
+        return await original(profile, payload, timeout_seconds=timeout_seconds)
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", outage)
+    _run_multi_prepare(local_state)
+    result = _run_multi_runtime_validation(local_state)
+
+    assert result["state"] == "runtime_validation_incomplete"
+    assert result["runtime_validation_passed"] is False
+    remote = next(item for item in result["peers"] if item["peer_type"] == "remote")
+    assert remote["runtime_validation"]["status"] == "outcome_unknown"
+    assert remote["error_code"] == "runtime_validation_outcome_unknown"
+    assert [call[1] for call in calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.runtime.validate",
+    ]
+    assert "prepare_token" not in json.dumps(result)
+
+
+def test_multi_tunnel_two_host_runtime_validation_is_idempotent_after_both_pass(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    calls = _fake_multi_tunnel_transport(monkeypatch)
+    local_calls = _install_local_multi_tunnel_runtime_validation(monkeypatch)
+
+    _run_multi_prepare(local_state)
+    first = _run_multi_runtime_validation(local_state)
+    second = _run_multi_runtime_validation(local_state)
+
+    assert first["state"] == second["state"] == "runtime_validated"
+    assert len(local_calls) == 1
+    assert len(calls) == 2
+
 
 
 def test_multi_tunnel_two_host_prepare_reserves_deployment_id_before_second_prepare(tmp_path, monkeypatch):
