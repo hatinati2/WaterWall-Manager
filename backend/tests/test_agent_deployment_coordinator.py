@@ -17,12 +17,15 @@ from waterwall_manager.agents import deployment_coordinator as coordinator
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
     AgentPeerConnectionError,
+    cancel_multi_tunnel_two_host_deployment,
     cancel_two_host_deployment,
+    get_multi_tunnel_two_host_deployment,
     get_two_host_deployment,
+    prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
 )
-from waterwall_manager.agents.deployment_protocol import topology_blueprint_sha256
+from waterwall_manager.agents.deployment_protocol import multi_tunnel_manifest_sha256, topology_blueprint_sha256
 from waterwall_manager.agents.peer_profiles import configure_outbound_agent_peer_profile
 from waterwall_manager.agents.registry import (
     approve_agent,
@@ -381,6 +384,156 @@ def _run_prepare(
         remote_profile_id=profile_id,
         skip_runtime_validation=skip_runtime_validation,
     ))
+
+
+
+MULTI_DEPLOYMENT_ID = "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+LOCAL_MULTI_CANDIDATE_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+REMOTE_MULTI_CANDIDATE_ID = "b41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+LOCAL_MULTI_GENERATION_ID = "c41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+REMOTE_MULTI_GENERATION_ID = "d41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+LOCAL_MULTI_TOKEN = "L" * 43
+REMOTE_MULTI_TOKEN = "R" * 43
+
+
+def _multi_manifest() -> dict:
+    return {
+        "manifest_version": 1,
+        "tunnels": [
+            {"name": "Telegram", "design_sha256": "1" * 64},
+            {"name": "Service B", "design_sha256": "2" * 64},
+        ],
+    }
+
+
+def _multi_local_prepare_stub(monkeypatch, *, version: str = "1.6.96"):
+    from waterwall_manager import main
+
+    calls = []
+    manifest = _multi_manifest()
+    manifest_digest = multi_tunnel_manifest_sha256(manifest)
+
+    def prepare(body):
+        calls.append(body)
+        role = body["local_role"]
+        now = int(datetime.now(UTC).timestamp())
+        return {
+            "prepared": True,
+            "candidate_files_staged": True,
+            "active_core_files_changed": False,
+            "core_service_changed": False,
+            "peer_contacted": False,
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "candidate": {
+                "candidate_id": LOCAL_MULTI_CANDIDATE_ID,
+                "deployment_id": body["deployment_id"],
+                "generation_id": LOCAL_MULTI_GENERATION_ID,
+                "local_role": role,
+                "manifest_sha256": manifest_digest,
+                "generation_sha256": "3" * 64,
+                "core_config_sha256": "4" * 64,
+                "tunnel_count": len(body["manifest"]["tunnels"]),
+                "waterwall_version": version,
+                "waterwall_binary_sha256": "5" * 64,
+                "prepare_token": LOCAL_MULTI_TOKEN,
+                "prepared_at": now,
+                "expires_at": now + 300,
+            },
+        }
+
+    monkeypatch.setattr(main, "manager_core_tunnels_prepare", prepare)
+    return calls
+
+
+def _fake_multi_tunnel_transport(
+    monkeypatch,
+    *,
+    prepare_error: Exception | None = None,
+    cancel_error: Exception | None = None,
+    version: str = "1.6.96",
+    manager_id: str | None = None,
+    manifest_digest: str | None = None,
+):
+    calls: list[tuple[str, str, str]] = []
+
+    async def exchange(profile, payload, *, timeout_seconds=8.0):
+        operation = payload["operation"]
+        calls.append((profile.profile_id, operation, payload["request_id"]))
+        if operation == "waterwall.multi_tunnel.prepare":
+            if prepare_error is not None:
+                raise prepare_error
+            now = int(datetime.now(UTC).timestamp())
+            return {
+                "deployment_protocol_version": 2,
+                "manager_id": manager_id or profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.multi_tunnel.prepared",
+                "runtime_validation_required": True,
+                "runtime_validation_performed": False,
+                "receipt": {
+                    "deployment_protocol_version": 2,
+                    "request_id": payload["request_id"],
+                    "deployment_id": payload["deployment_id"],
+                    "candidate_id": REMOTE_MULTI_CANDIDATE_ID,
+                    "generation_id": REMOTE_MULTI_GENERATION_ID,
+                    "operation": "waterwall.multi_tunnel.prepared",
+                    "local_role": profile.local_role,
+                    "manifest_sha256": manifest_digest or multi_tunnel_manifest_sha256(_multi_manifest()),
+                    "generation_sha256": "6" * 64,
+                    "core_config_sha256": "7" * 64,
+                    "tunnel_count": len(payload["manifest"]["tunnels"]),
+                    "waterwall_version": version,
+                    "waterwall_binary_sha256": "8" * 64,
+                    "prepare_token": REMOTE_MULTI_TOKEN,
+                    "prepared_at": now,
+                    "expires_at": now + 300,
+                },
+            }
+        if operation == "waterwall.multi_tunnel.prepare.cancel":
+            if cancel_error is not None:
+                raise cancel_error
+            return {
+                "deployment_protocol_version": 2,
+                "manager_id": profile.remote_manager_id,
+                "request_id": payload["request_id"],
+                "operation": "waterwall.multi_tunnel.prepare.cancelled",
+                "deployment_id": payload["deployment_id"],
+                "candidate_id": payload["candidate_id"],
+                "generation_id": payload["generation_id"],
+                "local_role": payload["local_role"],
+                "manifest_sha256": payload["manifest_sha256"],
+                "generation_sha256": payload["generation_sha256"],
+                "cancelled": True,
+                "already_cancelled": False,
+            }
+        raise AssertionError(f"unexpected multi-tunnel operation {operation}")
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange)
+    return calls
+
+
+def _install_local_multi_tunnel_cancel(monkeypatch):
+    from waterwall_manager import core_lifecycle
+
+    calls = []
+
+    def discard(candidate_id, deployment_id, token):
+        calls.append((candidate_id, deployment_id, token))
+        return {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "generation_id": LOCAL_MULTI_GENERATION_ID,
+            "local_role": "client",
+            "manifest_sha256": multi_tunnel_manifest_sha256(_multi_manifest()),
+            "generation_sha256": "3" * 64,
+            "discarded": True,
+            "already_discarded": False,
+        }
+
+    monkeypatch.setattr(core_lifecycle, "discard_prepared_core_multi_tunnel_candidate", discard)
+    return calls
+
 
 
 def test_runtime_validation_skip_flag_is_opt_in_and_persisted_in_deployment_record(tmp_path, monkeypatch):
@@ -1382,6 +1535,186 @@ def test_recovery_rebind_rejects_expired_remote_tokens(tmp_path, monkeypatch):
     monkeypatch.setattr(coordinator.time, "time", lambda: 4_000_000_000)
     with pytest.raises(AgentDeploymentCoordinatorError, match="live, known remote candidate token"):
         rebind_two_host_deployment_profile(local_state, DEPLOYMENT_ID, PROFILE_ID)
+
+
+
+def _run_multi_prepare(
+    state: Path,
+    *,
+    local_role: str = "client",
+    profile_id: str = PROFILE_ID,
+):
+    return asyncio.run(prepare_multi_tunnel_two_host_deployment(
+        state,
+        deployment_id=MULTI_DEPLOYMENT_ID,
+        manifest=_multi_manifest(),
+        local_role=local_role,
+        remote_profile_id=profile_id,
+    ))
+
+
+def test_multi_tunnel_two_host_prepare_matches_manifest_and_persists_encrypted_role_receipts(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
+    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    local_calls = _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+
+    result = _run_multi_prepare(local_state)
+
+    assert result["deployment_protocol_version"] == 2
+    assert result["state"] == "prepared"
+    assert result["local_manager_id"] == local_manager_id
+    assert result["local_manager_id"] != remote["remote_manager_id"]
+    assert result["local_role"] == "client"
+    assert result["manifest_sha256"] == multi_tunnel_manifest_sha256(_multi_manifest())
+    assert result["tunnel_count"] == 2
+    assert result["runtime_validation_required"] is True
+    assert result["runtime_validation_performed"] is False
+    assert result["commit_performed"] is False
+    assert {peer["local_role"] for peer in result["peers"]} == {"client", "server"}
+    assert {peer["manager_id"] for peer in result["peers"]} == {
+        local_manager_id, remote["remote_manager_id"],
+    }
+    assert len(remote_calls) == 1
+    assert remote_calls[0][1] == "waterwall.multi_tunnel.prepare"
+    assert local_calls == [{
+        "deployment_id": MULTI_DEPLOYMENT_ID,
+        "manifest": _multi_manifest(),
+        "local_role": "client",
+    }]
+    receipts = [peer["receipt"] for peer in result["peers"]]
+    assert all(isinstance(receipt, dict) for receipt in receipts)
+    assert all("prepare_token" not in receipt for receipt in receipts)
+    assert {receipt["generation_sha256"] for receipt in receipts} == {"3" * 64, "6" * 64}
+    # Different CPU architectures may legitimately have different binaries. Both exact
+    # installed-build fingerprints are retained and compared per Manager, not equated.
+    assert {receipt["waterwall_binary_sha256"] for receipt in receipts} == {"5" * 64, "8" * 64}
+
+    record_path = local_state / "agent-multi-tunnel-deployments" / MULTI_DEPLOYMENT_ID / "record.bin"
+    assert record_path.is_file()
+    encrypted = record_path.read_bytes()
+    assert LOCAL_MULTI_TOKEN.encode() not in encrypted
+    assert REMOTE_MULTI_TOKEN.encode() not in encrypted
+    assert not (local_state / "agent-deployments" / MULTI_DEPLOYMENT_ID).exists()
+    stored = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    assert stored["state"] == "prepared"
+    assert all("prepare_token" not in str(peer["receipt"]) for peer in stored["peers"])
+
+
+def test_multi_tunnel_two_host_cancel_uses_both_exact_generation_capabilities(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch)
+
+    prepared = _run_multi_prepare(local_state)
+    cancelled = asyncio.run(cancel_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID))
+
+    assert prepared["state"] == "prepared"
+    assert cancelled["state"] == "cancelled"
+    assert cancelled["cleanup_required"] is False
+    assert cancelled["commit_performed"] is False
+    assert local_cancels == [(LOCAL_MULTI_CANDIDATE_ID, MULTI_DEPLOYMENT_ID, LOCAL_MULTI_TOKEN)]
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.prepare.cancel",
+    ]
+    assert all("prepare_token" not in str(peer["receipt"]) for peer in cancelled["peers"])
+    assert "prepare_token" not in json.dumps(cancelled)
+
+
+def test_multi_tunnel_two_host_manifest_mismatch_cancels_both_candidates(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch, manifest_digest="9" * 64)
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch)
+
+    result = _run_multi_prepare(local_state)
+
+    assert result["state"] == "cancelled_after_partial_prepare"
+    assert result["pair_error"] == "manifest_digest_mismatch"
+    assert result["cleanup_required"] is False
+    assert local_cancels == [(LOCAL_MULTI_CANDIDATE_ID, MULTI_DEPLOYMENT_ID, LOCAL_MULTI_TOKEN)]
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.prepare.cancel",
+    ]
+
+
+def test_multi_tunnel_two_host_remote_outage_cancels_local_and_marks_remote_unknown(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(
+        monkeypatch,
+        prepare_error=AgentPeerConnectionError("simulated peer outage"),
+    )
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch)
+
+    result = _run_multi_prepare(local_state)
+
+    assert result["state"] == "partial_outcome_unknown"
+    assert result["cleanup_required"] is False
+    assert local_cancels == [(LOCAL_MULTI_CANDIDATE_ID, MULTI_DEPLOYMENT_ID, LOCAL_MULTI_TOKEN)]
+    remote_peer = next(peer for peer in result["peers"] if peer["peer_type"] == "remote")
+    assert remote_peer["state"] == "outcome_unknown"
+    assert remote_calls == [(
+        PROFILE_ID,
+        "waterwall.multi_tunnel.prepare",
+        remote_calls[0][2],
+    )]
+
+
+def test_multi_tunnel_two_host_version_mismatch_cancels_both(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="server")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch, version="1.6.95")
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch)
+
+    result = asyncio.run(prepare_multi_tunnel_two_host_deployment(
+        local_state,
+        deployment_id=MULTI_DEPLOYMENT_ID,
+        manifest=_multi_manifest(),
+        local_role="server",
+        remote_profile_id=PROFILE_ID,
+    ))
+
+    assert result["state"] == "cancelled_after_partial_prepare"
+    assert result["pair_error"] == "core_version_mismatch"
+    assert local_cancels == [(LOCAL_MULTI_CANDIDATE_ID, MULTI_DEPLOYMENT_ID, LOCAL_MULTI_TOKEN)]
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.prepare.cancel",
+    ]
+
+
+def test_multi_tunnel_two_host_prepare_reserves_deployment_id_before_second_prepare(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+
+    _run_multi_prepare(local_state)
+    with pytest.raises(AgentDeploymentCoordinatorError, match="already has"):
+        _run_multi_prepare(local_state)
+
 
 
 def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
