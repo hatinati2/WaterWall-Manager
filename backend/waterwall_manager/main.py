@@ -978,10 +978,13 @@ def manager_core_tunnels_prepare(body: dict[str, Any]) -> dict[str, Any]:
         "prepared": True,
         "candidate": receipt,
         "resolution": public_multi_tunnel_resolution(resolved),
-        "core_files_written": False,
+        "candidate_files_staged": True,
+        "active_core_files_changed": False,
         "core_service_changed": False,
         "peer_contacted": False,
-        "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed.",
+        "runtime_validation_required": True,
+        "runtime_validation_performed": False,
+        "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed; isolated runtime validation is still required.",
     }
 
 
