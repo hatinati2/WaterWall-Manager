@@ -1664,6 +1664,9 @@ def _matching_multi_tunnel_deployment(
     candidate_id: str,
     deployment_id: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
 ) -> dict[str, Any] | None:
     for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
         try:
@@ -1673,6 +1676,14 @@ def _matching_multi_tunnel_deployment(
             raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
     if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
         raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    try:
+        if not isinstance(generation_id, str) or str(uuid.UUID(generation_id)) != generation_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise HelperError("A canonical generation UUID is required.", 422, "invalid_generation_id") from None
+    for field, value in (("manifest_sha256", manifest_sha256), ("generation_sha256", generation_sha256)):
+        if not isinstance(value, str) or not SHA256_PATTERN.fullmatch(value):
+            raise HelperError(f"A canonical {field} digest is required.", 422, f"invalid_{field}")
     supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
     matches = [
         item for item in _multi_tunnel_deployment_history(marker)
@@ -1687,6 +1698,12 @@ def _matching_multi_tunnel_deployment(
         raise HelperError("The multi-tunnel deployment capability is invalid.", 403, "invalid_prepare_token")
     if record["install_id"] != marker.get("install_id"):
         raise HelperError("The multi-tunnel deployment belongs to a different Core installation.", 409, "deployment_mismatch")
+    if (
+        record["generation_id"] != generation_id
+        or not hmac.compare_digest(record["manifest_sha256"], manifest_sha256)
+        or not hmac.compare_digest(record["generation_sha256"], generation_sha256)
+    ):
+        raise HelperError("The request does not match the exact prepared multi-tunnel generation fingerprints.", 409, "deployment_mismatch")
     return record
 
 
@@ -1773,6 +1790,9 @@ def _commit_prepared_multi_tunnel_candidate(
     deployment_id: str,
     role: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
     *,
     now_epoch: int | None = None,
 ) -> dict[str, Any]:
@@ -1789,7 +1809,10 @@ def _commit_prepared_multi_tunnel_candidate(
     if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
         raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
 
-    existing = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    existing = _matching_multi_tunnel_deployment(
+        marker, candidate_id, deployment_id, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if existing is not None:
         if existing["local_role"] != role:
             raise HelperError("The committed multi-tunnel endpoint role does not match.", 409, "deployment_mismatch")
@@ -1997,12 +2020,18 @@ def _verify_multi_tunnel_deployment(
     deployment_id: str,
     role: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
 ) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
     _verify_layout(marker)
-    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    record = _matching_multi_tunnel_deployment(
+        marker, candidate_id, deployment_id, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if record is None or record["local_role"] != role:
         raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
     if record["state"] == "rolled_back":
@@ -2041,11 +2070,17 @@ def _activate_multi_tunnel_deployment(
     deployment_id: str,
     role: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
 ) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
-    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    record = _matching_multi_tunnel_deployment(
+        marker, candidate_id, deployment_id, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if record is None or record["local_role"] != role:
         raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
     if record["state"] == "rolled_back":
@@ -2069,7 +2104,10 @@ def _activate_multi_tunnel_deployment(
                 "active_state": "active",
             }
         raise HelperError("The previously activated Manager Core service is no longer active.", 409, "core_not_active")
-    _verify_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token)
+    _verify_multi_tunnel_deployment(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
         raise HelperError("The Manager-owned Core service is not stopped at activation.", 409, "core_running")
     result = _systemctl(["start", UNIT_NAME])
@@ -2101,11 +2139,17 @@ def _probe_multi_tunnel_deployment_health(
     deployment_id: str,
     role: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
 ) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
-    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    record = _matching_multi_tunnel_deployment(
+        marker, candidate_id, deployment_id, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if record is None or record["local_role"] != role or record["state"] != "active":
         raise HelperError("No matching active multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
     state = _load_multi_tunnel_state(marker)
@@ -2191,12 +2235,18 @@ def _rollback_multi_tunnel_deployment(
     deployment_id: str,
     role: str,
     prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
 ) -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
     _verify_layout(marker)
-    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    record = _matching_multi_tunnel_deployment(
+        marker, candidate_id, deployment_id, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
     if record is None or record["local_role"] != role:
         raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
     if record["state"] == "rolled_back":
@@ -5260,10 +5310,35 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 or arguments[3] != "--deployment-id"
             ):
                 raise HelperError("Deployment command arguments are invalid.", 422, "invalid_action")
-            candidate_id = arguments[2]
-            deployment_id = arguments[4]
-            role = arguments[5]
-            if role not in {"client", "server"}:
+            is_multi_tunnel_action = action in {
+                "commit-prepared-multi-tunnel", "verify-multi-tunnel-deployment",
+                "activate-multi-tunnel-deployment", "probe-multi-tunnel-deployment-health",
+                "rollback-multi-tunnel-deployment",
+            }
+            if is_multi_tunnel_action:
+                if (
+                    len(arguments) != 12
+                    or arguments[5] != "--generation-id"
+                    or arguments[7] != "--manifest-sha256"
+                    or arguments[9] != "--generation-sha256"
+                ):
+                    raise HelperError("Multi-tunnel lifecycle arguments are invalid.", 422, "invalid_action")
+                candidate_id, deployment_id = arguments[2], arguments[4]
+                generation_id, manifest_sha256, generation_sha256 = arguments[6], arguments[8], arguments[10]
+                if (
+                    not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", candidate_id)
+                    or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", deployment_id)
+                    or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", generation_id)
+                    or not SHA256_PATTERN.fullmatch(manifest_sha256)
+                    or not SHA256_PATTERN.fullmatch(generation_sha256)
+                ):
+                    raise HelperError("Multi-tunnel lifecycle identity or fingerprint is invalid.", 422, "invalid_action")
+                role = arguments[11]
+            else:
+                if len(arguments) != 6:
+                    raise HelperError("Deployment command arguments are invalid.", 422, "invalid_action")
+                candidate_id, deployment_id, role = arguments[2], arguments[4], arguments[5]
+            if arguments[1] != "--candidate-id" or arguments[3] != "--deployment-id" or role not in {"client", "server"}:
                 raise HelperError("Deployment role must be client or server.", 422, "invalid_config_role")
             raw_token = sys.stdin.buffer.read(128)
             try:
@@ -5281,15 +5356,15 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
             elif action == "rollback-deployment":
                 _ok(_rollback_config_deployment(candidate_id, deployment_id, role, prepare_token))
             elif action == "commit-prepared-multi-tunnel":
-                _ok(_commit_prepared_multi_tunnel_candidate(candidate_id, deployment_id, role, prepare_token))
+                _ok(_commit_prepared_multi_tunnel_candidate(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
             elif action == "verify-multi-tunnel-deployment":
-                _ok(_verify_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
+                _ok(_verify_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
             elif action == "activate-multi-tunnel-deployment":
-                _ok(_activate_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
+                _ok(_activate_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
             elif action == "probe-multi-tunnel-deployment-health":
-                _ok(_probe_multi_tunnel_deployment_health(candidate_id, deployment_id, role, prepare_token))
+                _ok(_probe_multi_tunnel_deployment_health(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
             else:
-                _ok(_rollback_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
+                _ok(_rollback_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
         elif action == "list-tunnels" and len(arguments) == 1:
             _ok({"tunnels": _list_multi_tunnel_configs()})
         elif action == "register-tunnel" and len(arguments) == 7:
