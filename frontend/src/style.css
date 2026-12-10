@@ -3003,3 +3003,28 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .advanced-graph-conditional-conflict .advanced-graph-small-button {
   justify-self: start;
 }
+
+.advanced-graph-conditional-alternative-list {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.advanced-graph-conditional-alternative {
+  display: grid;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid #3b536b;
+  border-left: 3px solid #6889a5;
+  border-radius: 6px;
+  background: #192b3b;
+}
+.advanced-graph-conditional-alternative strong {
+  color: #c4d9ec;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-conditional-alternative small {
+  color: #8daac4;
+  font-size: 8px;
+  line-height: 1.45;
+}

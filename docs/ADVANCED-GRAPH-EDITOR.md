@@ -7,7 +7,7 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 - Keeps independent Client-role and Server-role graph documents.
 - Adds any catalogue node type to either graph.
 - Edits known settings through schema-derived controls for strings, numbers, booleans, enums, arrays and objects.
-- Applies a bounded subset of schema conditionals (`allOf` rules with simple `if` conditions using `required`, `properties.const` and `properties.enum`) to show conditional requirements and forbidden fields.
+- Applies a bounded subset of schema conditionals: simple `allOf`/`if`/`then`/`else` rules, direct `not.required` alias conflicts, simple `anyOf` required alternatives, and branch-level `properties.const`/ `properties.enum` constraints.
 - Supports node reordering, named \`next\` links, node renaming, and automatic updates to known inbound references.
 - Provides raw node JSON editing for detailed branch match criteria and any special fields not covered by the visual controls.
 - Provides named branch handles for Router/SniffRouter routes, PacketSplitStream `up`/`down`, Bridge pairs, HalfDuplex paths, Reality visitor destinations and protocol fallbacks. A handle can be clicked before choosing a destination node, or used as a drag source; detailed route match criteria remain schema/raw-JSON editable.
@@ -30,7 +30,8 @@ A successful compile means only that the submitted graph structure, extracted sc
 - The compile report displays each returned Client/Server connection and registered-branch check with Compatible, Incompatible, Ambiguous or Needs review status, involved node types, input/output contracts, relation edges, graph paths and suggested bridge node types where available.
 - Conditional fields use the active mode/setting to update required markers; fields explicitly prohibited by the active schema branch are hidden when absent. Existing conflicting values are preserved and shown with an explicit removal action.
 Independent per-node runtime acceptance remains planned; combined-graph startup observations are not individual node support claims.
-- The current conditional-form slice covers MuxClient mode requirements, HeaderClient PROXY/line-mark settings, and nested TlsClient fragment requirements. Complex `if` predicates, broad `anyOf`/ `not` logic, and family-specific conditions not covered by this subset remain backend-validated and may require raw JSON editing.
+- The current conditional-form slice covers MuxClient, HeaderClient, nested TlsClient fragment, SOCKS5 target/credential alias, and HTTP Proxy body-mode/HEAD settings.
+- Complex nested DNS `oneOf` objects, multi-level `not.anyOf` predicates and other unsupported schema constructs remain backend-validated and may require raw JSON editing.
 - The editor starts with empty endpoint graphs; it does not guess a protocol topology or invent node settings.
 - Local Core registration supports up to 32 independent tunnels per Manager with an eight-generation rollback history. Two-host coordinated multi-tunnel deployment is not yet supported; the existing deployment coordinator must not be used to replace a multi-tunnel generation.
 - Full runtime acceptance remains in the deferred validation phase.

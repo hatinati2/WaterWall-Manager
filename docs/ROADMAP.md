@@ -136,8 +136,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add named connection handles for Router/SniffRouter routes, PacketSplitStream branches, Bridge pairs and other supported special references, with click-to-connect and drag-to-connect affordances.
 - [x] Display every available Client and Server connection/layer check with compatible, incompatible, ambiguous or needs-review status, explanations, graph paths and suggested bridges where available.
 - [x] Add schema-derived controls for common scalar/enumerated/object settings.
-- [x] Add the first conditional-form slice for MuxClient, HeaderClient and nested TLS fragment settings using supported `allOf`/`if`/`then`/`else` required and `not.required` rules.
-- Remaining family-specific forms and more complex JSON Schema conditionals remain planned.
+- [x] Add conditional-form support for MuxClient, HeaderClient, nested TLS fragment settings, SOCKS5 target alternatives/credential aliases, and HTTP Proxy body-mode/content-length/HEAD constraints.
+- More complex nested DNS `oneOf` objects and broader JSON Schema boolean conditions remain planned.
 - Simple/Advanced modes and raw JSON editor.
 - [x] Two-sided config compiler and custom-node support with validation.
 - [x] Generic high-level TCP topology blueprint: simple forwarding and AEAD-encrypted forwarding.
