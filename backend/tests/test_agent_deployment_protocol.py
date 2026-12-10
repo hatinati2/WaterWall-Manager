@@ -463,7 +463,7 @@ def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
     assert receipt.tunnel_count == 2
     assert receipt.generation_id == payload["generation_id"]
 
-    for field, value in (("tunnel_count", 33), ("manifest_sha256", "invalid"), ("extra", True)):
+    for field, value in (("tunnel_count", 33), ("manifest_sha256", "invalid"), ("waterwall_binary_sha256", "invalid"), ("extra", True)):
         invalid = dict(payload)
         invalid[field] = value
         with pytest.raises(DeploymentProtocolError):
