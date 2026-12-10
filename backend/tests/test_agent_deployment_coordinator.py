@@ -513,7 +513,7 @@ def _fake_multi_tunnel_transport(
     return calls
 
 
-def _install_local_multi_tunnel_cancel(monkeypatch):
+def _install_local_multi_tunnel_cancel(monkeypatch, *, role: str = "client"):
     from waterwall_manager import core_lifecycle
 
     calls = []
@@ -524,7 +524,7 @@ def _install_local_multi_tunnel_cancel(monkeypatch):
             "candidate_id": candidate_id,
             "deployment_id": deployment_id,
             "generation_id": LOCAL_MULTI_GENERATION_ID,
-            "local_role": "client",
+            "local_role": role,
             "manifest_sha256": multi_tunnel_manifest_sha256(_multi_manifest()),
             "generation_sha256": "3" * 64,
             "discarded": True,
@@ -1684,7 +1684,7 @@ def test_multi_tunnel_two_host_version_mismatch_cancels_both(tmp_path, monkeypat
     _make_remote_profile(local_state, remote_state, local_role="server")
     _multi_local_prepare_stub(monkeypatch)
     remote_calls = _fake_multi_tunnel_transport(monkeypatch, version="1.6.95")
-    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch)
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch, role="server")
 
     result = asyncio.run(prepare_multi_tunnel_two_host_deployment(
         local_state,
