@@ -6,6 +6,7 @@ mount and network namespaces. No configuration is launched directly on host.
 from __future__ import annotations
 
 import json
+import hmac
 import os
 import re
 import selectors
@@ -775,6 +776,335 @@ def _safe_node_type_labels(config: dict[str, Any]) -> tuple[list[str], bool]:
     ordered = sorted(types)
     return ordered[:MAX_REPORTED_NODE_TYPES], len(ordered) > MAX_REPORTED_NODE_TYPES
 
+
+
+MAX_MULTI_TUNNEL_RUNTIME_COUNT = 32
+MAX_MULTI_TUNNEL_RUNTIME_BYTES = 16 * 1024 * 1024
+MAX_MULTI_TUNNEL_GRAPH_BYTES = 1024 * 1024
+TUNNEL_ID_PATTERN = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z"
+)
+
+
+def _write_multi_tunnel_stage(work_dir: Path, tunnels: list[dict[str, Any]]) -> Path:
+    """Stage private graphs and a multi-config wrapper for one isolated Core process."""
+    if not tunnels:
+        raise ValueError("At least one tunnel graph is required")
+    sandbox_etc = _write_stage(work_dir, tunnels[0]["config"])
+    (work_dir / "nodes.json").unlink(missing_ok=True)
+    tunnel_root = work_dir / "tunnels"
+    tunnel_root.mkdir(mode=0o700)
+    config_paths: list[str] = []
+    for item in sorted(tunnels, key=lambda value: value["tunnel_id"]):
+        relative_path = f"tunnels/{item['tunnel_id']}.json"
+        graph_path = work_dir / relative_path
+        graph_payload = json.dumps(
+            item["config"],
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        graph_path.write_bytes(graph_payload)
+        graph_path.chmod(0o600)
+        config_paths.append(relative_path)
+
+    core = {
+        "configs": config_paths,
+        "log": {
+            "path": "/tmp/ww-manager-logs/",
+            "core": {"loglevel": "INFO", "file": "core.log", "console": True},
+            "network": {"loglevel": "INFO", "file": "network.log", "console": True},
+            "dns": {"loglevel": "WARN", "file": "dns.log", "console": True},
+            "internal": {"loglevel": "WARN", "file": "internal.log", "console": True},
+        },
+        "misc": {
+            "workers": 1,
+            "ram-profile": "minimal",
+            "splice": False,
+            "tcp-tune": False,
+            "try-enabling-bbr": False,
+        },
+    }
+    core_path = work_dir / "core.json"
+    core_path.write_text(
+        json.dumps(core, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    core_path.chmod(0o600)
+    return sandbox_etc
+
+
+def _run_multi_tunnel_generation(
+    binary: Path,
+    bwrap: Path,
+    tunnels: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Start the exact multi-config Core wrapper in a disposable networkless sandbox."""
+    with tempfile.TemporaryDirectory(prefix="ww-manager-multi-runtime-") as directory:
+        work_dir = Path(directory)
+        work_dir.chmod(0o700)
+        sandbox_etc = _write_multi_tunnel_stage(work_dir, tunnels)
+        preflight_failure = _run_staged_sandbox_preflight(binary, bwrap, work_dir, sandbox_etc)
+        if preflight_failure is not None:
+            return preflight_failure
+        command = [
+            *_bwrap_prefix(bwrap, binary, work_dir, sandbox_etc),
+            "--chdir",
+            "/work",
+            "--",
+            str(binary),
+            "--verbose",
+            "--config:/work/core.json",
+        ]
+        return _monitor_startup(command)
+
+
+def validate_runtime_multi_tunnel(
+    tunnels: object,
+    *,
+    expected_waterwall_version: str,
+    expected_binary_sha256: str,
+) -> dict[str, Any]:
+    """Validate all exact local graphs together against one build-bound Core binary.
+
+    The wrapper and graph files exist only in a private temporary directory and
+    are mounted read-only in a fresh Bubblewrap namespace. No host network,
+    listener, service, firewall or active Core config is changed.
+    """
+    base = {
+        "status": "invalid_request",
+        "available": False,
+        "runtime_validation_attempted": False,
+        "runtime_validation_performed": False,
+        "runtime_validation_passed": False,
+        "waterwall_version": None,
+        "core_build_fingerprint": None,
+        "tunnel_count": 0,
+        "tunnels": [],
+        "startup_result": None,
+    }
+    if sys.platform != "linux":
+        return {
+            **base,
+            "status": "unavailable",
+            "reason": "Isolated multi-tunnel runtime validation is supported on Linux only.",
+        }
+    if (
+        not isinstance(expected_waterwall_version, str)
+        or not 1 <= len(expected_waterwall_version) <= 64
+        or not isinstance(expected_binary_sha256, str)
+        or re.fullmatch(r"[0-9a-f]{64}", expected_binary_sha256) is None
+    ):
+        return {**base, "reason": "The staged candidate build fingerprint is invalid."}
+    if not isinstance(tunnels, list) or not 1 <= len(tunnels) <= MAX_MULTI_TUNNEL_RUNTIME_COUNT:
+        return {
+            **base,
+            "reason": "A runtime validation batch must contain between 1 and 32 tunnel graphs.",
+        }
+
+    normalized: list[dict[str, Any]] = []
+    tunnel_ids: set[str] = set()
+    tunnel_names: set[str] = set()
+    aggregate_bytes = 0
+    safe_errors: list[str] = []
+    for item in tunnels:
+        if not isinstance(item, dict) or set(item) != {"name", "tunnel_id", "config"}:
+            return {**base, "reason": "A runtime validation graph entry is invalid."}
+        name = item.get("name")
+        tunnel_id = item.get("tunnel_id")
+        config = item.get("config")
+        if (
+            not isinstance(name, str)
+            or not name
+            or name != name.strip()
+            or len(name) > 80
+            or any(ord(character) < 32 or ord(character) == 127 for character in name)
+            or not isinstance(tunnel_id, str)
+            or TUNNEL_ID_PATTERN.fullmatch(tunnel_id) is None
+            or tunnel_id in tunnel_ids
+            or name.casefold() in tunnel_names
+            or not isinstance(config, dict)
+        ):
+            return {**base, "reason": "Runtime validation graph identifiers or names are invalid."}
+        try:
+            graph_payload = json.dumps(
+                config,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        except (TypeError, ValueError, RecursionError):
+            return {**base, "reason": "A runtime validation graph is not finite JSON."}
+        if len(graph_payload) > MAX_MULTI_TUNNEL_GRAPH_BYTES:
+            return {
+                **base,
+                "status": "invalid_request",
+                "reason": "One tunnel graph exceeds the 1 MiB runtime validation limit.",
+            }
+        aggregate_bytes += len(graph_payload)
+        if aggregate_bytes > MAX_MULTI_TUNNEL_RUNTIME_BYTES:
+            return {
+                **base,
+                "status": "invalid_request",
+                "reason": "The multi-tunnel runtime validation batch exceeds the 16 MiB limit.",
+            }
+        graph_report = validate_config_graph(config)
+        if not graph_report.get("valid", False):
+            return {
+                **base,
+                "status": "graph_validation_failed",
+                "reason": "A tunnel graph did not pass Manager-side graph validation.",
+            }
+        tunnel_ids.add(tunnel_id)
+        tunnel_names.add(name.casefold())
+        labels, truncated = _safe_node_type_labels(config)
+        normalized.append({
+            "name": name,
+            "tunnel_id": tunnel_id,
+            "config": config,
+            "node_types": labels,
+            "node_types_truncated": truncated,
+        })
+
+    runtime = probe_manager_owned_waterwall_binary()
+    if runtime.get("status") != "ready" or not isinstance(runtime.get("binary"), dict):
+        return {
+            **base,
+            "status": "runtime_unavailable",
+            "reason": "A Manager-owned WaterWall Core binary is not installed or its ownership could not be verified.",
+            "binary_probe_status": runtime.get("status"),
+        }
+    binary_data = runtime["binary"]
+    binary_sha256 = binary_data.get("sha256")
+    version = runtime.get("probe", {}).get("version")
+    platform_info = runtime.get("platform")
+    platform_fields = ("system", "machine", "python_platform")
+    valid_platform = isinstance(platform_info, dict) and all(
+        isinstance(platform_info.get(field), str)
+        and 0 < len(platform_info[field]) <= 64
+        for field in platform_fields
+    )
+    if (
+        not isinstance(binary_sha256, str)
+        or re.fullmatch(r"[0-9a-f]{64}", binary_sha256) is None
+        or not isinstance(version, str)
+        or not version
+        or len(version) > 64
+        or not valid_platform
+    ):
+        return {
+            **base,
+            "status": "runtime_fingerprint_unavailable",
+            "reason": "The installed WaterWall executable does not have a complete build fingerprint.",
+        }
+    fingerprint = {
+        "algorithm": "sha256",
+        "binary_sha256": binary_sha256,
+        "waterwall_version": version,
+        "platform": {field: platform_info[field] for field in platform_fields},
+    }
+    if (
+        version != expected_waterwall_version
+        or not hmac.compare_digest(binary_sha256, expected_binary_sha256)
+    ):
+        return {
+            **base,
+            "status": "runtime_fingerprint_mismatch",
+            "available": True,
+            "waterwall_version": version,
+            "core_build_fingerprint": fingerprint,
+            "reason": "The installed Core build no longer matches the exact candidate version and SHA-256.",
+        }
+
+    binary = Path(binary_data.get("path", ""))
+    if not binary.is_absolute() or _safe_executable(binary) is None:
+        return {
+            **base,
+            "status": "runtime_unavailable",
+            "available": False,
+            "waterwall_version": version,
+            "core_build_fingerprint": fingerprint,
+            "reason": "The exact Manager-owned WaterWall executable is no longer available as a safe executable.",
+        }
+    bwrap = _find_bwrap()
+    if bwrap is None or not _sandbox_smoke_test(bwrap, binary):
+        return {
+            **base,
+            "status": "sandbox_unavailable",
+            "available": False,
+            "waterwall_version": version,
+            "core_build_fingerprint": fingerprint,
+            "reason": "The required Bubblewrap namespaces are unavailable. No tunnel graph was executed.",
+        }
+
+    runtime_attempted = True
+    startup_result = _run_multi_tunnel_generation(binary, bwrap, normalized)
+    runtime_performed = startup_result.get("status") in {
+        "startup_window_passed",
+        "runtime_exited_before_startup",
+        "startup_not_confirmed",
+        "output_limit",
+    }
+
+    # Re-probe after startup so a concurrent binary replacement cannot receive
+    # a positive result under the fingerprint captured before execution.
+    after = probe_manager_owned_waterwall_binary()
+    after_sha256 = after.get("binary", {}).get("sha256") if isinstance(after.get("binary"), dict) else None
+    after_version = after.get("probe", {}).get("version") if isinstance(after.get("probe"), dict) else None
+    build_unchanged = (
+        after.get("status") == "ready"
+        and after_version == expected_waterwall_version
+        and isinstance(after_sha256, str)
+        and hmac.compare_digest(after_sha256, expected_binary_sha256)
+    )
+    passed = runtime_performed and startup_result.get("status") == "startup_window_passed" and build_unchanged
+    final_status = (
+        "startup_window_passed" if passed
+        else "runtime_fingerprint_changed" if not build_unchanged
+        else "rejected" if runtime_performed and startup_result.get("status") in {"runtime_exited_before_startup", "output_limit"}
+        else "inconclusive"
+    )
+    tunnel_evidence = [
+        {
+            "name": item["name"],
+            "startup_status": "observed_in_combined_generation_startup" if passed else "not_confirmed",
+            "node_types_in_graph": item["node_types"],
+            "node_types_truncated": item["node_types_truncated"],
+            "independently_validated": False,
+        }
+        for item in normalized
+    ]
+    return {
+        "status": final_status,
+        "available": True,
+        "runtime_validation_attempted": runtime_attempted,
+        "runtime_validation_performed": runtime_performed,
+        "runtime_validation_passed": passed,
+        "waterwall_version": version,
+        "core_build_fingerprint": fingerprint,
+        "tunnel_count": len(normalized),
+        "tunnels": tunnel_evidence,
+        "startup_result": startup_result,
+        "isolation": {
+            "backend": "bubblewrap",
+            "namespaces": ["user", "pid", "mount", "network", "ipc", "uts"],
+            "network": "isolated; no host interfaces or routes",
+            "filesystem": "read-only system mounts and candidate graph files; private tmpfs logs",
+            "capabilities": "dropped",
+            "host_sysctls": "read-only",
+        },
+        "message": (
+            "The exact multi-tunnel Core wrapper loaded every graph and reached the startup marker in an isolated observation window."
+            if passed
+            else "The multi-tunnel generation did not receive a positive exact-build runtime acceptance result."
+        ),
+        "limitations": [
+            "All tunnel graphs were loaded together in one isolated Core process; this is not an exhaustive independent per-node support guarantee.",
+            "The fresh network namespace cannot verify real peer connectivity, public binds, host firewall rules or host port conflicts.",
+            "The sandbox process is stopped after the startup observation window; no Core service is started or left running.",
+            "Privileged listeners and TUN/device nodes are not validated because capabilities are dropped and /dev/net/tun is not exposed.",
+        ],
+    }
 
 def validate_runtime_pair(body: dict[str, Any]) -> dict[str, Any]:
     """Validate two already-compiled graphs in independent, networkless sandboxes."""
