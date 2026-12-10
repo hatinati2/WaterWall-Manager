@@ -475,7 +475,7 @@ def test_multi_tunnel_v2_cancel_request_is_strict_and_bound_to_generation() -> N
         ("manifest_sha256", "invalid"),
         ("generation_sha256", "invalid"),
         ("prepare_token", "short"),
-        ("operation", "waterwall.multi_tunnel.commit"),
+        ("operation", "waterwall.multi_tunnel.unknown"),
         ("deployment_protocol_version", 1),
         ("expires_at", NOW),
     ):
