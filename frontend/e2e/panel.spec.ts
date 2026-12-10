@@ -905,13 +905,14 @@ test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions
   await expect(fragment.getByText("count *", { exact: true })).toBeVisible();
   await expect(fragment.getByText("Required when mode = counter.", { exact: true })).toBeVisible();
   await expect(fragment.getByLabel("duration-ms")).toHaveCount(0);
-  await fragment.getByLabel("count").fill("12");
+  const count = fragment.getByRole("spinbutton", { name: /^count/ });
+  await count.fill("12");
 
   await mode.selectOption(JSON.stringify("timed"));
   await expect(fragment.getByText("duration-ms *", { exact: true })).toBeVisible();
   await expect(fragment.getByRole("alert")).toContainText("count is not allowed for the selected settings");
   await fragment.getByRole("button", { name: "Remove conflicting count" }).click();
-  await expect(fragment.getByLabel("count")).toHaveCount(0);
+  await expect(fragment.getByRole("spinbutton", { name: /^count/ })).toHaveCount(0);
 
   const helloFragment = fragment.getByLabel("tls-hello-fragment");
   await helloFragment.check();
