@@ -2015,6 +2015,34 @@ def _expire_staged_candidate(marker: dict[str, Any], *, now_epoch: int | None = 
 
 
 
+def _verified_current_core_binary_sha256(marker: dict[str, Any]) -> str:
+    """Verify the exact root-owned installed binary and return its recorded build digest."""
+    version = marker.get("current_version")
+    versions = marker.get("versions")
+    version_record = versions.get(version) if isinstance(versions, dict) and isinstance(version, str) else None
+    expected = version_record.get("binary_sha256") if isinstance(version_record, dict) else None
+    if not isinstance(expected, str) or not SHA256_PATTERN.fullmatch(expected):
+        raise HelperError("The Manager-owned Core binary fingerprint is unavailable.", 409, "managed_binary_unavailable")
+    binary_path = VERSIONS_ROOT / version / "Waterwall"
+    try:
+        info = binary_path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or stat.S_IMODE(info.st_mode) != 0o755
+            or info.st_nlink != 1
+        ):
+            raise HelperError("The Manager-owned Core binary has unsafe ownership or permissions.", 409, "managed_binary_unavailable")
+        actual = _sha256(binary_path.read_bytes())
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("The Manager-owned Core binary is unavailable.", 409, "managed_binary_unavailable") from None
+    if not hmac.compare_digest(actual, expected):
+        raise HelperError("The installed Core binary does not match its recorded SHA-256 fingerprint.", 409, "managed_binary_unavailable")
+    return actual
+
+
 def _multi_candidate_generation_digests(
     manifest_entries: list[dict[str, Any]],
     local_role: str,
@@ -2084,7 +2112,7 @@ def _validate_multi_candidate_descriptor(marker: dict[str, Any], descriptor: obj
             not isinstance(descriptor.get(field), str) or not SHA256_PATTERN.fullmatch(descriptor[field])
             for field in (
                 "manifest_sha256", "generation_sha256", "config_sha256",
-                "manifest_file_sha256", "prepare_token_sha256",
+                "manifest_file_sha256", "prepare_token_sha256", "waterwall_binary_sha256",
             )
         )
         or type(descriptor.get("tunnel_count")) is not int
@@ -2147,12 +2175,14 @@ def _validate_multi_candidate_descriptor(marker: dict[str, Any], descriptor: obj
         })
     if normalized != sorted(normalized, key=lambda item: item["tunnel_id"]):
         raise HelperError("The staged multi-tunnel candidate is not canonically ordered.", 409, "staged_candidate_unavailable")
-    _multi_candidate_generation_digests(normalized, descriptor["local_role"], descriptor["manifest_sha256"])
     _shared, generation_digest = _multi_candidate_generation_digests(
         normalized, descriptor["local_role"], descriptor["manifest_sha256"]
     )
     if not hmac.compare_digest(generation_digest, descriptor["generation_sha256"]):
         raise HelperError("The staged multi-tunnel generation fingerprint does not verify.", 409, "staged_candidate_unavailable")
+    current_binary_sha256 = _verified_current_core_binary_sha256(marker)
+    if not hmac.compare_digest(current_binary_sha256, descriptor["waterwall_binary_sha256"]):
+        raise HelperError("The staged candidate is bound to a different WaterWall binary build.", 409, "managed_binary_unavailable")
     return descriptor
 
 
@@ -2586,6 +2616,7 @@ def _prepare_multi_tunnel_candidate(
     versions = marker.get("versions")
     if not isinstance(current_version, str) or not isinstance(versions, dict) or current_version not in versions:
         raise HelperError("The Manager-owned Core version record is incomplete.", 409, "managed_binary_unavailable")
+    waterwall_binary_sha256 = _verified_current_core_binary_sha256(marker)
     if marker.get("config_mode") == "multi":
         _load_multi_tunnel_state(marker)
     elif _config_is_manager_owned(marker):
@@ -2634,6 +2665,7 @@ def _prepare_multi_tunnel_candidate(
         "config_source": "manager_multi_tunnel",
         "install_id": marker["install_id"],
         "waterwall_version": current_version,
+        "waterwall_binary_sha256": waterwall_binary_sha256,
         "manifest_sha256": manifest_sha256,
         "generation_sha256": generation_sha256,
         "config_sha256": _sha256(core_payload),
@@ -2651,6 +2683,8 @@ def _prepare_multi_tunnel_candidate(
         if not _candidate_directory_secure(STAGED_MULTI_ROOT):
             raise HelperError("The staged multi-tunnel candidate directory is not root-owned and private.", 409, "ownership_conflict")
         _ensure_owned_directory(STAGED_MULTI_TUNNELS_ROOT, 0o700)
+        if not _candidate_directory_secure(STAGED_MULTI_TUNNELS_ROOT):
+            raise HelperError("The staged multi-tunnel graph directory is not root-owned and private.", 409, "ownership_conflict")
         for item in validated_items:
             _atomic_write(
                 STAGED_MULTI_TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"]),
@@ -2694,6 +2728,7 @@ def _prepare_multi_tunnel_candidate(
         "core_config_sha256": descriptor["config_sha256"],
         "tunnel_count": descriptor["tunnel_count"],
         "waterwall_version": current_version,
+        "waterwall_binary_sha256": waterwall_binary_sha256,
         "prepare_token": token,
         "prepared_at": prepared_at,
         "expires_at": expires_at,
