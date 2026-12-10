@@ -1466,6 +1466,12 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [coreTunnelAction, setCoreTunnelAction] = useState("");
   const [coreTunnelError, setCoreTunnelError] = useState("");
   const [coreTunnelMessage, setCoreTunnelMessage] = useState("");
+  const [editingCoreTunnelId, setEditingCoreTunnelId] = useState("");
+  const [editingCoreTunnelName, setEditingCoreTunnelName] = useState("");
+  const [editingCoreTunnelRole, setEditingCoreTunnelRole] = useState<"client" | "server">("client");
+  const [editingCoreTunnelConfig, setEditingCoreTunnelConfig] = useState("");
+  const [loadingCoreTunnelEdit, setLoadingCoreTunnelEdit] = useState(false);
+  const [savingCoreTunnelEdit, setSavingCoreTunnelEdit] = useState(false);
   const draggedIndex = useRef<number | null>(null);
   const [connectionSource, setConnectionSource] = useState<GraphConnection | null>(null);
 
@@ -2027,6 +2033,79 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     }
   }
 
+  async function loadRegisteredCoreTunnelForEdit(tunnelId: string) {
+    if (loadingCoreTunnelEdit || savingCoreTunnelEdit || coreTunnelAction) return;
+    setLoadingCoreTunnelEdit(true);
+    setCoreTunnelError("");
+    setCoreTunnelMessage("");
+    try {
+      const response = await apiFetch("/api/core/tunnels/" + encodeURIComponent(tunnelId));
+      const payload = await response.json() as {
+        tunnel?: RegisteredCoreTunnel;
+        config?: GraphConfig;
+        detail?: string;
+      };
+      if (
+        !response.ok
+        || payload.tunnel?.tunnel_id !== tunnelId
+        || !payload.config
+        || !Array.isArray(payload.config.nodes)
+      ) {
+        throw new Error(payload.detail ?? "The selected Manager-owned tunnel could not be loaded for editing.");
+      }
+      setEditingCoreTunnelId(tunnelId);
+      setEditingCoreTunnelName(payload.tunnel.name);
+      setEditingCoreTunnelRole(payload.tunnel.role);
+      setEditingCoreTunnelConfig(JSON.stringify(payload.config, null, 2));
+      setCoreTunnelMessage("The selected local endpoint graph is loaded below. Loading it did not change Core files or service state.");
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "The selected tunnel could not be loaded.");
+    } finally {
+      setLoadingCoreTunnelEdit(false);
+    }
+  }
+
+  async function saveRegisteredCoreTunnelEdit() {
+    if (!editingCoreTunnelId || savingCoreTunnelEdit || coreTunnelAction) return;
+    let config: unknown;
+    try {
+      config = JSON.parse(editingCoreTunnelConfig);
+    } catch {
+      setCoreTunnelError("The local endpoint graph is not valid JSON. Correct it before saving.");
+      return;
+    }
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+      setCoreTunnelError("The local endpoint graph must be a JSON object.");
+      return;
+    }
+    if (!window.confirm(
+      "Update only this Manager-owned tunnel? The Manager Core service must already be stopped. The previous exact generation will be retained for rollback. This action will not start the Core or change the remote Manager."
+    )) return;
+
+    setSavingCoreTunnelEdit(true);
+    setCoreTunnelError("");
+    setCoreTunnelMessage("");
+    try {
+      const response = await apiFetch("/api/core/tunnels/" + encodeURIComponent(editingCoreTunnelId), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: editingCoreTunnelName, config }),
+      });
+      const payload = await response.json() as { updated?: boolean; message?: string; detail?: string };
+      if (!response.ok || payload.updated !== true) {
+        throw new Error(payload.detail ?? "The selected Manager-owned tunnel could not be updated.");
+      }
+      setCoreTunnelMessage(payload.message ?? "Only the selected tunnel was updated. Core remains stopped.");
+      setEditingCoreTunnelId("");
+      setEditingCoreTunnelConfig("");
+      await refreshCoreTunnels();
+    } catch (error) {
+      setCoreTunnelError(error instanceof Error ? error.message : "The selected tunnel could not be updated.");
+    } finally {
+      setSavingCoreTunnelEdit(false);
+    }
+  }
+
   async function registerSelectedDraftOnCore() {
     if (!savedTunnelId || coreTunnelAction) return;
     if (!window.confirm("Register only this saved draft in this Manager's local WaterWall Core config? The Core must be stopped. This does not start the service or change any other host.")) return;
@@ -2054,7 +2133,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
   async function removeRegisteredCoreTunnel(tunnelId: string) {
     if (coreTunnelAction) return;
-    if (!window.confirm("Remove only this tunnel from this Manager's local Core generation? Other registered tunnels are preserved. The Core must be stopped.")) return;
+    const selected = registeredCoreTunnels.find((item) => item.tunnel_id === tunnelId);
+    if (!selected) {
+      setCoreTunnelError("Refresh the Core inventory before removing a tunnel that is no longer listed.");
+      return;
+    }
+    const confirmation = "Remove only \"" + selected.name + "\" (" + selected.role.toUpperCase()
+      + ") from this Manager-owned Core? Other entries are preserved. The Core must already be stopped; it will not be stopped or restarted automatically.";
+    if (!window.confirm(confirmation)) return;
     setCoreTunnelError("");
     setCoreTunnelMessage("");
     setCoreTunnelAction(tunnelId);
@@ -2063,6 +2149,10 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       const payload = await response.json() as { message?: string; detail?: string };
       if (!response.ok) throw new Error(payload.detail ?? "The selected Core tunnel could not be removed.");
       setCoreTunnelMessage(payload.message ?? "Only the selected tunnel was removed. Core remains stopped.");
+      if (editingCoreTunnelId === tunnelId) {
+        setEditingCoreTunnelId("");
+        setEditingCoreTunnelConfig("");
+      }
       await refreshCoreTunnels();
     } catch (error) {
       setCoreTunnelError(error instanceof Error ? error.message : "The selected Core tunnel could not be removed.");
@@ -2314,14 +2404,60 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                         <span>{item.role.toUpperCase()} endpoint · {item.node_count} nodes · {item.status === "registered-legacy" ? "migrated legacy config" : "registered"}</span>
                         <code>{item.tunnel_id}</code>
                       </div>
-                      <button
-                        type="button"
-                        className="advanced-graph-small-button danger"
-                        onClick={() => void removeRegisteredCoreTunnel(item.tunnel_id)}
-                        disabled={!!coreTunnelAction || loadingCoreTunnels}
-                      >{coreTunnelAction === item.tunnel_id ? "Removing…" : "Remove"}</button>
+                      <div className="advanced-graph-registered-actions">
+                        <button
+                          type="button"
+                          className="advanced-graph-small-button"
+                          onClick={() => void loadRegisteredCoreTunnelForEdit(item.tunnel_id)}
+                          disabled={!!coreTunnelAction || loadingCoreTunnels || loadingCoreTunnelEdit || savingCoreTunnelEdit}
+                        >{loadingCoreTunnelEdit && editingCoreTunnelId === item.tunnel_id ? "Loading…" : "Edit"}</button>
+                        <button
+                          type="button"
+                          className="advanced-graph-small-button danger"
+                          onClick={() => void removeRegisteredCoreTunnel(item.tunnel_id)}
+                          disabled={!!coreTunnelAction || loadingCoreTunnels || savingCoreTunnelEdit}
+                        >{coreTunnelAction === item.tunnel_id ? "Removing…" : "Remove"}</button>
+                      </div>
                     </div>
                   ))}
+                </div>
+              )}
+              {editingCoreTunnelId && (
+                <div className="advanced-graph-core-edit">
+                  <div className="advanced-graph-section-title">
+                    <div>
+                      <h4>Edit registered {editingCoreTunnelRole.toUpperCase()} endpoint</h4>
+                      <p>Only this Manager-owned endpoint graph is edited. Its paired endpoint on the other Manager is not changed.</p>
+                    </div>
+                  </div>
+                  <label>Registered tunnel name
+                    <input
+                      value={editingCoreTunnelName}
+                      onChange={(event) => setEditingCoreTunnelName(event.target.value)}
+                      maxLength={80}
+                      disabled={savingCoreTunnelEdit}
+                    />
+                  </label>
+                  <label>Local endpoint graph JSON
+                    <textarea
+                      aria-label="Registered Core tunnel graph JSON"
+                      value={editingCoreTunnelConfig}
+                      onChange={(event) => setEditingCoreTunnelConfig(event.target.value)}
+                      rows={18}
+                      spellCheck={false}
+                      disabled={savingCoreTunnelEdit}
+                    />
+                  </label>
+                  <p className="advanced-graph-security-note">This graph may contain passwords or private credentials and is returned only to this authenticated Manager session. Update requires the Manager-owned Core to already be stopped. The update writes a verified new generation, retains the exact previous generation, and leaves Core stopped; it does not restart Core, change firewall rules, or contact the paired Manager. A legacy single tunnel is migrated into the Manager's multi-tunnel inventory when updated.</p>
+                  <div className="advanced-graph-actions">
+                    <button type="button" className="advanced-graph-secondary" onClick={() => {
+                      setEditingCoreTunnelId("");
+                      setEditingCoreTunnelConfig("");
+                    }} disabled={savingCoreTunnelEdit}>Cancel edit</button>
+                    <button type="button" className="advanced-graph-primary" onClick={() => void saveRegisteredCoreTunnelEdit()} disabled={savingCoreTunnelEdit || !editingCoreTunnelName.trim() || !editingCoreTunnelConfig.trim()}>
+                      {savingCoreTunnelEdit ? "Updating…" : "Update this Core tunnel"}
+                    </button>
+                  </div>
                 </div>
               )}
               <p className="advanced-graph-security-note">Adding, updating, removing or rolling back a registered tunnel requires this Core to be stopped. The control affects only this Manager's local Core generation; it does not deploy to or contact a peer Manager. Starting the service is a separate explicit action.</p>

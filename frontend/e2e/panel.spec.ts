@@ -1446,7 +1446,7 @@ test("Advanced Graph Editor stores multiple independent tunnel drafts locally", 
 });
 
 
-test("Advanced Graph Editor registers, removes and rolls back only local Core tunnel generations", async ({ page }) => {
+test("Advanced Graph Editor registers, edits, removes and rolls back only local Core tunnel generations", async ({ page }) => {
   const tunnelId = "00000000-0000-4000-8000-000000000123";
   let registered: Array<{
     tunnel_id: string; name: string; role: "client" | "server"; node_count: number;
@@ -1482,12 +1482,45 @@ test("Advanced Graph Editor registers, removes and rolls back only local Core tu
       json: { registered: true, draft_id: tunnelId, message: "Selected tunnel registered. Core remains stopped." },
     });
   });
+  const registeredGraph = {
+    name: "waterwall-topology-client",
+    author: "waterwall-manager",
+    "config-version": 1,
+    "core-minimum-version": 0,
+    nodes: [
+      { name: "local-entry", type: "TcpListener", settings: { address: "localhost", port: 18081, nodelay: true }, next: "remote-transport" },
+      { name: "remote-transport", type: "TcpConnector", settings: { address: "manager.example.test", port: 18082, nodelay: true } },
+    ],
+  };
   await page.route("**/api/core/tunnels/" + tunnelId, async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { tunnel: registered[0], config: registeredGraph },
+      });
+      return;
+    }
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON() as { name: string; config: typeof registeredGraph };
+      expect(body.config.nodes).toHaveLength(2);
+      const current = registered.find((item) => item.tunnel_id === tunnelId);
+      expect(current).toBeTruthy();
+      if (!current) throw new Error("The registered tunnel fixture disappeared before update.");
+      registered = [{ ...current, name: body.name }];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { updated: true, tunnel: registered[0], service_state: "stopped", message: "Only the selected Manager-owned tunnel was updated. Core remains stopped." },
+      });
+      return;
+    }
+    expect(route.request().method()).toBe("DELETE");
     registered = [];
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      json: { removed: true, tunnel_id: tunnelId, active_tunnel_count: 0, service_state: "stopped" },
+      json: { removed: true, tunnel_id: tunnelId, active_tunnel_count: 0, service_state: "stopped", message: "Only the selected tunnel was removed. Core remains stopped." },
     });
   });
   await page.route("**/api/core/tunnels/rollback", async (route) => {
@@ -1510,6 +1543,16 @@ test("Advanced Graph Editor registers, removes and rolls back only local Core tu
   await library.getByRole("button", { name: "Register selected draft on this Core" }).click();
   await expect(library.locator(".advanced-graph-registered-row")).toHaveCount(1);
   await expect(library).toContainText("Selected tunnel registered");
+
+  const registeredRow = library.locator(".advanced-graph-registered-row").first();
+  await registeredRow.getByRole("button", { name: "Edit" }).click();
+  await expect(library.getByLabel("Registered Core tunnel graph JSON")).toBeVisible();
+  await expect(library.getByLabel("Registered tunnel name")).toHaveValue("Local Core draft");
+  await library.getByLabel("Registered tunnel name").fill("Updated local Core draft");
+  page.once("dialog", (dialog) => dialog.accept());
+  await library.getByRole("button", { name: "Update this Core tunnel" }).click();
+  await expect(library).toContainText("Only the selected Manager-owned tunnel was updated");
+  await expect(library.locator(".advanced-graph-registered-row")).toContainText("Updated local Core draft");
 
   page.once("dialog", (dialog) => dialog.accept());
   await library.locator(".advanced-graph-registered-row").getByRole("button", { name: "Remove" }).click();

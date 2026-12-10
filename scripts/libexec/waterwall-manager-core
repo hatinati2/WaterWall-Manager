@@ -1492,20 +1492,67 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
 
 
 def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
+    """Remove one exact Manager-owned tunnel from a stopped single or multi Core generation."""
     marker = _load_owner()
     if marker is None:
         raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
     _verify_layout(marker)
     tunnel_id = _canonical_tunnel_id(tunnel_id)
-    if marker.get("config_mode") != "multi":
-        raise HelperError("The Manager Core does not currently have a multi-tunnel manifest.", 404, "tunnel_not_found")
     properties = _systemd_properties()
-    if properties.get("ActiveState") == "active":
+    if properties.get("ActiveState") not in {"inactive", "failed", "not-found"}:
         raise HelperError("Stop this Manager-owned Core service before removing a tunnel.", 409, "core_running")
     _expire_staged_candidate(marker)
     _expire_staged_multi_tunnel_candidate(marker)
     if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None or marker.get("active_deployment") is not None:
-        raise HelperError("A staged local or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+        raise HelperError("A staged local or active two-host deployment blocks local tunnel changes.", 409, "deployment_in_progress")
+
+    if marker.get("config_mode") != "multi":
+        if not _config_is_manager_owned(marker):
+            raise HelperError(
+                "The existing Core configuration is not proven to be owned by this Manager; it was not removed.",
+                409,
+                "ownership_conflict",
+            )
+        if marker.get("config_id") != tunnel_id:
+            raise HelperError("The requested active tunnel was not found.", 404, "tunnel_not_found")
+
+        previous = _create_tunnel_generation_snapshot(marker)
+        if previous is None:
+            raise HelperError("The existing Manager-owned tunnel could not be snapshotted.", 409, "history_unavailable")
+        old_marker = dict(marker)
+        try:
+            _private_regular_file(CONFIG_FILE, marker.get("config_sha256"))
+            _private_regular_file(NODES_FILE, marker.get("nodes_sha256"))
+            CONFIG_FILE.unlink()
+            NODES_FILE.unlink()
+            for key in (
+                "config_mode", "config_sha256", "nodes_sha256", "config_id",
+                "config_role", "config_source", "config_registered_at",
+                "legacy_nodes_sha256", "tunnel_generation_id", "tunnel_manifest_sha256",
+            ):
+                marker[key] = None
+            history = marker.get("tunnel_generation_history", [])
+            if not isinstance(history, list):
+                raise HelperError("The Manager tunnel generation history is invalid.", 409, "ownership_conflict")
+            history = [*history, previous]
+            marker["tunnel_generation_history"] = history[-MAX_TUNNEL_HISTORY_GENERATIONS:]
+            marker["previous_tunnel_generation"] = previous
+            _save_owner(marker)
+        except Exception:
+            try:
+                _restore_tunnel_generation(old_marker, previous, snapshot_current=False)
+            except Exception:
+                raise HelperError("Legacy tunnel removal failed and exact generation recovery needs operator attention.", 503, "rollback_required") from None
+            raise
+        return {
+            "removed": True,
+            "tunnel_id": tunnel_id,
+            "active_tunnel_count": 0,
+            "config_ready": False,
+            "service_state": "stopped",
+            "message": "The selected legacy Manager-owned tunnel was removed. Its exact previous generation was snapshotted and the Core service remains stopped.",
+        }
+
     state = _load_multi_tunnel_state(marker)
     entries = [item for item in state["entries"] if item["tunnel_id"] != tunnel_id]
     if len(entries) == len(state["entries"]):
@@ -1523,7 +1570,7 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
             _private_directory(TUNNELS_ROOT)
             shutil.rmtree(TUNNELS_ROOT)
             CONFIG_FILE.unlink()
-            if marker.get("legacy_nodes_sha256") is not None:
+            if marker.get("legacy_nodes_sha256") is not None and (NODES_FILE.exists() or NODES_FILE.is_symlink()):
                 _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
                 NODES_FILE.unlink()
             for key in (
@@ -1551,7 +1598,7 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
             "active_tunnel_count": 0,
             "config_ready": False,
             "service_state": "stopped",
-            "message": "The final active tunnel was removed. The Manager-owned Core service remains stopped.",
+            "message": "The final active tunnel was removed. Its exact previous generation was snapshotted and the Manager-owned Core service remains stopped.",
         }
 
     old_marker = dict(marker)
@@ -1601,6 +1648,55 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
         "message": "Only the selected tunnel was removed. Other Manager-owned tunnels and the Core service were left unchanged.",
     }
 
+
+def _get_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
+    """Return one exact Manager-owned tunnel graph to the authenticated local Manager API."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    tunnel_id = _canonical_tunnel_id(tunnel_id)
+
+    if marker.get("config_mode") == "multi":
+        state = _load_multi_tunnel_state(marker)
+        for item, graph in zip(state["entries"], state["graphs"], strict=True):
+            if item["tunnel_id"] == tunnel_id:
+                return {
+                    "tunnel": {
+                        "tunnel_id": item["tunnel_id"],
+                        "name": item["name"],
+                        "role": item["role"],
+                        "node_count": item["node_count"],
+                        "status": "registered",
+                    },
+                    "config": graph,
+                }
+        raise HelperError("The requested active tunnel was not found.", 404, "tunnel_not_found")
+
+    if not _config_is_manager_owned(marker):
+        raise HelperError(
+            "The existing Core configuration is not proven to be owned by this Manager; it cannot be read through tunnel management.",
+            409,
+            "ownership_conflict",
+        )
+    if marker.get("config_id") != tunnel_id:
+        raise HelperError("The requested active tunnel was not found.", 404, "tunnel_not_found")
+    try:
+        graph = json.loads(_private_regular_file(NODES_FILE, marker.get("nodes_sha256")).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The existing Manager-owned tunnel graph is invalid.", 409, "ownership_conflict") from None
+    role = marker.get("config_role")
+    _, node_count = _validate_manager_tunnel_graph(graph, role)
+    return {
+        "tunnel": {
+            "tunnel_id": tunnel_id,
+            "name": "Migrated existing tunnel",
+            "role": role,
+            "node_count": node_count,
+            "status": "registered-legacy",
+        },
+        "config": graph,
+    }
 
 def _rollback_multi_tunnel_generation() -> dict[str, Any]:
     marker = _load_owner()
@@ -5413,6 +5509,8 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 _ok(_rollback_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token, generation_id, manifest_sha256, generation_sha256))
         elif action == "list-tunnels" and len(arguments) == 1:
             _ok({"tunnels": _list_multi_tunnel_configs()})
+        elif action == "get-tunnel" and len(arguments) == 3 and arguments[1] == "--tunnel-id":
+            _ok(_get_multi_tunnel_config(arguments[2]))
         elif action == "register-tunnel" and len(arguments) == 7:
             if (
                 arguments[1] != "--tunnel-id"
