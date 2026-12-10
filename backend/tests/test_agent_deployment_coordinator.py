@@ -1909,9 +1909,11 @@ def test_multi_tunnel_two_host_runtime_validation_marks_remote_timeout_incomplet
     calls = _fake_multi_tunnel_transport(monkeypatch)
     _install_local_multi_tunnel_runtime_validation(monkeypatch, receipt=prepared_local.prepared_receipt)
     original = coordinator.exchange_deployment_request
+    runtime_requests = []
 
     async def outage(profile, payload, *, timeout_seconds=8.0):
         if payload["operation"] == "waterwall.multi_tunnel.runtime.validate":
+            runtime_requests.append((profile.profile_id, payload["request_id"]))
             raise AgentPeerConnectionError("simulated runtime response loss")
         return await original(profile, payload, timeout_seconds=timeout_seconds)
 
@@ -1924,10 +1926,9 @@ def test_multi_tunnel_two_host_runtime_validation_marks_remote_timeout_incomplet
     remote = next(item for item in result["peers"] if item["peer_type"] == "remote")
     assert remote["runtime_validation"]["status"] == "outcome_unknown"
     assert remote["error_code"] == "runtime_validation_outcome_unknown"
-    assert [call[1] for call in calls] == [
-        "waterwall.multi_tunnel.prepare",
-        "waterwall.multi_tunnel.runtime.validate",
-    ]
+    assert [call[1] for call in calls] == ["waterwall.multi_tunnel.prepare"]
+    assert len(runtime_requests) == 1
+    assert runtime_requests[0][0] == PROFILE_ID
     assert "prepare_token" not in json.dumps(result)
 
 
