@@ -2093,7 +2093,7 @@ def _multi_candidate_descriptor_fields() -> set[str]:
         "schema_version", "candidate_id", "deployment_id", "generation_id",
         "local_role", "config_source", "install_id", "waterwall_version",
         "manifest_sha256", "generation_sha256", "config_sha256",
-        "manifest_file_sha256", "prepare_token_sha256", "tunnel_count",
+        "manifest_file_sha256", "prepare_token_sha256", "waterwall_binary_sha256", "tunnel_count",
         "tunnels", "prepared_at", "expires_at", "cleanup_pending",
     }
 
