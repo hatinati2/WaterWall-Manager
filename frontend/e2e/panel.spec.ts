@@ -1504,7 +1504,10 @@ test("Advanced Graph Editor registers, edits, removes and rolls back only local 
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON() as { name: string; config: typeof registeredGraph };
       expect(body.config.nodes).toHaveLength(2);
-      registered = [{ ...registered[0], name: body.name }];
+      const current = registered.find((item) => item.tunnel_id === tunnelId);
+      expect(current).toBeTruthy();
+      if (!current) throw new Error("The registered tunnel fixture disappeared before update.");
+      registered = [{ ...current, name: body.name }];
       await route.fulfill({
         status: 200,
         contentType: "application/json",
