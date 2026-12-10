@@ -19,11 +19,13 @@ from waterwall_manager.agents.deployment_coordinator import (
     AgentPeerConnectionError,
     cancel_multi_tunnel_two_host_deployment,
     cancel_two_host_deployment,
+    deploy_multi_tunnel_two_host_deployment,
     get_multi_tunnel_two_host_deployment,
     get_two_host_deployment,
     prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
+    rollback_multi_tunnel_two_host_deployment,
 )
 from waterwall_manager.agents.deployment_protocol import (
     multi_tunnel_manifest_sha256,
@@ -1806,6 +1808,272 @@ def test_multi_tunnel_two_host_definitive_local_api_rejection_is_prepare_failed(
     assert local_peer["state"] == "failed"
     assert local_peer["error_code"] == "local_prepare_rejected"
     assert remote_calls == []
+
+
+def _multi_lifecycle_fake_result(peer, action):
+    receipt = peer["receipt"]
+    result = {
+        "candidate_id": receipt["candidate_id"],
+        "deployment_id": receipt["deployment_id"],
+        "generation_id": receipt["generation_id"],
+        "local_role": receipt["local_role"],
+        "manifest_sha256": receipt["manifest_sha256"],
+        "generation_sha256": receipt["generation_sha256"],
+        "core_config_sha256": receipt["core_config_sha256"],
+    }
+    if action == "commit":
+        result.update(committed=True, state="committed", service_active=False)
+    elif action == "verify":
+        result.update(verified=True, phase="committed", service_active=False)
+    elif action == "activate":
+        result.update(activated=True, service_active=True, active_state="active")
+    elif action == "health":
+        result.update(
+            healthy=True,
+            checks={
+                "manager_core_service": "active",
+                "tcp_listeners": [{"status": "accepting"}],
+                "tcp_connectors": [{"status": "reachable"}],
+            },
+        )
+    elif action == "rollback":
+        result.update(rolled_back=True, service_active=False, service_state="stopped")
+    else:
+        raise AssertionError(action)
+    return result
+
+
+def _install_multi_lifecycle_fakes(monkeypatch, *, fail_at=None, fail_remote_rollback=False):
+    events = []
+
+    async def apply(state_root, record, peer, action, *, timeout_seconds):
+        del state_root, record, timeout_seconds
+        key = (peer["peer_type"], action, peer["local_role"])
+        events.append(key)
+        if fail_at == key:
+            raise AgentDeploymentCoordinatorError("simulated lifecycle failure")
+        if fail_remote_rollback and key == ("remote", "rollback", "server"):
+            raise AgentPeerConnectionError("simulated rollback outage")
+        return _multi_lifecycle_fake_result(peer, action)
+
+    monkeypatch.setattr(coordinator, "_apply_multi_tunnel_deployment_peer_action", apply)
+    return events
+
+
+def test_multi_tunnel_two_host_deploy_commits_verifies_server_first_and_checks_both_managers(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+    events = _install_multi_lifecycle_fakes(monkeypatch)
+
+    result = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert result["state"] == "active"
+    assert result["commit_performed"] is True
+    assert result["rollback_complete"] is False
+    assert result["runtime_validation_performed"] is True
+    assert {peer["state"] for peer in result["peers"]} == {"healthy"}
+    assert all("prepare_token" not in json.dumps(peer) for peer in result["peers"])
+    assert "prepare_token" not in json.dumps(result)
+    assert [event[1] for event in events[:4]] == ["commit", "commit", "verify", "verify"]
+    server_activate = events.index(("remote", "activate", "server"))
+    client_activate = events.index(("local", "activate", "client"))
+    assert server_activate < client_activate
+    assert events.index(("remote", "health", "server")) < events.index(("local", "health", "client"))
+    stored = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    assert stored["state"] == "active"
+    assert all("prepare_token" not in json.dumps(peer) for peer in stored["peers"])
+    assert all(peer["lifecycle"]["commit"]["action"] == "commit" for peer in stored["peers"])
+
+
+def test_multi_tunnel_two_host_commit_failure_rolls_back_both_exact_generations(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+    events = _install_multi_lifecycle_fakes(
+        monkeypatch, fail_at=("remote", "commit", "server")
+    )
+
+    result = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert result["state"] == "rolled_back"
+    assert result["failure_phase"] == "commit"
+    assert result["rollback_complete"] is True
+    assert {peer["state"] for peer in result["peers"]} == {"rolled_back"}
+    assert events.count(("local", "rollback", "client")) == 1
+    assert events.count(("remote", "rollback", "server")) == 1
+    assert "prepare_token" not in json.dumps(result)
+
+
+def test_multi_tunnel_two_host_rollback_required_can_be_retried_without_reverting_completed_peer(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+    events = _install_multi_lifecycle_fakes(
+        monkeypatch,
+        fail_at=("local", "health", "client"),
+        fail_remote_rollback=True,
+    )
+    async def fail_remote_cancel(*_args, **_kwargs):
+        raise AgentPeerConnectionError("simulated remote cancel outage")
+    monkeypatch.setattr(coordinator, "_cancel_remote_multi_tunnel_candidate", fail_remote_cancel)
+
+    failed = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert failed["state"] == "rollback_required"
+    assert failed["rollback_complete"] is False
+    assert [peer["rollback_state"] for peer in failed["peers"]].count("rollback_required") == 1
+    assert events.count(("local", "rollback", "client")) == 1
+    assert events.count(("remote", "rollback", "server")) == 1
+
+    monkeypatch.setattr(
+        coordinator,
+        "_apply_multi_tunnel_deployment_peer_action",
+        _install_retry_multi_lifecycle_fake(events),
+    )
+    recovered = asyncio.run(
+        rollback_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+    assert recovered["state"] == "rolled_back"
+    assert recovered["rollback_complete"] is True
+    assert [peer["rollback_state"] for peer in recovered["peers"]] == ["rolled_back", "rolled_back"]
+    assert events.count(("local", "rollback", "client")) == 1
+    assert events.count(("remote", "rollback", "server")) == 2
+
+
+def _install_retry_multi_lifecycle_fake(events):
+    async def apply(state_root, record, peer, action, *, timeout_seconds):
+        del state_root, record, timeout_seconds
+        events.append((peer["peer_type"], action, peer["local_role"]))
+        return _multi_lifecycle_fake_result(peer, action)
+    return apply
+
+
+def test_multi_tunnel_remote_apply_request_carries_exact_generation_and_validates_receipt(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    receipt = {
+        "deployment_id": MULTI_DEPLOYMENT_ID,
+        "candidate_id": REMOTE_MULTI_CANDIDATE_ID,
+        "generation_id": REMOTE_MULTI_GENERATION_ID,
+        "local_role": "server",
+        "manifest_sha256": multi_tunnel_manifest_sha256(_multi_manifest()),
+        "generation_sha256": "6" * 64,
+        "core_config_sha256": "7" * 64,
+        "prepare_token": REMOTE_MULTI_TOKEN,
+        "expires_at": int(datetime.now(UTC).timestamp()) + 300,
+    }
+    captured = {}
+
+    async def exchange(actual_profile, payload, *, timeout_seconds):
+        captured.update(profile_id=actual_profile.profile_id, payload=payload, timeout=timeout_seconds)
+        return {
+            "deployment_protocol_version": 2,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": "waterwall.multi_tunnel.committed",
+            "receipt": {
+                **{key: receipt[key] for key in (
+                    "candidate_id", "deployment_id", "generation_id", "local_role",
+                    "manifest_sha256", "generation_sha256", "core_config_sha256",
+                )},
+                "committed": True,
+                "state": "committed",
+                "service_active": False,
+            },
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange)
+    result = asyncio.run(
+        coordinator._apply_remote_multi_tunnel_deployment_action(
+            profile, receipt, MULTI_DEPLOYMENT_ID, "server", "commit", timeout_seconds=8.0
+        )
+    )
+
+    assert result["action"] == "commit"
+    assert captured["profile_id"] == profile.profile_id
+    payload = captured["payload"]
+    assert payload["operation"] == "waterwall.multi_tunnel.commit"
+    assert payload["deployment_id"] == MULTI_DEPLOYMENT_ID
+    assert payload["candidate_id"] == REMOTE_MULTI_CANDIDATE_ID
+    assert payload["generation_id"] == REMOTE_MULTI_GENERATION_ID
+    assert payload["manifest_sha256"] == receipt["manifest_sha256"]
+    assert payload["generation_sha256"] == receipt["generation_sha256"]
+    assert payload["prepare_token"] == REMOTE_MULTI_TOKEN
+    assert payload["expires_at"] - payload["issued_at"] <= 60
+    assert result["core_config_sha256"] == "7" * 64
+
+
+def test_multi_tunnel_remote_apply_rejects_receipt_for_different_generation(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    profile, _remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    receipt = {
+        "deployment_id": MULTI_DEPLOYMENT_ID,
+        "candidate_id": REMOTE_MULTI_CANDIDATE_ID,
+        "generation_id": REMOTE_MULTI_GENERATION_ID,
+        "local_role": "server",
+        "manifest_sha256": multi_tunnel_manifest_sha256(_multi_manifest()),
+        "generation_sha256": "6" * 64,
+        "core_config_sha256": "7" * 64,
+        "prepare_token": REMOTE_MULTI_TOKEN,
+        "expires_at": int(datetime.now(UTC).timestamp()) + 300,
+    }
+
+    async def exchange(_profile, payload, *, timeout_seconds):
+        del timeout_seconds
+        return {
+            "deployment_protocol_version": 2,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": "waterwall.multi_tunnel.committed",
+            "receipt": {
+                "candidate_id": receipt["candidate_id"],
+                "deployment_id": receipt["deployment_id"],
+                "generation_id": "00000000-0000-4000-8000-000000000001",
+                "local_role": receipt["local_role"],
+                "manifest_sha256": receipt["manifest_sha256"],
+                "generation_sha256": receipt["generation_sha256"],
+                "core_config_sha256": receipt["core_config_sha256"],
+                "committed": True,
+                "service_active": False,
+            },
+        }
+
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange)
+    with pytest.raises(AgentDeploymentCoordinatorError, match="exact prepared generation"):
+        asyncio.run(
+            coordinator._apply_remote_multi_tunnel_deployment_action(
+                profile, receipt, MULTI_DEPLOYMENT_ID, "server", "commit", timeout_seconds=8.0
+            )
+        )
 
 
 def test_v2_encrypted_record_namespace_preserves_v1_aad_and_roundtrips_both_versions(tmp_path):
