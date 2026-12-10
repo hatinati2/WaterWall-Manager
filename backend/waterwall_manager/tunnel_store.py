@@ -5,6 +5,7 @@ WaterWall Core, written to Core config paths, or started by this store.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -419,3 +420,11 @@ def delete_tunnel_design(database_path: str | os.PathLike[str], tunnel_id: str) 
         cursor = connection.execute("DELETE FROM tunnel_designs WHERE tunnel_id = ?", (tunnel_id,))
         if cursor.rowcount != 1:
             raise TunnelDesignNotFound("Saved tunnel design was not found")
+
+
+
+def tunnel_design_sha256(value: object) -> str:
+    """Return a canonical fingerprint without exposing the saved design contents."""
+    normalized = validate_tunnel_design(value)
+    encoded = _canonical_json(normalized).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()

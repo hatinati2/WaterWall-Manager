@@ -11,6 +11,7 @@ from waterwall_manager.tunnel_store import (
     delete_tunnel_design,
     get_tunnel_design,
     list_tunnel_designs,
+    tunnel_design_sha256,
     update_tunnel_design,
 )
 
@@ -248,3 +249,47 @@ def test_store_enforces_total_utf8_library_quota(tmp_path, monkeypatch):
             database, name="Second", local_role="server", design=design("another-secret"), now_epoch=5001
         )
     assert list_tunnel_designs(database)["total"] == 1
+
+
+
+def test_tunnel_design_sha256_is_canonical_and_secret_sensitive():
+    original = design("private-secret-one")
+    reordered = {
+        "pairs": original["pairs"],
+        "server_config": {
+            "nodes": [
+                {key: value for key, value in reversed(list(node.items()))}
+                for node in original["server_config"]["nodes"]
+            ],
+            "config-version": original["server_config"]["config-version"],
+            "author": original["server_config"]["author"],
+            "name": original["server_config"]["name"],
+        },
+        "client_config": {
+            "nodes": [
+                {key: value for key, value in reversed(list(node.items()))}
+                for node in original["client_config"]["nodes"]
+            ],
+            "config-version": original["client_config"]["config-version"],
+            "author": original["client_config"]["author"],
+            "name": original["client_config"]["name"],
+        },
+        "endpoints": {
+            "server": original["endpoints"]["server"],
+            "client": original["endpoints"]["client"],
+        },
+        "version": original["version"],
+        "format": original["format"],
+    }
+
+    assert tunnel_design_sha256(original) == tunnel_design_sha256(reordered)
+    assert tunnel_design_sha256(original) != tunnel_design_sha256(design("private-secret-two"))
+    assert len(tunnel_design_sha256(original)) == 64
+
+
+def test_tunnel_design_sha256_rejects_invalid_designs():
+    invalid = design()
+    invalid["format"] = "unknown-format"
+
+    with pytest.raises(TunnelStoreError):
+        tunnel_design_sha256(invalid)

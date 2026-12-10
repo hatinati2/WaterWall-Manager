@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from waterwall_manager.agents import deployment_protocol
 from waterwall_manager.agents.deployment_protocol import (
     MAX_DEPLOYMENT_MESSAGE_BYTES,
     DeploymentProtocolError,
@@ -311,3 +312,163 @@ def test_apply_request_rejects_unscoped_or_invalid_capabilities(change) -> None:
     change(payload)
     with pytest.raises(DeploymentProtocolError):
         parse(payload)
+
+
+
+def multi_manifest(count: int = 2) -> dict:
+    return {
+        "manifest_version": 1,
+        "tunnels": [
+            {
+                "name": f"Tunnel {index + 1}",
+                "design_sha256": f"{index + 1:064x}",
+            }
+            for index in range(count)
+        ],
+    }
+
+
+def multi_request_payload(**overrides) -> dict:
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare",
+        "local_role": "client",
+        "manifest": multi_manifest(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def parse_multi(payload: dict):
+    return deployment_protocol.parse_multi_tunnel_deployment_request(
+        json.dumps(payload).encode(),
+        now_epoch=NOW,
+    )
+
+
+def test_multi_tunnel_v2_manifest_request_is_strict_and_manifest_only() -> None:
+    request = parse_multi(multi_request_payload())
+
+    assert request.deployment_protocol_version == 2
+    assert request.operation == "waterwall.multi_tunnel.prepare"
+    assert request.local_role == "client"
+    assert len(request.manifest.tunnels) == 2
+    assert not hasattr(request, "topology")
+    assert not hasattr(request, "client_config")
+    assert parse(request_payload()).deployment_protocol_version == 1
+
+
+def test_multi_tunnel_manifest_digest_is_order_independent_and_role_independent() -> None:
+    manifest = multi_manifest()
+    reordered = {
+        "manifest_version": 1,
+        "tunnels": list(reversed(manifest["tunnels"])),
+    }
+
+    first = deployment_protocol.multi_tunnel_manifest_sha256(manifest)
+    second = deployment_protocol.multi_tunnel_manifest_sha256(reordered)
+
+    assert first == second
+    assert len(first) == 64
+    client = parse_multi(multi_request_payload(local_role="client"))
+    server = parse_multi(multi_request_payload(local_role="server"))
+    assert deployment_protocol.multi_tunnel_manifest_sha256(
+        client.manifest.model_dump(mode="json")
+    ) == deployment_protocol.multi_tunnel_manifest_sha256(
+        server.manifest.model_dump(mode="json")
+    )
+
+
+def test_multi_tunnel_manifest_enforces_count_and_unique_names_and_fingerprints() -> None:
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(multi_request_payload(manifest=multi_manifest(0)))
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(multi_request_payload(manifest=multi_manifest(33)))
+
+    duplicate_name = multi_manifest()
+    duplicate_name["tunnels"][1]["name"] = "tUNNEL 1"
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(multi_request_payload(manifest=duplicate_name))
+
+    duplicate_digest = multi_manifest()
+    duplicate_digest["tunnels"][1]["design_sha256"] = duplicate_digest["tunnels"][0]["design_sha256"]
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(multi_request_payload(manifest=duplicate_digest))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda p: p.update(extra="not-allowed"),
+        lambda p: p.update(operation="waterwall.config.prepare"),
+        lambda p: p.update(deployment_protocol_version=1),
+        lambda p: p.update(local_role="host"),
+        lambda p: p["manifest"].update(extra="not-allowed"),
+        lambda p: p["manifest"]["tunnels"][0].update(config={"password": "must-not-be-sent"}),
+        lambda p: p["manifest"]["tunnels"][0].update(design_sha256="not-a-digest"),
+        lambda p: p["manifest"]["tunnels"][0].update(name=" padded "),
+        lambda p: p.update(skip_runtime_validation="true"),
+    ],
+)
+def test_multi_tunnel_v2_rejects_unknown_fields_secrets_and_invalid_values(change) -> None:
+    payload = multi_request_payload()
+    change(payload)
+
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(payload)
+
+
+def test_multi_tunnel_v2_validates_expiry_clock_and_duplicate_json_keys() -> None:
+    with pytest.raises(DeploymentProtocolError, match="expired"):
+        parse_multi(multi_request_payload(issued_at=NOW - 30, expires_at=NOW))
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(multi_request_payload(expires_at=NOW + 61))
+    with pytest.raises(DeploymentProtocolError, match="future"):
+        parse_multi(multi_request_payload(issued_at=NOW + 31, expires_at=NOW + 60))
+
+    raw = (
+        b'{"deployment_protocol_version":2,"request_id":"' + REQUEST_ID.encode()
+        + b'","deployment_id":"' + DEPLOYMENT_ID.encode()
+        + b'","issued_at":1800000000,"expires_at":1800000030,'
+        b'"operation":"waterwall.multi_tunnel.prepare",'
+        b'"operation":"systemd.start","local_role":"client","manifest":{}}'
+    )
+    with pytest.raises(DeploymentProtocolError, match="Duplicate"):
+        deployment_protocol.parse_multi_tunnel_deployment_request(raw, now_epoch=NOW)
+
+
+def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "candidate_id": CANDIDATE_ID,
+        "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "operation": "waterwall.multi_tunnel.prepared",
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "core_config_sha256": "b" * 64,
+        "tunnel_count": 2,
+        "waterwall_version": "1.6.96",
+        "prepare_token": TOKEN,
+        "prepared_at": NOW,
+        "expires_at": NOW + 300,
+    }
+    receipt = deployment_protocol.validate_prepared_multi_tunnel_deployment_receipt(payload)
+    assert receipt.tunnel_count == 2
+    assert receipt.generation_id == payload["generation_id"]
+
+    for field, value in (("tunnel_count", 33), ("manifest_sha256", "invalid"), ("extra", True)):
+        invalid = dict(payload)
+        invalid[field] = value
+        with pytest.raises(DeploymentProtocolError):
+            deployment_protocol.validate_prepared_multi_tunnel_deployment_receipt(invalid)
+
+    expired = dict(payload)
+    expired["expires_at"] = NOW
+    with pytest.raises(DeploymentProtocolError):
+        deployment_protocol.validate_prepared_multi_tunnel_deployment_receipt(expired)
