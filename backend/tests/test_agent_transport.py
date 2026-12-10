@@ -32,6 +32,7 @@ from waterwall_manager.agents.transport import (
     AgentTransportError,
     agent_fingerprint_from_certificate,
     authenticate_agent_certificate,
+    authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
     build_client_tls_context,
     build_server_tls_context,
@@ -490,6 +491,109 @@ def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
             now_epoch=NOW + 4,
         )
 
+
+
+
+def test_authenticated_mtls_multi_tunnel_v2_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    request_id = "b41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": request_id,
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare",
+        "local_role": "server",
+        "manifest": {
+            "manifest_version": 1,
+            "tunnels": [
+                {"name": "Telegram", "design_sha256": "a" * 64},
+                {"name": "Web", "design_sha256": "b" * 64},
+            ],
+        },
+    }
+    raw = json.dumps(payload).encode("utf-8")
+
+    authenticated = authenticate_agent_multi_tunnel_deployment_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.peer.agent_id == approved.agent_id
+    assert authenticated.request.operation == "waterwall.multi_tunnel.prepare"
+    assert authenticated.request.local_role == "server"
+    assert len(authenticated.request.manifest.tunnels) == 2
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_multi_tunnel_deployment_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
+
+
+def test_authenticated_mtls_multi_tunnel_v2_cancel_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": "c41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare.cancel",
+        "candidate_id": "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+        "generation_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "client",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "prepare_token": "A" * 43,
+    }
+    raw = json.dumps(payload).encode("utf-8")
+    authenticated = authenticate_agent_multi_tunnel_deployment_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.request.operation == "waterwall.multi_tunnel.prepare.cancel"
+    assert authenticated.request.candidate_id == payload["candidate_id"]
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_multi_tunnel_deployment_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
 
 
 def test_mtls_listener_dispatches_one_read_only_request_and_rejects_replay(tmp_path):
