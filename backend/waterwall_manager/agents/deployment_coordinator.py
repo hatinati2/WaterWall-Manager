@@ -64,6 +64,10 @@ class AgentPeerConnectionError(ValueError):
     """Raised when an authenticated, framed outbound Agent exchange fails."""
 
 
+class _LocalMultiTunnelCandidateRejected(AgentDeploymentCoordinatorError):
+    """The local Manager rejected a v2 candidate before returning a staged receipt."""
+
+
 def _deployment_lock_path(state_root: Path, deployment_id: str) -> Path:
     """Map a deployment UUID to one of a fixed number of lock-file slots.
 
@@ -718,7 +722,7 @@ async def _prepare_local_multi_tunnel_candidate(
             },
         )
     except HTTPException:
-        raise AgentDeploymentCoordinatorError("Local Manager rejected multi-tunnel candidate preparation") from None
+        raise _LocalMultiTunnelCandidateRejected("Local Manager rejected multi-tunnel candidate preparation") from None
     if (
         not isinstance(staged, dict)
         or staged.get("prepared") is not True
@@ -815,6 +819,12 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
         "runtime_validation_required": True,
         "runtime_validation_performed": False,
         "commit_performed": False,
+        "note": (
+            "At least one local or remote preparation outcome is unknown; "
+            "any untracked candidate is bounded by the Manager's automatic candidate expiry."
+            if any(item.get("state") == "outcome_unknown" for item in record.get("peers", []))
+            else None
+        ),
     }
 
 
@@ -1029,10 +1039,22 @@ async def _prepare_multi_tunnel_two_host_locked(
             manifest_digest=manifest_digest,
             expected_tunnel_count=len(validated_manifest.tunnels),
         )
-    except AgentDeploymentCoordinatorError:
+    except _LocalMultiTunnelCandidateRejected:
         local_peer["state"] = "failed"
         local_peer["error_code"] = "local_prepare_rejected"
         record["state"] = "prepare_failed"
+        record["pair_error"] = "local_prepare_rejected"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+    except AgentDeploymentCoordinatorError:
+        # The local Manager may have staged the candidate but failed to return
+        # a receipt that this coordinator can trust. Do not claim that nothing
+        # exists and do not lose the possibility of a live candidate. Its
+        # bounded local TTL is the cleanup backstop when no token is available.
+        local_peer["state"] = "outcome_unknown"
+        local_peer["error_code"] = "local_prepare_outcome_unknown"
+        record["state"] = "partial_outcome_unknown"
+        record["pair_error"] = "local_prepare_outcome_unknown"
         _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
         return _multi_tunnel_public_record(record)
 
