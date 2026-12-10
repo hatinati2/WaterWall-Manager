@@ -1472,7 +1472,7 @@ def _get_multi_tunnel_record_locked(
     if _local_manager_id(state_root) != record.get("local_manager_id"):
         raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
     now = int(time.time())
-    runtime_validation_interrupted = record.get("state") == "runtime_validation_incomplete"
+    runtime_validation_interrupted = False
     changed = False
     if record.get("state") in {"preparing", "remote_preparing"} and now - record.get("created_at", now) > 180:
         for item in record["peers"]:
@@ -1496,6 +1496,7 @@ def _get_multi_tunnel_record_locked(
                 item["error_code"] = "runtime_validation_outcome_unknown"
         record["state"] = "runtime_validation_incomplete"
         record["runtime_validation_completed_at"] = now
+        runtime_validation_interrupted = True
         changed = True
     for item in record["peers"]:
         if (
