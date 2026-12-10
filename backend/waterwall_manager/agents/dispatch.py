@@ -11,6 +11,7 @@ from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import (
     ApplyPreparedDeploymentRequest,
+    ApplyPreparedMultiTunnelDeploymentRequest,
     CancelPreparedDeploymentRequest,
     CancelPreparedMultiTunnelDeploymentRequest,
     PrepareDeploymentRequest,
@@ -435,6 +436,91 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
             "generation_sha256": request.generation_sha256,
             "cancelled": True,
             "already_cancelled": discarded.get("already_discarded") is True,
+        }
+    elif isinstance(request, ApplyPreparedMultiTunnelDeploymentRequest):
+        from waterwall_manager.core_lifecycle import (
+            CoreLifecycleError,
+            activate_core_multi_tunnel_deployment,
+            commit_prepared_core_multi_tunnel_candidate,
+            probe_core_multi_tunnel_deployment_health,
+            rollback_core_multi_tunnel_deployment,
+            verify_core_multi_tunnel_deployment,
+        )
+
+        operations = {
+            "waterwall.multi_tunnel.commit": (
+                commit_prepared_core_multi_tunnel_candidate,
+                "waterwall.multi_tunnel.committed",
+            ),
+            "waterwall.multi_tunnel.verify": (
+                verify_core_multi_tunnel_deployment,
+                "waterwall.multi_tunnel.verified",
+            ),
+            "waterwall.multi_tunnel.activate": (
+                activate_core_multi_tunnel_deployment,
+                "waterwall.multi_tunnel.activated",
+            ),
+            "waterwall.multi_tunnel.health": (
+                probe_core_multi_tunnel_deployment_health,
+                "waterwall.multi_tunnel.healthy",
+            ),
+            "waterwall.multi_tunnel.rollback": (
+                rollback_core_multi_tunnel_deployment,
+                "waterwall.multi_tunnel.rolled_back",
+            ),
+        }
+        selected = operations.get(request.operation)
+        if selected is None:
+            raise AgentDispatchError("The Agent multi-tunnel lifecycle operation is not supported.")
+        operation_call, response_operation = selected
+        try:
+            applied = operation_call(
+                request.candidate_id,
+                request.deployment_id,
+                request.local_role,
+                request.prepare_token,
+            )
+        except CoreLifecycleError:
+            raise AgentDispatchError("The local Manager rejected the exact-generation multi-tunnel lifecycle operation.") from None
+
+        if (
+            not isinstance(applied, dict)
+            or applied.get("candidate_id") != request.candidate_id
+            or applied.get("deployment_id") != request.deployment_id
+            or applied.get("generation_id") != request.generation_id
+            or applied.get("local_role") != request.local_role
+            or applied.get("manifest_sha256") != request.manifest_sha256
+            or applied.get("generation_sha256") != request.generation_sha256
+            or not isinstance(applied.get("core_config_sha256"), str)
+            or len(applied["core_config_sha256"]) != 64
+            or any(character not in "0123456789abcdef" for character in applied["core_config_sha256"])
+        ):
+            raise AgentDispatchError("The local Manager returned a receipt for a different multi-tunnel generation.")
+
+        receipt = {
+            "candidate_id": request.candidate_id,
+            "deployment_id": request.deployment_id,
+            "generation_id": request.generation_id,
+            "local_role": request.local_role,
+            "manifest_sha256": request.manifest_sha256,
+            "generation_sha256": request.generation_sha256,
+            "core_config_sha256": applied["core_config_sha256"],
+            "state": applied.get("state"),
+            "phase": applied.get("phase"),
+            "service_active": applied.get("service_active"),
+            "service_state": applied.get("service_state"),
+            "healthy": applied.get("healthy"),
+            "checks": applied.get("checks"),
+            "already_committed": applied.get("already_committed"),
+            "already_activated": applied.get("already_activated"),
+            "already_rolled_back": applied.get("already_rolled_back"),
+        }
+        response = {
+            "deployment_protocol_version": 2,
+            "manager_id": manager_id,
+            "request_id": request.request_id,
+            "operation": response_operation,
+            "receipt": {key: value for key, value in receipt.items() if value is not None},
         }
     else:
         raise AgentDispatchError("The Agent multi-tunnel operation is not supported.")
