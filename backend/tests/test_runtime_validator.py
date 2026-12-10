@@ -773,3 +773,220 @@ def test_safe_runtime_diagnostic_identifies_core_settings_parser_failure() -> No
     assert diagnostic["diagnostic_code"] == "core_settings_rejected"
     assert secret not in json.dumps(diagnostic)
     assert "CoreSettings:" not in json.dumps(diagnostic)
+
+
+
+def _multi_runtime_items():
+    first = graph("telegram", 1080)
+    second = graph("service-b", 1081)
+    first["nodes"][0]["name"] = "private-node-name-must-not-leak"
+    return [
+        {
+            "name": "Telegram",
+            "tunnel_id": "00000000-0000-4000-8000-000000000001",
+            "config": first,
+        },
+        {
+            "name": "Service B",
+            "tunnel_id": "00000000-0000-4000-8000-000000000002",
+            "config": second,
+        },
+    ]
+
+
+def _runtime_probe(*, digest: str = "a" * 64, version: str = "1.46.96"):
+    return {
+        "status": "ready",
+        "platform": {
+            "system": "Linux",
+            "machine": "x86_64",
+            "python_platform": "linux",
+        },
+        "binary": {"path": "/opt/waterwall-manager-core/current/Waterwall", "sha256": digest},
+        "probe": {"version": version},
+    }
+
+
+def test_multi_tunnel_stage_uses_private_graph_files_and_exact_multi_config_wrapper(tmp_path):
+    items = _multi_runtime_items()
+    sandbox_etc = runtime_validator._write_multi_tunnel_stage(tmp_path, items)
+
+    wrapper = json.loads((tmp_path / "core.json").read_text(encoding="utf-8"))
+    expected_paths = [
+        "tunnels/00000000-0000-4000-8000-000000000001.json",
+        "tunnels/00000000-0000-4000-8000-000000000002.json",
+    ]
+    assert wrapper["configs"] == expected_paths
+    assert wrapper["log"]["path"] == "/tmp/ww-manager-logs/"
+    assert wrapper["misc"] == {
+        "workers": 1,
+        "ram-profile": "minimal",
+        "splice": False,
+        "tcp-tune": False,
+        "try-enabling-bbr": False,
+    }
+    assert not (tmp_path / "nodes.json").exists()
+    assert (tmp_path / "libs").is_dir()
+    assert sandbox_etc.is_dir()
+    for entry, relative in zip(items, expected_paths, strict=True):
+        path = tmp_path / relative
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert json.loads(path.read_text(encoding="utf-8")) == entry["config"]
+    assert wrapper["configs"] == sorted(wrapper["configs"])
+
+
+def test_multi_tunnel_runtime_validation_is_bound_to_exact_binary_and_combined_graph(monkeypatch):
+    items = _multi_runtime_items()
+    calls = []
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: _runtime_probe(),
+    )
+    monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
+    monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
+
+    def fake_run(binary, bwrap, tunnels):
+        calls.append((binary, bwrap, tunnels))
+        return {
+            "status": "startup_window_passed",
+            "exit_code": None,
+            "startup_marker_seen": True,
+            "duration_ms": 1250,
+            "output_truncated": False,
+            "startup_stage": "socket_manager_startup",
+            "diagnostic_code": "none",
+            "diagnostic_message": "passed",
+            "message": "passed",
+        }
+
+    monkeypatch.setattr(runtime_validator, "_run_multi_tunnel_generation", fake_run)
+    result = runtime_validator.validate_runtime_multi_tunnel(
+        items,
+        expected_waterwall_version="1.46.96",
+        expected_binary_sha256="a" * 64,
+    )
+
+    assert result["status"] == "startup_window_passed"
+    assert result["available"] is True
+    assert result["runtime_validation_attempted"] is True
+    assert result["runtime_validation_performed"] is True
+    assert result["runtime_validation_passed"] is True
+    assert result["tunnel_count"] == 2
+    assert result["waterwall_version"] == "1.46.96"
+    assert result["core_build_fingerprint"]["binary_sha256"] == "a" * 64
+    assert len(calls) == 1
+    assert calls[0][0] == Path("/opt/waterwall-manager-core/current/Waterwall")
+    assert [item["tunnel_id"] for item in calls[0][2]] == [
+        item["tunnel_id"] for item in items
+    ]
+    assert [item["startup_status"] for item in result["tunnels"]] == [
+        "observed_in_combined_generation_startup",
+        "observed_in_combined_generation_startup",
+    ]
+    assert all(item["independently_validated"] is False for item in result["tunnels"])
+    assert "private-node-name-must-not-leak" not in json.dumps(result)
+    assert "settings" not in json.dumps(result)
+
+
+def test_multi_tunnel_runtime_fingerprint_mismatch_stops_before_bubblewrap(monkeypatch):
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: _runtime_probe(digest="b" * 64),
+    )
+    monkeypatch.setattr(
+        runtime_validator,
+        "_find_bwrap",
+        lambda: (_ for _ in ()).throw(AssertionError("sandbox must not be used")),
+    )
+    monkeypatch.setattr(
+        runtime_validator,
+        "_run_multi_tunnel_generation",
+        lambda *_: (_ for _ in ()).throw(AssertionError("config must not be run")),
+    )
+
+    result = runtime_validator.validate_runtime_multi_tunnel(
+        _multi_runtime_items(),
+        expected_waterwall_version="1.46.96",
+        expected_binary_sha256="a" * 64,
+    )
+
+    assert result["status"] == "runtime_fingerprint_mismatch"
+    assert result["runtime_validation_attempted"] is False
+    assert result["runtime_validation_performed"] is False
+    assert result["runtime_validation_passed"] is False
+
+
+def test_multi_tunnel_runtime_rejects_build_change_during_sandbox_startup(monkeypatch):
+    probes = iter([
+        _runtime_probe(digest="a" * 64),
+        _runtime_probe(digest="b" * 64),
+    ])
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: next(probes),
+    )
+    monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
+    monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
+    monkeypatch.setattr(
+        runtime_validator,
+        "_run_multi_tunnel_generation",
+        lambda *_: {"status": "startup_window_passed", "startup_marker_seen": True},
+    )
+
+    result = runtime_validator.validate_runtime_multi_tunnel(
+        _multi_runtime_items(),
+        expected_waterwall_version="1.46.96",
+        expected_binary_sha256="a" * 64,
+    )
+
+    assert result["status"] == "runtime_fingerprint_changed"
+    assert result["runtime_validation_performed"] is True
+    assert result["runtime_validation_passed"] is False
+
+
+def test_multi_tunnel_runtime_rejects_invalid_graph_without_probing_binary(monkeypatch):
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: (_ for _ in ()).throw(AssertionError("invalid graph must be rejected before binary probe")),
+    )
+    items = _multi_runtime_items()
+    items[1]["config"]["nodes"] = []
+
+    result = runtime_validator.validate_runtime_multi_tunnel(
+        items,
+        expected_waterwall_version="1.46.96",
+        expected_binary_sha256="a" * 64,
+    )
+
+    assert result["status"] == "graph_validation_failed"
+    assert result["runtime_validation_attempted"] is False
+    assert result["tunnel_count"] == 0
+
+
+def test_multi_tunnel_runtime_requires_bubblewrap_and_has_no_unsandboxed_fallback(monkeypatch):
+    monkeypatch.setattr(
+        runtime_validator,
+        "probe_manager_owned_waterwall_binary",
+        lambda: _runtime_probe(),
+    )
+    monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: None)
+    monkeypatch.setattr(
+        runtime_validator,
+        "_run_multi_tunnel_generation",
+        lambda *_: (_ for _ in ()).throw(AssertionError("unsandboxed fallback is forbidden")),
+    )
+
+    result = runtime_validator.validate_runtime_multi_tunnel(
+        _multi_runtime_items(),
+        expected_waterwall_version="1.46.96",
+        expected_binary_sha256="a" * 64,
+    )
+
+    assert result["status"] == "sandbox_unavailable"
+    assert result["runtime_validation_attempted"] is False
+    assert result["runtime_validation_performed"] is False
+
