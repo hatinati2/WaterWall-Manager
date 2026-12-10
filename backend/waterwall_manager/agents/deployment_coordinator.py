@@ -706,10 +706,10 @@ async def _prepare_local_multi_tunnel_candidate(
 ) -> dict[str, Any]:
     from fastapi import HTTPException
 
-    from waterwall_manager.main import manager_core_tunnels_prepare
     from waterwall_manager.agents.deployment_protocol import (
         validate_prepared_multi_tunnel_deployment_receipt,
     )
+    from waterwall_manager.main import manager_core_tunnels_prepare
 
     request_id = str(uuid.uuid4())
     try:
