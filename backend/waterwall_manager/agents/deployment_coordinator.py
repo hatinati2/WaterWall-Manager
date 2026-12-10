@@ -1822,8 +1822,14 @@ def _verified_multi_tunnel_apply_result(
             and checks.get("manager_core_service") == "active"
             and isinstance(checks.get("tcp_listeners"), list)
             and isinstance(checks.get("tcp_connectors"), list)
-            and all(item.get("status") == "accepting" for item in checks["tcp_listeners"] if isinstance(item, dict))
-            and all(item.get("status") == "reachable" for item in checks["tcp_connectors"] if isinstance(item, dict))
+            and all(
+                isinstance(item, dict) and item.get("status") == "accepting"
+                for item in checks["tcp_listeners"]
+            )
+            and all(
+                isinstance(item, dict) and item.get("status") == "reachable"
+                for item in checks["tcp_connectors"]
+            )
         )
     elif action == "rollback":
         valid = (
