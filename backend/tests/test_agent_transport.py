@@ -740,6 +740,10 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
         ) or {
             "candidate_id": candidate_value,
             "deployment_id": deployment_value,
+            "generation_id": generation_id,
+            "local_role": "server",
+            "generation_sha256": generation_sha256,
+            "manifest_sha256": manifest_sha256,
             "discarded": True,
             "already_discarded": False,
         },
