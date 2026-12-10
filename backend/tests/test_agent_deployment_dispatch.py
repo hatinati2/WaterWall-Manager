@@ -8,6 +8,7 @@ from waterwall_manager.agents.deployment_protocol import parse_prepare_deploymen
 from waterwall_manager.agents.dispatch import (
     AgentDispatchError,
     dispatch_authenticated_agent_deployment_request,
+    dispatch_authenticated_agent_multi_tunnel_deployment_request,
 )
 from waterwall_manager.agents.registry import AgentPeer
 from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
