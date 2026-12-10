@@ -1413,7 +1413,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             patch.object(helper, "_load_owner", return_value=marker),
             patch.object(helper, "_verify_layout"),
             patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
-            patch.object(helper, "_config_is_manager_owned", return_value=False),
+            patch.object(helper, "_config_is_manager_owned", return_value=True),
             patch.object(helper, "_assert_listener_ports_clear_for_graphs", return_value={"status": "clear"}),
             patch.object(helper, "_verified_current_core_binary_sha256", return_value="f" * 64),
             patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
