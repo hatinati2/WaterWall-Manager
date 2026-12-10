@@ -840,6 +840,90 @@ test("Advanced Graph Editor switches numeric oneOf values to a two-bound range f
   await expect(upper).toHaveValue("128");
 });
 
+
+test("Advanced Graph Editor applies MuxClient mode-specific required settings", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("MuxClient");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const mode = nodeEditor.getByLabel("mode");
+  await mode.selectOption(JSON.stringify("timer"));
+  await expect(page.getByText("connection-duration-ms *", { exact: true })).toBeVisible();
+  await expect(page.getByText("Required when mode = timer.", { exact: true })).toBeVisible();
+
+  await mode.selectOption(JSON.stringify("counter"));
+  await expect(page.getByText("connection-capacity *", { exact: true })).toBeVisible();
+  await expect(page.getByText("Required when mode = counter.", { exact: true })).toBeVisible();
+
+  await mode.selectOption(JSON.stringify("fixed-connections-count"));
+  await expect(page.getByText("per-worker-connections-count *", { exact: true })).toBeVisible();
+  await expect(page.getByText("Required when mode = fixed-connections-count.", { exact: true })).toBeVisible();
+});
+
+test("Advanced Graph Editor applies HeaderClient conditional fields without silently deleting stale values", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("HeaderClient");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const dataFormat = page.getByLabel("data format");
+  await dataFormat.selectOption("1");
+  const data = page.getByLabel("data preset");
+  await data.selectOption(JSON.stringify("proxy-protocol"));
+  await expect(page.getByText("frontend-ipv4 *", { exact: true })).toBeVisible();
+  await expect(page.getByText("Required when data is proxy-protocol or proxy-protocol-v1 or proxy-protocol-v2.", { exact: true })).toBeVisible();
+
+  await data.selectOption(JSON.stringify("line-mark"));
+  const mark = page.getByLabel("mark");
+  await expect(mark).toBeVisible();
+  await mark.fill("a".repeat(32));
+
+  await data.selectOption(JSON.stringify("src_context->port"));
+  await expect(page.getByRole("alert")).toContainText("mark is not allowed for the selected settings");
+  const removeMark = page.getByRole("button", { name: "Remove conflicting mark" });
+  await expect(removeMark).toBeVisible();
+  await removeMark.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("mark")).toHaveCount(0);
+});
+
+test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("TlsClient");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const fragment = page.getByRole("group", { name: "fragment object" });
+  await fragment.getByRole("button", { name: "Add object fragment" }).click();
+  const mode = fragment.getByLabel("mode");
+  await mode.selectOption(JSON.stringify("counter"));
+  await expect(fragment.getByText("count *", { exact: true })).toBeVisible();
+  await expect(fragment.getByText("Required when mode = counter.", { exact: true })).toBeVisible();
+  await expect(fragment.getByLabel("duration-ms")).toHaveCount(0);
+  const count = fragment.getByRole("spinbutton", { name: /^count/ });
+  await count.fill("12");
+
+  await mode.selectOption(JSON.stringify("timed"));
+  await expect(fragment.getByText("duration-ms *", { exact: true })).toBeVisible();
+  await expect(fragment.getByRole("alert")).toContainText("count is not allowed for the selected settings");
+  await fragment.getByRole("button", { name: "Remove conflicting count" }).click();
+  await expect(fragment.getByRole("spinbutton", { name: /^count/ })).toHaveCount(0);
+
+  const helloFragment = fragment.getByLabel("tls-hello-fragment");
+  await helloFragment.check();
+  await expect(fragment.getByLabel("tls-hello-timeout-ms")).toBeVisible();
+  await fragment.getByLabel("tls-hello-timeout-ms").fill("2000");
+  await helloFragment.uncheck();
+  await expect(fragment.getByRole("alert")).toContainText("tls-hello-timeout-ms is not allowed for the selected settings");
+  await fragment.getByRole("button", { name: "Remove conflicting tls-hello-timeout-ms" }).click();
+  await expect(fragment.getByLabel("tls-hello-timeout-ms")).toHaveCount(0);
+});
+
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

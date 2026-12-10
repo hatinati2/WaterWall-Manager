@@ -6,6 +6,19 @@ import {
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
+type SchemaCondition = {
+  required?: string[];
+  properties?: Record<string, { const?: unknown; enum?: unknown[] }>;
+};
+type SchemaConditionalBranch = {
+  required?: string[];
+  not?: { required?: string[] };
+};
+type SchemaConditionalRule = {
+  if?: SchemaCondition;
+  then?: SchemaConditionalBranch;
+  else?: SchemaConditionalBranch;
+};
 type SchemaField = {
   type?: string;
   title?: string;
@@ -28,6 +41,7 @@ type SchemaField = {
   required?: string[];
   items?: SchemaField;
   prefixItems?: SchemaField[];
+  allOf?: SchemaConditionalRule[];
   "x-waterwall-defaults"?: Record<string, unknown>;
 };
 type NodeSchema = { properties?: Record<string, SchemaField>; required?: string[] };
@@ -400,6 +414,76 @@ function fieldSuggestions(field: SchemaField): unknown[] {
   return (field.oneOf ?? []).flatMap((item) => item.enum ?? (item.const !== undefined ? [item.const] : []));
 }
 
+
+type ConditionalFieldState = {
+  required: Set<string>;
+  prohibitedReasons: Map<string, string>;
+  requiredReasons: Map<string, string>;
+};
+
+function schemaConditionMatches(condition: SchemaCondition, value: JsonObject): boolean {
+  for (const requiredName of condition.required ?? []) {
+    if (value[requiredName] === undefined) return false;
+  }
+  for (const [name, rule] of Object.entries(condition.properties ?? {})) {
+    const actual = value[name];
+    if (actual === undefined) continue;
+    if (Object.prototype.hasOwnProperty.call(rule, "const") && !Object.is(actual, rule.const)) {
+      return false;
+    }
+    if (rule.enum && !rule.enum.some((candidate) => Object.is(candidate, actual))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function schemaConditionDescription(condition: SchemaCondition): string {
+  const parts: string[] = [];
+  const described = new Set<string>();
+  for (const [name, rule] of Object.entries(condition.properties ?? {})) {
+    if (Object.prototype.hasOwnProperty.call(rule, "const")) {
+      parts.push(`${name} = ${String(rule.const)}`);
+      described.add(name);
+    } else if (rule.enum?.length) {
+      parts.push(`${name} is ${rule.enum.map(String).join(" or ")}`);
+      described.add(name);
+    }
+  }
+  for (const name of condition.required ?? []) {
+    if (!described.has(name)) parts.push(`${name} is set`);
+  }
+  return parts.length ? parts.join(" and ") : "the selected settings";
+}
+
+function conditionalFieldState(schema: SchemaField | undefined, value: JsonObject): ConditionalFieldState {
+  const required = new Set(schema?.required ?? []);
+  const prohibitedReasons = new Map<string, string>();
+  const requiredReasons = new Map<string, string>();
+
+  for (const rule of schema?.allOf ?? []) {
+    if (!rule.if) continue;
+    const matches = schemaConditionMatches(rule.if, value);
+    const branch = matches ? rule.then : rule.else;
+    if (!branch) continue;
+    const reason = schemaConditionDescription(rule.if);
+
+    for (const name of branch.required ?? []) {
+      required.add(name);
+      const previous = requiredReasons.get(name);
+      requiredReasons.set(name, previous ? `${previous}; ${reason}` : reason);
+    }
+    for (const name of branch.not?.required ?? []) {
+      const previous = prohibitedReasons.get(name);
+      prohibitedReasons.set(name, previous ? `${previous}; ${reason}` : reason);
+    }
+  }
+
+  // Required wins if a source schema accidentally describes the same field in both sets.
+  for (const name of required) prohibitedReasons.delete(name);
+  return { required, prohibitedReasons, requiredReasons };
+}
+
 function fieldType(field: SchemaField): string {
   return field.type ?? field.oneOf?.find((item) => item.type)?.type
     ?? (field.properties ? "object" : field.items || field.prefixItems ? "array" : "string");
@@ -692,7 +776,7 @@ function SchemaFieldEditor({
   if (!tooDeep && !mixedUnion && type === "object" && field.properties) {
     const present = value !== undefined && value !== null;
     const objectValue = present && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-    const nestedRequired = new Set(field.required ?? []);
+    const nestedState = conditionalFieldState(field, objectValue);
     return (
       <div className="advanced-graph-schema-group" role="group" aria-label={name + " object"}>
         <div className="advanced-graph-schema-group-heading">
@@ -714,11 +798,13 @@ function SchemaFieldEditor({
         ) : (
           <div className="advanced-graph-schema-nested-grid">
             {Object.entries(field.properties).map(([childName, childField]) => (
-              <SchemaFieldEditor
+              <ConditionalSchemaFieldEditor
                 key={childName}
                 name={childName}
                 field={childField}
-                required={nestedRequired.has(childName)}
+                required={nestedState.required.has(childName)}
+                requiredReason={nestedState.requiredReasons.get(childName)}
+                prohibitedReason={nestedState.prohibitedReasons.get(childName)}
                 value={objectValue[childName]}
                 depth={depth + 1}
                 onChange={(childValue) => {
@@ -859,6 +945,54 @@ function SchemaFieldEditor({
     </label>
   );
 }
+
+function ConditionalSchemaFieldEditor({
+  name, field, required, requiredReason, prohibitedReason, value, depth = 0, onChange,
+}: {
+  name: string;
+  field: SchemaField;
+  required: boolean;
+  requiredReason?: string;
+  prohibitedReason?: string;
+  value: unknown;
+  depth?: number;
+  onChange: (value: unknown) => void;
+}) {
+  if (prohibitedReason && !required) {
+    if (value === undefined || value === null) return null;
+    return (
+      <div className="advanced-graph-conditional-conflict" role="alert">
+        <div>
+          <strong>{name} is not allowed for the selected settings</strong>
+          <small>Condition: {prohibitedReason}. The existing value is preserved until you remove it.</small>
+        </div>
+        <button
+          type="button"
+          className="advanced-graph-small-button"
+          aria-label={`Remove conflicting ${name}`}
+          onClick={() => onChange(undefined)}
+        >Remove conflicting value</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="advanced-graph-conditional-field">
+      <SchemaFieldEditor
+        name={name}
+        field={field}
+        required={required}
+        value={value}
+        depth={depth}
+        onChange={onChange}
+      />
+      {requiredReason && (
+        <small className="advanced-graph-conditional-reason">Required when {requiredReason}.</small>
+      )}
+    </div>
+  );
+}
+
 function NodeRawEditor({
   node, onApply,
 }: {
@@ -1300,7 +1434,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const selectedSchema = selectedNode ? schemaCache[selectedNode.type] ?? null : null;
   const settingsSchema = selectedSchema?.properties?.settings;
   const settingsFields = settingsSchema?.properties ?? {};
-  const requiredSettings = settingsSchema?.required ?? [];
+  const settingsState = conditionalFieldState(settingsSchema, selectedNode?.settings ?? {});
 
   async function ensureSchema(nodeType: string): Promise<NodeSchema | null> {
     if (schemaCacheRef.current[nodeType]) return schemaCacheRef.current[nodeType];
@@ -2217,11 +2351,13 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                     {Object.keys(settingsFields).length > 0 ? (
                       <div className="advanced-graph-fields-grid">
                         {Object.entries(settingsFields).map(([name, field]) => (
-                          <SchemaFieldEditor
+                          <ConditionalSchemaFieldEditor
                             key={name}
                             name={name}
                             field={field}
-                            required={requiredSettings.includes(name)}
+                            required={settingsState.required.has(name)}
+                            requiredReason={settingsState.requiredReasons.get(name)}
+                            prohibitedReason={settingsState.prohibitedReasons.get(name)}
                             value={selectedNode.settings[name]}
                             onChange={(value) => {
                               const settings = { ...selectedNode.settings };
