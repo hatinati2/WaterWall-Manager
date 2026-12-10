@@ -43,6 +43,7 @@ ACTIONS = {
     "discard-prepared-config",
     "prepare-multi-tunnel",
     "discard-prepared-multi-tunnel",
+    "verify-prepared-multi-tunnel",
     "check-config-ports",
     "register-config",
     "commit-prepared-config",
@@ -66,7 +67,7 @@ DEPLOYMENT_ACTIONS = {
     "rollback-deployment",
 }
 CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
-TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
+TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", "verify-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
 
 
 class BridgeError(Exception):
@@ -151,6 +152,14 @@ def _validate_arguments(arguments: Any) -> list[str]:
             and 30 <= int(arguments[10]) <= 600
         )
     elif action == "discard-prepared-multi-tunnel":
+        valid = (
+            len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+            and arguments[3] == "--deployment-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
+        )
+    elif action == "verify-prepared-multi-tunnel":
         valid = (
             len(arguments) == 5
             and arguments[1] == "--candidate-id"
