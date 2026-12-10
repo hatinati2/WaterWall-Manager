@@ -1893,6 +1893,10 @@ def _commit_prepared_multi_tunnel_candidate(
         staged_graphs.append(graph)
         staged_payloads.append((item, payload))
 
+    # Snapshot the previous generation while its files are stable and before
+    # taking the live service down. A snapshot failure must not interrupt service.
+    previous: dict[str, str] | None = _create_tunnel_generation_snapshot(marker)
+
     # Commit is the explicit cutover boundary. Stop only this Manager-owned unit,
     # then perform the complete host listener preflight before writing active files.
     if was_active:
@@ -1900,12 +1904,8 @@ def _commit_prepared_multi_tunnel_candidate(
         if stopped.returncode != 0 or _systemd_properties().get("ActiveState") not in {"inactive", "failed"}:
             raise HelperError("The Manager-owned Core service could not be stopped safely; no config was committed.", 503, "core_stop_failed")
 
-    previous: dict[str, str] | None = None
     committed = False
     try:
-        # Capture the previous Manager-owned generation before any operation that
-        # can fail after the old service has been stopped.
-        previous = _create_tunnel_generation_snapshot(marker)
         _assert_listener_ports_clear_for_graphs(staged_graphs, include_host_sockets=True)
         if marker.get("config_mode") == "multi":
             _load_multi_tunnel_state(marker)
