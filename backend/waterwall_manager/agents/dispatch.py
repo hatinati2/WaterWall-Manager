@@ -479,6 +479,9 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
                 request.deployment_id,
                 request.local_role,
                 request.prepare_token,
+                request.generation_id,
+                request.manifest_sha256,
+                request.generation_sha256,
             )
         except CoreLifecycleError:
             raise AgentDispatchError("The local Manager rejected the exact-generation multi-tunnel lifecycle operation.") from None
