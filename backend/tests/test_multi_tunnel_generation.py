@@ -308,7 +308,12 @@ def test_multi_tunnel_prepare_api_returns_receipt_without_graphs_or_side_effects
     assert payload["candidate"]["prepare_token"] == "A" * 43
     assert payload["resolution"]["tunnels"][0]["name"] == "Prepared API tunnel"
     assert payload["resolution"]["core_files_written"] is False
-    assert payload["core_files_written"] is False
+    assert payload["resolution"]["runtime_validation_required"] is True
+    assert payload["resolution"]["runtime_validation_performed"] is False
+    assert payload["candidate_files_staged"] is True
+    assert payload["active_core_files_changed"] is False
+    assert payload["runtime_validation_required"] is True
+    assert payload["runtime_validation_performed"] is False
     assert payload["core_service_changed"] is False
     assert payload["peer_contacted"] is False
     assert '"config":' not in response.text
