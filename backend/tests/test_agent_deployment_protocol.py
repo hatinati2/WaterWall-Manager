@@ -522,3 +522,53 @@ def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
     expired["expires_at"] = NOW
     with pytest.raises(DeploymentProtocolError):
         deployment_protocol.validate_prepared_multi_tunnel_deployment_receipt(expired)
+
+
+
+def test_multi_tunnel_runtime_validation_request_is_strict_and_bound_to_candidate() -> None:
+    manifest = multi_manifest()
+    manifest_digest = deployment_protocol.multi_tunnel_manifest_sha256(manifest)
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.runtime.validate",
+        "candidate_id": CANDIDATE_ID,
+        "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "manifest_sha256": manifest_digest,
+        "generation_sha256": "f" * 64,
+        "manifest": manifest,
+        "prepare_token": TOKEN,
+    }
+
+    request = parse_multi(payload)
+    assert isinstance(request, deployment_protocol.ValidatePreparedMultiTunnelDeploymentRequest)
+    assert request.operation == "waterwall.multi_tunnel.runtime.validate"
+    assert request.manifest_sha256 == manifest_digest
+    assert request.generation_sha256 == "f" * 64
+    assert request.local_role == "server"
+    assert request.prepare_token == TOKEN
+
+    invalid_payloads = []
+    invalid = dict(payload)
+    invalid["manifest_sha256"] = "0" * 64
+    invalid_payloads.append(invalid)
+    invalid = dict(payload)
+    invalid["generation_id"] = "../generation"
+    invalid_payloads.append(invalid)
+    invalid = dict(payload)
+    invalid["prepare_token"] = "short"
+    invalid_payloads.append(invalid)
+    invalid = dict(payload)
+    invalid["skip_runtime_validation"] = True
+    invalid_payloads.append(invalid)
+    invalid = dict(payload)
+    invalid["manifest"] = {**manifest, "extra": True}
+    invalid_payloads.append(invalid)
+    for invalid in invalid_payloads:
+        with pytest.raises(DeploymentProtocolError):
+            parse_multi(invalid)
+
