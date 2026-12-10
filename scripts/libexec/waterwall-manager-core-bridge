@@ -23,8 +23,9 @@ from typing import Any
 
 HELPER_PATH = Path("/usr/local/libexec/waterwall-manager-core")
 HELPER_STAMP_PATH = Path("/usr/local/libexec/waterwall-manager-core.sha256")
-MAX_REQUEST_BYTES = 3 * 1024 * 1024
+MAX_REQUEST_BYTES = 34 * 1024 * 1024
 MAX_INPUT_BYTES = 1024 * 1024
+MAX_MULTI_TUNNEL_INPUT_BYTES = 16 * 1024 * 1024
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 HELPER_TIMEOUT_SECONDS = 135
 AGENT_SERVICE_PATH = Path("/etc/systemd/system/waterwall-manager-agent.service")
@@ -40,6 +41,8 @@ ACTIONS = {
     "install",
     "prepare-config",
     "discard-prepared-config",
+    "prepare-multi-tunnel",
+    "discard-prepared-multi-tunnel",
     "check-config-ports",
     "register-config",
     "commit-prepared-config",
@@ -62,8 +65,8 @@ DEPLOYMENT_ACTIONS = {
     "probe-deployment-health",
     "rollback-deployment",
 }
-CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel"}
-TOKEN_INPUT_ACTIONS = {"discard-prepared-config", *DEPLOYMENT_ACTIONS}
+CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
+TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
 
 
 class BridgeError(Exception):
@@ -131,6 +134,30 @@ def _validate_arguments(arguments: Any) -> list[str]:
             and arguments[1] == "--candidate-id"
             and arguments[3] == "--deployment-id"
         )
+    elif action == "prepare-multi-tunnel":
+        valid = (
+            len(arguments) == 11
+            and arguments[1] == "--role"
+            and arguments[2] in {"client", "server"}
+            and arguments[3] == "--deployment-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
+            and arguments[5] == "--manifest-sha256"
+            and SHA256_PATTERN.fullmatch(arguments[6]) is not None
+            and arguments[7] == "--generation-sha256"
+            and SHA256_PATTERN.fullmatch(arguments[8]) is not None
+            and arguments[9] == "--ttl-seconds"
+            and arguments[10].isascii()
+            and arguments[10].isdigit()
+            and 30 <= int(arguments[10]) <= 600
+        )
+    elif action == "discard-prepared-multi-tunnel":
+        valid = (
+            len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+            and arguments[3] == "--deployment-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
+        )
     elif action in {"check-config-ports", "register-config"}:
         valid = (
             len(arguments) == 3
@@ -191,7 +218,7 @@ def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
         if not isinstance(input_text, str):
             raise BridgeError("The Core helper request is missing its private input payload.", "invalid_helper_request", 422)
         input_size = len(input_text.encode("utf-8"))
-        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_INPUT_BYTES
+        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action == "prepare-multi-tunnel" else MAX_INPUT_BYTES
         if input_size > maximum:
             raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
     elif input_text is not None:
