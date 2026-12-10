@@ -843,6 +843,7 @@ def test_multi_tunnel_runtime_validation_is_bound_to_exact_binary_and_combined_g
         "probe_manager_owned_waterwall_binary",
         lambda: _runtime_probe(),
     )
+    monkeypatch.setattr(runtime_validator, "_safe_executable", lambda path: path)
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
 
@@ -928,6 +929,7 @@ def test_multi_tunnel_runtime_rejects_build_change_during_sandbox_startup(monkey
         "probe_manager_owned_waterwall_binary",
         lambda: next(probes),
     )
+    monkeypatch.setattr(runtime_validator, "_safe_executable", lambda path: path)
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: Path("/usr/bin/bwrap"))
     monkeypatch.setattr(runtime_validator, "_sandbox_smoke_test", lambda *_: True)
     monkeypatch.setattr(
@@ -973,6 +975,7 @@ def test_multi_tunnel_runtime_requires_bubblewrap_and_has_no_unsandboxed_fallbac
         "probe_manager_owned_waterwall_binary",
         lambda: _runtime_probe(),
     )
+    monkeypatch.setattr(runtime_validator, "_safe_executable", lambda path: path)
     monkeypatch.setattr(runtime_validator, "_find_bwrap", lambda: None)
     monkeypatch.setattr(
         runtime_validator,
