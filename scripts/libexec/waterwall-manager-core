@@ -1712,7 +1712,16 @@ def _restore_empty_multi_tunnel_generation(
     expected_tunnel_files: dict[str, str] | None = None,
 ) -> None:
     if marker.get("config_mode") == "multi":
-        _load_multi_tunnel_state(marker)
+        state = _load_multi_tunnel_state(marker)
+        if expected_core_sha256 is None:
+            expected_core_sha256 = marker.get("config_sha256")
+        if expected_manifest_sha256 is None:
+            expected_manifest_sha256 = marker.get("tunnel_manifest_sha256")
+        if expected_tunnel_files is None:
+            expected_tunnel_files = {
+                f"{item['tunnel_id']}.json": item["sha256"]
+                for item in state["entries"]
+            }
         _remove_partial_tunnel_directory()
     elif _path_exists(TUNNELS_ROOT):
         _private_directory(TUNNELS_ROOT)
