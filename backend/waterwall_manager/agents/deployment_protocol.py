@@ -337,7 +337,6 @@ class PrepareMultiTunnelDeploymentRequest(_StrictModel):
     operation: Literal["waterwall.multi_tunnel.prepare"]
     local_role: Literal["client", "server"]
     manifest: MultiTunnelGenerationManifest
-    skip_runtime_validation: bool = False
 
     @model_validator(mode="after")
     def validate_request_window(self) -> PrepareMultiTunnelDeploymentRequest:
@@ -345,6 +344,13 @@ class PrepareMultiTunnelDeploymentRequest(_StrictModel):
             raise ValueError("Request expiry must follow its issue time")
         if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
             raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        for field in ("request_id", "deployment_id"):
+            value = getattr(self, field)
+            try:
+                if str(uuid.UUID(value)) != value:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError(f"{field} must be a canonical lowercase UUID") from None
         return self
 
 
