@@ -2275,6 +2275,69 @@ def _verify_staged_multi_tunnel_candidate(
     return descriptor
 
 
+def _verify_prepared_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Verify one exact staged multi-tunnel candidate without exposing its token."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise HelperError("The multi-tunnel candidate verification clock is invalid.", 503, "invalid_clock")
+
+    descriptor = _verify_staged_multi_tunnel_candidate(marker, candidate_id=candidate_id, now_epoch=now_epoch)
+    if descriptor["deployment_id"] != deployment_id:
+        raise HelperError("The candidate belongs to a different deployment.", 409, "deployment_mismatch")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+        raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+    if descriptor["expires_at"] <= now_epoch:
+        raise HelperError("The prepared multi-tunnel candidate has expired.", 409, "candidate_expired")
+
+    return {
+        "verified": True,
+        "candidate_id": descriptor["candidate_id"],
+        "deployment_id": descriptor["deployment_id"],
+        "generation_id": descriptor["generation_id"],
+        "local_role": descriptor["local_role"],
+        "manifest_sha256": descriptor["manifest_sha256"],
+        "generation_sha256": descriptor["generation_sha256"],
+        "core_config_sha256": descriptor["config_sha256"],
+        "manifest_file_sha256": descriptor["manifest_file_sha256"],
+        "tunnel_count": descriptor["tunnel_count"],
+        "waterwall_version": descriptor["waterwall_version"],
+        "waterwall_binary_sha256": descriptor["waterwall_binary_sha256"],
+        "prepared_at": descriptor["prepared_at"],
+        "expires_at": descriptor["expires_at"],
+        "tunnels": [
+            {
+                "tunnel_id": item["tunnel_id"],
+                "name": item["name"],
+                "role": item["role"],
+                "design_sha256": item["design_sha256"],
+                "config_sha256": item["config_sha256"],
+                "node_count": item["node_count"],
+            }
+            for item in descriptor["tunnels"]
+        ],
+    }
+
+
 def _cleanup_staged_multi_tunnel_candidate(descriptor: dict[str, Any]) -> None:
     """Remove only expected staged files whose bytes still match the ownership descriptor."""
     if not _path_exists(STAGED_MULTI_ROOT):
@@ -4585,6 +4648,18 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
             _ok(_discard_prepared_multi_tunnel_candidate(arguments[2], arguments[4], prepare_token))
         elif (
+            action == "verify-prepared-multi-tunnel"
+            and len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
+        ):
+            raw_token = sys.stdin.buffer.read(128)
+            try:
+                prepare_token = raw_token.decode("ascii")
+            except UnicodeDecodeError:
+                raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
+            _ok(_verify_prepared_multi_tunnel_candidate(arguments[2], arguments[4], prepare_token))
+        elif (
             action == "discard-prepared-config"
             and len(arguments) == 5
             and arguments[1] == "--candidate-id"
@@ -4760,6 +4835,7 @@ def _run_cli(arguments: list[str]) -> None:
         "discard-prepared-config",
         "prepare-multi-tunnel",
         "discard-prepared-multi-tunnel",
+        "verify-prepared-multi-tunnel",
         "register-config",
         "register-tunnel",
         "remove-tunnel",
