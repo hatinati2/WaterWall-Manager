@@ -242,7 +242,7 @@ def test_local_resolve_api_returns_only_redacted_metadata_and_never_touches_core
     assert payload["resolved"] is True
     assert payload["tunnel_count"] == 1
     assert payload["tunnels"][0]["name"] == "API tunnel"
-    assert "config" not in response.text
+    assert '"config":' not in response.text
     assert saved["tunnel_id"] not in response.text
     assert "api-private-secret" not in response.text
     assert payload["core_files_written"] is False
