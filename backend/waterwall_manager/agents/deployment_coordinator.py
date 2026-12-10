@@ -480,7 +480,7 @@ def _record_directory(
 
 def _record_aad(deployment_id: str, *, protocol_version: int = 1) -> bytes:
     if protocol_version == 1:
-        prefix = b"waterwall-manager-agent-deployment-v1\\x00"
+        prefix = b"waterwall-manager-agent-deployment-v1\x00"
     elif protocol_version == 2:
         prefix = b"waterwall-manager-agent-multi-tunnel-deployment-v2\\x00"
     else:
