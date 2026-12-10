@@ -360,10 +360,6 @@ function schemaInitialValue(field: SchemaField, depth = 0): unknown {
     try { return JSON.parse(JSON.stringify(field.const)) as unknown; }
     catch { return undefined; }
   }
-  if (field.enum?.length) {
-    try { return JSON.parse(JSON.stringify(field.enum[0])) as unknown; }
-    catch { return undefined; }
-  }
   if (field.default !== undefined) {
     try { return JSON.parse(JSON.stringify(field.default)) as unknown; }
     catch { return undefined; }
@@ -661,6 +657,7 @@ function seedOneOfObjectVariant(variant: SchemaField, depth = 0): JsonObject {
     else if (child.default !== undefined) candidate = child.default;
     else if (child["x-waterwall-defaults"]?.normal_lines !== undefined) candidate = child["x-waterwall-defaults"].normal_lines;
     else if (child["x-waterwall-defaults"]?.default !== undefined) candidate = child["x-waterwall-defaults"].default;
+    else if (required.has(name) && child.enum?.length) candidate = child.enum[0];
     else if (required.has(name)) candidate = schemaInitialValue(child, depth + 1);
     if (candidate !== undefined) {
       try { result[name] = JSON.parse(JSON.stringify(candidate)) as unknown; }
@@ -999,7 +996,13 @@ function OneOfObjectSchemaFieldEditor({
         <select
           aria-label={name + " variant"}
           value={selectedIndex === null ? "" : String(selectedIndex)}
-          onChange={(event) => selectVariant(Number(event.target.value))}
+          onChange={(event) => {
+            if (event.target.value === "") {
+              setPendingIndex(null);
+              return;
+            }
+            selectVariant(Number(event.target.value));
+          }}
         >
           <option value="">Choose a variant…</option>
           {variants.map((variant, index) => (

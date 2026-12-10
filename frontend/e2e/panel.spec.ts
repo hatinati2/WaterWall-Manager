@@ -1005,7 +1005,7 @@ test("Advanced Graph Editor renders nested SOCKS5 DNS oneOf variants and preserv
   const variant = dns.getByLabel("dns-behaviour variant", { exact: true });
 
   await variant.selectOption("1");
-  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("true");
+  await expect(dns.getByLabel(/^resolve/)).toHaveValue("true");
   const mode = dns.getByLabel(/^mode/);
   await expect(mode).toHaveValue(JSON.stringify("native"));
   await expect(dns.getByLabel(/^servers/)).toHaveCount(0);
@@ -1033,7 +1033,7 @@ test("Advanced Graph Editor renders nested SOCKS5 DNS oneOf variants and preserv
   await expect(variantReplacement).toBeVisible();
   await expect(variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" })).toBeVisible();
   await variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" }).click();
-  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("false");
+  await expect(dns.getByLabel(/^resolve/)).toHaveValue("false");
   await expect(dns.getByLabel(/^mode/)).toHaveCount(0);
   await expect(dns.getByLabel(/^dns-next/)).toHaveCount(0);
 });
@@ -1049,7 +1049,7 @@ test("Advanced Graph Editor reuses nested DNS oneOf forms in HTTP Proxy Client",
   const dns = nodeEditor.getByRole("group", { name: "dns-behaviour variant" });
   const variant = dns.getByLabel("dns-behaviour variant", { exact: true });
   await variant.selectOption("1");
-  await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("true");
+  await expect(dns.getByLabel(/^resolve/)).toHaveValue("true");
 
   const mode = dns.getByLabel(/^mode/);
   await mode.selectOption(JSON.stringify("direct"));
