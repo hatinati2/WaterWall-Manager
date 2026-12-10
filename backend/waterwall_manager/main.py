@@ -88,11 +88,11 @@ from waterwall_manager.core_lifecycle import (
     prepare_core_multi_tunnel_candidate,
     register_core_config,
     register_core_tunnel,
-    update_core_tunnel,
     remove_core_tunnel,
     rollback_core_config,
     rollback_core_tunnel_generation,
     run_core_service_action,
+    update_core_tunnel,
 )
 from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
