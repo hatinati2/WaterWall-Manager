@@ -140,16 +140,49 @@ The matching status and recovery operations are
 `POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`.
 They do not expose tokens, certificates, private-key paths or host commands.
 
-A paired `prepared` result is not runtime acceptance. Both endpoint
-graphs still require isolated validation against their exact installed Core
-builds before any future commit decision. This coordinator has no Commit,
+A paired `prepared` result is not runtime acceptance. The initiating
+Manager now exposes
+`POST /api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate`.
+It re-verifies each exact candidate with its one-time token and local
+root-owned helper, resolves the shared manifest again against the Manager's
+private saved drafts, and confirms that every design/config fingerprint still
+matches the staged generation.
+
+Each Manager then runs the complete multi-tunnel Core wrapper and all of its
+graph files together in a fresh Bubblewrap sandbox. The sandbox uses isolated
+network/PID/mount namespaces, read-only staged files, dropped capabilities and
+private temporary logs. There is no unsandboxed fallback. The installed
+Manager-owned WaterWall executable must match the candidate's exact version
+and SHA-256 before the run, and the same build identity is checked again after
+the sandbox exits. The process is stopped after the bounded startup observation
+window; no systemd service, active Core file, host firewall or host listener is
+changed.
+
+The v2 mTLS operation `waterwall.multi_tunnel.runtime.validate` is
+strictly bound to the deployment, candidate, generation, endpoint role,
+manifest/generation digests and one-time token. The initiating Manager verifies
+the remote Manager identity, response/request IDs, every candidate receipt
+field and the exact remote binary fingerprint. Client and Server binary
+fingerprints are kept separately because different CPU architectures may
+legitimately use different executables. The state becomes
+`runtime_validated` only when both sides return positive exact-build
+evidence. Rejection, sandbox unavailability, lost responses and interrupted
+operations remain rejected/incomplete/unknown rather than being treated as
+success. Sanitized evidence is stored in the separate private AES-GCM
+coordinator record; status responses never disclose tokens.
+
+This check proves only that the combined endpoint graph loaded and reached
+WaterWall's startup marker in an isolated observation window on the exact
+installed build. It is not an end-to-end peer-connectivity test, does not
+validate public binds/firewall rules/host port conflicts, and does not
+independently prove every node type. Privileged listeners and TUN/device nodes
+are outside this sandbox profile. The coordinator still has no Commit,
 Activate, Start or distributed rollback operation.
 
 ## Remaining implementation stages
 
-1. Add isolated runtime acceptance for each exact local Core binary and the complete generated endpoint graph. Require a positive, build-bound result on both Managers before presenting any commit decision.
-2. Add an explicit two-host multi-tunnel Commit/Verify, server-first activation, health checks and compensating rollback workflow for the exact staged generations. Surface incomplete rollback rather than claiming atomic success across a network partition.
-3. Add failure-injection, recovery, rollback and operator-facing UI coverage before enabling distributed activation controls.
+1. Add an explicit two-host multi-tunnel Commit/Verify, server-first activation, live health checks and compensating rollback workflow for the exact staged generations. Require both exact-build runtime acceptance results first; surface incomplete rollback rather than claiming atomic success across a network partition.
+2. Add failure-injection, recovery, rollback and operator-facing UI coverage before enabling distributed activation controls.
 
 The active single-tunnel workflow must remain available until the multi-tunnel
 path has passed its separate review and acceptance gates.
