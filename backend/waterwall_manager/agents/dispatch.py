@@ -241,6 +241,10 @@ def dispatch_authenticated_agent_deployment_request(
             discarded.get("discarded") is not True
             or discarded.get("candidate_id") != request.candidate_id
             or discarded.get("deployment_id") != request.deployment_id
+            or discarded.get("generation_id") != request.generation_id
+            or discarded.get("local_role") != request.local_role
+            or discarded.get("manifest_sha256") != request.manifest_sha256
+            or discarded.get("generation_sha256") != request.generation_sha256
         ):
             raise AgentDispatchError("The local Manager returned an invalid cancellation receipt.")
         response = {
@@ -387,16 +391,19 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
         except CoreLifecycleError:
             raise AgentDispatchError("The local multi-tunnel candidate status is unavailable.") from None
         staged = status.get("staged_multi_tunnel_candidate") if isinstance(status, dict) else None
-        if (
-            not isinstance(staged, dict)
-            or staged.get("candidate_id") != request.candidate_id
-            or staged.get("deployment_id") != request.deployment_id
-            or staged.get("generation_id") != request.generation_id
-            or staged.get("local_role") != request.local_role
-            or staged.get("manifest_sha256") != request.manifest_sha256
-            or staged.get("generation_sha256") != request.generation_sha256
-        ):
-            raise AgentDispatchError("The cancellation request does not match the exact staged multi-tunnel generation.")
+        if isinstance(staged, dict) and staged.get("candidate_id") is not None:
+            if (
+                staged.get("candidate_id") != request.candidate_id
+                or staged.get("deployment_id") != request.deployment_id
+                or staged.get("generation_id") != request.generation_id
+                or staged.get("local_role") != request.local_role
+                or staged.get("manifest_sha256") != request.manifest_sha256
+                or staged.get("generation_sha256") != request.generation_sha256
+            ):
+                raise AgentDispatchError("The cancellation request does not match the exact staged multi-tunnel generation.")
+        # With no active candidate, the root helper may still accept an exact
+        # cancellation tombstone after a lost response. It rechecks candidate,
+        # deployment and the one-time token before returning the original digests.
         try:
             discarded = discard_prepared_core_multi_tunnel_candidate(
                 request.candidate_id,
