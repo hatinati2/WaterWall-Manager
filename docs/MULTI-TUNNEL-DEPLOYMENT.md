@@ -2,15 +2,17 @@
 
 ## Scope of this increment
 
-This increment defines the first versioned contract for coordinating a saved
-multi-tunnel design set between two independently managed WaterWall Manager
-instances. It is intentionally limited to protocol models, canonical content
-fingerprints and automated contract tests.
+This increment defines a versioned protocol and a prepare-only workflow
+for coordinating a saved multi-tunnel design set between two independently
+managed WaterWall Manager instances. It includes manifest-only mTLS Prepare
+and Cancel, local candidate staging, and an initiating Manager coordinator
+that compares both prepared receipts and stores the one-time capabilities in a
+private encrypted recovery record.
 
-It does **not** dispatch protocol v2 over the Agent listener, stage a Core
-candidate, write a Core manifest, commit or activate a generation, change a
-systemd service, or deploy anything to another host. The existing protocol v1
-and single-tunnel deployment workflow remain unchanged.
+It does **not** perform isolated runtime acceptance of the installed Core
+binary, commit or activate a generation, change a systemd service, or claim
+end-to-end tunnel health. The existing protocol v1 and single-tunnel deployment
+workflow remain unchanged.
 
 ## Why the request carries fingerprints, not graphs
 
@@ -38,9 +40,7 @@ A request contains:
 - A manifest version and between 1 and 32 entries.
 - For each entry, a trimmed display name and a lowercase SHA-256 design
   fingerprint.
-- An optional strict boolean indicating that isolated runtime validation is
-  skipped. It defaults to false and remains a warning-bearing decision for any
-  future workflow; it does not turn a skipped check into a successful check.
+- No graph, node settings, credentials, runtime-skip flag or destination data.
 
 Names are unique case-insensitively and design fingerprints are unique within
 the manifest. The canonical manifest digest sorts entries by normalized name,
@@ -106,11 +106,50 @@ register or start the service, contact the peer Manager, dispatch the v2 Agent
 protocol, commit or activate a generation, or claim a two-host deployment.
 The legacy WWM1 and single-tunnel deployment paths are unchanged.
 
+## Coordinated two-host multi-tunnel Prepare/Cancel
+
+The initiating Manager uses
+`POST /api/core/multi-tunnel/deployment/prepare` with an explicit
+deployment UUID, the shared manifest, its local role and one fixed outbound
+peer-profile ID. The coordinator reserves the UUID before staging either
+endpoint, prepares its local candidate through the same local ownership
+boundary, then sends one manifest-only v2 Prepare to the opposite-role Manager
+over TLS 1.3 mTLS. The receiving Manager independently resolves its own
+private saved drafts and stages only its local endpoint graphs.
+
+Before reporting `prepared`, the initiating Manager verifies the
+authenticated remote Manager ID, request ID, operation, deployment ID,
+opposite role, candidate/generation identities, shared manifest digest,
+tunnel count, candidate expiry and matching WaterWall version. The
+Client-side and Server-side generation hashes are role-specific and are
+retained separately; they are not expected to be equal. Each exact installed
+Core binary SHA-256 is also retained with its own Manager receipt. Binary
+fingerprints may differ across CPU architectures; they are recorded and
+checked per host rather than incorrectly requiring byte-identical executables.
+
+Both one-time cancellation tokens are persisted only inside a separate
+private AES-GCM encrypted coordinator record. Status and API responses remove
+the tokens. A failed or mismatched pair triggers exact-generation cancellation
+of every known candidate. A lost remote response is recorded as an unknown
+outcome, not treated as proof that no candidate exists; receiver-side expiry
+bounds that unknown state. The coordinator supports retrying cancellation
+without repeating a newer candidate operation.
+
+The matching status and recovery operations are
+`GET /api/core/multi-tunnel/deployments/{deployment_id}` and
+`POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`.
+They do not expose tokens, certificates, private-key paths or host commands.
+
+A paired `prepared` result is not runtime acceptance. Both endpoint
+graphs still require isolated validation against their exact installed Core
+builds before any future commit decision. This coordinator has no Commit,
+Activate, Start or distributed rollback operation.
+
 ## Remaining implementation stages
 
-1. Coordinate matching prepared v2 receipts on both Managers; verify peer Manager identities, opposite roles, shared manifest digest, role-specific generation receipts and exact Core binary fingerprints. Keep both one-time tokens only in a private encrypted coordinator record, with explicit recovery for unknown remote outcomes and cancellation retries.
-2. Add two-host multi-tunnel commit/verify, server-first activation, health checks and compensating rollback for the exact generation on both Managers. Surface incomplete rollback rather than claiming atomic success across a network partition.
-3. Add contract, failure-path, rollback and GitHub Actions coverage before any operator-facing distributed activation controls are enabled.
+1. Add isolated runtime acceptance for each exact local Core binary and the complete generated endpoint graph. Require a positive, build-bound result on both Managers before presenting any commit decision.
+2. Add an explicit two-host multi-tunnel Commit/Verify, server-first activation, health checks and compensating rollback workflow for the exact staged generations. Surface incomplete rollback rather than claiming atomic success across a network partition.
+3. Add failure-injection, recovery, rollback and operator-facing UI coverage before enabling distributed activation controls.
 
 The active single-tunnel workflow must remain available until the multi-tunnel
 path has passed its separate review and acceptance gates.
