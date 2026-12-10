@@ -409,9 +409,9 @@ def test_multi_tunnel_v2_lifecycle_wrappers_use_exact_fixed_commands_and_private
     for operation, action, expected in cases:
         captured = {}
 
-        def fake_invoke(arguments, *, timeout, input_text):
-            captured.update(arguments=arguments, timeout=timeout, input_text=input_text)
-            return expected
+        def fake_invoke(arguments, *, timeout, input_text, _captured=captured, _expected=expected):
+            _captured.update(arguments=arguments, timeout=timeout, input_text=input_text)
+            return _expected
 
         monkeypatch.setattr(core_lifecycle, "_invoke", fake_invoke)
         result = operation(candidate_id, deployment_id, "server", token)
