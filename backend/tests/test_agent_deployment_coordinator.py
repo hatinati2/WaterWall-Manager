@@ -1979,7 +1979,7 @@ def test_multi_tunnel_remote_apply_request_carries_exact_generation_and_validate
 ):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
-    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    profile, _remote = _make_remote_profile(local_state, remote_state, local_role="client")
     receipt = {
         "deployment_id": MULTI_DEPLOYMENT_ID,
         "candidate_id": REMOTE_MULTI_CANDIDATE_ID,
