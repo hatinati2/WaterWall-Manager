@@ -3977,6 +3977,14 @@ def _service_action(action: str) -> dict[str, Any]:
     _verify_layout(marker)
     if action not in {"start", "stop", "restart"}:
         raise HelperError("Unsupported Core service action.", 422, "invalid_action")
+    if action in {"start", "restart"}:
+        _expire_staged_multi_tunnel_candidate(marker)
+        if marker.get("staged_multi_tunnel_candidate") is not None:
+            raise HelperError(
+                "Discard or complete the staged multi-tunnel candidate before starting or restarting Core.",
+                409,
+                "staged_multi_tunnel_candidate_exists",
+            )
     if action in {"start", "restart"} and not _config_is_manager_owned(marker):
         raise HelperError(
             "Start is blocked because no Manager-created Core configuration is registered. Existing host configurations are never imported.",
