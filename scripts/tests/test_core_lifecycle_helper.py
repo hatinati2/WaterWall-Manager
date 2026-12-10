@@ -1795,8 +1795,14 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     "manifest_sha256": expected_manifest_file_sha256,
                 }
                 stack.enter_context(patch.object(helper, "_load_multi_tunnel_state", side_effect=lambda _marker: state))
+                expected_generation = {
+                    "generation_id": prepared["generation_id"],
+                    "manifest_sha256": prepared["manifest_sha256"],
+                    "generation_sha256": prepared["generation_sha256"],
+                }
                 committed = helper._commit_prepared_multi_tunnel_candidate(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    **expected_generation,
                     now_epoch=1800000001,
                 )
                 self.assertTrue(committed["committed"])
@@ -1807,6 +1813,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
 
                 verified = helper._verify_multi_tunnel_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    **expected_generation,
                 )
                 self.assertTrue(verified["verified"])
                 self.assertEqual(verified["phase"], "committed")
@@ -1821,6 +1828,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 stack.enter_context(patch.object(helper, "_systemctl", return_value=type("Result", (), {"returncode": 0})()))
                 activated = helper._activate_multi_tunnel_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    **expected_generation,
                 )
                 self.assertTrue(activated["activated"])
                 self.assertTrue(activated["service_active"])
@@ -1830,6 +1838,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 stack.enter_context(patch.object(helper.socket, "create_connection", return_value=FakeConnection()))
                 healthy = helper._probe_multi_tunnel_deployment_health(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    **expected_generation,
                 )
                 self.assertTrue(healthy["healthy"])
                 self.assertEqual(healthy["checks"]["manager_core_service"], "active")
@@ -1842,6 +1851,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 restore = stack.enter_context(patch.object(helper, "_restore_tunnel_generation"))
                 rolled_back = helper._rollback_multi_tunnel_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    **expected_generation,
                 )
                 self.assertTrue(rolled_back["rolled_back"])
                 self.assertFalse(rolled_back["service_active"])
