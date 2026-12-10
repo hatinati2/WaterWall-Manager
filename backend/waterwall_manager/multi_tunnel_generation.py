@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from typing import Any
 
 from pydantic import ValidationError
@@ -19,6 +21,8 @@ from waterwall_manager.agents.deployment_protocol import (
 )
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
 from waterwall_manager.tunnel_store import (
+    TunnelDesignInvalid,
+    TunnelDesignNotFound,
     TunnelStoreUnavailable,
     get_tunnel_design,
     list_tunnel_designs,
@@ -36,7 +40,7 @@ class MultiTunnelResolutionError(ValueError):
 
 
 def resolve_local_multi_tunnel_manifest(
-    database_path: str,
+    database_path: str | os.PathLike[str],
     manifest: object,
     local_role: str,
 ) -> dict[str, Any]:
@@ -45,7 +49,7 @@ def resolve_local_multi_tunnel_manifest(
     The returned tunnel configs contain local credentials and are internal
     data. Callers must never include them in an HTTP response or Agent message.
     """
-    if local_role not in {"client", "server"}:
+    if not isinstance(local_role, str) or local_role not in {"client", "server"}:
         raise MultiTunnelResolutionError(
             "Local endpoint role must be client or server.",
             status_code=422,
@@ -92,6 +96,12 @@ def resolve_local_multi_tunnel_manifest(
                 digest = tunnel_design_sha256(saved["design"])
             except (KeyError, TypeError, ValueError):
                 continue
+            except (TunnelDesignInvalid, TunnelDesignNotFound):
+                raise MultiTunnelResolutionError(
+                    "A saved design entry could not be verified safely.",
+                    status_code=409,
+                    code="saved_design_invalid",
+                ) from None
             if digest == reference.design_sha256:
                 matches.append(saved)
 
@@ -156,7 +166,7 @@ def resolve_local_multi_tunnel_manifest(
             not isinstance(config, dict)
             or not isinstance(nodes, list)
             or not isinstance(config_digest, str)
-            or len(config_digest) != 64
+            or not re.fullmatch(r"[0-9a-f]{64}", config_digest)
         ):
             raise MultiTunnelResolutionError(
                 f"Saved design '{reference.name}' produced an incomplete local artifact.",
