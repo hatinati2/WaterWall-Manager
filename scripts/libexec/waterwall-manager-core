@@ -46,6 +46,10 @@ STATE_ROOT = Path("/var/lib/waterwall-manager-core")
 STAGED_ROOT = STATE_ROOT / "staged-candidate"
 STAGED_CORE_FILE = STAGED_ROOT / "candidate-core.json"
 STAGED_NODES_FILE = STAGED_ROOT / "candidate-nodes.json"
+STAGED_MULTI_ROOT = STATE_ROOT / "staged-multi-tunnel-candidate"
+STAGED_MULTI_CORE_FILE = STAGED_MULTI_ROOT / "candidate-core.json"
+STAGED_MULTI_MANIFEST_FILE = STAGED_MULTI_ROOT / "candidate-manifest.json"
+STAGED_MULTI_TUNNELS_ROOT = STAGED_MULTI_ROOT / "tunnels"
 TUNNELS_ROOT = RUNTIME_ROOT / "tunnels"
 TUNNEL_MANIFEST_FILE = TUNNELS_ROOT / "manifest.json"
 TUNNEL_HISTORY_ROOT = STATE_ROOT / "tunnel-generations"
@@ -59,6 +63,9 @@ HISTORY_NODES_FILE = HISTORY_ROOT / "previous-nodes.json"
 PROC_NET_ROOT = Path("/proc/net")
 MAX_TUNNEL_CONFIG_BYTES = 1024 * 1024
 MAX_TUNNEL_GRAPH_NODES = 256
+MAX_MULTI_TUNNEL_CANDIDATE_BYTES = 16 * 1024 * 1024
+MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES = 16
+CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS = 1800
 MIN_PREPARE_TTL_SECONDS = 30
 MAX_PREPARE_TTL_SECONDS = 600
 MAX_CANCELLED_CANDIDATE_TOMBSTONES = 16
@@ -362,7 +369,9 @@ def _new_installation_marker() -> dict[str, Any]:
         "config_registered_at": None,
         "previous_config": None,
         "staged_candidate": None,
+        "staged_multi_tunnel_candidate": None,
         "cancelled_candidates": [],
+        "cancelled_multi_tunnel_candidates": [],
         "committed_candidates": [],
         "active_deployment": None,
     }
@@ -1344,8 +1353,9 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before registering or updating a tunnel.", 409, "core_running")
     _expire_staged_candidate(marker)
-    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
-        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged local or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
     if marker.get("config_mode") == "multi":
         state = _load_multi_tunnel_state(marker)
         current_entries = list(state["entries"])
@@ -1487,8 +1497,9 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before removing a tunnel.", 409, "core_running")
     _expire_staged_candidate(marker)
-    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
-        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged local or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
     state = _load_multi_tunnel_state(marker)
     entries = [item for item in state["entries"] if item["tunnel_id"] != tunnel_id]
     if len(entries) == len(state["entries"]):
@@ -1590,6 +1601,10 @@ def _rollback_multi_tunnel_generation() -> dict[str, Any]:
     if marker is None:
         raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
     _verify_layout(marker)
+    _expire_staged_candidate(marker)
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None:
+        raise HelperError("Discard the staged candidate before rolling back the active tunnel generation.", 409, "deployment_in_progress")
     properties = _systemd_properties()
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before rolling back its tunnel generation.", 409, "core_running")
@@ -1998,6 +2013,730 @@ def _expire_staged_candidate(marker: dict[str, Any], *, now_epoch: int | None = 
     )
 
 
+
+
+def _verified_current_core_binary_sha256(marker: dict[str, Any]) -> str:
+    """Verify the exact root-owned installed binary and return its recorded build digest."""
+    version = marker.get("current_version")
+    versions = marker.get("versions")
+    version_record = versions.get(version) if isinstance(versions, dict) and isinstance(version, str) else None
+    expected = version_record.get("binary_sha256") if isinstance(version_record, dict) else None
+    if not isinstance(expected, str) or not SHA256_PATTERN.fullmatch(expected):
+        raise HelperError("The Manager-owned Core binary fingerprint is unavailable.", 409, "managed_binary_unavailable")
+    binary_path = VERSIONS_ROOT / version / "Waterwall"
+    try:
+        info = binary_path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or stat.S_IMODE(info.st_mode) != 0o755
+            or info.st_nlink != 1
+        ):
+            raise HelperError("The Manager-owned Core binary has unsafe ownership or permissions.", 409, "managed_binary_unavailable")
+        actual = _sha256(binary_path.read_bytes())
+    except HelperError:
+        raise
+    except OSError:
+        raise HelperError("The Manager-owned Core binary is unavailable.", 409, "managed_binary_unavailable") from None
+    if not hmac.compare_digest(actual, expected):
+        raise HelperError("The installed Core binary does not match its recorded SHA-256 fingerprint.", 409, "managed_binary_unavailable")
+    return actual
+
+
+def _multi_candidate_generation_digests(
+    manifest_entries: list[dict[str, Any]],
+    local_role: str,
+    manifest_sha256: str,
+) -> tuple[str, str]:
+    """Rebuild the public manifest and local generation digests from bounded metadata."""
+    shared_manifest = {
+        "manifest_version": 1,
+        "tunnels": [
+            {
+                "name": item["name"],
+                "design_sha256": item["design_sha256"],
+            }
+            for item in sorted(manifest_entries, key=lambda value: (value["name"].casefold(), value["name"]))
+        ],
+    }
+    encoded_manifest = json.dumps(
+        shared_manifest, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    calculated_manifest_sha256 = _sha256(encoded_manifest)
+    canonical_generation = {
+        "manifest_sha256": calculated_manifest_sha256,
+        "local_role": local_role,
+        "tunnels": [
+            {
+                "name": item["name"],
+                "design_sha256": item["design_sha256"],
+                "config_sha256": item["config_sha256"],
+                "node_count": item["node_count"],
+            }
+            for item in sorted(manifest_entries, key=lambda value: (value["name"].casefold(), value["name"]))
+        ],
+    }
+    encoded_generation = json.dumps(
+        canonical_generation,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    if not hmac.compare_digest(calculated_manifest_sha256, manifest_sha256):
+        raise HelperError("The multi-tunnel manifest fingerprint does not match its entries.", 422, "manifest_fingerprint_mismatch")
+    return calculated_manifest_sha256, _sha256(encoded_generation)
+
+
+def _multi_candidate_descriptor_fields() -> set[str]:
+    return {
+        "schema_version", "candidate_id", "deployment_id", "generation_id",
+        "local_role", "config_source", "install_id", "waterwall_version",
+        "manifest_sha256", "generation_sha256", "config_sha256",
+        "manifest_file_sha256", "prepare_token_sha256", "waterwall_binary_sha256", "tunnel_count",
+        "tunnels", "prepared_at", "expires_at", "cleanup_pending",
+    }
+
+
+def _validate_multi_candidate_descriptor(marker: dict[str, Any], descriptor: object) -> dict[str, Any]:
+    if not isinstance(descriptor, dict) or set(descriptor) != _multi_candidate_descriptor_fields():
+        raise HelperError("The staged multi-tunnel candidate ownership record is missing or invalid.", 409, "staged_candidate_unavailable")
+    if (
+        type(descriptor.get("schema_version")) is not int
+        or descriptor["schema_version"] != 1
+        or descriptor.get("config_source") != "manager_multi_tunnel"
+        or descriptor.get("local_role") not in {"client", "server"}
+        or descriptor.get("install_id") != marker.get("install_id")
+        or descriptor.get("waterwall_version") != marker.get("current_version")
+        or any(
+            not isinstance(descriptor.get(field), str) or not SHA256_PATTERN.fullmatch(descriptor[field])
+            for field in (
+                "manifest_sha256", "generation_sha256", "config_sha256",
+                "manifest_file_sha256", "prepare_token_sha256", "waterwall_binary_sha256",
+            )
+        )
+        or type(descriptor.get("tunnel_count")) is not int
+        or not 1 <= descriptor["tunnel_count"] <= MAX_ACTIVE_TUNNELS
+        or type(descriptor.get("prepared_at")) is not int
+        or type(descriptor.get("expires_at")) is not int
+        or not MIN_PREPARE_TTL_SECONDS
+        <= descriptor["expires_at"] - descriptor["prepared_at"]
+        <= MAX_PREPARE_TTL_SECONDS
+        or type(descriptor.get("cleanup_pending")) is not bool
+        or not isinstance(descriptor.get("tunnels"), list)
+        or len(descriptor["tunnels"]) != descriptor["tunnel_count"]
+    ):
+        raise HelperError("The staged multi-tunnel candidate metadata does not match this Manager-owned Core.", 409, "staged_candidate_unavailable")
+    for field in ("candidate_id", "deployment_id", "generation_id"):
+        try:
+            if not isinstance(descriptor.get(field), str) or str(uuid.UUID(descriptor[field])) != descriptor[field]:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError("The staged multi-tunnel candidate identity is invalid.", 409, "staged_candidate_unavailable") from None
+
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    seen_designs: set[str] = set()
+    normalized: list[dict[str, Any]] = []
+    for item in descriptor["tunnels"]:
+        if not isinstance(item, dict) or set(item) != {
+            "tunnel_id", "name", "role", "file", "file_sha256",
+            "design_sha256", "config_sha256", "node_count",
+        }:
+            raise HelperError("A staged multi-tunnel candidate entry is invalid.", 409, "staged_candidate_unavailable")
+        tunnel_id = _canonical_tunnel_id(item.get("tunnel_id"))
+        name = _validate_tunnel_name(item.get("name"))
+        if (
+            tunnel_id in seen_ids
+            or name.casefold() in seen_names
+            or item.get("role") != descriptor["local_role"]
+            or item.get("file") != f"tunnels/{_tunnel_file_name(tunnel_id)}"
+            or any(
+                not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field])
+                for field in ("file_sha256", "design_sha256", "config_sha256")
+            )
+            or item.get("design_sha256") in seen_designs
+            or type(item.get("node_count")) is not int
+            or not 1 <= item["node_count"] <= MAX_TUNNEL_GRAPH_NODES
+        ):
+            raise HelperError("A staged multi-tunnel candidate entry failed validation.", 409, "staged_candidate_unavailable")
+        seen_ids.add(tunnel_id)
+        seen_names.add(name.casefold())
+        seen_designs.add(item["design_sha256"])
+        normalized.append({
+            "tunnel_id": tunnel_id,
+            "name": name,
+            "role": descriptor["local_role"],
+            "file": item["file"],
+            "file_sha256": item["file_sha256"],
+            "design_sha256": item["design_sha256"],
+            "config_sha256": item["config_sha256"],
+            "node_count": item["node_count"],
+        })
+    if normalized != sorted(normalized, key=lambda item: item["tunnel_id"]):
+        raise HelperError("The staged multi-tunnel candidate is not canonically ordered.", 409, "staged_candidate_unavailable")
+    _shared, generation_digest = _multi_candidate_generation_digests(
+        normalized, descriptor["local_role"], descriptor["manifest_sha256"]
+    )
+    if not hmac.compare_digest(generation_digest, descriptor["generation_sha256"]):
+        raise HelperError("The staged multi-tunnel generation fingerprint does not verify.", 409, "staged_candidate_unavailable")
+    current_binary_sha256 = _verified_current_core_binary_sha256(marker)
+    if not hmac.compare_digest(current_binary_sha256, descriptor["waterwall_binary_sha256"]):
+        raise HelperError("The staged candidate is bound to a different WaterWall binary build.", 409, "managed_binary_unavailable")
+    return descriptor
+
+
+def _verify_staged_multi_tunnel_candidate(
+    marker: dict[str, Any],
+    *,
+    candidate_id: str | None = None,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Verify every file in one complete, root-owned staged multi-tunnel generation."""
+    descriptor = _validate_multi_candidate_descriptor(marker, marker.get("staged_multi_tunnel_candidate"))
+    if descriptor["cleanup_pending"]:
+        raise HelperError("The staged multi-tunnel candidate is awaiting safe cleanup.", 409, "staged_candidate_cleanup_pending")
+    if candidate_id is not None and not hmac.compare_digest(descriptor["candidate_id"], candidate_id):
+        raise HelperError("The staged multi-tunnel candidate ID does not match.", 404, "candidate_not_found")
+    if not _candidate_directory_secure(STAGED_MULTI_ROOT):
+        raise HelperError("The staged multi-tunnel candidate directory is not root-owned and private.", 409, "ownership_conflict")
+    if not _candidate_directory_secure(STAGED_MULTI_TUNNELS_ROOT):
+        raise HelperError("The staged multi-tunnel graph directory is not root-owned and private.", 409, "ownership_conflict")
+    try:
+        top_entries = {item.name for item in STAGED_MULTI_ROOT.iterdir()}
+        tunnel_entries = {item.name for item in STAGED_MULTI_TUNNELS_ROOT.iterdir()}
+    except OSError:
+        raise HelperError("The staged multi-tunnel candidate directory cannot be verified.", 409, "staged_candidate_unavailable") from None
+    expected_files = {_tunnel_file_name(item["tunnel_id"]) for item in descriptor["tunnels"]}
+    if top_entries != {"candidate-core.json", "candidate-manifest.json", "tunnels"} or tunnel_entries != expected_files:
+        raise HelperError("The staged multi-tunnel candidate has unexpected or missing files.", 409, "ownership_conflict")
+    for path in (STAGED_MULTI_CORE_FILE, STAGED_MULTI_MANIFEST_FILE):
+        if not _candidate_file_secure(path):
+            raise HelperError("A staged multi-tunnel candidate file is not root-owned and private.", 409, "ownership_conflict")
+    try:
+        core_payload = STAGED_MULTI_CORE_FILE.read_bytes()
+        manifest_payload = STAGED_MULTI_MANIFEST_FILE.read_bytes()
+        manifest = json.loads(manifest_payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The staged multi-tunnel candidate metadata files are unreadable.", 409, "staged_candidate_unavailable") from None
+    if (
+        _sha256(core_payload) != descriptor["config_sha256"]
+        or _sha256(manifest_payload) != descriptor["manifest_file_sha256"]
+        or not isinstance(manifest, dict)
+        or set(manifest) != {"schema_version", "install_id", "generation_id", "created_at", "tunnels"}
+        or type(manifest.get("schema_version")) is not int
+        or manifest["schema_version"] != 1
+        or manifest.get("install_id") != descriptor["install_id"]
+        or manifest.get("generation_id") != descriptor["generation_id"]
+        or type(manifest.get("created_at")) is not int
+        or manifest["created_at"] < 0
+    ):
+        raise HelperError("The staged multi-tunnel candidate manifest or Core wrapper failed its integrity check.", 409, "staged_candidate_unavailable")
+    expected_entries = [
+        {
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": item["role"],
+            "file": item["file"],
+            "sha256": item["file_sha256"],
+            "node_count": item["node_count"],
+        }
+        for item in descriptor["tunnels"]
+    ]
+    if manifest.get("tunnels") != expected_entries or core_payload != _multi_core_payload_from_entries(expected_entries):
+        raise HelperError("The staged multi-tunnel manifest does not match its generation entries.", 409, "staged_candidate_unavailable")
+
+    graphs: list[dict[str, Any]] = []
+    for item in descriptor["tunnels"]:
+        path = STAGED_MULTI_TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"])
+        if not _candidate_file_secure(path):
+            raise HelperError("A staged multi-tunnel graph is not root-owned and private.", 409, "ownership_conflict")
+        try:
+            payload = path.read_bytes()
+            graph = json.loads(payload.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            raise HelperError("A staged multi-tunnel graph is unreadable.", 409, "staged_candidate_unavailable") from None
+        normalized_payload, node_count = _validate_manager_tunnel_graph(graph, descriptor["local_role"])
+        canonical_graph = json.dumps(
+            graph, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode("utf-8")
+        if (
+            payload != normalized_payload
+            or _sha256(payload) != item["file_sha256"]
+            or _sha256(canonical_graph) != item["config_sha256"]
+            or node_count != item["node_count"]
+        ):
+            raise HelperError("A staged multi-tunnel graph no longer matches its saved-design and config fingerprints.", 409, "staged_candidate_unavailable")
+        graphs.append(graph)
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise HelperError("The staged multi-tunnel candidate clock is invalid.", 503, "invalid_clock")
+    return descriptor
+
+
+def _cleanup_staged_multi_tunnel_candidate(descriptor: dict[str, Any]) -> None:
+    """Remove only expected staged files whose bytes still match the ownership descriptor."""
+    if not _path_exists(STAGED_MULTI_ROOT):
+        return
+    if not _candidate_directory_secure(STAGED_MULTI_ROOT):
+        raise HelperError("The staged multi-tunnel candidate directory is unsafe.", 409, "ownership_conflict")
+    expected_top = {"candidate-core.json", "candidate-manifest.json", "tunnels"}
+    try:
+        actual_top = {item.name for item in STAGED_MULTI_ROOT.iterdir()}
+    except OSError:
+        raise HelperError("The staged multi-tunnel candidate cannot be enumerated for cleanup.", 409, "staged_candidate_cleanup_failed") from None
+    if not actual_top.issubset(expected_top):
+        raise HelperError("The staged multi-tunnel candidate contains unexpected files.", 409, "ownership_conflict")
+    expected_hashes = {
+        "candidate-core.json": descriptor["config_sha256"],
+        "candidate-manifest.json": descriptor["manifest_file_sha256"],
+    }
+    for name, digest in expected_hashes.items():
+        path = STAGED_MULTI_ROOT / name
+        if not _path_exists(path):
+            continue
+        if not _candidate_file_secure(path) or _sha256(path.read_bytes()) != digest:
+            raise HelperError("A staged multi-tunnel candidate file failed its ownership/hash check.", 409, "ownership_conflict")
+    if _path_exists(STAGED_MULTI_TUNNELS_ROOT):
+        if not _candidate_directory_secure(STAGED_MULTI_TUNNELS_ROOT):
+            raise HelperError("The staged multi-tunnel graph directory is unsafe.", 409, "ownership_conflict")
+        expected_tunnels = {_tunnel_file_name(item["tunnel_id"]): item["file_sha256"] for item in descriptor["tunnels"]}
+        try:
+            actual_tunnels = {item.name for item in STAGED_MULTI_TUNNELS_ROOT.iterdir()}
+        except OSError:
+            raise HelperError("The staged multi-tunnel graph directory cannot be enumerated.", 409, "staged_candidate_cleanup_failed") from None
+        if not actual_tunnels.issubset(set(expected_tunnels)):
+            raise HelperError("The staged multi-tunnel graph directory contains unexpected files.", 409, "ownership_conflict")
+        for name in sorted(actual_tunnels):
+            path = STAGED_MULTI_TUNNELS_ROOT / name
+            if not _candidate_file_secure(path) or _sha256(path.read_bytes()) != expected_tunnels[name]:
+                raise HelperError("A staged multi-tunnel graph failed its ownership/hash check.", 409, "ownership_conflict")
+            path.unlink()
+        STAGED_MULTI_TUNNELS_ROOT.rmdir()
+    for name in ("candidate-core.json", "candidate-manifest.json"):
+        path = STAGED_MULTI_ROOT / name
+        if _path_exists(path):
+            path.unlink()
+    STAGED_MULTI_ROOT.rmdir()
+
+
+def _expire_staged_multi_tunnel_candidate(
+    marker: dict[str, Any],
+    *,
+    now_epoch: int | None = None,
+) -> None:
+    descriptor = marker.get("staged_multi_tunnel_candidate")
+    if descriptor is None:
+        if _path_exists(STAGED_MULTI_ROOT):
+            raise HelperError("The staged multi-tunnel candidate path exists without a matching ownership record.", 409, "ownership_conflict")
+        return
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if type(now_epoch) is not int or now_epoch < 0:
+        raise HelperError("The staged multi-tunnel candidate clock is invalid.", 503, "invalid_clock")
+    descriptor = _validate_multi_candidate_descriptor(marker, descriptor)
+    if not descriptor["cleanup_pending"]:
+        _verify_staged_multi_tunnel_candidate(marker, now_epoch=now_epoch)
+        if descriptor["expires_at"] > now_epoch:
+            raise HelperError(
+                "A prepared multi-tunnel candidate already exists for this Manager. Discard it or wait for expiry before changing Core state.",
+                409,
+                "staged_multi_tunnel_candidate_exists",
+            )
+        descriptor["cleanup_pending"] = True
+        _save_owner(marker)
+    _cleanup_staged_multi_tunnel_candidate(descriptor)
+    marker["staged_multi_tunnel_candidate"] = None
+    _save_owner(marker)
+
+
+def _staged_multi_tunnel_candidate_status(marker: dict[str, Any]) -> dict[str, Any]:
+    descriptor = marker.get("staged_multi_tunnel_candidate")
+    if descriptor is None:
+        if _path_exists(STAGED_MULTI_ROOT):
+            raise HelperError("The staged multi-tunnel candidate path exists without a matching ownership record.", 409, "ownership_conflict")
+        return {
+            "available": False, "expired": False, "cleanup_pending": False,
+            "candidate_id": None, "deployment_id": None, "generation_id": None,
+            "local_role": None, "tunnel_count": 0, "manifest_sha256": None,
+            "generation_sha256": None, "prepared_at": None, "expires_at": None,
+        }
+    descriptor = _validate_multi_candidate_descriptor(marker, descriptor)
+    if descriptor["cleanup_pending"]:
+        return {
+            "available": False, "expired": False, "cleanup_pending": True,
+            "candidate_id": descriptor["candidate_id"],
+            "deployment_id": descriptor["deployment_id"],
+            "generation_id": descriptor["generation_id"],
+            "local_role": descriptor["local_role"],
+            "tunnel_count": descriptor["tunnel_count"],
+            "manifest_sha256": descriptor["manifest_sha256"],
+            "generation_sha256": descriptor["generation_sha256"],
+            "prepared_at": descriptor["prepared_at"],
+            "expires_at": descriptor["expires_at"],
+        }
+    _verify_staged_multi_tunnel_candidate(marker)
+    expired = descriptor["expires_at"] <= int(time.time())
+    return {
+        "available": not expired, "expired": expired, "cleanup_pending": False,
+        "candidate_id": descriptor["candidate_id"],
+        "deployment_id": descriptor["deployment_id"],
+        "generation_id": descriptor["generation_id"],
+        "local_role": descriptor["local_role"],
+        "tunnel_count": descriptor["tunnel_count"],
+        "manifest_sha256": descriptor["manifest_sha256"],
+        "generation_sha256": descriptor["generation_sha256"],
+        "prepared_at": descriptor["prepared_at"],
+        "expires_at": descriptor["expires_at"],
+    }
+
+
+def _cancelled_multi_tunnel_candidate_history(marker: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = marker.get("cancelled_multi_tunnel_candidates", [])
+    if not isinstance(raw, list) or len(raw) > MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES:
+        raise HelperError("The cancelled multi-tunnel candidate history is invalid.", 409, "ownership_conflict")
+    expected = {
+        "candidate_id", "deployment_id", "prepare_token_sha256", "cancelled_at",
+        "expires_at", "install_id", "generation_sha256", "manifest_sha256",
+    }
+    for item in raw:
+        if (
+            not isinstance(item, dict)
+            or set(item) != expected
+            or item.get("install_id") != marker.get("install_id")
+            or type(item.get("cancelled_at")) is not int
+            or type(item.get("expires_at")) is not int
+            or item["expires_at"] != item["cancelled_at"] + CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS
+            or any(
+                not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field])
+                for field in ("prepare_token_sha256", "generation_sha256", "manifest_sha256")
+            )
+        ):
+            raise HelperError("A cancelled multi-tunnel candidate record is invalid.", 409, "ownership_conflict")
+        for field in ("candidate_id", "deployment_id"):
+            try:
+                if not isinstance(item.get(field), str) or str(uuid.UUID(item[field])) != item[field]:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise HelperError("A cancelled multi-tunnel candidate identity is invalid.", 409, "ownership_conflict") from None
+    return raw
+
+
+def _discard_prepared_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if type(now_epoch) is not int or now_epoch < 0:
+        raise HelperError("The multi-tunnel candidate cancellation clock is invalid.", 503, "invalid_clock")
+    for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    history = [
+        item for item in _cancelled_multi_tunnel_candidate_history(marker)
+        if item["expires_at"] > now_epoch
+    ]
+    matches = [
+        item for item in history
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id
+    ]
+    if len(matches) > 1:
+        raise HelperError("The cancelled multi-tunnel candidate identity is ambiguous.", 409, "ownership_conflict")
+    if matches:
+        if not hmac.compare_digest(supplied_hash, matches[0]["prepare_token_sha256"]):
+            raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+        marker["cancelled_multi_tunnel_candidates"] = history
+        return {
+            "candidate_id": candidate_id, "deployment_id": deployment_id,
+            "discarded": True, "already_discarded": True,
+        }
+
+    descriptor = marker.get("staged_multi_tunnel_candidate")
+    if descriptor is None:
+        raise HelperError("The staged multi-tunnel candidate was not found.", 404, "candidate_not_found")
+    descriptor = _validate_multi_candidate_descriptor(marker, descriptor)
+    if descriptor["candidate_id"] != candidate_id:
+        raise HelperError("The staged multi-tunnel candidate ID does not match.", 404, "candidate_not_found")
+    if descriptor["deployment_id"] != deployment_id:
+        raise HelperError("The candidate belongs to a different deployment.", 409, "deployment_mismatch")
+    if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+        raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+    if len(history) >= MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES:
+        raise HelperError("The bounded multi-tunnel cancellation history is full; no candidate was changed.", 503, "cancel_history_full")
+    if not descriptor["cleanup_pending"]:
+        _verify_staged_multi_tunnel_candidate(marker)
+        descriptor["cleanup_pending"] = True
+        _save_owner(marker)
+    _cleanup_staged_multi_tunnel_candidate(descriptor)
+    tombstone = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "prepare_token_sha256": supplied_hash,
+        "cancelled_at": now_epoch,
+        "expires_at": now_epoch + CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS,
+        "install_id": marker["install_id"],
+        "generation_sha256": descriptor["generation_sha256"],
+        "manifest_sha256": descriptor["manifest_sha256"],
+    }
+    marker["cancelled_multi_tunnel_candidates"] = history + [tombstone]
+    marker["staged_multi_tunnel_candidate"] = None
+    _save_owner(marker)
+    return {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "discarded": True,
+        "already_discarded": False,
+    }
+
+
+def _prepare_multi_tunnel_candidate(
+    payload: Any,
+    role: str,
+    deployment_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+    ttl_seconds: int = 300,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Stage a complete local multi-tunnel generation without changing active Core files."""
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if role not in {"client", "server"}:
+        raise HelperError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise HelperError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    for field, value in (("manifest_sha256", manifest_sha256), ("generation_sha256", generation_sha256)):
+        if not isinstance(value, str) or not SHA256_PATTERN.fullmatch(value):
+            raise HelperError(f"A canonical {field} digest is required.", 422, f"invalid_{field}")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not MIN_PREPARE_TTL_SECONDS <= ttl_seconds <= MAX_PREPARE_TTL_SECONDS:
+        raise HelperError("Candidate lifetime must be between 30 and 600 seconds.", 422, "invalid_candidate_ttl")
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise HelperError("The staged multi-tunnel candidate clock is invalid.", 503, "invalid_clock")
+    _expire_staged_candidate(marker, now_epoch=now_epoch)
+    _expire_staged_multi_tunnel_candidate(marker, now_epoch=now_epoch)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None:
+        raise HelperError("Another prepared Core candidate already exists for this Manager.", 409, "staged_candidate_exists")
+    if marker.get("active_deployment") is not None:
+        raise HelperError("An active two-host deployment blocks local multi-tunnel preparation.", 409, "deployment_in_progress")
+    properties = _systemd_properties()
+    if properties.get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("Stop this Manager-owned Core service before preparing a candidate. Its current service state was not changed.", 409, "core_running")
+
+    input_fields = {"manifest_sha256", "generation_sha256", "tunnels"}
+    if not isinstance(payload, dict) or set(payload) != input_fields:
+        raise HelperError("The multi-tunnel candidate request structure is invalid.", 422, "invalid_config")
+    raw_tunnels = payload.get("tunnels")
+    if not isinstance(raw_tunnels, list) or not 1 <= len(raw_tunnels) <= MAX_ACTIVE_TUNNELS:
+        raise HelperError("A multi-tunnel candidate must contain between 1 and 32 tunnels.", 422, "tunnel_limit")
+    if payload.get("manifest_sha256") != manifest_sha256 or payload.get("generation_sha256") != generation_sha256:
+        raise HelperError("The candidate fingerprints do not match the prepare arguments.", 422, "invalid_config")
+
+    validated_items: list[dict[str, Any]] = []
+    names: set[str] = set()
+    ids: set[str] = set()
+    designs: set[str] = set()
+    graphs: list[dict[str, Any]] = []
+    aggregate_bytes = 0
+    for raw_item in raw_tunnels:
+        if not isinstance(raw_item, dict) or set(raw_item) != {
+            "name", "tunnel_id", "local_role", "design_sha256", "config_sha256", "node_count", "config"
+        }:
+            raise HelperError("A multi-tunnel candidate entry is invalid.", 422, "invalid_config")
+        tunnel_id = _canonical_tunnel_id(raw_item.get("tunnel_id"))
+        name = _validate_tunnel_name(raw_item.get("name"))
+        if (
+            raw_item.get("local_role") != role
+            or tunnel_id in ids
+            or name.casefold() in names
+            or not isinstance(raw_item.get("design_sha256"), str)
+            or not SHA256_PATTERN.fullmatch(raw_item["design_sha256"])
+            or raw_item["design_sha256"] in designs
+            or not isinstance(raw_item.get("config_sha256"), str)
+            or not SHA256_PATTERN.fullmatch(raw_item["config_sha256"])
+            or type(raw_item.get("node_count")) is not int
+            or not 1 <= raw_item["node_count"] <= MAX_TUNNEL_GRAPH_NODES
+        ):
+            raise HelperError("A multi-tunnel candidate entry has inconsistent metadata.", 422, "invalid_config")
+        graph_payload, node_count = _validate_manager_tunnel_graph(raw_item.get("config"), role)
+        canonical_graph = json.dumps(
+            raw_item["config"], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode("utf-8")
+        if (
+            node_count != raw_item["node_count"]
+            or not hmac.compare_digest(_sha256(canonical_graph), raw_item["config_sha256"])
+        ):
+            raise HelperError("A multi-tunnel candidate graph does not match its compiled fingerprint or node count.", 409, "config_fingerprint_mismatch")
+        aggregate_bytes += len(graph_payload)
+        if aggregate_bytes > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+            raise HelperError("The complete multi-tunnel candidate exceeds the 16 MiB aggregate limit.", 413, "multi_tunnel_candidate_too_large")
+        ids.add(tunnel_id)
+        names.add(name.casefold())
+        designs.add(raw_item["design_sha256"])
+        validated_items.append({
+            "tunnel_id": tunnel_id,
+            "name": name,
+            "role": role,
+            "design_sha256": raw_item["design_sha256"],
+            "config_sha256": raw_item["config_sha256"],
+            "node_count": node_count,
+            "graph_payload": graph_payload,
+            "graph": json.loads(graph_payload.decode("utf-8")),
+        })
+        graphs.append(json.loads(graph_payload.decode("utf-8")))
+
+    _shared_manifest_sha256, computed_generation_sha256 = _multi_candidate_generation_digests(
+        validated_items, role, manifest_sha256
+    )
+    if not hmac.compare_digest(computed_generation_sha256, generation_sha256):
+        raise HelperError("The local multi-tunnel generation fingerprint does not match its compiled graphs.", 409, "generation_fingerprint_mismatch")
+    _assert_listener_ports_clear_for_graphs(graphs)
+
+    current_version = marker.get("current_version")
+    versions = marker.get("versions")
+    if not isinstance(current_version, str) or not isinstance(versions, dict) or current_version not in versions:
+        raise HelperError("The Manager-owned Core version record is incomplete.", 409, "managed_binary_unavailable")
+    waterwall_binary_sha256 = _verified_current_core_binary_sha256(marker)
+    if marker.get("config_mode") == "multi":
+        _load_multi_tunnel_state(marker)
+    elif _config_is_manager_owned(marker):
+        if marker.get("config_mode") not in {None, "single"}:
+            raise HelperError("The current Manager Core config mode is unsupported.", 409, "ownership_conflict")
+    elif any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE, TUNNELS_ROOT)):
+        raise HelperError("Existing Core config files are not proven to be Manager-owned; refusing to stage a replacement.", 409, "ownership_conflict")
+
+    generation_id = str(uuid.uuid4())
+    manifest_entries: list[dict[str, Any]] = []
+    descriptor_entries: list[dict[str, Any]] = []
+    for item in sorted(validated_items, key=lambda value: value["tunnel_id"]):
+        file_name = f"tunnels/{_tunnel_file_name(item['tunnel_id'])}"
+        file_sha256 = _sha256(item["graph_payload"])
+        manifest_entries.append({
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": role,
+            "file": file_name,
+            "sha256": file_sha256,
+            "node_count": item["node_count"],
+        })
+        descriptor_entries.append({
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": role,
+            "file": file_name,
+            "file_sha256": file_sha256,
+            "design_sha256": item["design_sha256"],
+            "config_sha256": item["config_sha256"],
+            "node_count": item["node_count"],
+        })
+    manifest_payload = _multi_manifest_bytes(marker["install_id"], generation_id, manifest_entries)
+    manifest = json.loads(manifest_payload.decode("utf-8"))
+    core_payload = _multi_core_payload_from_entries(manifest["tunnels"])
+    token = secrets.token_urlsafe(32)
+    prepared_at = now_epoch
+    expires_at = prepared_at + ttl_seconds
+    candidate_id = str(uuid.uuid4())
+    descriptor = {
+        "schema_version": 1,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": generation_id,
+        "local_role": role,
+        "config_source": "manager_multi_tunnel",
+        "install_id": marker["install_id"],
+        "waterwall_version": current_version,
+        "waterwall_binary_sha256": waterwall_binary_sha256,
+        "manifest_sha256": manifest_sha256,
+        "generation_sha256": generation_sha256,
+        "config_sha256": _sha256(core_payload),
+        "manifest_file_sha256": _sha256(manifest_payload),
+        "prepare_token_sha256": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "tunnel_count": len(descriptor_entries),
+        "tunnels": descriptor_entries,
+        "prepared_at": prepared_at,
+        "expires_at": expires_at,
+        "cleanup_pending": False,
+    }
+    created_root = not _path_exists(STAGED_MULTI_ROOT)
+    _ensure_owned_directory(STAGED_MULTI_ROOT, 0o700)
+    try:
+        if not _candidate_directory_secure(STAGED_MULTI_ROOT):
+            raise HelperError("The staged multi-tunnel candidate directory is not root-owned and private.", 409, "ownership_conflict")
+        _ensure_owned_directory(STAGED_MULTI_TUNNELS_ROOT, 0o700)
+        if not _candidate_directory_secure(STAGED_MULTI_TUNNELS_ROOT):
+            raise HelperError("The staged multi-tunnel graph directory is not root-owned and private.", 409, "ownership_conflict")
+        for item in validated_items:
+            _atomic_write(
+                STAGED_MULTI_TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"]),
+                item["graph_payload"],
+                0o600,
+            )
+        _atomic_write(STAGED_MULTI_MANIFEST_FILE, manifest_payload, 0o600)
+        _atomic_write(STAGED_MULTI_CORE_FILE, core_payload, 0o600)
+        marker["staged_multi_tunnel_candidate"] = descriptor
+        _save_owner(marker)
+    except Exception:
+        marker["staged_multi_tunnel_candidate"] = None
+        try:
+            if _path_exists(STAGED_MULTI_ROOT):
+                # Before the ownership marker is saved, remove only files whose paths were just created here.
+                if _path_exists(STAGED_MULTI_TUNNELS_ROOT):
+                    for item in validated_items:
+                        path = STAGED_MULTI_TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"])
+                        if _path_exists(path) and _sha256(path.read_bytes()) == _sha256(item["graph_payload"]):
+                            path.unlink()
+                    STAGED_MULTI_TUNNELS_ROOT.rmdir()
+                for path, digest in (
+                    (STAGED_MULTI_MANIFEST_FILE, descriptor["manifest_file_sha256"]),
+                    (STAGED_MULTI_CORE_FILE, descriptor["config_sha256"]),
+                ):
+                    if _path_exists(path) and _sha256(path.read_bytes()) == digest:
+                        path.unlink()
+                if created_root:
+                    STAGED_MULTI_ROOT.rmdir()
+        except OSError:
+            pass
+        raise
+
+    return {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": generation_id,
+        "local_role": role,
+        "manifest_sha256": manifest_sha256,
+        "generation_sha256": generation_sha256,
+        "core_config_sha256": descriptor["config_sha256"],
+        "tunnel_count": descriptor["tunnel_count"],
+        "waterwall_version": current_version,
+        "waterwall_binary_sha256": waterwall_binary_sha256,
+        "prepare_token": token,
+        "prepared_at": prepared_at,
+        "expires_at": expires_at,
+    }
+
+
+
+
 def _prepare_config_candidate(
     document: Any,
     role: str,
@@ -2033,6 +2772,7 @@ def _prepare_config_candidate(
         raise HelperError("The staged candidate clock is invalid.", 503, "invalid_clock")
 
     _expire_staged_candidate(marker, now_epoch=now_epoch)
+    _expire_staged_multi_tunnel_candidate(marker, now_epoch=now_epoch)
 
     active_state = _systemd_properties().get("ActiveState", "unknown")
     if active_state not in {"inactive", "failed", "not-found"}:
@@ -3052,6 +3792,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
                 "previous_config_available": False,
                 "previous_config_role": None,
                 "staged_candidate": {"available": False, "expired": False, "candidate_id": None, "deployment_id": None, "local_role": None, "prepared_at": None, "expires_at": None},
+                "staged_multi_tunnel_candidate": {"available": False, "expired": False, "cleanup_pending": False, "candidate_id": None, "deployment_id": None, "generation_id": None, "local_role": None, "tunnel_count": 0, "manifest_sha256": None, "generation_sha256": None, "prepared_at": None, "expires_at": None},
                 "restart_required": False,
                 "main_pid_available": False,
             },
@@ -3114,6 +3855,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and config_mode != "multi" and _history_available(marker) else None,
             "previous_tunnel_generation_available": previous_generation_available,
             "staged_candidate": _staged_candidate_status(marker),
+            "staged_multi_tunnel_candidate": _staged_multi_tunnel_candidate_status(marker),
             "restart_required": restart_required,
             "main_pid_available": properties.get("MainPID", "0") not in {"", "0"},
         },
@@ -3124,6 +3866,7 @@ def _install(version: str) -> dict[str, Any]:
     marker = _load_owner()
     if marker is not None:
         _expire_staged_candidate(marker)
+        _expire_staged_multi_tunnel_candidate(marker)
     if version != "latest":
         _normalise_version(version)
     tag, arch, asset_name, expected_digest, expected_size = _release_metadata(version)
@@ -3234,6 +3977,14 @@ def _service_action(action: str) -> dict[str, Any]:
     _verify_layout(marker)
     if action not in {"start", "stop", "restart"}:
         raise HelperError("Unsupported Core service action.", 422, "invalid_action")
+    if action in {"start", "restart"}:
+        _expire_staged_multi_tunnel_candidate(marker)
+        if marker.get("staged_multi_tunnel_candidate") is not None:
+            raise HelperError(
+                "Discard or complete the staged multi-tunnel candidate before starting or restarting Core.",
+                409,
+                "staged_multi_tunnel_candidate_exists",
+            )
     if action in {"start", "restart"} and not _config_is_manager_owned(marker):
         raise HelperError(
             "Start is blocked because no Manager-created Core configuration is registered. Existing host configurations are never imported.",
@@ -3407,12 +4158,22 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
             raise HelperError("A staged Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
     else:
         _verify_staged_candidate(marker)
+    staged_multi = marker.get("staged_multi_tunnel_candidate")
+    if staged_multi is None:
+        if _path_exists(STAGED_MULTI_ROOT):
+            raise HelperError("A staged multi-tunnel Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
+    elif isinstance(staged_multi, dict) and staged_multi.get("cleanup_pending") is True:
+        raise HelperError("A staged multi-tunnel candidate has incomplete cleanup; discard or expire it before uninstall.", 409, "staged_candidate_cleanup_pending")
+    else:
+        _verify_staged_multi_tunnel_candidate(marker)
 
     expected_state = {"ownership.json", "runtime"}
     if previous is not None:
         expected_state.add("config-history")
     if staged is not None:
         expected_state.add("staged-candidate")
+    if staged_multi is not None:
+        expected_state.add("staged-multi-tunnel-candidate")
     if has_tunnel_history:
         expected_state.add("tunnel-generations")
     _require_owned_directory_entries(STATE_ROOT, expected_state)
@@ -3762,6 +4523,45 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 int(arguments[8]),
             ))
         elif (
+            action == "prepare-multi-tunnel"
+            and len(arguments) == 11
+            and arguments[1] == "--role"
+            and arguments[2] in {"client", "server"}
+            and arguments[3] == "--deployment-id"
+            and arguments[5] == "--manifest-sha256"
+            and arguments[7] == "--generation-sha256"
+            and arguments[9] == "--ttl-seconds"
+            and arguments[10].isascii()
+            and arguments[10].isdigit()
+        ):
+            raw_payload = sys.stdin.buffer.read(MAX_MULTI_TUNNEL_CANDIDATE_BYTES + 1)
+            if len(raw_payload) > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+                raise HelperError("The complete multi-tunnel candidate exceeds the 16 MiB aggregate limit.", 413, "multi_tunnel_candidate_too_large")
+            try:
+                submitted_payload = json.loads(raw_payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The multi-tunnel candidate payload is not valid UTF-8 JSON.", 422, "invalid_config") from None
+            _ok(_prepare_multi_tunnel_candidate(
+                submitted_payload,
+                arguments[2],
+                arguments[4],
+                arguments[6],
+                arguments[8],
+                int(arguments[10]),
+            ))
+        elif (
+            action == "discard-prepared-multi-tunnel"
+            and len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
+        ):
+            raw_token = sys.stdin.buffer.read(128)
+            try:
+                prepare_token = raw_token.decode("ascii")
+            except UnicodeDecodeError:
+                raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
+            _ok(_discard_prepared_multi_tunnel_candidate(arguments[2], arguments[4], prepare_token))
+        elif (
             action == "discard-prepared-config"
             and len(arguments) == 5
             and arguments[1] == "--candidate-id"
@@ -3935,6 +4735,8 @@ def _run_cli(arguments: list[str]) -> None:
         "migrate-unit",
         "prepare-config",
         "discard-prepared-config",
+        "prepare-multi-tunnel",
+        "discard-prepared-multi-tunnel",
         "register-config",
         "register-tunnel",
         "remove-tunnel",

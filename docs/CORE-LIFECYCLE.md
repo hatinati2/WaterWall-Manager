@@ -215,11 +215,15 @@ if recovery cannot be verified, the helper returns an explicit
 `rollback_required` outcome rather than claiming success.
 
 The old `/api/core/config/register` and single-candidate two-host deployment
-flow cannot replace a Core already in multi mode. Multi mode currently
-supports local list/register/remove/whole-generation rollback only. A
-coordinated two-host multi-tunnel generation, per-tunnel remote lifecycle and
+flow cannot replace a Core already in multi mode. Multi mode supports local
+list/register/remove/whole-generation rollback, read-only manifest resolution,
+and prepare/discard of a complete local multi-tunnel candidate. Candidate
+preparation does not activate or commit a generation. Coordinated two-host
+prepare dispatch, commit, activation, per-tunnel remote lifecycle and
 distributed rollback remain separate planned work. These local operations
-never contact the peer Manager, start Core, or open ports/firewall rules.
+never contact the peer Manager, start Core, or open ports/firewall rules. A staged
+multi-tunnel candidate is not a runtime acceptance result; isolated validation
+against the exact installed Core build remains required before any later commit.
 
 ## Prepared local deployment candidate
 
@@ -251,9 +255,12 @@ after its ownership record, fixed file set, file modes, wrapper, graph shape
 and hashes all verify. A corrupt or unowned staging path blocks reuse; it is
 not recursively deleted or adopted.
 
-Preparing never writes /etc/waterwall-manager-core/core.json or
-runtime/nodes.json, never modifies config-history, never starts/stops/restarts
-the Core service, and never changes firewall or unrelated host resources.
+Preparing writes only the separate private candidate directory. It does not
+replace `/etc/waterwall-manager-core/core.json`, the active tunnel manifest or
+registered runtime graph files, does not modify config-history, never
+starts/stops/restarts the Core service, and never changes firewall or
+unrelated host resources. The prepare receipt explicitly states that isolated
+runtime validation is still required and has not been performed by this step.
 While a candidate exists, active config registration, rollback and Core
 binary update are blocked until the candidate is cancelled or expires. The
 existing Core service must already be stopped before prepare can proceed;
@@ -264,6 +271,54 @@ CSRF protections. The Agent v1 dispatcher remains read-only and does not
 dispatch prepare requests. Outbound Agent coordination, remote prepare
 dispatch, two-host receipt comparison, commit, verify and partial-failure
 rollback are still separate implementation steps.
+
+## Prepared local multi-tunnel generation candidate
+
+The read-only manifest resolver can feed a separate local prepare-only
+operation. `POST /api/core/tunnels/prepare` accepts a deployment UUID,
+the shared v2 manifest, an explicit local role and an optional lifetime. The
+backend resolves every item against this Manager's private saved-design
+library, rechecks its design fingerprint and role, recompiles both endpoint
+graphs and passes only this Manager's selected local graph for each tunnel to
+the root helper.
+
+The root helper checks all selected local listeners together against one
+another and against the host's read-only TCP listener tables. An inconclusive
+or conflicting result blocks preparation. It requires the Core service to
+already be stopped, verifies this Manager's Core ownership and installed
+binary, and binds the candidate to both the WaterWall version and the exact
+installed binary SHA-256.
+
+The candidate is written only under the separate root-owned
+`/var/lib/waterwall-manager-core/staged-multi-tunnel-candidate/`
+directory. It contains a complete Core wrapper, a manifest and one graph file
+per tunnel. The directory is mode 0700 and candidate files are mode 0600. The
+ownership marker binds the candidate/deployment/generation IDs, local role,
+install ID, exact Core version and binary hash, shared manifest hash,
+role-specific generation hash, Core wrapper and manifest file hashes, every
+graph file hash, per-tunnel design/config hashes, node counts and expiry. The
+random one-time prepare token is stored only as a SHA-256 verifier in the
+ownership marker and returned once by the authenticated prepare API.
+
+The candidate is limited to 32 tunnels and 16 MiB of aggregate graph data.
+Its default lifetime is 300 seconds; the allowed range is 30 to 600 seconds.
+Only one staged candidate of either the legacy single-config or multi-tunnel
+kind may exist for a Manager at a time. Status exposes only sanitised IDs,
+hashes, role, count and expiry; it never exposes graph contents or tokens.
+`POST /api/core/tunnels/candidates/{candidate_id}/discard`
+requires the exact deployment ID and one-time token. Cancellation and expiry
+remove only files whose ownership, location and hashes match the recorded
+candidate. A bounded cancellation history makes a retry after response loss
+idempotent. If cleanup is interrupted, the marker retains an explicit
+cleanup-pending state; unverified files are never recursively removed or
+adopted. Uninstall is blocked while cleanup is incomplete.
+
+Preparation never changes `core.json`, the active tunnel manifest,
+registered tunnel graph files, config history, systemd service state or
+firewall rules. It does not commit, activate or start Core, contact the peer
+Manager, dispatch a remote Agent request or claim that both endpoints are
+prepared. A live or cleanup-pending candidate blocks conflicting config
+updates, rollback and Core binary updates until safe cancellation or expiry.
 
 Start/Restart become available only after both registered files and their
 ownership hashes verify. Starting the service remains a separate explicit
@@ -282,6 +337,8 @@ step.
 - POST /api/core/tunnels/register — register or update one explicitly saved
   draft's selected local endpoint role after pair compilation and port checks.
 - POST /api/core/tunnels/resolve — read-only resolve a v2 manifest against this Manager's private saved drafts, compile every selected local endpoint graph and return only redacted digests/counts. It does not write Core files, stage a candidate, contact a peer or change the service.
+- POST /api/core/tunnels/prepare — resolve the v2 manifest and stage one complete, hash-bound local candidate; no active Core files or service state are changed. The response distinguishes candidate files staged from active Core files changed and marks runtime validation as required/not performed.
+- POST /api/core/tunnels/candidates/{candidate_id}/discard — discard only the matching staged candidate with its deployment UUID and one-time token.
 - DELETE /api/core/tunnels/{tunnel_id} — remove one entry from the stopped
   local Core generation without removing the others.
 - POST /api/core/tunnels/rollback — restore the previous complete,

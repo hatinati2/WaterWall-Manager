@@ -451,9 +451,11 @@ def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
         "operation": "waterwall.multi_tunnel.prepared",
         "local_role": "server",
         "manifest_sha256": "a" * 64,
+        "generation_sha256": "f" * 64,
         "core_config_sha256": "b" * 64,
         "tunnel_count": 2,
         "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "d" * 64,
         "prepare_token": TOKEN,
         "prepared_at": NOW,
         "expires_at": NOW + 300,
@@ -462,7 +464,7 @@ def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
     assert receipt.tunnel_count == 2
     assert receipt.generation_id == payload["generation_id"]
 
-    for field, value in (("tunnel_count", 33), ("manifest_sha256", "invalid"), ("extra", True)):
+    for field, value in (("tunnel_count", 33), ("manifest_sha256", "invalid"), ("generation_sha256", "invalid"), ("waterwall_binary_sha256", "invalid"), ("extra", True)):
         invalid = dict(payload)
         invalid[field] = value
         with pytest.raises(DeploymentProtocolError):

@@ -52,18 +52,20 @@ lifetime and clock-skew rules. Unknown fields, duplicate JSON keys, malformed
 fingerprints, invalid roles, duplicate references and out-of-window requests
 are rejected.
 
-A prepared v2 receipt is defined for the next implementation stage. It binds
-the candidate ID, generation ID, local role, manifest digest, Core config
-digest, tunnel count, exact WaterWall version and one-time prepare token.
-Receipts are strictly validated and bounded to the existing maximum
+A strict v2 prepared-generation receipt is now defined and validated. It
+binds the candidate ID, generation ID, local role, shared manifest digest,
+role-specific generation digest, Core wrapper digest, tunnel count, exact
+WaterWall version, exact installed Core binary SHA-256, one-time prepare token
+and prepared/expiry timestamps. Receipts are bounded to the existing maximum
 prepared-candidate lifetime.
 
 ## Privacy and compatibility
 
-No endpoint graph, node setting, password, private key, prepare token, path,
-remote host or command is included in the manifest request. The one-time token
-appears only in the prepared receipt after a future staging operation, not in
-the manifest itself.
+No endpoint graph, node setting, password, private key, prepare token,
+filesystem path, remote host or command is included in the manifest request.
+The one-time token is excluded from the manifest and appears only in the
+authenticated prepared receipt after local staging. It is persisted only as
+a verifier hash, not as plaintext in the root ownership marker or staged files.
 
 Protocol v1 remains a separate model and parser. No v1 fields or semantics are
 changed by this contract.
@@ -79,20 +81,44 @@ fingerprints and node counts; it never returns graphs, credentials or local
 draft IDs. It does not write Core files, stage a candidate, contact a peer or
 change the service.
 
+## Local multi-tunnel candidate staging
+
+The authenticated `POST /api/core/tunnels/prepare` operation resolves
+the shared v2 manifest against the Manager's local private drafts and stages a
+complete generation under a distinct private directory. It recompiles both
+endpoint graphs, selects the local role, performs a combined host TCP listener
+preflight, and binds the candidate to its manifest/generation hashes, installed
+WaterWall version and exact Core binary SHA-256. The staged set consists of a
+Core wrapper, a manifest and one graph file per tunnel; the helper records and
+verifies every file hash and the bounded tunnel metadata.
+
+The candidate is limited to 32 tunnels and 16 MiB of aggregate graph data.
+It expires after 300 seconds by default (30–600 seconds allowed). A random
+one-time token is returned only by the authenticated prepare response and is
+stored on disk only as a SHA-256 verifier. The matching
+`POST /api/core/tunnels/candidates/{candidate_id}/discard` endpoint
+supports token-bound cancellation. Expiry/cancellation delete only verified
+candidate files, use a bounded tombstone history for retries, and retain an
+explicit cleanup-pending marker if cleanup is interrupted.
+
+This stage is local and prepare-only. It does not update active Core configs,
+register or start the service, contact the peer Manager, dispatch the v2 Agent
+protocol, commit or activate a generation, or claim a two-host deployment.
+The legacy WWM1 and single-tunnel deployment paths are unchanged.
+
 ## Remaining implementation stages
 
-1. Stage one complete hash-bound multi-tunnel candidate per Manager, including
-   combined listener-conflict checks, exact Core-version binding and
-   generation receipts. Preparing must not change the active Core config or
-   service state.
-3. Add authenticated mTLS dispatch for the new v2 operation with strict role
-   authorization, replay protection, cancellation and encrypted recovery
-   records.
-4. Add explicit two-host commit, verify, server-first activation, health checks
-   and compensating rollback for the exact multi-tunnel generation on both
+1. Add authenticated mTLS dispatch for the v2 manifest-only prepare/cancel
+   operations, with strict opposite-role grants, replay protection, peer
+   identity checks, receipt validation and encrypted recovery records.
+2. Coordinate matching prepared generations on both Managers; verify the
+   shared manifest digest, role-specific generation receipts and exact Core
+   binary fingerprints before presenting an explicit commit decision.
+3. Add two-host commit/verify, server-first activation, health checks and
+   compensating rollback for the exact multi-tunnel generation on both
    Managers. Surface incomplete rollback rather than claiming atomic success
    across a network partition.
-5. Add contract, failure-path, rollback and GitHub Actions coverage before any
+4. Add contract, failure-path, rollback and GitHub Actions coverage before any
    operator-facing deployment controls are enabled.
 
 The active single-tunnel workflow must remain available until the multi-tunnel

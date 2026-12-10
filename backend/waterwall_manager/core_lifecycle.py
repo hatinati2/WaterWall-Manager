@@ -239,6 +239,7 @@ def prepare_core_config_candidate(
         or not re.fullmatch(r"[0-9a-f]{64}", result["config_sha256"])
         or not re.fullmatch(r"[0-9a-f]{64}", result["nodes_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["waterwall_binary_sha256"])
         or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
         or isinstance(result.get("node_count"), bool)
         or not isinstance(result.get("node_count"), int)
@@ -250,6 +251,191 @@ def prepare_core_config_candidate(
         or not result["prepared_at"] + 30 <= result["expires_at"] <= result["prepared_at"] + 600
     ):
         raise CoreLifecycleError("The prepared candidate response failed its integrity checks.")
+    return result
+
+
+
+def _encode_multi_tunnel_candidate_payload(
+    tunnels: list[dict[str, Any]],
+    role: str,
+) -> str:
+    """Encode a bounded list of already-compiled local graphs for the root helper."""
+    if role not in {"client", "server"}:
+        raise CoreLifecycleError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(tunnels, list) or not 1 <= len(tunnels) <= 32:
+        raise CoreLifecycleError("A multi-tunnel candidate must contain between 1 and 32 tunnels.", 422, "tunnel_limit")
+    normalized: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_names: set[str] = set()
+    seen_designs: set[str] = set()
+    total_bytes = 0
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    for item in tunnels:
+        if not isinstance(item, dict) or set(item) != {
+            "name", "tunnel_id", "local_role", "design_sha256",
+            "config_sha256", "node_count", "config",
+        }:
+            raise CoreLifecycleError("A multi-tunnel candidate entry is invalid.", 422, "invalid_config")
+        tunnel_id = item.get("tunnel_id")
+        name = item.get("name")
+        design_digest = item.get("design_sha256")
+        config_digest = item.get("config_sha256")
+        node_count = item.get("node_count")
+        if (
+            not isinstance(tunnel_id, str)
+            or not re.fullmatch(uuid_pattern, tunnel_id)
+            or item.get("local_role") != role
+            or not isinstance(name, str)
+            or not name
+            or name != name.strip()
+            or len(name) > 80
+            or any(ord(character) < 32 or ord(character) == 127 for character in name)
+            or not isinstance(design_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", design_digest)
+            or not isinstance(config_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", config_digest)
+            or isinstance(node_count, bool)
+            or not isinstance(node_count, int)
+            or not 1 <= node_count <= 256
+            or tunnel_id in seen_ids
+            or name.casefold() in seen_names
+            or design_digest in seen_designs
+        ):
+            raise CoreLifecycleError("A multi-tunnel candidate entry has inconsistent metadata.", 422, "invalid_config")
+        config_text = _encode_generated_config(item.get("config"), role)
+        total_bytes += len(config_text.encode("utf-8")) + len(name.encode("utf-8")) + 512
+        if total_bytes > 16 * 1024 * 1024:
+            raise CoreLifecycleError(
+                "The complete multi-tunnel candidate exceeds the 16 MiB aggregate limit.",
+                413,
+                "multi_tunnel_candidate_too_large",
+            )
+        seen_ids.add(tunnel_id)
+        seen_names.add(name.casefold())
+        seen_designs.add(design_digest)
+        normalized.append({
+            "name": name,
+            "tunnel_id": tunnel_id,
+            "local_role": role,
+            "design_sha256": design_digest,
+            "config_sha256": config_digest,
+            "node_count": node_count,
+            "config": item["config"],
+        })
+    try:
+        return json.dumps(
+            {"manifest_sha256": None, "generation_sha256": None, "tunnels": normalized},
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError):
+        raise CoreLifecycleError("The multi-tunnel candidate payload is not valid finite JSON.", 422, "invalid_config") from None
+
+
+def prepare_core_multi_tunnel_candidate(
+    tunnels: list[dict[str, Any]],
+    role: str,
+    deployment_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+    ttl_seconds: int = 300,
+) -> dict[str, Any]:
+    """Stage one complete hash-bound multi-tunnel generation without changing active Core files."""
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    for field, value in (("manifest_sha256", manifest_sha256), ("generation_sha256", generation_sha256)):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise CoreLifecycleError(f"A canonical {field} digest is required.", 422, f"invalid_{field}")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise CoreLifecycleError("Candidate lifetime must be between 30 and 600 seconds.", 422, "invalid_candidate_ttl")
+    encoded = _encode_multi_tunnel_candidate_payload(tunnels, role)
+    payload = json.loads(encoded)
+    payload["manifest_sha256"] = manifest_sha256
+    payload["generation_sha256"] = generation_sha256
+    encoded = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+    )
+    if len(encoded.encode("utf-8")) > 16 * 1024 * 1024:
+        raise CoreLifecycleError(
+            "The complete multi-tunnel candidate exceeds the 16 MiB aggregate limit.",
+            413,
+            "multi_tunnel_candidate_too_large",
+        )
+    result = _invoke(
+        [
+            "prepare-multi-tunnel",
+            "--role", role,
+            "--deployment-id", deployment_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            "--ttl-seconds", str(ttl_seconds),
+        ],
+        timeout=60,
+        input_text=encoded,
+    )
+    required_strings = (
+        "candidate_id", "deployment_id", "generation_id", "local_role",
+        "manifest_sha256", "generation_sha256", "core_config_sha256",
+        "waterwall_version", "waterwall_binary_sha256", "prepare_token",
+    )
+    if any(not isinstance(result.get(field), str) for field in required_strings):
+        raise CoreLifecycleError("The prepared multi-tunnel candidate receipt is incomplete.")
+    if (
+        not re.fullmatch(uuid_pattern, result["candidate_id"])
+        or not re.fullmatch(uuid_pattern, result["generation_id"])
+        or result["deployment_id"] != deployment_id
+        or result["local_role"] != role
+        or result["manifest_sha256"] != manifest_sha256
+        or result["generation_sha256"] != generation_sha256
+        or not re.fullmatch(r"[0-9a-f]{64}", result["core_config_sha256"])
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", result["waterwall_version"])
+        or not re.fullmatch(r"[0-9a-f]{64}", result["waterwall_binary_sha256"])
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43}", result["prepare_token"])
+        or isinstance(result.get("tunnel_count"), bool)
+        or not isinstance(result.get("tunnel_count"), int)
+        or result["tunnel_count"] != len(tunnels)
+        or isinstance(result.get("prepared_at"), bool)
+        or not isinstance(result.get("prepared_at"), int)
+        or isinstance(result.get("expires_at"), bool)
+        or not isinstance(result.get("expires_at"), int)
+        or not result["prepared_at"] + 30 <= result["expires_at"] <= result["prepared_at"] + 600
+    ):
+        raise CoreLifecycleError("The prepared multi-tunnel candidate receipt failed its integrity checks.")
+    return result
+
+
+def discard_prepared_core_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    """Discard one exact staged multi-tunnel candidate using its one-time capability."""
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(candidate_id, str) or not re.fullmatch(uuid_pattern, candidate_id):
+        raise CoreLifecycleError("A canonical candidate UUID is required.", 422, "invalid_candidate_id")
+    if not isinstance(deployment_id, str) or not re.fullmatch(uuid_pattern, deployment_id):
+        raise CoreLifecycleError("A canonical deployment UUID is required.", 422, "invalid_deployment_id")
+    if not isinstance(prepare_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", prepare_token):
+        raise CoreLifecycleError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    result = _invoke(
+        [
+            "discard-prepared-multi-tunnel",
+            "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+        ],
+        timeout=30,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("discarded") is not True
+        or type(result.get("already_discarded")) is not bool
+    ):
+        raise CoreLifecycleError("The staged multi-tunnel candidate discard response is invalid.")
     return result
 
 

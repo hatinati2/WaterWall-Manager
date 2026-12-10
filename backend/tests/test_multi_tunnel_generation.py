@@ -248,6 +248,138 @@ def test_local_resolve_api_returns_only_redacted_metadata_and_never_touches_core
     assert payload["core_files_written"] is False
 
 
+def test_multi_tunnel_prepare_api_returns_receipt_without_graphs_or_side_effects(monkeypatch, tmp_path):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    document = _design("never-return-this-password")
+    config = document["server_config"]
+    resolved = {
+        "resolved": True,
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "tunnel_count": 1,
+        "tunnels": [{
+            "name": "Prepared API tunnel",
+            "tunnel_id": "00000000-0000-4000-8000-000000000123",
+            "local_role": "server",
+            "design_sha256": "c" * 64,
+            "config_sha256": "d" * 64,
+            "node_count": 2,
+            "config": config,
+        }],
+    }
+    receipt = {
+        "candidate_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "generation_id": "a85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "e" * 64,
+        "tunnel_count": 1,
+        "waterwall_version": "1.6.96",
+        "prepare_token": "A" * 43,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+    }
+    captured = []
+    monkeypatch.setattr(main_module, "resolve_local_multi_tunnel_manifest", lambda *_args: resolved)
+    monkeypatch.setattr(
+        main_module,
+        "prepare_core_multi_tunnel_candidate",
+        lambda *args: captured.append(args) or receipt,
+    )
+
+    response = client.post(
+        "/api/core/tunnels/prepare",
+        json={
+            "deployment_id": receipt["deployment_id"],
+            "manifest": {"manifest_version": 1, "tunnels": [{"name": "Prepared API tunnel", "design_sha256": "c" * 64}]},
+            "local_role": "server",
+            "ttl_seconds": 300,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["prepared"] is True
+    assert payload["candidate"]["candidate_id"] == receipt["candidate_id"]
+    assert payload["candidate"]["prepare_token"] == "A" * 43
+    assert payload["resolution"]["tunnels"][0]["name"] == "Prepared API tunnel"
+    assert payload["resolution"]["core_files_written"] is False
+    assert payload["resolution"]["runtime_validation_required"] is True
+    assert payload["resolution"]["runtime_validation_performed"] is False
+    assert payload["candidate_files_staged"] is True
+    assert payload["active_core_files_changed"] is False
+    assert payload["runtime_validation_required"] is True
+    assert payload["runtime_validation_performed"] is False
+    assert payload["core_service_changed"] is False
+    assert payload["peer_contacted"] is False
+    assert '"config":' not in response.text
+    assert "never-return-this-password" not in response.text
+    assert captured == [(
+        resolved["tunnels"],
+        "server",
+        receipt["deployment_id"],
+        "a" * 64,
+        "b" * 64,
+        300,
+    )]
+
+
+def test_multi_tunnel_prepare_api_rejects_bad_fields_and_ttl(monkeypatch):
+    called = False
+
+    def unexpected(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("invalid requests must not reach local staging")
+
+    monkeypatch.setattr(main_module, "resolve_local_multi_tunnel_manifest", unexpected)
+    base = {
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "manifest": {"manifest_version": 1, "tunnels": []},
+        "local_role": "client",
+    }
+    assert client.post("/api/core/tunnels/prepare", json={**base, "extra": True}).status_code == 422
+    assert client.post("/api/core/tunnels/prepare", json={**base, "ttl_seconds": True}).status_code == 422
+    assert client.post("/api/core/tunnels/prepare", json={**base, "ttl_seconds": 29}).status_code == 422
+    assert called is False
+
+
+def test_multi_tunnel_candidate_discard_api_is_exact_and_redacted(monkeypatch):
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    captured = []
+    monkeypatch.setattr(
+        main_module,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda *args: captured.append(args) or {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "discarded": True,
+            "already_discarded": False,
+        },
+    )
+    response = client.post(
+        f"/api/core/tunnels/candidates/{candidate_id}/discard",
+        json={"deployment_id": deployment_id, "prepare_token": "A" * 43},
+    )
+    assert response.status_code == 200
+    assert response.json()["discarded"] is True
+    assert response.json()["active_core_changed"] is False
+    assert response.json()["core_service_changed"] is False
+    assert response.json()["peer_contacted"] is False
+    assert captured == [(candidate_id, deployment_id, "A" * 43)]
+
+    invalid = client.post(
+        f"/api/core/tunnels/candidates/{candidate_id}/discard",
+        json={"deployment_id": deployment_id, "prepare_token": "A" * 43, "extra": "blocked"},
+    )
+    assert invalid.status_code == 422
+
+
 def test_local_resolve_api_rejects_extra_fields_and_invalid_manifest(monkeypatch, tmp_path):
     tmp_path.chmod(0o700)
     monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))

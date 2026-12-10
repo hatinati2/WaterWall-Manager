@@ -1331,5 +1331,386 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "core_running")
 
 
+    @staticmethod
+    def _multi_candidate_payload(count: int = 2, role: str = "client"):
+        entries = []
+        for index in range(count):
+            graph = CoreLifecycleHelperTests._prepare_graph(role)
+            graph["name"] = f"waterwall-topology-{role}-{index + 1}"
+            listener = graph["nodes"][0]
+            listener["settings"]["port"] = 15000 + index
+            canonical_graph = json.dumps(
+                graph, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+            ).encode("utf-8")
+            entries.append({
+                "name": f"Tunnel {index + 1}",
+                "tunnel_id": f"00000000-0000-4000-8000-{index + 1:012d}",
+                "local_role": role,
+                "design_sha256": f"{index + 101:064x}",
+                "config_sha256": helper._sha256(canonical_graph),
+                "node_count": len(graph["nodes"]),
+                "config": graph,
+            })
+        manifest = {
+            "manifest_version": 1,
+            "tunnels": [
+                {"name": item["name"], "design_sha256": item["design_sha256"]}
+                for item in sorted(entries, key=lambda value: (value["name"].casefold(), value["name"]))
+            ],
+        }
+        manifest_sha256 = helper._sha256(json.dumps(
+            manifest, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8"))
+        generation = {
+            "manifest_sha256": manifest_sha256,
+            "local_role": role,
+            "tunnels": [
+                {
+                    "name": item["name"],
+                    "design_sha256": item["design_sha256"],
+                    "config_sha256": item["config_sha256"],
+                    "node_count": item["node_count"],
+                }
+                for item in sorted(entries, key=lambda value: (value["name"].casefold(), value["name"]))
+            ],
+        }
+        generation_sha256 = helper._sha256(json.dumps(
+            generation, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8"))
+        return {
+            "manifest_sha256": manifest_sha256,
+            "generation_sha256": generation_sha256,
+            "tunnels": entries,
+        }
+
+    def _stage_multi_candidate_fixture(self, root: Path, marker: dict):
+        staged_root = root / "state" / "staged-multi-tunnel-candidate"
+        staged_root.parent.mkdir(parents=True, exist_ok=True)
+        active_config = root / "etc" / "core.json"
+        active_nodes = root / "runtime" / "nodes.json"
+        active_config.parent.mkdir()
+        active_nodes.parent.mkdir()
+        active_config.write_text("active-core-unchanged", encoding="utf-8")
+        active_nodes.write_text("active-nodes-unchanged", encoding="utf-8")
+
+        def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.write_bytes(payload)
+            path.chmod(mode)
+
+        patches = (
+            patch.object(helper, "STAGED_ROOT", root / "state" / "staged-candidate"),
+            patch.object(helper, "STAGED_CORE_FILE", root / "state" / "staged-candidate" / "candidate-core.json"),
+            patch.object(helper, "STAGED_NODES_FILE", root / "state" / "staged-candidate" / "candidate-nodes.json"),
+            patch.object(helper, "STAGED_MULTI_ROOT", staged_root),
+            patch.object(helper, "STAGED_MULTI_CORE_FILE", staged_root / "candidate-core.json"),
+            patch.object(helper, "STAGED_MULTI_MANIFEST_FILE", staged_root / "candidate-manifest.json"),
+            patch.object(helper, "STAGED_MULTI_TUNNELS_ROOT", staged_root / "tunnels"),
+            patch.object(helper, "CONFIG_FILE", active_config),
+            patch.object(helper, "NODES_FILE", active_nodes),
+            patch.object(helper, "TUNNELS_ROOT", root / "runtime" / "tunnels"),
+            patch.object(helper, "LOG_ROOT", root / "logs"),
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(helper, "_verify_layout"),
+            patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+            patch.object(helper, "_config_is_manager_owned", return_value=True),
+            patch.object(helper, "_assert_listener_ports_clear_for_graphs", return_value={"status": "clear"}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="f" * 64),
+            patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+            patch.object(helper, "_save_owner"),
+            patch.object(helper, "_candidate_directory_secure", return_value=True),
+            patch.object(helper, "_candidate_file_secure", return_value=True),
+            patch.object(helper.os, "chown", return_value=None),
+        )
+        return patches, staged_root, active_config, active_nodes
+
+    def test_multi_tunnel_candidate_stages_complete_generation_without_touching_active_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"],
+                    300, now_epoch=1800000000,
+                )
+                descriptor = helper._verify_staged_multi_tunnel_candidate(
+                    marker, candidate_id=prepared["candidate_id"], now_epoch=1800000001
+                )
+                self.assertEqual(prepared["tunnel_count"], 2)
+                self.assertEqual(prepared["local_role"], "client")
+                self.assertEqual(prepared["generation_id"], descriptor["generation_id"])
+                self.assertEqual(descriptor["waterwall_version"], "v1.6.96")
+                self.assertEqual(descriptor["waterwall_binary_sha256"], "f" * 64)
+                self.assertNotIn("prepare_token", descriptor)
+                self.assertEqual(
+                    {item.name for item in staged_root.iterdir()},
+                    {"candidate-core.json", "candidate-manifest.json", "tunnels"},
+                )
+                self.assertEqual(
+                    {item.name for item in (staged_root / "tunnels").iterdir()},
+                    {item["tunnel_id"] + ".json" for item in payload["tunnels"]},
+                )
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+                self.assertEqual(marker["config_sha256"], None)
+                self.assertEqual(marker["config_mode"] if "config_mode" in marker else None, None)
+
+    def test_multi_tunnel_candidate_is_bound_to_exact_core_binary_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                with patch.object(helper, "_verified_current_core_binary_sha256", return_value="e" * 64):
+                    with self.assertRaises(helper.HelperError) as changed:
+                        helper._verify_staged_multi_tunnel_candidate(
+                            marker, candidate_id=prepared["candidate_id"], now_epoch=1800000001
+                        )
+                self.assertEqual(changed.exception.code, "managed_binary_unavailable")
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_rejects_live_duplicate_and_detects_file_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                first = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as second:
+                    helper._prepare_multi_tunnel_candidate(
+                        payload, "client", deployment_id,
+                        payload["manifest_sha256"], payload["generation_sha256"], 300,
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(second.exception.code, "staged_multi_tunnel_candidate_exists")
+                graph_path = staged_root / "tunnels" / (payload["tunnels"][0]["tunnel_id"] + ".json")
+                graph_path.write_text("tampered", encoding="utf-8")
+                with self.assertRaises(helper.HelperError) as corrupt:
+                    helper._verify_staged_multi_tunnel_candidate(marker, candidate_id=first["candidate_id"])
+                self.assertEqual(corrupt.exception.code, "staged_candidate_unavailable")
+
+    def test_multi_tunnel_candidate_discard_is_token_bound_and_idempotent_after_response_loss(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                first = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                with self.assertRaises(helper.HelperError) as invalid:
+                    helper._discard_prepared_multi_tunnel_candidate(
+                        first["candidate_id"], deployment_id, "B" * 43, now_epoch=1800000001
+                    )
+                self.assertEqual(invalid.exception.code, "invalid_prepare_token")
+                discarded = helper._discard_prepared_multi_tunnel_candidate(
+                    first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000001
+                )
+                self.assertTrue(discarded["discarded"])
+                self.assertFalse(discarded["already_discarded"])
+                self.assertIsNone(marker["staged_multi_tunnel_candidate"])
+                self.assertFalse(staged_root.exists())
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+
+                second = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000002,
+                )
+                retry = helper._discard_prepared_multi_tunnel_candidate(
+                    first["candidate_id"], deployment_id, first["prepare_token"], now_epoch=1800000003
+                )
+                self.assertTrue(retry["already_discarded"])
+                self.assertEqual(
+                    marker["staged_multi_tunnel_candidate"]["candidate_id"],
+                    second["candidate_id"],
+                )
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_expiry_cleans_only_verified_stage_and_replaces_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                first = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 30,
+                    now_epoch=1800000000,
+                )
+                second = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 30,
+                    now_epoch=1800000030,
+                )
+                self.assertNotEqual(first["candidate_id"], second["candidate_id"])
+                self.assertEqual(marker["staged_multi_tunnel_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_cancellation_history_full_preserves_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                marker["cancelled_multi_tunnel_candidates"] = [
+                    {
+                        "candidate_id": f"00000000-0000-4000-8000-{index + 100:012d}",
+                        "deployment_id": deployment_id,
+                        "prepare_token_sha256": "a" * 64,
+                        "cancelled_at": 1800000000,
+                        "expires_at": 1800000000 + helper.CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS,
+                        "install_id": marker["install_id"],
+                        "generation_sha256": "b" * 64,
+                        "manifest_sha256": "c" * 64,
+                    }
+                    for index in range(helper.MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES)
+                ]
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._discard_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"], deployment_id,
+                        prepared["prepare_token"], now_epoch=1800000001,
+                    )
+                self.assertEqual(raised.exception.code, "cancel_history_full")
+                self.assertEqual(
+                    marker["staged_multi_tunnel_candidate"]["candidate_id"],
+                    prepared["candidate_id"],
+                )
+                self.assertFalse(marker["staged_multi_tunnel_candidate"]["cleanup_pending"])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_blocks_core_start_until_discarded(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            systemctl_calls: list[list[str]] = []
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                stack.enter_context(
+                    patch.object(
+                        helper,
+                        "_systemctl",
+                        side_effect=lambda args, timeout=12: systemctl_calls.append(args),
+                    )
+                )
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._service_action("start")
+                self.assertEqual(raised.exception.code, "staged_multi_tunnel_candidate_exists")
+                self.assertEqual(systemctl_calls, [])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_combined_listener_conflict_blocks_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(
+                    patch.object(
+                        helper,
+                        "_assert_listener_ports_clear_for_graphs",
+                        side_effect=helper.HelperError("listener collision", 409, "listener_conflict"),
+                    )
+                )
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_multi_tunnel_candidate(
+                        payload, "client", deployment_id,
+                        payload["manifest_sha256"], payload["generation_sha256"], 300,
+                        now_epoch=1800000000,
+                    )
+                self.assertEqual(raised.exception.code, "listener_conflict")
+                self.assertFalse(staged_root.exists())
+                self.assertEqual(active_config.read_text(encoding="utf-8"), "active-core-unchanged")
+                self.assertEqual(active_nodes.read_text(encoding="utf-8"), "active-nodes-unchanged")
+
+    def test_multi_tunnel_candidate_rejects_active_core_and_listener_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with (
+                patch.object(helper, "STAGED_MULTI_ROOT", root / "staged-multi"),
+                patch.object(helper, "STAGED_ROOT", root / "staged-single"),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active"}),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._prepare_multi_tunnel_candidate(
+                        payload, "client", deployment_id,
+                        payload["manifest_sha256"], payload["generation_sha256"], 300,
+                        now_epoch=1800000000,
+                    )
+            self.assertEqual(raised.exception.code, "core_running")
+            self.assertFalse((root / "staged-multi").exists())
+
+
+
 if __name__ == "__main__":
     unittest.main()
