@@ -169,6 +169,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add the Tunnel Builder's explicit 'Create and launch tunnel' workflow, paired opposite-role profile selection, per-Agent Client/Server deployment grants, two-host progress/health reporting and incomplete-rollback retry UI.
 - [x] Add a private persistent library for up to 100 independent Client/Server tunnel design drafts per Manager, with list/get/update/delete APIs and no Core side effects.
 - [x] Add local multi-tunnel Core generations with up to 32 independently registered Manager-owned node graphs, canonical hash-bound manifests, combined listener-conflict checks, stopped-service add/update/remove and eight retained whole-generation rollback snapshots.
+- [x] Define a strict, versioned protocol-v2 manifest contract and canonical design fingerprints for future coordinated multi-tunnel deployment. This is contract-only; it does not stage, commit, activate or contact a peer Manager. See [Multi-tunnel deployment contract](MULTI-TUNNEL-DEPLOYMENT.md).
 - Coordinated two-host multi-tunnel generations, per-tunnel remote lifecycle and distributed rollback remain planned.
 
 ## Phase 6 — monitoring and operations
