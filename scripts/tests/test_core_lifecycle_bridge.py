@@ -337,6 +337,9 @@ def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
 def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token() -> None:
     candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
     deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+    manifest_sha256 = "a" * 64
+    generation_sha256 = "b" * 64
     token = "A" * 43
     actions = (
         "commit-prepared-multi-tunnel",
@@ -350,6 +353,9 @@ def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_priva
             action,
             "--candidate-id", candidate_id,
             "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
             "server",
         ]
         validated, input_text = bridge._validate_request(request(arguments, token))
@@ -358,9 +364,10 @@ def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_priva
         assert token not in " ".join(validated)
 
     invalid = [
-        ["commit-prepared-multi-tunnel", "--candidate-id", "../candidate", "--deployment-id", deployment_id, "server"],
-        ["activate-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "admin"],
-        ["rollback-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "server", "extra"],
+        ["commit-prepared-multi-tunnel", "--candidate-id", "../candidate", "--deployment-id", deployment_id, "--generation-id", generation_id, "--manifest-sha256", manifest_sha256, "--generation-sha256", generation_sha256, "server"],
+        ["activate-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "--generation-id", generation_id, "--manifest-sha256", manifest_sha256, "--generation-sha256", generation_sha256, "admin"],
+        ["rollback-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "--generation-id", generation_id, "--manifest-sha256", "bad", "--generation-sha256", generation_sha256, "server"],
+        ["rollback-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "--generation-id", generation_id, "--manifest-sha256", manifest_sha256, "--generation-sha256", generation_sha256, "server", "extra"],
     ]
     for arguments in invalid:
         try:
