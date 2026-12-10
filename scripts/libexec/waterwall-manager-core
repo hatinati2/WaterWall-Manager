@@ -1901,8 +1901,26 @@ def _commit_prepared_multi_tunnel_candidate(
     # then perform the complete host listener preflight before writing active files.
     if was_active:
         stopped = _systemctl(["stop", UNIT_NAME])
-        if stopped.returncode != 0 or _systemd_properties().get("ActiveState") not in {"inactive", "failed"}:
-            raise HelperError("The Manager-owned Core service could not be stopped safely; no config was committed.", 503, "core_stop_failed")
+        stopped_state = _systemd_properties().get("ActiveState", "unknown")
+        if stopped.returncode != 0 or stopped_state not in {"inactive", "failed"}:
+            if stopped_state != "active":
+                restarted = _systemctl(["start", UNIT_NAME])
+                restarted_properties = _systemd_properties()
+                if (
+                    restarted.returncode != 0
+                    or restarted_properties.get("ActiveState") != "active"
+                    or restarted_properties.get("MainPID", "0") in {"", "0"}
+                ):
+                    raise HelperError(
+                        "The Core stop operation failed and the previous Manager-owned service could not be restored.",
+                        503,
+                        "rollback_required",
+                    )
+            raise HelperError(
+                "The Manager-owned Core service could not be stopped safely; the previous service state was preserved.",
+                503,
+                "core_stop_failed",
+            )
 
     committed = False
     try:
