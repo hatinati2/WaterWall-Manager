@@ -225,6 +225,7 @@ def test_prepare_core_multi_tunnel_candidate_sends_bounded_graph_batch_and_valid
         "core_config_sha256": "c" * 64,
         "tunnel_count": 1,
         "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "f" * 64,
         "prepare_token": "A" * 43,
         "prepared_at": 1800000000,
         "expires_at": 1800000300,
