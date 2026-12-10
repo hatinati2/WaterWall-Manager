@@ -644,3 +644,73 @@ def test_multi_tunnel_runtime_validation_api_rejects_extra_fields(monkeypatch, t
     )
     assert response.status_code == 422
 
+
+
+
+def test_two_host_multi_tunnel_runtime_validation_api_is_prepare_only_and_sanitized(monkeypatch, tmp_path):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    captured = []
+
+    async def fake_validate(state_directory, identifier, *, timeout_seconds=20.0):
+        captured.append((state_directory, identifier, timeout_seconds))
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": identifier,
+            "state": "runtime_validated",
+            "peers": [
+                {"peer_type": "local", "runtime_validation": {"status": "passed"}},
+                {"peer_type": "remote", "runtime_validation": {"status": "passed"}},
+            ],
+            "runtime_validation_required": True,
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main_module, "validate_multi_tunnel_two_host_runtime", fake_validate)
+    response = client.post(
+        f"/api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate",
+        json={"timeout_seconds": 9},
+    )
+    assert response.status_code == 200
+    assert response.json()["state"] == "runtime_validated"
+    assert response.json()["runtime_validation_passed"] is True
+    assert response.json()["commit_performed"] is False
+    assert captured == [(tmp_path, deployment_id, 9.0)]
+
+    invalid = client.post(
+        f"/api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate",
+        json={"skip_runtime_validation": True},
+    )
+    assert invalid.status_code == 422
+
+
+def test_two_host_multi_tunnel_runtime_validation_api_reports_incomplete_without_commit(
+    monkeypatch, tmp_path
+):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+
+    async def fake_validate(*_args, **_kwargs):
+        return {
+            "deployment_protocol_version": 2,
+            "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+            "state": "runtime_validation_incomplete",
+            "peers": [{"runtime_validation": {"status": "passed"}}, {"runtime_validation": {"status": "outcome_unknown"}}],
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "runtime_validation_passed": False,
+            "commit_performed": False,
+        }
+
+    monkeypatch.setattr(main_module, "validate_multi_tunnel_two_host_runtime", fake_validate)
+    response = client.post(
+        "/api/core/multi-tunnel/deployments/5a43a2e8-faf3-4312-9ee9-04b4ab676a12/runtime-validate",
+        json={},
+    )
+    assert response.status_code == 502
+    assert response.json()["state"] == "runtime_validation_incomplete"
+    assert response.json()["commit_performed"] is False
+
