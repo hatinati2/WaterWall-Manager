@@ -1817,6 +1817,7 @@ def _multi_lifecycle_fake_result(peer, action):
         "deployment_id": receipt["deployment_id"],
         "generation_id": receipt["generation_id"],
         "local_role": receipt["local_role"],
+        "action": action,
         "manifest_sha256": receipt["manifest_sha256"],
         "generation_sha256": receipt["generation_sha256"],
         "core_config_sha256": receipt["core_config_sha256"],
