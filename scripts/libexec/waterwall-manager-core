@@ -1570,7 +1570,7 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
             _private_directory(TUNNELS_ROOT)
             shutil.rmtree(TUNNELS_ROOT)
             CONFIG_FILE.unlink()
-            if marker.get("legacy_nodes_sha256") is not None:
+            if marker.get("legacy_nodes_sha256") is not None and (NODES_FILE.exists() or NODES_FILE.is_symlink()):
                 _private_regular_file(NODES_FILE, marker["legacy_nodes_sha256"])
                 NODES_FILE.unlink()
             for key in (
