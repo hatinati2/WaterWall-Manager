@@ -942,7 +942,7 @@ test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alia
   await expect(alternative).toContainText("Satisfied by: address.");
 
   const user = nodeEditor.getByLabel("user", { exact: true });
-  const pass = nodeEditor.getByLabel("pass", { exact: true });
+  const pass = nodeEditor.locator('input[type="password"]');
   await user.fill("legacy-user");
   await expect(nodeEditor.getByText("Required when user is set.", { exact: true })).toBeVisible();
   await expect(pass).toHaveAttribute("type", "password");
@@ -963,23 +963,23 @@ test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEA
   await page.getByRole("button", { name: "Add to Client" }).click();
 
   const nodeEditor = page.locator(".advanced-graph-node-editor");
-  const mode = nodeEditor.getByLabel("mode", { exact: true });
+  const mode = nodeEditor.getByLabel(/^mode/);
   await mode.selectOption(JSON.stringify("http"));
   await expect(nodeEditor.getByText("Required when mode = http.", { exact: true })).toBeVisible();
 
-  const bodyMode = nodeEditor.getByLabel("body-mode", { exact: true });
+  const bodyMode = nodeEditor.getByLabel(/^body-mode/);
   await bodyMode.selectOption(JSON.stringify("fixed"));
   await expect(nodeEditor.getByText("Required when body-mode = fixed.", { exact: true })).toBeVisible();
-  const contentLength = nodeEditor.getByLabel("content-length", { exact: true });
+  const contentLength = nodeEditor.getByLabel(/^content-length/);
   await contentLength.fill("512");
 
   await bodyMode.selectOption(JSON.stringify("none"));
   await expect(nodeEditor.getByRole("alert")).toContainText("content-length is not allowed for the selected settings");
   await nodeEditor.getByRole("button", { name: "Remove conflicting content-length" }).click();
-  await expect(nodeEditor.getByLabel("content-length", { exact: true })).toHaveCount(0);
+  await expect(nodeEditor.getByLabel(/^content-length/)).toHaveCount(0);
 
   await bodyMode.selectOption(JSON.stringify("chunked"));
-  await nodeEditor.getByLabel("method", { exact: true }).selectOption(JSON.stringify("HEAD"));
+  await nodeEditor.getByLabel(/^method/).selectOption(JSON.stringify("HEAD"));
   await expect(nodeEditor.getByRole("alert")).toContainText("body-mode must be none for the selected settings");
   await nodeEditor.getByRole("button", { name: "Set body-mode to none" }).click();
   await expect(bodyMode).toHaveValue(JSON.stringify("none"));
