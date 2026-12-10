@@ -1742,5 +1742,116 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertEqual(marker.get("config_sha256"), None)
 
 
+    def test_multi_tunnel_v2_local_lifecycle_commit_verify_activate_health_and_rollback(self) -> None:
+        class FakeConnection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, active_config, active_nodes = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            snapshot = {
+                "snapshot_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+                "descriptor_sha256": "e" * 64,
+            }
+            runtime_root = root / "runtime"
+            manifest_path = runtime_root / "tunnels" / "manifest.json"
+            original_private_read = helper._private_regular_file
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(patch.object(helper, "RUNTIME_ROOT", runtime_root))
+                stack.enter_context(patch.object(helper, "TUNNEL_MANIFEST_FILE", manifest_path))
+                stack.enter_context(patch.object(helper, "TUNNEL_HISTORY_ROOT", root / "state" / "history"))
+                stack.enter_context(patch.object(helper, "_private_regular_file", side_effect=lambda path, expected_sha256=None: Path(path).read_bytes()))
+                stack.enter_context(
+                    patch.object(
+                        helper,
+                        "_ensure_owned_directory",
+                        side_effect=lambda path, mode: (Path(path).mkdir(mode=mode, parents=True, exist_ok=True), Path(path).chmod(mode)),
+                    )
+                )
+                stack.enter_context(patch.object(helper, "_create_tunnel_generation_snapshot", return_value=snapshot))
+                stack.enter_context(patch.object(helper, "_cleanup_staged_multi_tunnel_candidate"))
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                staged_descriptor = marker["staged_multi_tunnel_candidate"]
+                expected_core_sha256 = staged_descriptor["config_sha256"]
+                expected_manifest_file_sha256 = staged_descriptor["manifest_file_sha256"]
+                state = {
+                    "manifest": {"generation_id": prepared["generation_id"]},
+                    "entries": staged_descriptor["tunnels"],
+                    "graphs": [item["config"] for item in payload["tunnels"]],
+                    "core_sha256": expected_core_sha256,
+                    "manifest_sha256": expected_manifest_file_sha256,
+                }
+                stack.enter_context(patch.object(helper, "_load_multi_tunnel_state", side_effect=lambda _marker: state))
+                committed = helper._commit_prepared_multi_tunnel_candidate(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                    now_epoch=1800000001,
+                )
+                self.assertTrue(committed["committed"])
+                self.assertFalse(committed["service_active"])
+                self.assertEqual(committed["state"], "committed")
+                self.assertEqual(marker["previous_tunnel_generation"], snapshot)
+                self.assertIsNone(marker["staged_multi_tunnel_candidate"])
+
+                verified = helper._verify_multi_tunnel_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                )
+                self.assertTrue(verified["verified"])
+                self.assertEqual(verified["phase"], "committed")
+                self.assertFalse(verified["service_active"])
+
+                properties = [
+                    {"ActiveState": "inactive"},
+                    {"ActiveState": "inactive"},
+                    {"ActiveState": "active", "MainPID": "123"},
+                ]
+                stack.enter_context(patch.object(helper, "_systemd_properties", side_effect=properties))
+                stack.enter_context(patch.object(helper, "_systemctl", return_value=type("Result", (), {"returncode": 0})()))
+                activated = helper._activate_multi_tunnel_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                )
+                self.assertTrue(activated["activated"])
+                self.assertTrue(activated["service_active"])
+                self.assertEqual(marker["multi_tunnel_deployments"][0]["state"], "active")
+
+                stack.enter_context(patch.object(helper, "_systemd_properties", return_value={"ActiveState": "active", "MainPID": "123"}))
+                stack.enter_context(patch.object(helper.socket, "create_connection", return_value=FakeConnection()))
+                healthy = helper._probe_multi_tunnel_deployment_health(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                )
+                self.assertTrue(healthy["healthy"])
+                self.assertEqual(healthy["checks"]["manager_core_service"], "active")
+
+                properties_after_stop = iter([
+                    {"ActiveState": "active", "MainPID": "123"},
+                    {"ActiveState": "inactive"},
+                ])
+                stack.enter_context(patch.object(helper, "_systemd_properties", side_effect=lambda: next(properties_after_stop)))
+                restore = stack.enter_context(patch.object(helper, "_restore_tunnel_generation"))
+                rolled_back = helper._rollback_multi_tunnel_deployment(
+                    prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                )
+                self.assertTrue(rolled_back["rolled_back"])
+                self.assertFalse(rolled_back["service_active"])
+                restore.assert_called_once_with(marker, snapshot, snapshot_current=True)
+                self.assertEqual(marker["multi_tunnel_deployments"][0]["state"], "rolled_back")
+                self.assertTrue(active_config.exists())
+                self.assertTrue(active_nodes.exists())
+
+
+
 if __name__ == "__main__":
     unittest.main()
