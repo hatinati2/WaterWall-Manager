@@ -677,7 +677,9 @@ def commit_prepared_core_multi_tunnel_candidate(
         or result.get("candidate_id") != candidate_id
         or result.get("deployment_id") != deployment_id
         or result.get("local_role") != role
-        or not isinstance(result.get("generation_id"), str)
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
         or not re.fullmatch(r"[0-9a-f]{64}", result.get("manifest_sha256", ""))
         or not re.fullmatch(r"[0-9a-f]{64}", result.get("generation_sha256", ""))
         or not re.fullmatch(r"[0-9a-f]{64}", result.get("core_config_sha256", ""))
