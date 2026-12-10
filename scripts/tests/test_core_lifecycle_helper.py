@@ -1462,6 +1462,65 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertEqual(marker["config_sha256"], None)
                 self.assertEqual(marker["config_mode"] if "config_mode" in marker else None, None)
 
+    def test_multi_tunnel_candidate_verification_is_token_bound_and_returns_only_safe_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                verified = helper._verify_prepared_multi_tunnel_candidate(
+                    prepared["candidate_id"],
+                    deployment_id,
+                    prepared["prepare_token"],
+                    now_epoch=1800000001,
+                )
+                self.assertTrue(verified["verified"])
+                self.assertEqual(verified["candidate_id"], prepared["candidate_id"])
+                self.assertEqual(verified["generation_id"], prepared["generation_id"])
+                self.assertEqual(verified["local_role"], "client")
+                self.assertEqual(verified["manifest_sha256"], payload["manifest_sha256"])
+                self.assertEqual(verified["generation_sha256"], payload["generation_sha256"])
+                self.assertEqual(verified["waterwall_binary_sha256"], "f" * 64)
+                self.assertEqual(verified["tunnel_count"], 2)
+                self.assertEqual(
+                    [item["tunnel_id"] for item in verified["tunnels"]],
+                    sorted(item["tunnel_id"] for item in payload["tunnels"]),
+                )
+                self.assertNotIn("prepare_token", verified)
+                self.assertTrue(staged_root.is_dir())
+
+                with self.assertRaises(helper.HelperError) as wrong_token:
+                    helper._verify_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"], deployment_id, "B" * 43, now_epoch=1800000001
+                    )
+                self.assertEqual(wrong_token.exception.code, "invalid_prepare_token")
+                with self.assertRaises(helper.HelperError) as wrong_deployment:
+                    helper._verify_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"],
+                        "6a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+                        prepared["prepare_token"],
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(wrong_deployment.exception.code, "deployment_mismatch")
+                with self.assertRaises(helper.HelperError) as expired:
+                    helper._verify_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"],
+                        deployment_id,
+                        prepared["prepare_token"],
+                        now_epoch=prepared["expires_at"],
+                    )
+                self.assertEqual(expired.exception.code, "candidate_expired")
+
     def test_multi_tunnel_candidate_is_bound_to_exact_core_binary_hash(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
