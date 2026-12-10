@@ -1646,7 +1646,7 @@ def _multi_tunnel_deployment_history(marker: dict[str, Any]) -> list[dict[str, A
                 raise HelperError("A Manager multi-tunnel deployment identity is invalid.", 409, "ownership_conflict") from None
         if (
             item.get("local_role") not in {"client", "server"}
-            or item.get("state") not in {"committed", "active", "rolled_back"}
+            or item.get("state") not in {"committed", "active", "rolled_back", "superseded"}
             or any(not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field]) for field in (
                 "manifest_sha256", "generation_sha256", "core_config_sha256", "prepare_token_sha256"
             ))
@@ -1842,6 +1842,10 @@ def _commit_prepared_multi_tunnel_candidate(
         item for item in _multi_tunnel_deployment_history(marker)
         if item["expires_at"] > now_epoch or item["state"] == "active"
     ]
+    for previous_record in records:
+        if previous_record["state"] in {"committed", "active"}:
+            previous_record["state"] = "superseded"
+            previous_record["superseded_at"] = now_epoch
     if len(records) >= 64:
         raise HelperError("The bounded multi-tunnel deployment history is full; no service or config was changed.", 503, "deployment_history_full")
 
