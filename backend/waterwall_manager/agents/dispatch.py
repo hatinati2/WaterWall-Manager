@@ -12,8 +12,11 @@ from typing import Any
 from waterwall_manager.agents.deployment_protocol import (
     ApplyPreparedDeploymentRequest,
     CancelPreparedDeploymentRequest,
+    CancelPreparedMultiTunnelDeploymentRequest,
     PrepareDeploymentRequest,
+    PrepareMultiTunnelDeploymentRequest,
     validate_prepared_deployment_receipt,
+    validate_prepared_multi_tunnel_deployment_receipt,
 )
 from waterwall_manager.agents.protocol import (
     PROTOCOL_VERSION,
@@ -29,6 +32,7 @@ from waterwall_manager.agents.protocol import (
 from waterwall_manager.agents.registry import AgentRegistryError
 from waterwall_manager.agents.transport import (
     AuthenticatedAgentDeploymentRequest,
+    AuthenticatedAgentMultiTunnelDeploymentRequest,
     AuthenticatedAgentRequest,
 )
 from waterwall_manager.config_inspector import inspect_service_config
@@ -287,6 +291,143 @@ def dispatch_authenticated_agent_deployment_request(
         }
     else:
         raise AgentDispatchError("The Agent deployment operation is not supported.")
+
+    _check_response_size(response)
+    return response
+
+
+def dispatch_authenticated_agent_multi_tunnel_deployment_request(
+    authenticated: AuthenticatedAgentMultiTunnelDeploymentRequest,
+    *,
+    database_path: str,
+) -> dict[str, Any]:
+    """Dispatch only role-granted v2 prepare/cancel capabilities for local multi-tunnel candidates."""
+    if not isinstance(authenticated, AuthenticatedAgentMultiTunnelDeploymentRequest):
+        raise AgentDispatchError("An authenticated Agent multi-tunnel request is required.")
+    if authenticated.peer.status != "approved":
+        raise AgentDispatchError("The Agent peer is not approved.")
+
+    from waterwall_manager.agents.registry import (
+        get_or_create_manager_id,
+        has_agent_deployment_permission,
+    )
+
+    request = authenticated.request
+    try:
+        manager_id = get_or_create_manager_id(database_path)
+        permitted = has_agent_deployment_permission(
+            database_path,
+            authenticated.peer.agent_id,
+            request.local_role,
+        )
+    except AgentRegistryError:
+        raise AgentDispatchError("Agent deployment authorization is unavailable.") from None
+    if not permitted:
+        raise AgentDispatchError("This Agent is not explicitly authorized for this local endpoint role.")
+
+    if isinstance(request, PrepareMultiTunnelDeploymentRequest):
+        from fastapi import HTTPException
+
+        from waterwall_manager.main import manager_core_tunnels_prepare
+
+        try:
+            staged = manager_core_tunnels_prepare(
+                {
+                    "deployment_id": request.deployment_id,
+                    "manifest": request.manifest.model_dump(mode="json"),
+                    "local_role": request.local_role,
+                }
+            )
+        except HTTPException:
+            raise AgentDispatchError("The local Manager rejected multi-tunnel preparation.") from None
+
+        candidate = staged.get("candidate") if isinstance(staged, dict) else None
+        if not isinstance(candidate, dict) or staged.get("prepared") is not True:
+            raise AgentDispatchError("The local Manager did not return a prepared multi-tunnel candidate.")
+        receipt_payload = {
+            "deployment_protocol_version": 2,
+            "request_id": request.request_id,
+            "deployment_id": request.deployment_id,
+            "candidate_id": candidate.get("candidate_id"),
+            "generation_id": candidate.get("generation_id"),
+            "operation": "waterwall.multi_tunnel.prepared",
+            "local_role": request.local_role,
+            "manifest_sha256": candidate.get("manifest_sha256"),
+            "generation_sha256": candidate.get("generation_sha256"),
+            "core_config_sha256": candidate.get("core_config_sha256"),
+            "tunnel_count": candidate.get("tunnel_count"),
+            "waterwall_version": candidate.get("waterwall_version"),
+            "waterwall_binary_sha256": candidate.get("waterwall_binary_sha256"),
+            "prepare_token": candidate.get("prepare_token"),
+            "prepared_at": candidate.get("prepared_at"),
+            "expires_at": candidate.get("expires_at"),
+        }
+        try:
+            receipt = validate_prepared_multi_tunnel_deployment_receipt(receipt_payload)
+        except ValueError:
+            raise AgentDispatchError("The local multi-tunnel prepared receipt failed validation.") from None
+        response = {
+            "deployment_protocol_version": 2,
+            "manager_id": manager_id,
+            "request_id": request.request_id,
+            "operation": "waterwall.multi_tunnel.prepared",
+            "receipt": receipt.model_dump(mode="json"),
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+        }
+    elif isinstance(request, CancelPreparedMultiTunnelDeploymentRequest):
+        from waterwall_manager.core_lifecycle import (
+            CoreLifecycleError,
+            discard_prepared_core_multi_tunnel_candidate,
+            get_core_status,
+        )
+
+        try:
+            status = get_core_status()
+        except CoreLifecycleError:
+            raise AgentDispatchError("The local multi-tunnel candidate status is unavailable.") from None
+        staged = status.get("staged_multi_tunnel_candidate") if isinstance(status, dict) else None
+        if (
+            not isinstance(staged, dict)
+            or staged.get("candidate_id") != request.candidate_id
+            or staged.get("deployment_id") != request.deployment_id
+            or staged.get("generation_id") != request.generation_id
+            or staged.get("local_role") != request.local_role
+            or staged.get("manifest_sha256") != request.manifest_sha256
+            or staged.get("generation_sha256") != request.generation_sha256
+        ):
+            raise AgentDispatchError("The cancellation request does not match the exact staged multi-tunnel generation.")
+        try:
+            discarded = discard_prepared_core_multi_tunnel_candidate(
+                request.candidate_id,
+                request.deployment_id,
+                request.prepare_token,
+            )
+        except CoreLifecycleError:
+            raise AgentDispatchError("The local Manager rejected multi-tunnel candidate cancellation.") from None
+        if (
+            not isinstance(discarded, dict)
+            or discarded.get("discarded") is not True
+            or discarded.get("candidate_id") != request.candidate_id
+            or discarded.get("deployment_id") != request.deployment_id
+        ):
+            raise AgentDispatchError("The local Manager returned an invalid multi-tunnel cancellation receipt.")
+        response = {
+            "deployment_protocol_version": 2,
+            "manager_id": manager_id,
+            "request_id": request.request_id,
+            "operation": "waterwall.multi_tunnel.prepare.cancelled",
+            "deployment_id": request.deployment_id,
+            "candidate_id": request.candidate_id,
+            "generation_id": request.generation_id,
+            "local_role": request.local_role,
+            "manifest_sha256": request.manifest_sha256,
+            "generation_sha256": request.generation_sha256,
+            "cancelled": True,
+            "already_cancelled": discarded.get("already_discarded") is True,
+        }
+    else:
+        raise AgentDispatchError("The Agent multi-tunnel operation is not supported.")
 
     _check_response_size(response)
     return response
