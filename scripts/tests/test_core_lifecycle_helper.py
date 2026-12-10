@@ -1329,7 +1329,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 "nodes": [{
                     "name": "legacy-listener",
                     "type": "TcpListener",
-                    "settings": {"address": "127.0.0.1", "port": 14021, "nodelay": True},
+                    "settings": {"address": "localhost", "port": 14021, "nodelay": True},
                 }],
             }
             core_payload = json.dumps({"configs": ["nodes.json"]}, sort_keys=True, separators=(",", ":")).encode("utf-8") + b"\n"
