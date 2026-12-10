@@ -25,7 +25,10 @@ from waterwall_manager.agents.deployment_coordinator import (
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
 )
-from waterwall_manager.agents.deployment_protocol import multi_tunnel_manifest_sha256, topology_blueprint_sha256
+from waterwall_manager.agents.deployment_protocol import (
+    multi_tunnel_manifest_sha256,
+    topology_blueprint_sha256,
+)
 from waterwall_manager.agents.peer_profiles import configure_outbound_agent_peer_profile
 from waterwall_manager.agents.registry import (
     approve_agent,
@@ -1559,7 +1562,7 @@ def test_multi_tunnel_two_host_prepare_matches_manifest_and_persists_encrypted_r
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
-    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    _profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
     local_calls = _multi_local_prepare_stub(monkeypatch)
     remote_calls = _fake_multi_tunnel_transport(monkeypatch)
 
@@ -1777,6 +1780,7 @@ def test_multi_tunnel_two_host_local_receipt_mismatch_is_unknown_not_failed(tmp_
 
 def test_multi_tunnel_two_host_definitive_local_api_rejection_is_prepare_failed(tmp_path, monkeypatch):
     from fastapi import HTTPException
+
     from waterwall_manager import main
 
     local_state = _state_directory(tmp_path, "local-manager-state")
