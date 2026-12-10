@@ -1717,6 +1717,130 @@ def test_multi_tunnel_two_host_prepare_reserves_deployment_id_before_second_prep
 
 
 
+
+def test_multi_tunnel_two_host_local_receipt_mismatch_is_unknown_not_failed(tmp_path, monkeypatch):
+    from waterwall_manager import main
+
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    now = int(datetime.now(UTC).timestamp())
+    monkeypatch.setattr(
+        main,
+        "manager_core_tunnels_prepare",
+        lambda _body: {
+            "prepared": True,
+            "candidate_files_staged": True,
+            "active_core_files_changed": False,
+            "core_service_changed": False,
+            "peer_contacted": False,
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+            "candidate": {
+                "candidate_id": "not-a-canonical-uuid",
+                "deployment_id": MULTI_DEPLOYMENT_ID,
+                "generation_id": LOCAL_MULTI_GENERATION_ID,
+                "local_role": "client",
+                "manifest_sha256": multi_tunnel_manifest_sha256(_multi_manifest()),
+                "generation_sha256": "3" * 64,
+                "core_config_sha256": "4" * 64,
+                "tunnel_count": 2,
+                "waterwall_version": "1.6.96",
+                "waterwall_binary_sha256": "5" * 64,
+                "prepare_token": LOCAL_MULTI_TOKEN,
+                "prepared_at": now,
+                "expires_at": now + 300,
+            },
+        },
+    )
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+
+    result = _run_multi_prepare(local_state)
+
+    assert result["state"] == "partial_outcome_unknown"
+    assert result["pair_error"] == "local_prepare_outcome_unknown"
+    assert result["commit_performed"] is False
+    assert result["runtime_validation_performed"] is False
+    assert "unknown" in result["note"].lower()
+    local_peer = next(peer for peer in result["peers"] if peer["peer_type"] == "local")
+    remote_peer = next(peer for peer in result["peers"] if peer["peer_type"] == "remote")
+    assert local_peer["state"] == "outcome_unknown"
+    assert local_peer["error_code"] == "local_prepare_outcome_unknown"
+    assert remote_peer["state"] == "not_contacted"
+    assert remote_calls == []
+    assert "prepare_token" not in json.dumps(result)
+
+    stored = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    assert stored["state"] == "partial_outcome_unknown"
+
+
+def test_multi_tunnel_two_host_definitive_local_api_rejection_is_prepare_failed(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from waterwall_manager import main
+
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    local_calls = []
+
+    def reject(body):
+        local_calls.append(body)
+        raise HTTPException(status_code=409, detail="safe local preflight rejection")
+
+    monkeypatch.setattr(main, "manager_core_tunnels_prepare", reject)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch)
+
+    result = _run_multi_prepare(local_state)
+
+    assert len(local_calls) == 1
+    assert result["state"] == "prepare_failed"
+    assert result["pair_error"] == "local_prepare_rejected"
+    assert result["commit_performed"] is False
+    local_peer = next(peer for peer in result["peers"] if peer["peer_type"] == "local")
+    assert local_peer["state"] == "failed"
+    assert local_peer["error_code"] == "local_prepare_rejected"
+    assert remote_calls == []
+
+
+def test_v2_encrypted_record_namespace_preserves_v1_aad_and_roundtrips_both_versions(tmp_path):
+    state = _state_directory(tmp_path, "manager-state")
+    deployment_id = MULTI_DEPLOYMENT_ID
+    v1_record = {
+        "schema_version": 1,
+        "deployment_id": deployment_id,
+        "state": "prepared",
+    }
+    v2_record = {
+        "schema_version": 1,
+        "protocol_version": 2,
+        "deployment_id": deployment_id,
+        "state": "prepared",
+    }
+
+    assert coordinator._record_aad(deployment_id, protocol_version=1) == (
+        b"waterwall-manager-agent-deployment-v1\x00" + deployment_id.encode("ascii")
+    )
+    assert coordinator._record_aad(deployment_id, protocol_version=2) == (
+        b"waterwall-manager-agent-multi-tunnel-deployment-v2\x00" + deployment_id.encode("ascii")
+    )
+    assert coordinator._record_aad(deployment_id, protocol_version=1) != coordinator._record_aad(
+        deployment_id, protocol_version=2
+    )
+
+    encoded_v1 = coordinator._encode_record(state, deployment_id, v1_record, protocol_version=1)
+    encoded_v2 = coordinator._encode_record(state, deployment_id, v2_record, protocol_version=2)
+    assert encoded_v1.startswith(coordinator._RECORD_PREFIX)
+    assert encoded_v2.startswith(coordinator._MULTI_TUNNEL_RECORD_PREFIX)
+    assert coordinator._decode_record(state, deployment_id, encoded_v1, protocol_version=1) == v1_record
+    assert coordinator._decode_record(state, deployment_id, encoded_v2, protocol_version=2) == v2_record
+    with pytest.raises(AgentDeploymentCoordinatorError):
+        coordinator._decode_record(state, deployment_id, encoded_v1, protocol_version=2)
+    with pytest.raises(AgentDeploymentCoordinatorError):
+        coordinator._decode_record(state, deployment_id, encoded_v2, protocol_version=1)
+
+
 def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
     local_state = _state_directory(tmp_path, "local-manager-state")
 
