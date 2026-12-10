@@ -1844,6 +1844,9 @@ def _commit_prepared_multi_tunnel_candidate(
         descriptor["deployment_id"] != deployment_id
         or descriptor["local_role"] != role
         or descriptor["install_id"] != marker.get("install_id")
+        or descriptor["generation_id"] != generation_id
+        or not hmac.compare_digest(descriptor["manifest_sha256"], manifest_sha256)
+        or not hmac.compare_digest(descriptor["generation_sha256"], generation_sha256)
     ):
         raise HelperError("The staged multi-tunnel identity or role does not match this Commit.", 409, "deployment_mismatch")
     if descriptor["expires_at"] <= now_epoch:
