@@ -4162,7 +4162,7 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     if staged_multi is None:
         if _path_exists(STAGED_MULTI_ROOT):
             raise HelperError("A staged multi-tunnel Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
-    elif staged_multi.get("cleanup_pending") is True:
+    elif isinstance(staged_multi, dict) and staged_multi.get("cleanup_pending") is True:
         raise HelperError("A staged multi-tunnel candidate has incomplete cleanup; discard or expire it before uninstall.", 409, "staged_candidate_cleanup_pending")
     else:
         _verify_staged_multi_tunnel_candidate(marker)
