@@ -140,16 +140,22 @@ The matching status and recovery operations are
 `POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`.
 They do not expose tokens, certificates, private-key paths or host commands.
 
-A paired `prepared` result is not runtime acceptance. Both endpoint
-graphs still require isolated validation against their exact installed Core
-builds before any future commit decision. This coordinator has no Commit,
-Activate, Start or distributed rollback operation.
+A paired `prepared` result confirms matching staged generations and
+build fingerprints; it does not mean that Core is running or that the tunnel is
+healthy. This coordinator still has no v2 Commit, Activate, Start or distributed
+rollback operation.
 
 ## Remaining implementation stages
 
-1. Add isolated runtime acceptance for each exact local Core binary and the complete generated endpoint graph. Require a positive, build-bound result on both Managers before presenting any commit decision.
-2. Add an explicit two-host multi-tunnel Commit/Verify, server-first activation, health checks and compensating rollback workflow for the exact staged generations. Surface incomplete rollback rather than claiming atomic success across a network partition.
-3. Add failure-injection, recovery, rollback and operator-facing UI coverage before enabling distributed activation controls.
+1. Add strict v2 Commit/Verify/Activate/Health/Rollback messages, all bound to the exact candidate, generation, role, manifest/generation fingerprints and one-time Prepare capability.
+2. Implement the same operations in the local root-helper boundary and the authenticated mTLS dispatcher. Commit both stopped endpoints, verify both generations, activate Server before Client, then inspect the real Manager-owned services, listeners and configured targets.
+3. Add a two-host coordinator with encrypted recovery evidence, retry-safe rollback, failure injection, operator-facing progress and explicit handling for network partitions.
 
-The active single-tunnel workflow must remain available until the multi-tunnel
-path has passed its separate review and acceptance gates.
+The multi-tunnel runtime check will be the real, explicitly requested Core
+service activation and its health checks, followed by exact-generation rollback
+on failure. This path does not use Bubblewrap and does not launch a second
+disposable Core process. It is a live cutover, may briefly interrupt the active
+tunnel, and must not run without an operator-approved maintenance window.
+
+The existing single-tunnel workflow remains separate and unchanged. No v2
+Commit or activation is implemented by this contract-only increment.

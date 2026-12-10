@@ -174,7 +174,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Resolve v2 manifests against each Manager's own private saved designs, verify full design fingerprints and local roles, recompile every Client/Server pair and produce a redacted local generation summary without Core or peer side effects.
 - [x] Stage complete local multi-tunnel candidates with per-graph/file/manifest/Core-wrapper hashes, installed Core version and exact binary SHA-256, combined listener-conflict checks, 32-tunnel/16 MiB bounds, one-time token, expiry, retry-safe cancellation and explicit interrupted-cleanup state. Staging does not change active Core files/service state or contact the peer Manager; exact-build runtime acceptance remains a separate required gate.
 - [x] Coordinate two-host multi-tunnel Prepare/Cancel over mTLS: reserve the deployment UUID, prepare local and opposite-role remote candidates from the same manifest, compare Manager identity/role/manifest/tunnel count/WaterWall version, retain role-specific generation hashes and exact per-host Core-binary fingerprints, and store both one-time tokens only in a private AES-GCM recovery record. Add sanitized status, exact-generation cancellation retries, explicit unknown remote outcomes and automatic-expiry bounds. This stage never commits or activates Core.
-- Require isolated runtime acceptance against each exact installed Core build before any v2 commit decision; then design a separate explicit two-host multi-tunnel Commit/Verify/Activate/health/rollback stage.
+- [ ] Implement strict v2 Commit/Verify/Activate/Health/Rollback operations for both exact staged generations. Use the actual Manager-owned Core service activation and health checks as the runtime gate, with Server-first activation and exact-generation rollback on failure. Do not use Bubblewrap or a second disposable Core process; this is a live cutover and requires an approved maintenance window.
 
 ## Phase 6 — monitoring and operations
 - [x] Add an authenticated, read-only Monitoring & Logs resource snapshot for host load, memory, uptime, Manager process usage and the locally Manager-owned Core's cgroup/MainPID CPU, memory, thread and cumulative I/O counters.
@@ -184,7 +184,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 
 ## Release gate
 
-A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Full Sandbox/runtime acceptance is deferred to the post-implementation validation phase below. This deferral does not make untested configurations production-ready and does not authorize deployment.
+A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Production runtime acceptance remains a separate release gate. For multi-tunnel v2, it will be performed through explicit Manager-owned service activation, health checks and exact-generation rollback; no Bubblewrap or disposable Core process is used. Automated tests alone do not authorize deployment.
 
 - [x] Extract the combined TCP/UDP wrapper schemas (`TcpUdpConnector` and `TcpUdpListener`) against the pinned core C implementations and official references.
 
@@ -193,16 +193,18 @@ A feature is not complete merely because a UI control exists. During implementat
 ## Deferred validation phase (after product completion)
 
 The implementation phase must focus on completing the product scope before returning
-to host-level Sandbox acceptance.
+to the final host-level deployment and recovery checks.
 
 1. Complete the remaining product features in the roadmap, including the advanced
    graph editor, multi-tunnel-per-host management, and monitoring/operations.
 2. Run the planned temporary product tests.
 3. Run the planned permanent/stability tests.
-4. Only after those phases, resume isolated Sandbox/runtime acceptance on a
-   disposable staging host and diagnose any remaining environment constraints.
+4. Only after those phases, run an explicitly approved two-host cutover test
+   using the Manager-owned services, with server-first activation and exact
+   rollback on either side if health checks fail. Do not use Bubblewrap or a
+   separate disposable Core process.
 
 Existing automated unit and regression checks remain in CI to prevent code
-regressions. The deferral applies to manual/staging Sandbox execution and
-environment debugging; it is not permission to deploy configurations that have
-not passed the applicable production validation and rollback gates.
+regressions. The deferral applies to live cutover testing; it is not permission to deploy
+configurations that have not passed the applicable production validation and
+rollback gates.

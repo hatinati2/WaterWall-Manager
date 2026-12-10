@@ -475,7 +475,7 @@ def test_multi_tunnel_v2_cancel_request_is_strict_and_bound_to_generation() -> N
         ("manifest_sha256", "invalid"),
         ("generation_sha256", "invalid"),
         ("prepare_token", "short"),
-        ("operation", "waterwall.multi_tunnel.commit"),
+        ("operation", "waterwall.multi_tunnel.unknown"),
         ("deployment_protocol_version", 1),
         ("expires_at", NOW),
     ):
@@ -522,3 +522,77 @@ def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:
     expired["expires_at"] = NOW
     with pytest.raises(DeploymentProtocolError):
         deployment_protocol.validate_prepared_multi_tunnel_deployment_receipt(expired)
+
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "waterwall.multi_tunnel.commit",
+        "waterwall.multi_tunnel.verify",
+        "waterwall.multi_tunnel.activate",
+        "waterwall.multi_tunnel.health",
+        "waterwall.multi_tunnel.rollback",
+    ],
+)
+def test_multi_tunnel_v2_lifecycle_request_is_exact_generation_and_token_bound(operation: str) -> None:
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": operation,
+        "candidate_id": CANDIDATE_ID,
+        "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "f" * 64,
+        "prepare_token": TOKEN,
+    }
+
+    request = parse_multi(payload)
+    assert request.operation == operation
+    assert request.deployment_id == DEPLOYMENT_ID
+    assert request.candidate_id == CANDIDATE_ID
+    assert request.generation_id == payload["generation_id"]
+    assert request.local_role == "server"
+    assert request.manifest_sha256 == "a" * 64
+    assert request.generation_sha256 == "f" * 64
+    assert request.prepare_token == TOKEN
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda payload: payload.update(extra="not-allowed"),
+        lambda payload: payload.update(candidate_id="../candidate"),
+        lambda payload: payload.update(generation_id="../generation"),
+        lambda payload: payload.update(local_role="host"),
+        lambda payload: payload.update(manifest_sha256="invalid"),
+        lambda payload: payload.update(generation_sha256="invalid"),
+        lambda payload: payload.update(prepare_token="short"),
+        lambda payload: payload.update(operation="systemd.start"),
+        lambda payload: payload.update(deployment_protocol_version=1),
+        lambda payload: payload.update(expires_at=NOW),
+    ],
+)
+def test_multi_tunnel_v2_lifecycle_parser_rejects_unscoped_or_invalid_requests(change) -> None:
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.commit",
+        "candidate_id": CANDIDATE_ID,
+        "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "f" * 64,
+        "prepare_token": TOKEN,
+    }
+    change(payload)
+
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(payload)
