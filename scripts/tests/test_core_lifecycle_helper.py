@@ -1227,7 +1227,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     raise helper.HelperError("test hash mismatch", 409, "ownership_conflict")
                 return payload
 
-            def check_listener_conflicts(document: dict) -> dict:
+            def check_listener_conflicts(document: dict, *, include_host_sockets: bool = True) -> dict:
                 ports = [
                     node.get("settings", {}).get("port")
                     for node in document.get("nodes", [])
