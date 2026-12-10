@@ -249,4 +249,6 @@ def public_multi_tunnel_resolution(result: dict[str, Any]) -> dict[str, Any]:
         "core_files_written": False,
         "core_service_changed": False,
         "peer_contacted": False,
+        "runtime_validation_required": True,
+        "runtime_validation_performed": False,
     }
