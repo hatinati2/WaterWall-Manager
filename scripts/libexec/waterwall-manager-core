@@ -752,7 +752,9 @@ def _addresses_overlap(left: Any, right: Any) -> str | None:
     return None
 
 
-def _check_listener_conflicts(document: dict[str, Any]) -> dict[str, Any]:
+def _check_listener_conflicts(
+    document: dict[str, Any], *, include_host_sockets: bool = True
+) -> dict[str, Any]:
     nodes = document.get("nodes")
     if not isinstance(nodes, list):
         return {"status": "inconclusive", "conflicts": [], "message": "The selected graph has no readable nodes array."}
@@ -786,10 +788,12 @@ def _check_listener_conflicts(document: dict[str, Any]) -> dict[str, Any]:
         return {"status": "inconclusive", "conflicts": [], "message": "The selected Manager-generated graph has no TCP listeners to preflight."}
 
     ports = {item["port"] for item in requested}
-    try:
-        occupied = _proc_listening_sockets(ports)
-    except HelperError as exc:
-        return {"status": "inconclusive", "conflicts": [], "message": str(exc), "code": exc.code}
+    occupied: list[tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, int]] = []
+    if include_host_sockets:
+        try:
+            occupied = _proc_listening_sockets(ports)
+        except HelperError as exc:
+            return {"status": "inconclusive", "conflicts": [], "message": str(exc), "code": exc.code}
 
     conflicts: list[dict[str, Any]] = []
     for position, left in enumerate(requested):
@@ -1108,14 +1112,16 @@ def _load_multi_tunnel_state(marker: dict[str, Any]) -> dict[str, Any]:
         raise HelperError("The Manager multi-tunnel generation failed its integrity checks.", 409, "ownership_conflict") from None
 
 
-def _assert_listener_ports_clear_for_graphs(graphs: list[dict[str, Any]]) -> dict[str, Any]:
+def _assert_listener_ports_clear_for_graphs(
+    graphs: list[dict[str, Any]], *, include_host_sockets: bool = True
+) -> dict[str, Any]:
     combined = {"nodes": []}
     for graph in graphs:
         nodes = graph.get("nodes") if isinstance(graph, dict) else None
         if not isinstance(nodes, list):
             raise HelperError("A tunnel graph has no valid nodes array.", 422, "invalid_config")
         combined["nodes"].extend(nodes)
-    report = _check_listener_conflicts(combined)
+    report = _check_listener_conflicts(combined, include_host_sockets=include_host_sockets)
     if report.get("status") != "clear":
         raise HelperError(
             "The selected tunnels have listener-port conflicts or the host listener table could not be checked. No Core config was changed.",
@@ -1619,6 +1625,565 @@ def _rollback_multi_tunnel_generation() -> dict[str, Any]:
         "config_id": marker.get("config_id"),
         "service_state": "stopped",
         "message": "The previous complete Manager-owned Core tunnel generation was restored. The Core service remains stopped.",
+    }
+
+
+
+def _multi_tunnel_deployment_history(marker: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = marker.get("multi_tunnel_deployments", [])
+    if not isinstance(raw, list) or len(raw) > 64:
+        raise HelperError("The Manager multi-tunnel deployment history is invalid.", 409, "ownership_conflict")
+    records: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise HelperError("A Manager multi-tunnel deployment record is invalid.", 409, "ownership_conflict")
+        for field in ("candidate_id", "deployment_id", "generation_id", "install_id"):
+            value = item.get(field)
+            try:
+                if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise HelperError("A Manager multi-tunnel deployment identity is invalid.", 409, "ownership_conflict") from None
+        if (
+            item.get("local_role") not in {"client", "server"}
+            or item.get("state") not in {"committed", "active", "rolled_back"}
+            or any(not isinstance(item.get(field), str) or not SHA256_PATTERN.fullmatch(item[field]) for field in (
+                "manifest_sha256", "generation_sha256", "core_config_sha256", "prepare_token_sha256"
+            ))
+            or type(item.get("committed_at")) is not int
+            or type(item.get("expires_at")) is not int
+            or item["expires_at"] <= item["committed_at"]
+        ):
+            raise HelperError("A Manager multi-tunnel deployment record failed validation.", 409, "ownership_conflict")
+        records.append(item)
+    return records
+
+
+def _matching_multi_tunnel_deployment(
+    marker: dict[str, Any],
+    candidate_id: str,
+    deployment_id: str,
+    prepare_token: str,
+) -> dict[str, Any] | None:
+    for field, value in (("candidate_id", candidate_id), ("deployment_id", deployment_id)):
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise HelperError(f"A canonical {field} UUID is required.", 422, f"invalid_{field}") from None
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    matches = [
+        item for item in _multi_tunnel_deployment_history(marker)
+        if item["candidate_id"] == candidate_id and item["deployment_id"] == deployment_id
+    ]
+    if len(matches) > 1:
+        raise HelperError("The exact multi-tunnel deployment identity is ambiguous.", 409, "ownership_conflict")
+    if not matches:
+        return None
+    record = matches[0]
+    if not hmac.compare_digest(supplied_hash, record["prepare_token_sha256"]):
+        raise HelperError("The multi-tunnel deployment capability is invalid.", 403, "invalid_prepare_token")
+    if record["install_id"] != marker.get("install_id"):
+        raise HelperError("The multi-tunnel deployment belongs to a different Core installation.", 409, "deployment_mismatch")
+    return record
+
+
+def _multi_tunnel_deployment_receipt(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "candidate_id": record["candidate_id"],
+        "deployment_id": record["deployment_id"],
+        "generation_id": record["generation_id"],
+        "local_role": record["local_role"],
+        "manifest_sha256": record["manifest_sha256"],
+        "generation_sha256": record["generation_sha256"],
+        "core_config_sha256": record["core_config_sha256"],
+        "state": record["state"],
+        "cleanup_pending": record.get("cleanup_pending") is True,
+    }
+
+
+def _restore_empty_multi_tunnel_generation(marker: dict[str, Any]) -> None:
+    if marker.get("config_mode") == "multi":
+        _load_multi_tunnel_state(marker)
+        _remove_partial_tunnel_directory()
+    if CONFIG_FILE.exists() or CONFIG_FILE.is_symlink():
+        _private_regular_file(CONFIG_FILE)
+        CONFIG_FILE.unlink()
+    if NODES_FILE.exists() or NODES_FILE.is_symlink():
+        expected_legacy = marker.get("legacy_nodes_sha256")
+        if expected_legacy is None:
+            raise HelperError("An unexpected nodes.json file blocks empty-generation rollback.", 409, "ownership_conflict")
+        _private_regular_file(NODES_FILE, expected_legacy)
+    for key in (
+        "config_sha256", "nodes_sha256", "config_id", "config_role",
+        "config_source", "config_registered_at", "config_mode",
+        "legacy_nodes_sha256", "tunnel_manifest_sha256", "tunnel_generation_id",
+    ):
+        marker[key] = None
+    marker["previous_tunnel_generation"] = None
+    marker["tunnel_generation_history"] = []
+    _save_owner(marker)
+
+
+def _commit_prepared_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if type(now_epoch) is not int or now_epoch < 0:
+        raise HelperError("The multi-tunnel Commit clock is invalid.", 503, "invalid_clock")
+    if role not in {"client", "server"}:
+        raise HelperError("Choose the client or server endpoint role.", 422, "invalid_config_role")
+    if not isinstance(prepare_token, str) or not PREPARE_TOKEN_PATTERN.fullmatch(prepare_token):
+        raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token")
+
+    existing = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    if existing is not None:
+        if existing["local_role"] != role:
+            raise HelperError("The committed multi-tunnel endpoint role does not match.", 409, "deployment_mismatch")
+        if existing["state"] == "rolled_back":
+            raise HelperError("This exact multi-tunnel deployment has already been rolled back.", 409, "deployment_rolled_back")
+        state = _load_multi_tunnel_state(marker)
+        if (
+            state["manifest"]["generation_id"] != existing["generation_id"]
+            or state["core_sha256"] != existing["core_config_sha256"]
+            or state["manifest_sha256"] is None
+            or existing.get("cleanup_pending") is not True
+        ):
+            if existing.get("cleanup_pending") is not True:
+                raise HelperError("The committed multi-tunnel generation is no longer current.", 409, "deployment_superseded")
+        if existing.get("cleanup_pending") is True:
+            descriptor = marker.get("staged_multi_tunnel_candidate")
+            if not isinstance(descriptor, dict) or descriptor.get("candidate_id") != candidate_id:
+                raise HelperError("The committed candidate cleanup state is unavailable.", 409, "staged_candidate_unavailable")
+            _cleanup_staged_multi_tunnel_candidate(descriptor)
+            marker["staged_multi_tunnel_candidate"] = None
+            existing["cleanup_pending"] = False
+            _save_owner(marker)
+        return {
+            "committed": True,
+            "already_committed": True,
+            **_multi_tunnel_deployment_receipt(existing),
+            "service_active": _systemd_properties().get("ActiveState") == "active",
+        }
+
+    descriptor = _verify_staged_multi_tunnel_candidate(marker, candidate_id=candidate_id, now_epoch=now_epoch)
+    if (
+        descriptor["deployment_id"] != deployment_id
+        or descriptor["local_role"] != role
+        or descriptor["install_id"] != marker.get("install_id")
+    ):
+        raise HelperError("The staged multi-tunnel identity or role does not match this Commit.", 409, "deployment_mismatch")
+    if descriptor["expires_at"] <= now_epoch:
+        raise HelperError("The prepared multi-tunnel candidate has expired.", 409, "candidate_expired")
+    supplied_hash = hashlib.sha256(prepare_token.encode("ascii")).hexdigest()
+    if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
+        raise HelperError("The multi-tunnel prepare token is invalid.", 403, "invalid_prepare_token")
+    if marker.get("active_deployment") is not None:
+        raise HelperError("A legacy deployment is active on this Manager.", 409, "deployment_in_progress")
+
+    properties = _systemd_properties()
+    active_state = properties.get("ActiveState", "unknown")
+    if active_state not in {"active", "inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service state cannot be verified; Commit was blocked.", 409, "core_state_unknown")
+    was_active = active_state == "active"
+    if was_active and not _config_is_manager_owned(marker):
+        raise HelperError("The running Core service is not proven to be Manager-owned; Commit was blocked.", 409, "ownership_conflict")
+
+    staged_manifest_payload = _private_regular_file(STAGED_MULTI_MANIFEST_FILE, descriptor["manifest_file_sha256"])
+    staged_core_payload = _private_regular_file(STAGED_MULTI_CORE_FILE, descriptor["config_sha256"])
+    try:
+        staged_manifest = json.loads(staged_manifest_payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HelperError("The staged multi-tunnel manifest is unreadable.", 409, "staged_candidate_unavailable") from None
+    staged_graphs: list[dict[str, Any]] = []
+    staged_payloads: list[tuple[dict[str, Any], bytes]] = []
+    for item in descriptor["tunnels"]:
+        payload = _private_regular_file(STAGED_MULTI_TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"]), item["file_sha256"])
+        try:
+            graph = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise HelperError("A staged multi-tunnel graph is unreadable.", 409, "staged_candidate_unavailable") from None
+        staged_graphs.append(graph)
+        staged_payloads.append((item, payload))
+
+    # Commit is the explicit cutover boundary. Stop only this Manager-owned unit,
+    # then perform the complete host listener preflight before writing active files.
+    if was_active:
+        stopped = _systemctl(["stop", UNIT_NAME])
+        if stopped.returncode != 0 or _systemd_properties().get("ActiveState") not in {"inactive", "failed"}:
+            raise HelperError("The Manager-owned Core service could not be stopped safely; no config was committed.", 503, "core_stop_failed")
+
+    previous: dict[str, str] | None = None
+    committed = False
+    old_marker = json.loads(json.dumps(marker))
+    try:
+        _assert_listener_ports_clear_for_graphs(staged_graphs, include_host_sockets=True)
+        if marker.get("config_mode") == "multi":
+            _load_multi_tunnel_state(marker)
+        elif _config_is_manager_owned(marker):
+            if marker.get("config_mode") not in {None, "single"}:
+                raise HelperError("The existing Manager-owned Core config mode is unsupported.", 409, "ownership_conflict")
+        elif any(_path_exists(path) for path in (CONFIG_FILE, NODES_FILE, TUNNELS_ROOT)):
+            raise HelperError("Unowned Core config files block multi-tunnel Commit.", 409, "ownership_conflict")
+
+        previous = _create_tunnel_generation_snapshot(marker)
+        if marker.get("config_mode") == "multi":
+            _remove_partial_tunnel_directory()
+        elif _path_exists(TUNNELS_ROOT):
+            raise HelperError("An unexpected tunnel directory blocks multi-tunnel Commit.", 409, "ownership_conflict")
+
+        _ensure_owned_directory(TUNNELS_ROOT, 0o700)
+        for item, payload in staged_payloads:
+            _atomic_write(TUNNELS_ROOT / _tunnel_file_name(item["tunnel_id"]), payload, 0o600)
+        _atomic_write(TUNNEL_MANIFEST_FILE, staged_manifest_payload, 0o600)
+        _atomic_write(CONFIG_FILE, staged_core_payload, 0o600)
+
+        marker.update({
+            "config_mode": "multi",
+            "config_sha256": _sha256(staged_core_payload),
+            "nodes_sha256": _sha256(staged_manifest_payload),
+            "config_id": descriptor["generation_id"],
+            "config_role": "multi",
+            "config_source": "manager_multi_tunnel",
+            "config_registered_at": now_epoch,
+            "tunnel_generation_id": descriptor["generation_id"],
+            "tunnel_manifest_sha256": _sha256(staged_manifest_payload),
+        })
+        if old_marker.get("config_mode") == "multi":
+            marker["legacy_nodes_sha256"] = old_marker.get("legacy_nodes_sha256")
+        elif _config_is_manager_owned(old_marker) and old_marker.get("config_role") in {"client", "server"}:
+            marker["legacy_nodes_sha256"] = old_marker.get("nodes_sha256")
+        else:
+            marker["legacy_nodes_sha256"] = None
+
+        history = list(old_marker.get("tunnel_generation_history", []))
+        if previous is not None:
+            history.append(previous)
+        marker["tunnel_generation_history"] = history[-64:]
+        marker["previous_tunnel_generation"] = previous
+
+        record = {
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "generation_id": descriptor["generation_id"],
+            "local_role": role,
+            "manifest_sha256": descriptor["manifest_sha256"],
+            "generation_sha256": descriptor["generation_sha256"],
+            "core_config_sha256": descriptor["config_sha256"],
+            "prepare_token_sha256": descriptor["prepare_token_sha256"],
+            "install_id": marker["install_id"],
+            "committed_at": now_epoch,
+            "expires_at": now_epoch + 86400,
+            "state": "committed",
+            "cleanup_pending": True,
+            "previous_generation": previous,
+            "activated_at": None,
+            "rolled_back_at": None,
+        }
+        records = [item for item in _multi_tunnel_deployment_history(old_marker) if item["expires_at"] > now_epoch or item["state"] == "active"]
+        if len(records) >= 64:
+            raise HelperError("The bounded multi-tunnel deployment history is full; no config was committed.", 503, "deployment_history_full")
+        marker["multi_tunnel_deployments"] = records + [record]
+        marker["staged_multi_tunnel_candidate"] = descriptor
+        _save_owner(marker)
+        _load_multi_tunnel_state(marker)
+        committed = True
+        try:
+            _cleanup_staged_multi_tunnel_candidate(descriptor)
+            marker["staged_multi_tunnel_candidate"] = None
+            record["cleanup_pending"] = False
+            _save_owner(marker)
+        except (OSError, HelperError):
+            # A committed generation is authoritative. Exact Commit retry performs cleanup.
+            record["cleanup_pending"] = True
+            marker["staged_multi_tunnel_candidate"] = descriptor
+            _save_owner(marker)
+        return {
+            "committed": True,
+            "already_committed": False,
+            **_multi_tunnel_deployment_receipt(record),
+            "service_active": False,
+        }
+    except Exception:
+        if not committed:
+            try:
+                if previous is not None:
+                    _restore_tunnel_generation(marker, previous, snapshot_current=False)
+                else:
+                    marker.clear()
+                    marker.update(old_marker)
+                    _restore_empty_multi_tunnel_generation(marker)
+                marker.clear()
+                marker.update(old_marker)
+                _save_owner(marker)
+            except Exception:
+                raise HelperError("Multi-tunnel Commit failed and local generation recovery is incomplete.", 503, "rollback_required") from None
+            if was_active:
+                restarted = _systemctl(["start", UNIT_NAME])
+                if restarted.returncode != 0 or _systemd_properties().get("ActiveState") != "active":
+                    raise HelperError("Multi-tunnel Commit failed; the previous generation was restored but its Core service needs manual recovery.", 503, "rollback_required") from None
+        raise
+
+
+def _verify_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    if record is None or record["local_role"] != role:
+        raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
+    if record["state"] == "rolled_back":
+        raise HelperError("This multi-tunnel deployment has already been rolled back.", 409, "deployment_rolled_back")
+    if record.get("cleanup_pending") is True:
+        raise HelperError("The committed multi-tunnel candidate has incomplete private-stage cleanup.", 409, "staged_candidate_cleanup_pending")
+    state = _load_multi_tunnel_state(marker)
+    if (
+        state["manifest"]["generation_id"] != record["generation_id"]
+        or state["core_sha256"] != record["core_config_sha256"]
+        or state["manifest_sha256"] != marker.get("tunnel_manifest_sha256")
+        or marker.get("config_role") != "multi"
+        or marker.get("config_id") != record["generation_id"]
+        or marker.get("tunnel_generation_id") != record["generation_id"]
+    ):
+        raise HelperError("The active Manager multi-tunnel files do not match this exact deployment generation.", 409, "ownership_conflict")
+    properties = _systemd_properties()
+    if properties.get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("The Core service must remain stopped until both Managers pass the Commit/Verify barrier.", 409, "unexpected_activation")
+    return {
+        "verified": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": record["generation_id"],
+        "local_role": role,
+        "manifest_sha256": record["manifest_sha256"],
+        "generation_sha256": record["generation_sha256"],
+        "core_config_sha256": record["core_config_sha256"],
+        "phase": "committed",
+        "service_active": False,
+    }
+
+
+def _activate_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    if record is None or record["local_role"] != role:
+        raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
+    if record["state"] == "rolled_back":
+        raise HelperError("This multi-tunnel deployment has already been rolled back.", 409, "deployment_rolled_back")
+    if record.get("cleanup_pending") is True:
+        raise HelperError("The committed multi-tunnel candidate still has pending cleanup.", 409, "staged_candidate_cleanup_pending")
+    if record["state"] == "active":
+        properties = _systemd_properties()
+        if properties.get("ActiveState") == "active" and properties.get("MainPID", "0") not in {"", "0"}:
+            return {
+                "activated": True,
+                "already_activated": True,
+                "candidate_id": candidate_id,
+                "deployment_id": deployment_id,
+                "generation_id": record["generation_id"],
+                "local_role": role,
+                "service_active": True,
+                "active_state": "active",
+            }
+        raise HelperError("The previously activated Manager Core service is no longer active.", 409, "core_not_active")
+    _verify_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token)
+    if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service is not stopped at activation.", 409, "core_running")
+    result = _systemctl(["start", UNIT_NAME])
+    if result.returncode != 0:
+        raise HelperError("The Manager-owned multi-tunnel Core service failed to start.", 503, "activation_failed")
+    properties = _systemd_properties()
+    if properties.get("ActiveState") != "active" or properties.get("MainPID", "0") in {"", "0"}:
+        raise HelperError("The Manager-owned multi-tunnel Core service did not reach active state.", 503, "activation_failed")
+    marker["running_version"] = marker.get("current_version")
+    record["state"] = "active"
+    record["activated_at"] = int(time.time())
+    _save_owner(marker)
+    return {
+        "activated": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": record["generation_id"],
+        "local_role": role,
+        "service_active": True,
+        "active_state": properties.get("ActiveState"),
+    }
+
+
+def _probe_multi_tunnel_deployment_health(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    if record is None or record["local_role"] != role or record["state"] != "active":
+        raise HelperError("No matching active multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
+    state = _load_multi_tunnel_state(marker)
+    if state["manifest"]["generation_id"] != record["generation_id"] or state["core_sha256"] != record["core_config_sha256"]:
+        raise HelperError("The active multi-tunnel generation no longer matches this deployment.", 409, "ownership_conflict")
+    properties = _systemd_properties()
+    if properties.get("ActiveState") != "active" or properties.get("MainPID", "0") in {"", "0"}:
+        raise HelperError("The Manager-owned multi-tunnel Core service is not active.", 503, "health_check_failed")
+
+    listener_checks: list[dict[str, Any]] = []
+    connector_checks: list[dict[str, Any]] = []
+
+    def tcp_probe(host: str, port: int) -> bool:
+        try:
+            with socket.create_connection((host, port), timeout=2.0):
+                return True
+        except OSError:
+            return False
+
+    for entry, graph in zip(state["entries"], state["graphs"], strict=True):
+        nodes = graph.get("nodes", [])
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            settings = node.get("settings")
+            if not isinstance(settings, dict):
+                continue
+            if node.get("type") == "TcpListener":
+                address = settings.get("address")
+                port = settings.get("port")
+                if not isinstance(address, str) or type(port) is not int or not 1 <= port <= 65535:
+                    raise HelperError("A multi-tunnel TCP listener has invalid health-check settings.", 409, "health_check_failed")
+                try:
+                    parsed = ipaddress.ip_address(address)
+                    if parsed.is_unspecified:
+                        probe_address = "::1" if parsed.version == 6 else "127.0.0.1"
+                    else:
+                        probe_address = parsed.compressed
+                except ValueError:
+                    raise HelperError("A multi-tunnel TCP listener address must be an IP literal.", 409, "health_check_failed") from None
+                listener_checks.append({
+                    "tunnel_id": entry["tunnel_id"],
+                    "address": probe_address,
+                    "port": port,
+                    "status": "accepting" if tcp_probe(probe_address, port) else "unavailable",
+                })
+            elif node.get("type") == "TcpConnector":
+                address = settings.get("address")
+                port = settings.get("port")
+                if not isinstance(address, str) or not address or type(port) is not int or not 1 <= port <= 65535:
+                    raise HelperError("A multi-tunnel TCP connector has invalid health-check settings.", 409, "health_check_failed")
+                connector_checks.append({
+                    "tunnel_id": entry["tunnel_id"],
+                    "address": address,
+                    "port": port,
+                    "status": "reachable" if tcp_probe(address, port) else "unreachable",
+                })
+
+    failed_listeners = [item for item in listener_checks if item["status"] != "accepting"]
+    failed_connectors = [item for item in connector_checks if item["status"] != "reachable"]
+    if failed_listeners or failed_connectors:
+        raise HelperError("One or more Manager-owned multi-tunnel TCP endpoints failed their health check.", 503, "health_check_failed")
+    return {
+        "healthy": True,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": record["generation_id"],
+        "local_role": role,
+        "checks": {
+            "manager_core_service": "active",
+            "tcp_listeners": listener_checks,
+            "tcp_connectors": connector_checks,
+        },
+        "scope": "Manager-owned Core service and configured TCP endpoint reachability; no application payload was sent.",
+    }
+
+
+def _rollback_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+) -> dict[str, Any]:
+    marker = _load_owner()
+    if marker is None:
+        raise HelperError("WaterWall Core has not been installed by this Manager.", 409, "not_manager_owned")
+    _verify_layout(marker)
+    record = _matching_multi_tunnel_deployment(marker, candidate_id, deployment_id, prepare_token)
+    if record is None or record["local_role"] != role:
+        raise HelperError("No matching committed multi-tunnel generation belongs to this Manager.", 404, "candidate_not_found")
+    if record["state"] == "rolled_back":
+        if _systemd_properties().get("ActiveState") not in {"inactive", "failed", "not-found"}:
+            raise HelperError("The rolled-back Core service is unexpectedly active.", 409, "ownership_conflict")
+        return {
+            "rolled_back": True,
+            "already_rolled_back": True,
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "generation_id": record["generation_id"],
+            "local_role": role,
+            "service_active": False,
+            "service_state": "stopped",
+        }
+
+    state = _load_multi_tunnel_state(marker)
+    if (
+        state["manifest"]["generation_id"] != record["generation_id"]
+        or state["core_sha256"] != record["core_config_sha256"]
+        or marker.get("config_role") != "multi"
+        or marker.get("config_id") != record["generation_id"]
+    ):
+        raise HelperError("The current Manager Core generation changed; rollback will not overwrite it.", 409, "deployment_superseded")
+
+    properties = _systemd_properties()
+    if properties.get("ActiveState") not in {"active", "inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service state cannot be verified; rollback was blocked.", 409, "core_state_unknown")
+    if properties.get("ActiveState") == "active":
+        stopped = _systemctl(["stop", UNIT_NAME])
+        if stopped.returncode != 0 or _systemd_properties().get("ActiveState") not in {"inactive", "failed"}:
+            raise HelperError("The Manager-owned Core service could not be stopped; rollback remains pending.", 503, "rollback_required")
+
+    previous = record.get("previous_generation")
+    if previous is not None:
+        _restore_tunnel_generation(marker, previous, snapshot_current=True)
+    else:
+        _restore_empty_multi_tunnel_generation(marker)
+    record["state"] = "rolled_back"
+    record["rolled_back_at"] = int(time.time())
+    record["cleanup_pending"] = False
+    _save_owner(marker)
+    return {
+        "rolled_back": True,
+        "already_rolled_back": False,
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": record["generation_id"],
+        "local_role": role,
+        "service_active": False,
+        "service_state": "stopped",
     }
 
 
@@ -2563,8 +3128,10 @@ def _prepare_multi_tunnel_candidate(
     if marker.get("active_deployment") is not None:
         raise HelperError("An active two-host deployment blocks local multi-tunnel preparation.", 409, "deployment_in_progress")
     properties = _systemd_properties()
-    if properties.get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
-        raise HelperError("Stop this Manager-owned Core service before preparing a candidate. Its current service state was not changed.", 409, "core_running")
+    if properties.get("ActiveState", "unknown") not in {"active", "inactive", "failed", "not-found"}:
+        raise HelperError("The Manager-owned Core service state cannot be verified; no candidate was staged.", 409, "core_state_unknown")
+    if properties.get("ActiveState") == "active" and not _config_is_manager_owned(marker):
+        raise HelperError("Only a running Manager-owned Core generation may be preserved while staging a replacement.", 409, "ownership_conflict")
 
     input_fields = {"manifest_sha256", "generation_sha256", "tunnels"}
     if not isinstance(payload, dict) or set(payload) != input_fields:
@@ -2633,7 +3200,9 @@ def _prepare_multi_tunnel_candidate(
     )
     if not hmac.compare_digest(computed_generation_sha256, generation_sha256):
         raise HelperError("The local multi-tunnel generation fingerprint does not match its compiled graphs.", 409, "generation_fingerprint_mismatch")
-    _assert_listener_ports_clear_for_graphs(graphs)
+    # Candidate graphs are checked against one another now. Existing host sockets
+    # are checked after the current Manager-owned service is stopped at Commit.
+    _assert_listener_ports_clear_for_graphs(graphs, include_host_sockets=False)
 
     current_version = marker.get("current_version")
     versions = marker.get("versions")
@@ -4608,7 +5177,13 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 _ok({"port_check": _config_port_preflight(submitted_config, arguments[2])})
             else:
                 _ok(_register_config(submitted_config, arguments[2]))
-        elif action in {"commit-prepared-config", "activate-deployment", "verify-deployment", "probe-deployment-health", "rollback-deployment"}:
+        elif action in {
+            "commit-prepared-config", "activate-deployment", "verify-deployment",
+            "probe-deployment-health", "rollback-deployment",
+            "commit-prepared-multi-tunnel", "verify-multi-tunnel-deployment",
+            "activate-multi-tunnel-deployment", "probe-multi-tunnel-deployment-health",
+            "rollback-multi-tunnel-deployment",
+        }:
             if (
                 len(arguments) != 6
                 or arguments[1] != "--candidate-id"
@@ -4633,8 +5208,18 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 _ok(_verify_config_deployment(candidate_id, deployment_id, role, prepare_token, phase="committed"))
             elif action == "probe-deployment-health":
                 _ok(_probe_config_deployment_health(candidate_id, deployment_id, role, prepare_token))
-            else:
+            elif action == "rollback-deployment":
                 _ok(_rollback_config_deployment(candidate_id, deployment_id, role, prepare_token))
+            elif action == "commit-prepared-multi-tunnel":
+                _ok(_commit_prepared_multi_tunnel_candidate(candidate_id, deployment_id, role, prepare_token))
+            elif action == "verify-multi-tunnel-deployment":
+                _ok(_verify_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
+            elif action == "activate-multi-tunnel-deployment":
+                _ok(_activate_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
+            elif action == "probe-multi-tunnel-deployment-health":
+                _ok(_probe_multi_tunnel_deployment_health(candidate_id, deployment_id, role, prepare_token))
+            else:
+                _ok(_rollback_multi_tunnel_deployment(candidate_id, deployment_id, role, prepare_token))
         elif action == "list-tunnels" and len(arguments) == 1:
             _ok({"tunnels": _list_multi_tunnel_configs()})
         elif action == "register-tunnel" and len(arguments) == 7:
@@ -4769,6 +5354,11 @@ def _run_cli(arguments: list[str]) -> None:
         "verify-deployment",
         "probe-deployment-health",
         "rollback-deployment",
+        "commit-prepared-multi-tunnel",
+        "verify-multi-tunnel-deployment",
+        "activate-multi-tunnel-deployment",
+        "probe-multi-tunnel-deployment-health",
+        "rollback-multi-tunnel-deployment",
         "rollback-config",
         "service",
         "uninstall",
