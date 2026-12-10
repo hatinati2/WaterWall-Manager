@@ -221,7 +221,9 @@ and prepare/discard of a complete local multi-tunnel candidate. Candidate
 preparation does not activate or commit a generation. Coordinated two-host
 prepare dispatch, commit, activation, per-tunnel remote lifecycle and
 distributed rollback remain separate planned work. These local operations
-never contact the peer Manager, start Core, or open ports/firewall rules.
+never contact the peer Manager, start Core, or open ports/firewall rules. A staged
+multi-tunnel candidate is not a runtime acceptance result; isolated validation
+against the exact installed Core build remains required before any later commit.
 
 ## Prepared local deployment candidate
 
@@ -253,9 +255,12 @@ after its ownership record, fixed file set, file modes, wrapper, graph shape
 and hashes all verify. A corrupt or unowned staging path blocks reuse; it is
 not recursively deleted or adopted.
 
-Preparing never writes /etc/waterwall-manager-core/core.json or
-runtime/nodes.json, never modifies config-history, never starts/stops/restarts
-the Core service, and never changes firewall or unrelated host resources.
+Preparing writes only the separate private candidate directory. It does not
+replace `/etc/waterwall-manager-core/core.json`, the active tunnel manifest or
+registered runtime graph files, does not modify config-history, never
+starts/stops/restarts the Core service, and never changes firewall or
+unrelated host resources. The prepare receipt explicitly states that isolated
+runtime validation is still required and has not been performed by this step.
 While a candidate exists, active config registration, rollback and Core
 binary update are blocked until the candidate is cancelled or expires. The
 existing Core service must already be stopped before prepare can proceed;
@@ -332,7 +337,7 @@ step.
 - POST /api/core/tunnels/register — register or update one explicitly saved
   draft's selected local endpoint role after pair compilation and port checks.
 - POST /api/core/tunnels/resolve — read-only resolve a v2 manifest against this Manager's private saved drafts, compile every selected local endpoint graph and return only redacted digests/counts. It does not write Core files, stage a candidate, contact a peer or change the service.
-- POST /api/core/tunnels/prepare — resolve the v2 manifest and stage one complete, hash-bound local candidate; no active Core files or service state are changed.
+- POST /api/core/tunnels/prepare — resolve the v2 manifest and stage one complete, hash-bound local candidate; no active Core files or service state are changed. The response distinguishes candidate files staged from active Core files changed and marks runtime validation as required/not performed.
 - POST /api/core/tunnels/candidates/{candidate_id}/discard — discard only the matching staged candidate with its deployment UUID and one-time token.
 - DELETE /api/core/tunnels/{tunnel_id} — remove one entry from the stopped
   local Core generation without removing the others.
