@@ -32,6 +32,7 @@ from waterwall_manager.agents.deployment_coordinator import (
     get_two_host_deployment,
     prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
+    validate_multi_tunnel_two_host_runtime,
     rebind_two_host_deployment_profile,
     rollback_two_host_deployment,
 )
@@ -1726,6 +1727,41 @@ async def manager_core_multi_tunnel_deployment_prepare(body: dict[str, Any]) -> 
             detail="Two-host multi-tunnel preparation was rejected by local validation or peer configuration.",
         ) from None
     if result.get("state") != "prepared":
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.post("/api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate", tags=["core"], response_model=None)
+async def manager_core_multi_tunnel_deployment_runtime_validate(
+    deployment_id: str,
+    body: dict[str, Any],
+) -> Any:
+    """Run exact-build isolated runtime validation for both prepared endpoints; never commit."""
+    allowed_fields = {"timeout_seconds"}
+    if set(body) - allowed_fields:
+        raise HTTPException(
+            status_code=422,
+            detail="Only the optional timeout_seconds field is accepted.",
+        )
+    timeout_seconds = body.get("timeout_seconds", 20.0)
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not 2.0 <= timeout_seconds <= 20.0
+    ):
+        raise HTTPException(status_code=422, detail="timeout_seconds must be between 2 and 20 seconds.")
+    try:
+        result = await validate_multi_tunnel_two_host_runtime(
+            _manager_state_directory(),
+            deployment_id,
+            timeout_seconds=float(timeout_seconds),
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host multi-tunnel runtime validation requires a live, matching prepared generation.",
+        ) from None
+    if result.get("state") != "runtime_validated":
         return JSONResponse(status_code=502, content=result)
     return result
 
