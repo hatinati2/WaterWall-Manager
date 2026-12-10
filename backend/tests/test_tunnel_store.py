@@ -257,13 +257,19 @@ def test_tunnel_design_sha256_is_canonical_and_secret_sensitive():
     reordered = {
         "pairs": original["pairs"],
         "server_config": {
-            "nodes": list(reversed(original["server_config"]["nodes"])),
+            "nodes": [
+                {key: value for key, value in reversed(list(node.items()))}
+                for node in original["server_config"]["nodes"]
+            ],
             "config-version": original["server_config"]["config-version"],
             "author": original["server_config"]["author"],
             "name": original["server_config"]["name"],
         },
         "client_config": {
-            "nodes": list(reversed(original["client_config"]["nodes"])),
+            "nodes": [
+                {key: value for key, value in reversed(list(node.items()))}
+                for node in original["client_config"]["nodes"]
+            ],
             "config-version": original["client_config"]["config-version"],
             "author": original["client_config"]["author"],
             "name": original["client_config"]["name"],
