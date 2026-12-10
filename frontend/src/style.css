@@ -2964,3 +2964,42 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .monitoring-runtime-actions { justify-content: flex-start; }
   .monitoring-resource-grid { grid-template-columns: 1fr; }
 }
+
+/* Schema-driven conditional fields */
+.advanced-graph-conditional-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.advanced-graph-conditional-reason {
+  color: #8eb6d1;
+  font-size: 8px;
+  line-height: 1.45;
+}
+.advanced-graph-conditional-conflict {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #806342;
+  border-left: 3px solid #b18b52;
+  border-radius: 6px;
+  background: #2a251e;
+}
+.advanced-graph-conditional-conflict > div {
+  display: grid;
+  gap: 4px;
+}
+.advanced-graph-conditional-conflict strong {
+  color: #f0d093;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.advanced-graph-conditional-conflict small {
+  color: #c1ae8d;
+  font-size: 8px;
+  line-height: 1.45;
+}
+.advanced-graph-conditional-conflict .advanced-graph-small-button {
+  justify-self: start;
+}
