@@ -1415,6 +1415,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
             patch.object(helper, "_config_is_manager_owned", return_value=False),
             patch.object(helper, "_assert_listener_ports_clear_for_graphs", return_value={"status": "clear"}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="f" * 64),
             patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
             patch.object(helper, "_save_owner"),
             patch.object(helper, "_candidate_directory_secure", return_value=True),
@@ -1446,6 +1447,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertEqual(prepared["local_role"], "client")
                 self.assertEqual(prepared["generation_id"], descriptor["generation_id"])
                 self.assertEqual(descriptor["waterwall_version"], "v1.6.96")
+                self.assertEqual(descriptor["waterwall_binary_sha256"], "f" * 64)
                 self.assertNotIn("prepare_token", descriptor)
                 self.assertEqual(
                     {item.name for item in staged_root.iterdir()},
@@ -1558,6 +1560,48 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 )
                 self.assertNotEqual(first["candidate_id"], second["candidate_id"])
                 self.assertEqual(marker["staged_multi_tunnel_candidate"]["candidate_id"], second["candidate_id"])
+                self.assertTrue(staged_root.is_dir())
+
+    def test_multi_tunnel_candidate_cancellation_history_full_preserves_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                marker["cancelled_multi_tunnel_candidates"] = [
+                    {
+                        "candidate_id": f"00000000-0000-4000-8000-{index + 100:012d}",
+                        "deployment_id": deployment_id,
+                        "prepare_token_sha256": "a" * 64,
+                        "cancelled_at": 1800000000,
+                        "expires_at": 1800000000 + helper.CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS,
+                        "install_id": marker["install_id"],
+                        "generation_sha256": "b" * 64,
+                        "manifest_sha256": "c" * 64,
+                    }
+                    for index in range(helper.MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES)
+                ]
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._discard_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"], deployment_id,
+                        prepared["prepare_token"], now_epoch=1800000001,
+                    )
+                self.assertEqual(raised.exception.code, "cancel_history_full")
+                self.assertEqual(
+                    marker["staged_multi_tunnel_candidate"]["candidate_id"],
+                    prepared["candidate_id"],
+                )
+                self.assertFalse(marker["staged_multi_tunnel_candidate"]["cleanup_pending"])
                 self.assertTrue(staged_root.is_dir())
 
     def test_multi_tunnel_candidate_rejects_active_core_and_listener_conflicts(self) -> None:
