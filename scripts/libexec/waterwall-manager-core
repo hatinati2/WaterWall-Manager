@@ -2182,6 +2182,13 @@ def _probe_multi_tunnel_deployment_health(
 
     listener_checks: list[dict[str, Any]] = []
     connector_checks: list[dict[str, Any]] = []
+    unsupported_endpoint_types: set[str] = set()
+    non_tcp_endpoint_types = {
+        "UdpListener",
+        "UdpConnector",
+        "TcpUdpListener",
+        "TcpUdpConnector",
+    }
 
     def tcp_probe(host: str, port: int) -> bool:
         try:
@@ -2195,10 +2202,14 @@ def _probe_multi_tunnel_deployment_health(
         for node in nodes:
             if not isinstance(node, dict):
                 continue
+            node_type = node.get("type")
+            if node_type in non_tcp_endpoint_types:
+                unsupported_endpoint_types.add(node_type)
+                continue
             settings = node.get("settings")
             if not isinstance(settings, dict):
                 continue
-            if node.get("type") == "TcpListener":
+            if node_type == "TcpListener":
                 address = settings.get("address")
                 port = settings.get("port")
                 if not isinstance(address, str) or type(port) is not int or not 1 <= port <= 65535:
@@ -2217,7 +2228,7 @@ def _probe_multi_tunnel_deployment_health(
                     "port": port,
                     "status": "accepting" if tcp_probe(probe_address, port) else "unavailable",
                 })
-            elif node.get("type") == "TcpConnector":
+            elif node_type == "TcpConnector":
                 address = settings.get("address")
                 port = settings.get("port")
                 if not isinstance(address, str) or not address or type(port) is not int or not 1 <= port <= 65535:
@@ -2228,6 +2239,20 @@ def _probe_multi_tunnel_deployment_health(
                     "port": port,
                     "status": "reachable" if tcp_probe(address, port) else "unreachable",
                 })
+
+    if unsupported_endpoint_types:
+        names = ", ".join(sorted(unsupported_endpoint_types))
+        raise HelperError(
+            f"Health checks do not yet support these endpoint models: {names}.",
+            503,
+            "health_check_unsupported",
+        )
+    if not listener_checks and not connector_checks:
+        raise HelperError(
+            "No TCP Listener or Connector is available for a positive endpoint health check.",
+            503,
+            "health_check_unsupported",
+        )
 
     failed_listeners = [item for item in listener_checks if item["status"] != "accepting"]
     failed_connectors = [item for item in connector_checks if item["status"] != "reachable"]
