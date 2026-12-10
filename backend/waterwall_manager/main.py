@@ -89,6 +89,11 @@ from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
+from waterwall_manager.multi_tunnel_generation import (
+    MultiTunnelResolutionError,
+    public_multi_tunnel_resolution,
+    resolve_local_multi_tunnel_manifest,
+)
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -905,6 +910,30 @@ def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
     return _core_api_call(install_core, version)
 
 
+
+
+@app.post("/api/core/tunnels/resolve", tags=["core"])
+def manager_core_tunnels_resolve(body: dict[str, Any]) -> dict[str, Any]:
+    """Resolve and compile a shared manifest against private local drafts; never stage or start Core."""
+    if set(body) != {"manifest", "local_role"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Only manifest and local_role fields are accepted.",
+        )
+    try:
+        resolved = resolve_local_multi_tunnel_manifest(
+            _tunnel_database_path(),
+            body["manifest"],
+            body["local_role"],
+        )
+    except MultiTunnelResolutionError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    return public_multi_tunnel_resolution(resolved)
 
 
 @app.get("/api/core/tunnels", tags=["core"])
