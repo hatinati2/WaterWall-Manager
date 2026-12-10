@@ -1462,6 +1462,30 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 self.assertEqual(marker["config_sha256"], None)
                 self.assertEqual(marker["config_mode"] if "config_mode" in marker else None, None)
 
+    def test_multi_tunnel_candidate_is_bound_to_exact_core_binary_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = helper._new_installation_marker()
+            marker.update({"current_version": "v1.6.96", "versions": {"v1.6.96": {}}})
+            patches, staged_root, _, _ = self._stage_multi_candidate_fixture(root, marker)
+            payload = self._multi_candidate_payload()
+            deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                prepared = helper._prepare_multi_tunnel_candidate(
+                    payload, "client", deployment_id,
+                    payload["manifest_sha256"], payload["generation_sha256"], 300,
+                    now_epoch=1800000000,
+                )
+                with patch.object(helper, "_verified_current_core_binary_sha256", return_value="e" * 64):
+                    with self.assertRaises(helper.HelperError) as changed:
+                        helper._verify_staged_multi_tunnel_candidate(
+                            marker, candidate_id=prepared["candidate_id"], now_epoch=1800000001
+                        )
+                self.assertEqual(changed.exception.code, "managed_binary_unavailable")
+                self.assertTrue(staged_root.is_dir())
+
     def test_multi_tunnel_candidate_rejects_live_duplicate_and_detects_file_tampering(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
