@@ -1370,6 +1370,17 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 patch.object(helper, "LOG_ROOT", logs_root),
                 patch.object(helper, "_load_owner", return_value=marker_record),
                 patch.object(helper, "_save_owner"),
+                patch.object(
+                    helper,
+                    "_config_is_manager_owned",
+                    side_effect=lambda record: (
+                        record.get("config_id") == tunnel_id
+                        and config_path.is_file()
+                        and nodes_path.is_file()
+                        and helper._sha256(config_path.read_bytes()) == record.get("config_sha256")
+                        and helper._sha256(nodes_path.read_bytes()) == record.get("nodes_sha256")
+                    ),
+                ),
                 patch.object(helper, "_status_result", return_value={"service": {"config_ready": False}}),
                 patch.object(helper, "_verify_layout"),
                 patch.object(helper, "_private_directory"),
