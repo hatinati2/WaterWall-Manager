@@ -696,6 +696,253 @@ def _verified_multi_tunnel_receipt(
     return receipt.model_dump(mode="json")
 
 
+
+def _multi_tunnel_runtime_validation_request_payload(
+    receipt: dict[str, Any],
+    *,
+    manifest: dict[str, Any],
+    now: int,
+) -> dict[str, Any]:
+    return {
+        "deployment_protocol_version": 2,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": receipt["deployment_id"],
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.runtime.validate",
+        "candidate_id": receipt["candidate_id"],
+        "generation_id": receipt["generation_id"],
+        "local_role": receipt["local_role"],
+        "manifest_sha256": receipt["manifest_sha256"],
+        "generation_sha256": receipt["generation_sha256"],
+        "manifest": manifest,
+        "prepare_token": receipt["prepare_token"],
+    }
+
+
+def _verified_multi_tunnel_runtime_validation_response(
+    response: dict[str, Any],
+    *,
+    profile: OutboundAgentPeerProfile,
+    request_payload: dict[str, Any],
+    receipt: dict[str, Any],
+) -> dict[str, Any]:
+    expected_fields = {
+        "deployment_protocol_version",
+        "manager_id",
+        "request_id",
+        "operation",
+        "deployment_id",
+        "candidate",
+        "runtime_validation",
+        "runtime_validation_required",
+        "runtime_validation_performed",
+        "runtime_validation_passed",
+        "commit_performed",
+    }
+    candidate_fields = {
+        "candidate_id",
+        "deployment_id",
+        "generation_id",
+        "local_role",
+        "manifest_sha256",
+        "generation_sha256",
+        "core_config_sha256",
+        "tunnel_count",
+        "waterwall_version",
+        "waterwall_binary_sha256",
+        "prepared_at",
+        "expires_at",
+    }
+    candidate = response.get("candidate")
+    runtime = response.get("runtime_validation")
+    fingerprint = runtime.get("core_build_fingerprint") if isinstance(runtime, dict) else None
+    if set(response) != expected_fields or not isinstance(candidate, dict) or set(candidate) != candidate_fields:
+        raise AgentDeploymentCoordinatorError("Remote Manager runtime validation response has unexpected fields")
+    if (
+        response.get("deployment_protocol_version") != 2
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != request_payload["request_id"]
+        or response.get("operation") != "waterwall.multi_tunnel.runtime.validated"
+        or response.get("deployment_id") != receipt["deployment_id"]
+        or response.get("runtime_validation_required") is not True
+        or type(response.get("runtime_validation_performed")) is not bool
+        or type(response.get("runtime_validation_passed")) is not bool
+        or response.get("commit_performed") is not False
+        or not isinstance(runtime, dict)
+        or response["runtime_validation_performed"] is not (
+            runtime.get("runtime_validation_performed") is True
+        )
+        or response["runtime_validation_passed"] is not (
+            runtime.get("runtime_validation_passed") is True
+        )
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager runtime validation response identity or safety flags did not match")
+    for field in (
+        "candidate_id",
+        "deployment_id",
+        "generation_id",
+        "local_role",
+        "manifest_sha256",
+        "generation_sha256",
+        "core_config_sha256",
+        "tunnel_count",
+        "waterwall_version",
+        "waterwall_binary_sha256",
+        "prepared_at",
+        "expires_at",
+    ):
+        if candidate.get(field) != receipt.get(field):
+            raise AgentDeploymentCoordinatorError("Remote Manager runtime validation targeted a different prepared generation")
+    if not isinstance(fingerprint, dict) or (
+        fingerprint.get("algorithm") != "sha256"
+        or fingerprint.get("binary_sha256") != receipt["waterwall_binary_sha256"]
+        or fingerprint.get("waterwall_version") != receipt["waterwall_version"]
+        or not isinstance(fingerprint.get("platform"), dict)
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager runtime evidence was not bound to its exact installed Core binary")
+    if response["runtime_validation_passed"] and (
+        runtime.get("status") != "startup_window_passed"
+        or response["runtime_validation_performed"] is not True
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager reported an inconsistent positive runtime result")
+    platform = fingerprint["platform"]
+    if any(
+        not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
+        for key in ("system", "machine", "python_platform")
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager platform fingerprint is incomplete")
+    safe_result = {
+        "status": (
+            "passed" if response["runtime_validation_passed"]
+            else "rejected" if runtime.get("status") in {"rejected", "runtime_fingerprint_mismatch", "runtime_fingerprint_changed"}
+            else "inconclusive"
+        ),
+        "runtime_validation_performed": response["runtime_validation_performed"],
+        "runtime_validation_passed": response["runtime_validation_passed"],
+        "waterwall_version": receipt["waterwall_version"],
+        "core_build_fingerprint": {
+            "algorithm": "sha256",
+            "binary_sha256": receipt["waterwall_binary_sha256"],
+            "waterwall_version": receipt["waterwall_version"],
+            "platform": {
+                key: platform[key]
+                for key in ("system", "machine", "python_platform")
+            },
+        },
+        "tunnel_count": receipt["tunnel_count"],
+        "message": runtime.get("message") if isinstance(runtime.get("message"), str) else None,
+    }
+    return safe_result
+
+
+async def _validate_local_multi_tunnel_candidate_runtime(
+    receipt: dict[str, Any],
+    *,
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    from fastapi import HTTPException
+
+    from waterwall_manager.main import manager_core_multi_tunnel_candidate_runtime_validate
+
+    try:
+        result = await asyncio.to_thread(
+            manager_core_multi_tunnel_candidate_runtime_validate,
+            receipt["candidate_id"],
+            {
+                "deployment_id": receipt["deployment_id"],
+                "manifest": manifest,
+                "prepare_token": receipt["prepare_token"],
+            },
+        )
+    except HTTPException:
+        raise AgentDeploymentCoordinatorError("Local Manager rejected multi-tunnel runtime validation") from None
+    if (
+        not isinstance(result, dict)
+        or result.get("deployment_protocol_version") != 2
+        or result.get("runtime_validation_required") is not True
+        or result.get("commit_performed") is not False
+        or result.get("active_core_files_changed") is not False
+        or result.get("core_service_changed") is not False
+        or result.get("peer_contacted") is not False
+        or not isinstance(result.get("candidate"), dict)
+        or not isinstance(result.get("runtime_validation"), dict)
+    ):
+        raise AgentDeploymentCoordinatorError("Local Manager returned an invalid runtime validation response")
+    candidate = result["candidate"]
+    if any(candidate.get(key) != receipt.get(key) for key in (
+        "candidate_id", "deployment_id", "generation_id", "local_role",
+        "manifest_sha256", "generation_sha256", "core_config_sha256",
+        "tunnel_count", "waterwall_version", "waterwall_binary_sha256",
+        "prepared_at", "expires_at",
+    )):
+        raise AgentDeploymentCoordinatorError("Local runtime validation did not target the exact prepared generation")
+    runtime = result["runtime_validation"]
+    fingerprint = runtime.get("core_build_fingerprint")
+    if not isinstance(fingerprint, dict) or (
+        fingerprint.get("algorithm") != "sha256"
+        or fingerprint.get("binary_sha256") != receipt["waterwall_binary_sha256"]
+        or fingerprint.get("waterwall_version") != receipt["waterwall_version"]
+    ):
+        raise AgentDeploymentCoordinatorError("Local runtime evidence was not bound to the exact prepared Core binary")
+    passed = result.get("runtime_validation_passed") is True
+    performed = result.get("runtime_validation_performed") is True
+    status = (
+        "passed" if passed
+        else "rejected" if runtime.get("status") in {"rejected", "runtime_fingerprint_mismatch", "runtime_fingerprint_changed"}
+        else "inconclusive"
+    )
+    platform = fingerprint.get("platform")
+    if not isinstance(platform, dict) or any(
+        not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
+        for key in ("system", "machine", "python_platform")
+    ):
+        raise AgentDeploymentCoordinatorError("Local runtime platform fingerprint is incomplete")
+    return {
+        "status": status,
+        "runtime_validation_performed": performed,
+        "runtime_validation_passed": passed,
+        "waterwall_version": receipt["waterwall_version"],
+        "core_build_fingerprint": {
+            "algorithm": "sha256",
+            "binary_sha256": receipt["waterwall_binary_sha256"],
+            "waterwall_version": receipt["waterwall_version"],
+            "platform": {
+                key: platform[key]
+                for key in ("system", "machine", "python_platform")
+            },
+        },
+        "tunnel_count": receipt["tunnel_count"],
+        "message": runtime.get("message") if isinstance(runtime.get("message"), str) else None,
+    }
+
+
+async def _validate_remote_multi_tunnel_candidate_runtime(
+    profile: OutboundAgentPeerProfile,
+    receipt: dict[str, Any],
+    *,
+    manifest: dict[str, Any],
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    request = _multi_tunnel_runtime_validation_request_payload(
+        receipt,
+        manifest=manifest,
+        now=int(time.time()),
+    )
+    response = await exchange_deployment_request(
+        profile,
+        request,
+        timeout_seconds=timeout_seconds,
+    )
+    return _verified_multi_tunnel_runtime_validation_response(
+        response,
+        profile=profile,
+        request_payload=request,
+        receipt=receipt,
+    )
+
+
+
 async def _prepare_local_multi_tunnel_candidate(
     *,
     deployment_id: str,
@@ -792,6 +1039,7 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
             "state": item.get("state"),
             "outcome_expires_at": item.get("outcome_expires_at"),
             "receipt": public_receipt,
+            "runtime_validation": item.get("runtime_validation"),
             "error_code": item.get("error_code"),
         })
     return {
@@ -817,7 +1065,16 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
             if item.get("state") == "outcome_unknown"
         ],
         "runtime_validation_required": True,
-        "runtime_validation_performed": False,
+        "runtime_validation_performed": all(
+            isinstance(item.get("runtime_validation"), dict)
+            and item["runtime_validation"].get("runtime_validation_performed") is True
+            for item in record.get("peers", [])
+        ),
+        "runtime_validation_passed": all(
+            isinstance(item.get("runtime_validation"), dict)
+            and item["runtime_validation"].get("status") == "passed"
+            for item in record.get("peers", [])
+        ),
         "commit_performed": False,
         "note": (
             "At least one local or remote preparation outcome is unknown; "
@@ -855,6 +1112,8 @@ def _load_multi_tunnel_record(state_root: Path, deployment_id: str) -> dict[str,
             not isinstance(item, dict)
             or item.get("peer_type") not in {"local", "remote"}
             or item.get("local_role") not in {"client", "server"}
+            or item.get("runtime_validation") is not None
+            and not isinstance(item.get("runtime_validation"), dict)
             for item in record["peers"]
         )
         or {item.get("peer_type") for item in record["peers"]} != {"local", "remote"}
@@ -1000,6 +1259,7 @@ async def _prepare_multi_tunnel_two_host_locked(
         "state": "request_pending",
         "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
         "receipt": None,
+        "runtime_validation": None,
         "error_code": None,
     }
     remote_peer = {
@@ -1012,6 +1272,7 @@ async def _prepare_multi_tunnel_two_host_locked(
         "state": "not_contacted",
         "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
         "receipt": None,
+        "runtime_validation": None,
         "error_code": None,
     }
     record: dict[str, Any] = {
