@@ -1858,7 +1858,7 @@ def test_multi_tunnel_two_host_runtime_validation_requires_both_exact_builds_and
     }
     assert platforms == {"x86_64", "aarch64"}
     assert local_manager_id == validated["local_manager_id"]
-    assert remote.remote_manager_id == next(
+    assert remote["remote_manager_id"] == next(
         item["manager_id"] for item in validated["peers"] if item["peer_type"] == "remote"
     )
     assert LOCAL_MULTI_TOKEN not in json.dumps(validated)
