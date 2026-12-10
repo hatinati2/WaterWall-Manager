@@ -2476,6 +2476,8 @@ def _discard_prepared_multi_tunnel_candidate(
         raise HelperError("The candidate belongs to a different deployment.", 409, "deployment_mismatch")
     if not hmac.compare_digest(supplied_hash, descriptor["prepare_token_sha256"]):
         raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
+    if len(history) >= MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES:
+        raise HelperError("The bounded multi-tunnel cancellation history is full; no candidate was changed.", 503, "cancel_history_full")
     if not descriptor["cleanup_pending"]:
         _verify_staged_multi_tunnel_candidate(marker)
         descriptor["cleanup_pending"] = True
@@ -2491,8 +2493,6 @@ def _discard_prepared_multi_tunnel_candidate(
         "generation_sha256": descriptor["generation_sha256"],
         "manifest_sha256": descriptor["manifest_sha256"],
     }
-    if len(history) >= MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES:
-        raise HelperError("The bounded multi-tunnel cancellation history is full; no candidate was changed.", 503, "cancel_history_full")
     marker["cancelled_multi_tunnel_candidates"] = history + [tombstone]
     marker["staged_multi_tunnel_candidate"] = None
     _save_owner(marker)
@@ -4154,7 +4154,9 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
     if staged_multi is None:
         if _path_exists(STAGED_MULTI_ROOT):
             raise HelperError("A staged multi-tunnel Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
-    elif staged_multi.get("cleanup_pending") is not True:
+    elif staged_multi.get("cleanup_pending") is True:
+        raise HelperError("A staged multi-tunnel candidate has incomplete cleanup; discard or expire it before uninstall.", 409, "staged_candidate_cleanup_pending")
+    else:
         _verify_staged_multi_tunnel_candidate(marker)
 
     expected_state = {"ownership.json", "runtime"}
