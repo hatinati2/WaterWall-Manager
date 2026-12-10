@@ -347,6 +347,14 @@ def _multi_authenticated(
             "generation_sha256": "b" * 64,
             "prepare_token": "A" * 43,
         })
+        if operation == "waterwall.multi_tunnel.runtime.validate":
+            payload["manifest"] = {
+                "manifest_version": 1,
+                "tunnels": [
+                    {"name": "Telegram", "design_sha256": "a" * 64},
+                    {"name": "Web", "design_sha256": "b" * 64},
+                ],
+            }
     request = parse_multi_tunnel_deployment_request(
         json.dumps(payload).encode(),
         now_epoch=NOW,
@@ -581,4 +589,137 @@ def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monk
         request.request.deployment_id,
         request.request.prepare_token,
     )]
+
+
+
+
+def test_multi_tunnel_v2_runtime_validation_dispatches_to_local_candidate_boundary_and_redacts_secrets(
+    monkeypatch, tmp_path
+):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.runtime.validate")
+    candidate = {
+        "candidate_id": request.request.candidate_id,
+        "deployment_id": request.request.deployment_id,
+        "generation_id": request.request.generation_id,
+        "local_role": request.request.local_role,
+        "manifest_sha256": request.request.manifest_sha256,
+        "generation_sha256": request.request.generation_sha256,
+        "core_config_sha256": "c" * 64,
+        "tunnel_count": 2,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "d" * 64,
+        "prepared_at": NOW,
+        "expires_at": NOW + 300,
+    }
+    runtime = {
+        "status": "startup_window_passed",
+        "runtime_validation_performed": True,
+        "runtime_validation_passed": True,
+        "core_build_fingerprint": {
+            "algorithm": "sha256",
+            "binary_sha256": "d" * 64,
+            "waterwall_version": "1.6.96",
+            "platform": {
+                "system": "Linux",
+                "machine": "x86_64",
+                "python_platform": "linux",
+            },
+        },
+        "tunnel_count": 2,
+        "message": "Both graphs passed.",
+    }
+    captured = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_multi_tunnel_candidate_runtime_validate",
+        lambda candidate_id, body: captured.append((candidate_id, body)) or {
+            "deployment_protocol_version": 2,
+            "candidate": candidate,
+            "runtime_validation": runtime,
+            "runtime_validation_required": True,
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+            "active_core_files_changed": False,
+            "core_service_changed": False,
+            "peer_contacted": False,
+            "commit_performed": False,
+        },
+    )
+
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        request,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert response["operation"] == "waterwall.multi_tunnel.runtime.validated"
+    assert response["manager_id"]
+    assert response["request_id"] == request.request.request_id
+    assert response["runtime_validation_performed"] is True
+    assert response["runtime_validation_passed"] is True
+    assert response["commit_performed"] is False
+    assert captured == [(
+        request.request.candidate_id,
+        {
+            "deployment_id": request.request.deployment_id,
+            "manifest": request.request.manifest.model_dump(mode="json"),
+            "prepare_token": request.request.prepare_token,
+        },
+    )]
+    assert request.request.prepare_token not in json.dumps(response)
+    assert "config" not in json.dumps(response)
+
+
+def test_multi_tunnel_v2_runtime_validation_dispatch_requires_exact_role_grant(monkeypatch, tmp_path):
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: False)
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            _multi_authenticated(
+                operation="waterwall.multi_tunnel.runtime.validate",
+                local_role="client",
+            ),
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
+
+
+def test_multi_tunnel_v2_runtime_validation_dispatch_rejects_other_candidate_result(monkeypatch, tmp_path):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.runtime.validate")
+    candidate = {
+        "candidate_id": "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "deployment_id": request.request.deployment_id,
+        "generation_id": request.request.generation_id,
+        "local_role": request.request.local_role,
+        "manifest_sha256": request.request.manifest_sha256,
+        "generation_sha256": request.request.generation_sha256,
+    }
+    monkeypatch.setattr(
+        main,
+        "manager_core_multi_tunnel_candidate_runtime_validate",
+        lambda *_args: {
+            "deployment_protocol_version": 2,
+            "candidate": candidate,
+            "runtime_validation": {"status": "startup_window_passed"},
+            "runtime_validation_required": True,
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+            "active_core_files_changed": False,
+            "core_service_changed": False,
+            "peer_contacted": False,
+            "commit_performed": False,
+        },
+    )
+    with pytest.raises(AgentDispatchError, match="different multi-tunnel generation"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            request,
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
 
