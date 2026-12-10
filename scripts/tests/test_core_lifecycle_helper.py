@@ -1385,6 +1385,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
 
     def _stage_multi_candidate_fixture(self, root: Path, marker: dict):
         staged_root = root / "state" / "staged-multi-tunnel-candidate"
+        staged_root.parent.mkdir(parents=True, exist_ok=True)
         active_config = root / "etc" / "core.json"
         active_nodes = root / "runtime" / "nodes.json"
         active_config.parent.mkdir()
