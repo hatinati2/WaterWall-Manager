@@ -1472,6 +1472,7 @@ def _get_multi_tunnel_record_locked(
     if _local_manager_id(state_root) != record.get("local_manager_id"):
         raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
     now = int(time.time())
+    runtime_validation_interrupted = record.get("state") == "runtime_validation_incomplete"
     changed = False
     if record.get("state") in {"preparing", "remote_preparing"} and now - record.get("created_at", now) > 180:
         for item in record["peers"]:
@@ -1519,9 +1520,10 @@ def _get_multi_tunnel_record_locked(
         unknown_outcome = any(item.get("state") == "outcome_unknown" for item in record["peers"])
         expired_outcome = any(item.get("state") == "expired" for item in record["peers"])
         record["state"] = (
-            "cleanup_required" if has_live_tokens
+            "expired" if expired_outcome
+            else "runtime_validation_incomplete" if runtime_validation_interrupted
+            else "cleanup_required" if has_live_tokens
             else "partial_outcome_unknown" if unknown_outcome
-            else "expired" if expired_outcome
             else record.get("state")
         )
         _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
