@@ -218,9 +218,10 @@ The old `/api/core/config/register` and single-candidate two-host deployment
 flow cannot replace a Core already in multi mode. Multi mode supports local
 list/register/remove/whole-generation rollback, read-only manifest resolution,
 and prepare/discard of a complete local multi-tunnel candidate. Candidate
-preparation does not activate or commit a generation. Coordinated two-host
-prepare dispatch, commit, activation, per-tunnel remote lifecycle and
-distributed rollback remain separate planned work. These local operations
+preparation does not activate or commit a generation. Authenticated mTLS protocol-v2 Prepare/Cancel dispatch is available for
+role-granted peers. Coordinating both prepared receipts, encrypted two-host
+recovery, commit, activation, per-tunnel remote lifecycle and distributed
+rollback remain separate planned work. These local operations
 never contact the peer Manager, start Core, or open ports/firewall rules. A staged
 multi-tunnel candidate is not a runtime acceptance result; isolated validation
 against the exact installed Core build remains required before any later commit.
