@@ -414,12 +414,21 @@ def test_multi_tunnel_v2_lifecycle_wrappers_use_exact_fixed_commands_and_private
             return _expected
 
         monkeypatch.setattr(core_lifecycle, "_invoke", fake_invoke)
-        result = operation(candidate_id, deployment_id, "server", token)
+        generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+        manifest_sha256 = "a" * 64
+        generation_sha256 = "b" * 64
+        result = operation(
+            candidate_id, deployment_id, "server", token,
+            generation_id, manifest_sha256, generation_sha256,
+        )
         assert result == expected
         assert captured["arguments"] == [
             action,
             "--candidate-id", candidate_id,
             "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
             "server",
         ]
         assert captured["input_text"] == token
@@ -448,6 +457,9 @@ def test_multi_tunnel_v2_lifecycle_wrappers_reject_mismatched_receipts(monkeypat
             "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
             "server",
             "A" * 43,
+            "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+            "a" * 64,
+            "b" * 64,
         )
     except core_lifecycle.CoreLifecycleError:
         pass
