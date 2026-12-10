@@ -465,3 +465,80 @@ def test_multi_tunnel_v2_lifecycle_wrappers_reject_mismatched_receipts(monkeypat
         pass
     else:
         raise AssertionError("a receipt for a different candidate was accepted")
+
+
+def test_get_core_tunnel_reads_one_exact_owned_graph(monkeypatch) -> None:
+    tunnel_id = "00000000-0000-4000-8000-000000000123"
+    graph = {"name": "local-server", "author": "waterwall-manager", "config-version": 1, "core-minimum-version": 0, "nodes": []}
+    captured: dict = {}
+    monkeypatch.setattr(core_lifecycle, "_invoke", lambda arguments, **kwargs: (
+        captured.update(arguments=arguments, kwargs=kwargs)
+        or {
+            "tunnel": {
+                "tunnel_id": tunnel_id,
+                "name": "legacy tunnel",
+                "role": "server",
+                "node_count": 0,
+                "status": "registered-legacy",
+            },
+            "config": graph,
+        }
+    ))
+
+    result = core_lifecycle.get_core_tunnel(tunnel_id)
+
+    assert captured["arguments"] == ["get-tunnel", "--tunnel-id", tunnel_id]
+    assert result["tunnel"]["status"] == "registered-legacy"
+    assert result["config"] == graph
+
+
+def test_get_core_tunnel_rejects_a_mismatched_helper_identity(monkeypatch) -> None:
+    monkeypatch.setattr(core_lifecycle, "_invoke", lambda *_args, **_kwargs: {
+        "tunnel": {
+            "tunnel_id": "00000000-0000-4000-8000-000000000999",
+            "name": "other tunnel",
+            "role": "server",
+            "node_count": 1,
+            "status": "registered",
+        },
+        "config": {"nodes": []},
+    })
+    try:
+        core_lifecycle.get_core_tunnel("00000000-0000-4000-8000-000000000123")
+    except core_lifecycle.CoreLifecycleError:
+        pass
+    else:
+        raise AssertionError("a mismatched tunnel identity was accepted")
+
+
+def test_update_core_tunnel_preserves_the_registered_local_role_and_identity(monkeypatch) -> None:
+    tunnel_id = "00000000-0000-4000-8000-000000000123"
+    graph = {"name": "updated-server", "author": "waterwall-manager", "config-version": 1, "core-minimum-version": 0, "nodes": []}
+    current = {
+        "tunnel": {
+            "tunnel_id": tunnel_id,
+            "name": "existing tunnel",
+            "role": "server",
+            "node_count": 2,
+            "status": "registered-legacy",
+        },
+        "config": {"nodes": []},
+    }
+    calls: list[tuple[str, str, dict, str]] = []
+    monkeypatch.setattr(core_lifecycle, "get_core_tunnel", lambda value: current if value == tunnel_id else {})
+    monkeypatch.setattr(core_lifecycle, "register_core_tunnel", lambda *args: (
+        calls.append(args) or {
+            "saved": True,
+            "mode": "multi",
+            "service_state": "stopped",
+            "active_tunnel_count": 1,
+            "tunnel": {"tunnel_id": tunnel_id, "name": "updated tunnel", "role": "server"},
+        }
+    ))
+
+    result = core_lifecycle.update_core_tunnel(tunnel_id, "updated tunnel", graph)
+
+    assert calls == [(tunnel_id, "updated tunnel", graph, "server")]
+    assert result["updated"] is True
+    assert result["service_state"] == "stopped"
+
