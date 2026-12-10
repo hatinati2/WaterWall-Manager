@@ -73,11 +73,13 @@ from waterwall_manager.core_lifecycle import (
     CoreLifecycleError,
     check_core_config_ports,
     discard_prepared_core_config,
+    discard_prepared_core_multi_tunnel_candidate,
     get_core_logs,
     get_core_status,
     install_core,
     list_core_tunnels,
     prepare_core_config_candidate,
+    prepare_core_multi_tunnel_candidate,
     register_core_config,
     register_core_tunnel,
     remove_core_tunnel,
@@ -934,6 +936,75 @@ def manager_core_tunnels_resolve(body: dict[str, Any]) -> dict[str, Any]:
     except TunnelStoreUnavailable:
         raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
     return public_multi_tunnel_resolution(resolved)
+
+
+@app.post("/api/core/tunnels/prepare", tags=["core"])
+def manager_core_tunnels_prepare(body: dict[str, Any]) -> dict[str, Any]:
+    """Stage a complete local multi-tunnel candidate; do not write active Core files or start the service."""
+    required = {"deployment_id", "manifest", "local_role"}
+    allowed = required | {"ttl_seconds"}
+    if not required.issubset(body) or set(body) - allowed:
+        raise HTTPException(
+            status_code=422,
+            detail="Required fields are deployment_id, manifest and local_role; only ttl_seconds is optional.",
+        )
+    ttl_seconds = body.get("ttl_seconds", 300)
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 600:
+        raise HTTPException(status_code=422, detail="ttl_seconds must be an integer between 30 and 600.")
+    try:
+        resolved = resolve_local_multi_tunnel_manifest(
+            _tunnel_database_path(),
+            body["manifest"],
+            body["local_role"],
+        )
+    except MultiTunnelResolutionError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+
+    receipt = _core_api_call(
+        prepare_core_multi_tunnel_candidate,
+        resolved["tunnels"],
+        body["local_role"],
+        body["deployment_id"],
+        resolved["manifest_sha256"],
+        resolved["generation_sha256"],
+        ttl_seconds,
+    )
+    return {
+        "prepared": True,
+        "candidate": receipt,
+        "resolution": public_multi_tunnel_resolution(resolved),
+        "core_files_written": False,
+        "core_service_changed": False,
+        "peer_contacted": False,
+        "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed.",
+    }
+
+
+@app.post("/api/core/tunnels/candidates/{candidate_id}/discard", tags=["core"])
+def manager_core_multi_tunnel_candidate_discard(
+    candidate_id: str,
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """Discard only the matching staged multi-tunnel candidate using its one-time token."""
+    if set(body) != {"deployment_id", "prepare_token"}:
+        raise HTTPException(status_code=422, detail="Only deployment_id and prepare_token are accepted.")
+    result = _core_api_call(
+        discard_prepared_core_multi_tunnel_candidate,
+        candidate_id,
+        body["deployment_id"],
+        body["prepare_token"],
+    )
+    return {
+        **result,
+        "active_core_changed": False,
+        "core_service_changed": False,
+        "peer_contacted": False,
+    }
 
 
 @app.get("/api/core/tunnels", tags=["core"])
