@@ -1488,7 +1488,7 @@ test("Advanced Graph Editor registers, edits, removes and rolls back only local 
     "config-version": 1,
     "core-minimum-version": 0,
     nodes: [
-      { name: "local-entry", type: "TcpListener", settings: { address: "127.0.0.1", port: 18081, nodelay: true }, next: "remote-transport" },
+      { name: "local-entry", type: "TcpListener", settings: { address: "localhost", port: 18081, nodelay: true }, next: "remote-transport" },
       { name: "remote-transport", type: "TcpConnector", settings: { address: "manager.example.test", port: 18082, nodelay: true } },
     ],
   };
