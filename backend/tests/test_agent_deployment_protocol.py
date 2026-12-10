@@ -411,7 +411,7 @@ def test_multi_tunnel_manifest_enforces_count_and_unique_names_and_fingerprints(
         lambda p: p["manifest"]["tunnels"][0].update(config={"password": "must-not-be-sent"}),
         lambda p: p["manifest"]["tunnels"][0].update(design_sha256="not-a-digest"),
         lambda p: p["manifest"]["tunnels"][0].update(name=" padded "),
-        lambda p: p.update(skip_runtime_validation="true"),
+        lambda p: p.update(skip_runtime_validation=True),
     ],
 )
 def test_multi_tunnel_v2_rejects_unknown_fields_secrets_and_invalid_values(change) -> None:
