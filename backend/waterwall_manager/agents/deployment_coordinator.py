@@ -46,8 +46,10 @@ _MAX_TIMEOUT_SECONDS = 20.0
 _MIN_TIMEOUT_SECONDS = 2.0
 _COORDINATOR_KEY_NAME = "agent-deployment-coordinator.key"
 _COORDINATOR_ROOT_NAME = "agent-deployments"
+_MULTI_TUNNEL_COORDINATOR_ROOT_NAME = "agent-multi-tunnel-deployments"
 _RECORD_NAME = "record.bin"
 _RECORD_PREFIX = b"WWM-DEPLOYMENT-RECORD-V1\x00"
+_MULTI_TUNNEL_RECORD_PREFIX = b"WWM-MULTI-TUNNEL-DEPLOYMENT-RECORD-V2\x00"
 _MAX_RECORD_BYTES = 256 * 1024
 _DEPLOYMENT_LOCK_WAIT_SECONDS = 90.0
 _DEPLOYMENT_LOCK_SLOTS = 64
@@ -408,8 +410,16 @@ def _load_or_create_encryption_key(state_root: Path) -> bytes:
         os.close(lock_descriptor)
 
 
-def _record_directory(state_root: Path, deployment_id: str, *, create: bool) -> Path:
-    root = state_root / _COORDINATOR_ROOT_NAME
+def _record_directory(
+    state_root: Path,
+    deployment_id: str,
+    *,
+    create: bool,
+    root_name: str = _COORDINATOR_ROOT_NAME,
+) -> Path:
+    if root_name not in {_COORDINATOR_ROOT_NAME, _MULTI_TUNNEL_COORDINATOR_ROOT_NAME}:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record namespace is invalid")
+    root = state_root / root_name
     if create:
         _ensure_private_directory(root)
     else:
@@ -468,11 +478,23 @@ def _record_directory(state_root: Path, deployment_id: str, *, create: bool) -> 
     return directory
 
 
-def _record_aad(deployment_id: str) -> bytes:
-    return b"waterwall-manager-agent-deployment-v1\x00" + deployment_id.encode("ascii")
+def _record_aad(deployment_id: str, *, protocol_version: int = 1) -> bytes:
+    if protocol_version == 1:
+        prefix = b"waterwall-manager-agent-deployment-v1\\x00"
+    elif protocol_version == 2:
+        prefix = b"waterwall-manager-agent-multi-tunnel-deployment-v2\\x00"
+    else:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    return prefix + deployment_id.encode("ascii")
 
 
-def _encode_record(state_root: Path, deployment_id: str, record: dict[str, Any]) -> bytes:
+def _encode_record(
+    state_root: Path,
+    deployment_id: str,
+    record: dict[str, Any],
+    *,
+    protocol_version: int = 1,
+) -> bytes:
     try:
         plaintext = json.dumps(
             record,
@@ -487,20 +509,30 @@ def _encode_record(state_root: Path, deployment_id: str, record: dict[str, Any])
         raise AgentDeploymentCoordinatorError("Deployment coordinator record exceeds its size limit")
     key = _load_or_create_encryption_key(state_root)
     nonce = secrets.token_bytes(12)
-    return _RECORD_PREFIX + nonce + AESGCM(key).encrypt(nonce, plaintext, _record_aad(deployment_id))
+    prefix = _RECORD_PREFIX if protocol_version == 1 else _MULTI_TUNNEL_RECORD_PREFIX if protocol_version == 2 else None
+    if prefix is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    return prefix + nonce + AESGCM(key).encrypt(nonce, plaintext, _record_aad(deployment_id, protocol_version=protocol_version))
 
 
-def _decode_record(state_root: Path, deployment_id: str, encoded: bytes) -> dict[str, Any]:
-    if not encoded.startswith(_RECORD_PREFIX) or len(encoded) < len(_RECORD_PREFIX) + 12 + 16:
+def _decode_record(
+    state_root: Path,
+    deployment_id: str,
+    encoded: bytes,
+    *,
+    protocol_version: int = 1,
+) -> dict[str, Any]:
+    prefix = _RECORD_PREFIX if protocol_version == 1 else _MULTI_TUNNEL_RECORD_PREFIX if protocol_version == 2 else None
+    if prefix is None or not encoded.startswith(prefix) or len(encoded) < len(prefix) + 12 + 16:
         raise AgentDeploymentCoordinatorError("Deployment coordinator record is invalid")
     key = _load_or_create_encryption_key(state_root)
-    offset = len(_RECORD_PREFIX)
+    offset = len(prefix)
     nonce = encoded[offset : offset + 12]
     try:
         plaintext = AESGCM(key).decrypt(
             nonce,
             encoded[offset + 12 :],
-            _record_aad(deployment_id),
+            _record_aad(deployment_id, protocol_version=protocol_version),
         )
         record = json.loads(plaintext.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except (InvalidTag, ValueError):
@@ -508,6 +540,7 @@ def _decode_record(state_root: Path, deployment_id: str, encoded: bytes) -> dict
     if (
         not isinstance(record, dict)
         or record.get("schema_version") != 1
+        or record.get("protocol_version", 1) != protocol_version
         or record.get("deployment_id") != deployment_id
     ):
         raise AgentDeploymentCoordinatorError("Deployment coordinator record metadata is invalid")
@@ -520,9 +553,13 @@ def _persist_record(
     record: dict[str, Any],
     *,
     create: bool,
+    protocol_version: int = 1,
 ) -> None:
-    encoded = _encode_record(state_root, deployment_id, record)
-    directory = _record_directory(state_root, deployment_id, create=create)
+    encoded = _encode_record(state_root, deployment_id, record, protocol_version=protocol_version)
+    root_name = _COORDINATOR_ROOT_NAME if protocol_version == 1 else _MULTI_TUNNEL_COORDINATOR_ROOT_NAME if protocol_version == 2 else None
+    if root_name is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    directory = _record_directory(state_root, deployment_id, create=create, root_name=root_name)
     target = directory / _RECORD_NAME
     if create:
         try:
@@ -571,8 +608,16 @@ def _persist_record(
             raise AgentDeploymentCoordinatorError("Deployment coordinator record update failed") from None
 
 
-def _load_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
-    directory = _record_directory(state_root, deployment_id, create=False)
+def _load_record(
+    state_root: Path,
+    deployment_id: str,
+    *,
+    protocol_version: int = 1,
+) -> dict[str, Any]:
+    root_name = _COORDINATOR_ROOT_NAME if protocol_version == 1 else _MULTI_TUNNEL_COORDINATOR_ROOT_NAME if protocol_version == 2 else None
+    if root_name is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    directory = _record_directory(state_root, deployment_id, create=False, root_name=root_name)
     try:
         inventory = {entry.name for entry in directory.iterdir()}
     except OSError:
@@ -580,7 +625,7 @@ def _load_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
     if inventory != {_RECORD_NAME}:
         raise AgentDeploymentCoordinatorError("Deployment coordinator record inventory is invalid")
     encoded = _read_owner_file(directory / _RECORD_NAME, max_bytes=_MAX_RECORD_BYTES + 1024)
-    return _decode_record(state_root, deployment_id, encoded)
+    return _decode_record(state_root, deployment_id, encoded, protocol_version=protocol_version)
 
 
 def _request_payload(
