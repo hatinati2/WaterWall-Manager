@@ -604,8 +604,17 @@ def test_multi_tunnel_v2_apply_dispatch_binds_receipt_to_exact_generation(
     request = _multi_authenticated(operation=operation)
     called = []
 
-    def apply(candidate_id, deployment_id, local_role, prepare_token):
-        called.append((candidate_id, deployment_id, local_role, prepare_token))
+    def apply(
+        candidate_id, deployment_id, local_role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ):
+        called.append((
+            candidate_id, deployment_id, local_role, prepare_token,
+            generation_id, manifest_sha256, generation_sha256,
+        ))
+        assert generation_id == request.request.generation_id
+        assert manifest_sha256 == request.request.manifest_sha256
+        assert generation_sha256 == request.request.generation_sha256
         return {
             **_multi_candidate_receipt(),
             **result_fields,
@@ -622,6 +631,9 @@ def test_multi_tunnel_v2_apply_dispatch_binds_receipt_to_exact_generation(
         request.request.deployment_id,
         request.request.local_role,
         request.request.prepare_token,
+        request.request.generation_id,
+        request.request.manifest_sha256,
+        request.request.generation_sha256,
     )]
     assert response["operation"] == response_operation
     assert response["deployment_protocol_version"] == 2
