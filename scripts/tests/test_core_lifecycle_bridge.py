@@ -47,6 +47,29 @@ def test_bridge_accepts_only_fixed_core_lifecycle_actions() -> None:
     assert input_text == '{"nodes":[]}'
 
 
+def test_bridge_accepts_only_exact_read_only_get_tunnel_command() -> None:
+    tunnel_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    arguments, input_text = bridge._validate_request(
+        request(["get-tunnel", "--tunnel-id", tunnel_id])
+    )
+    assert arguments == ["get-tunnel", "--tunnel-id", tunnel_id]
+    assert input_text is None
+
+    invalid = (
+        ["get-tunnel"],
+        ["get-tunnel", tunnel_id],
+        ["get-tunnel", "--tunnel-id", "../unsafe"],
+        ["get-tunnel", "--tunnel-id", tunnel_id, "--extra"],
+    )
+    for arguments in invalid:
+        try:
+            bridge._validate_request(request(arguments))
+        except bridge.BridgeError:
+            pass
+        else:
+            raise AssertionError(f"invalid get-tunnel request was accepted: {arguments!r}")
+
+
 def test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments() -> None:
     cases = [
         request(["bash", "-c", "id"]),
@@ -380,6 +403,7 @@ def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_priva
 
 if __name__ == "__main__":
     test_bridge_accepts_only_fixed_core_lifecycle_actions()
+    test_bridge_accepts_only_exact_read_only_get_tunnel_command()
     test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token()
     test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments()
     test_bridge_rejects_oversized_and_malformed_requests()

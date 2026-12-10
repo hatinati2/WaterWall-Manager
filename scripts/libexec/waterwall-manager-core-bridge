@@ -60,6 +60,7 @@ ACTIONS = {
     "register-tunnel",
     "remove-tunnel",
     "rollback-tunnel-generation",
+    "get-tunnel",
     "service",
     "agent-service",
 }
@@ -111,6 +112,12 @@ def _validate_arguments(arguments: Any) -> list[str]:
     valid = False
     if action in {"status", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
         valid = len(arguments) == 1
+    elif action == "get-tunnel":
+        valid = (
+            len(arguments) == 3
+            and arguments[1] == "--tunnel-id"
+            and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+        )
     elif action == "logs":
         valid = (
             len(arguments) == 3
