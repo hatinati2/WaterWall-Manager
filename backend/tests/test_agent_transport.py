@@ -669,8 +669,9 @@ def test_mtls_listener_dispatches_one_read_only_request_and_rejects_replay(tmp_p
     assert replay_response["error"] == "request_rejected"
 
 
-def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp_path, monkeypatch):
+def test_mtls_listener_routes_v2_multi_tunnel_prepare_runtime_validation_and_cancel(tmp_path, monkeypatch):
     from waterwall_manager import core_lifecycle, main
+    from waterwall_manager.agents.deployment_protocol import multi_tunnel_manifest_sha256
 
     state_directory = tmp_path / "manager-state"
     state_directory.mkdir(mode=0o700)
@@ -756,6 +757,43 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
             {"name": "Web", "design_sha256": "2" * 64},
         ],
     }
+    manifest_sha256 = multi_tunnel_manifest_sha256(manifest)
+    candidate["manifest_sha256"] = manifest_sha256
+    runtime_candidate = {key: value for key, value in candidate.items() if key != "prepare_token"}
+    runtime_result = {
+        "deployment_protocol_version": 2,
+        "candidate": runtime_candidate,
+        "runtime_validation": {
+            "status": "startup_window_passed",
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": candidate["waterwall_binary_sha256"],
+                "waterwall_version": candidate["waterwall_version"],
+                "platform": {
+                    "system": "Linux",
+                    "machine": "aarch64",
+                    "python_platform": "linux",
+                },
+            },
+            "tunnel_count": candidate["tunnel_count"],
+            "message": "Runtime acceptance passed.",
+        },
+        "runtime_validation_required": True,
+        "runtime_validation_performed": True,
+        "runtime_validation_passed": True,
+        "active_core_files_changed": False,
+        "core_service_changed": False,
+        "peer_contacted": False,
+        "commit_performed": False,
+    }
+    runtime_calls = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_multi_tunnel_candidate_runtime_validate",
+        lambda candidate_value, body: runtime_calls.append((candidate_value, body)) or runtime_result,
+    )
     prepare_raw = json.dumps({
         "deployment_protocol_version": 2,
         "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
@@ -765,6 +803,21 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
         "operation": "waterwall.multi_tunnel.prepare",
         "local_role": "server",
         "manifest": manifest,
+    }).encode("utf-8")
+    runtime_raw = json.dumps({
+        "deployment_protocol_version": 2,
+        "request_id": "d41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.runtime.validate",
+        "candidate_id": candidate_id,
+        "generation_id": generation_id,
+        "local_role": "server",
+        "manifest_sha256": manifest_sha256,
+        "generation_sha256": generation_sha256,
+        "manifest": manifest,
+        "prepare_token": token,
     }).encode("utf-8")
     cancel_raw = json.dumps({
         "deployment_protocol_version": 2,
@@ -797,7 +850,7 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
         await writer.wait_closed()
         return json.loads(body)
 
-    async def exercise() -> tuple[dict, dict, dict]:
+    async def exercise() -> tuple[dict, dict, dict, dict]:
         server = await start_agent_listener(
             state_directory,
             listen_host="127.0.0.1",
@@ -807,14 +860,15 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
         try:
             port = server.sockets[0].getsockname()[1]
             prepared = await exchange(server, port, prepare_raw)
+            validated = await exchange(server, port, runtime_raw)
             cancelled = await exchange(server, port, cancel_raw)
             replay = await exchange(server, port, cancel_raw)
-            return prepared, cancelled, replay
+            return prepared, validated, cancelled, replay
         finally:
             server.close()
             await server.wait_closed()
 
-    prepared, cancelled, replay = asyncio.run(exercise())
+    prepared, validated, cancelled, replay = asyncio.run(exercise())
 
     assert prepared["deployment_protocol_version"] == 2
     assert prepared["operation"] == "waterwall.multi_tunnel.prepared"
@@ -826,6 +880,23 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
     assert len(prepare_calls) == 1
     assert prepare_calls[0]["local_role"] == "server"
     assert prepare_calls[0]["manifest"] == manifest
+
+    assert validated["deployment_protocol_version"] == 2
+    assert validated["operation"] == "waterwall.multi_tunnel.runtime.validated"
+    assert validated["candidate"]["candidate_id"] == candidate_id
+    assert validated["candidate"]["generation_id"] == generation_id
+    assert validated["runtime_validation_performed"] is True
+    assert validated["runtime_validation_passed"] is True
+    assert validated["commit_performed"] is False
+    assert token not in json.dumps(validated)
+    assert runtime_calls == [(
+        candidate_id,
+        {
+            "deployment_id": deployment_id,
+            "manifest": manifest,
+            "prepare_token": token,
+        },
+    )]
 
     assert cancelled["operation"] == "waterwall.multi_tunnel.prepare.cancelled"
     assert cancelled["candidate_id"] == candidate_id
