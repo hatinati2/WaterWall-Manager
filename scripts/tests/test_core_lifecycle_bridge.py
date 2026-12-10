@@ -334,8 +334,46 @@ def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
     assert "visudo -c -f \"$LEGACY_SUDOERS\"" in script
 
 
+def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token() -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    token = "A" * 43
+    actions = (
+        "commit-prepared-multi-tunnel",
+        "verify-multi-tunnel-deployment",
+        "activate-multi-tunnel-deployment",
+        "probe-multi-tunnel-deployment-health",
+        "rollback-multi-tunnel-deployment",
+    )
+    for action in actions:
+        arguments = [
+            action,
+            "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "server",
+        ]
+        validated, input_text = bridge._validate_request(request(arguments, token))
+        assert validated == arguments
+        assert input_text == token
+        assert token not in " ".join(validated)
+
+    invalid = [
+        ["commit-prepared-multi-tunnel", "--candidate-id", "../candidate", "--deployment-id", deployment_id, "server"],
+        ["activate-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "admin"],
+        ["rollback-multi-tunnel-deployment", "--candidate-id", candidate_id, "--deployment-id", deployment_id, "server", "extra"],
+    ]
+    for arguments in invalid:
+        try:
+            bridge._validate_request(request(arguments, token))
+        except bridge.BridgeError:
+            pass
+        else:
+            raise AssertionError(f"invalid v2 lifecycle helper arguments were accepted: {arguments!r}")
+
+
 if __name__ == "__main__":
     test_bridge_accepts_only_fixed_core_lifecycle_actions()
+    test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token()
     test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments()
     test_bridge_rejects_oversized_and_malformed_requests()
     test_bridge_checks_peer_uid_before_executing_helper()
