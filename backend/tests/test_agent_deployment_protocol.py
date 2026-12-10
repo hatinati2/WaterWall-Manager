@@ -77,6 +77,7 @@ def receipt_payload(**overrides) -> dict:
         "config_sha256": "b" * 64,
         "nodes_sha256": "c" * 64,
         "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "d" * 64,
         "prepare_token": TOKEN,
         "prepared_at": NOW,
         "expires_at": NOW + 300,
