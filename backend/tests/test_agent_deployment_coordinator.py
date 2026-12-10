@@ -466,8 +466,10 @@ def _fake_multi_tunnel_transport(
     manifest_digest: str | None = None,
 ):
     calls: list[tuple[str, str, str]] = []
+    remote_receipt = None
 
     async def exchange(profile, payload, *, timeout_seconds=8.0):
+        nonlocal remote_receipt
         operation = payload["operation"]
         calls.append((profile.profile_id, operation, payload["request_id"]))
         if operation == "waterwall.multi_tunnel.prepare":
