@@ -68,3 +68,10 @@ The v2 workflow does not use Bubblewrap, a Sandbox or a second disposable Core
 process. Commit and Activate are live service operations and can interrupt
 existing traffic. Saving or resolving drafts remains non-disruptive and never
 starts, stops or changes a Core service.
+
+
+## Managing registered Core tunnels
+
+The Advanced Graph Editor's **Registered on this Core** section is the operational inventory for Manager-owned tunnel configurations. It is intentionally distinct from the private saved-draft library and from paired Agent profiles. The inventory includes legacy single-config tunnels when the Manager ownership marker and exact config hashes verify; unknown or independently managed configurations are not adopted.
+
+An administrator can load the exact selected local graph for editing, update only that tunnel, or remove only that tunnel. Editing a registered tunnel exposes its graph only through the authenticated local Manager session because graphs can contain credentials. Update and removal require the Manager-owned Core service to already be stopped, create/retain an exact verified previous-generation snapshot, and leave the Core stopped. They do not stop/start Core automatically, contact the remote Manager, change firewall or ports, or touch independent services. Legacy single-config tunnels are migrated into the multi-tunnel representation only when the administrator explicitly updates them; their previous generation remains available for rollback.
