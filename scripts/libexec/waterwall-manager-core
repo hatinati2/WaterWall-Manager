@@ -1353,8 +1353,9 @@ def _put_multi_tunnel_config(tunnel_id: str, role: str, name: str, document: Any
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before registering or updating a tunnel.", 409, "core_running")
     _expire_staged_candidate(marker)
-    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
-        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged local or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
     if marker.get("config_mode") == "multi":
         state = _load_multi_tunnel_state(marker)
         current_entries = list(state["entries"])
@@ -1496,8 +1497,9 @@ def _remove_multi_tunnel_config(tunnel_id: str) -> dict[str, Any]:
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before removing a tunnel.", 409, "core_running")
     _expire_staged_candidate(marker)
-    if marker.get("staged_candidate") is not None or marker.get("active_deployment") is not None:
-        raise HelperError("A staged or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None or marker.get("active_deployment") is not None:
+        raise HelperError("A staged local or active two-host deployment blocks local multi-tunnel changes.", 409, "deployment_in_progress")
     state = _load_multi_tunnel_state(marker)
     entries = [item for item in state["entries"] if item["tunnel_id"] != tunnel_id]
     if len(entries) == len(state["entries"]):
@@ -1599,6 +1601,10 @@ def _rollback_multi_tunnel_generation() -> dict[str, Any]:
     if marker is None:
         raise HelperError("No Manager-owned Core installation is registered.", 409, "not_manager_owned")
     _verify_layout(marker)
+    _expire_staged_candidate(marker)
+    _expire_staged_multi_tunnel_candidate(marker)
+    if marker.get("staged_candidate") is not None or marker.get("staged_multi_tunnel_candidate") is not None:
+        raise HelperError("Discard the staged candidate before rolling back the active tunnel generation.", 409, "deployment_in_progress")
     properties = _systemd_properties()
     if properties.get("ActiveState") == "active":
         raise HelperError("Stop this Manager-owned Core service before rolling back its tunnel generation.", 409, "core_running")
@@ -2731,6 +2737,7 @@ def _prepare_config_candidate(
         raise HelperError("The staged candidate clock is invalid.", 503, "invalid_clock")
 
     _expire_staged_candidate(marker, now_epoch=now_epoch)
+    _expire_staged_multi_tunnel_candidate(marker, now_epoch=now_epoch)
 
     active_state = _systemd_properties().get("ActiveState", "unknown")
     if active_state not in {"inactive", "failed", "not-found"}:
@@ -3750,6 +3757,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
                 "previous_config_available": False,
                 "previous_config_role": None,
                 "staged_candidate": {"available": False, "expired": False, "candidate_id": None, "deployment_id": None, "local_role": None, "prepared_at": None, "expires_at": None},
+                "staged_multi_tunnel_candidate": {"available": False, "expired": False, "cleanup_pending": False, "candidate_id": None, "deployment_id": None, "generation_id": None, "local_role": None, "tunnel_count": 0, "manifest_sha256": None, "generation_sha256": None, "prepared_at": None, "expires_at": None},
                 "restart_required": False,
                 "main_pid_available": False,
             },
@@ -3812,6 +3820,7 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "previous_config_role": marker.get("previous_config", {}).get("config_role") if isinstance(marker.get("previous_config"), dict) and config_mode != "multi" and _history_available(marker) else None,
             "previous_tunnel_generation_available": previous_generation_available,
             "staged_candidate": _staged_candidate_status(marker),
+            "staged_multi_tunnel_candidate": _staged_multi_tunnel_candidate_status(marker),
             "restart_required": restart_required,
             "main_pid_available": properties.get("MainPID", "0") not in {"", "0"},
         },
@@ -3822,6 +3831,7 @@ def _install(version: str) -> dict[str, Any]:
     marker = _load_owner()
     if marker is not None:
         _expire_staged_candidate(marker)
+        _expire_staged_multi_tunnel_candidate(marker)
     if version != "latest":
         _normalise_version(version)
     tag, arch, asset_name, expected_digest, expected_size = _release_metadata(version)
@@ -4105,12 +4115,20 @@ def _verify_manager_core_removal(marker: dict[str, Any]) -> dict[str, str]:
             raise HelperError("A staged Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
     else:
         _verify_staged_candidate(marker)
+    staged_multi = marker.get("staged_multi_tunnel_candidate")
+    if staged_multi is None:
+        if _path_exists(STAGED_MULTI_ROOT):
+            raise HelperError("A staged multi-tunnel Core directory exists without a matching ownership record; nothing was removed.", 409, "ownership_conflict")
+    elif staged_multi.get("cleanup_pending") is not True:
+        _verify_staged_multi_tunnel_candidate(marker)
 
     expected_state = {"ownership.json", "runtime"}
     if previous is not None:
         expected_state.add("config-history")
     if staged is not None:
         expected_state.add("staged-candidate")
+    if staged_multi is not None:
+        expected_state.add("staged-multi-tunnel-candidate")
     if has_tunnel_history:
         expected_state.add("tunnel-generations")
     _require_owned_directory_entries(STATE_ROOT, expected_state)
@@ -4460,6 +4478,45 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 int(arguments[8]),
             ))
         elif (
+            action == "prepare-multi-tunnel"
+            and len(arguments) == 11
+            and arguments[1] == "--role"
+            and arguments[2] in {"client", "server"}
+            and arguments[3] == "--deployment-id"
+            and arguments[5] == "--manifest-sha256"
+            and arguments[7] == "--generation-sha256"
+            and arguments[9] == "--ttl-seconds"
+            and arguments[10].isascii()
+            and arguments[10].isdigit()
+        ):
+            raw_payload = sys.stdin.buffer.read(MAX_MULTI_TUNNEL_CANDIDATE_BYTES + 1)
+            if len(raw_payload) > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+                raise HelperError("The complete multi-tunnel candidate exceeds the 16 MiB aggregate limit.", 413, "multi_tunnel_candidate_too_large")
+            try:
+                submitted_payload = json.loads(raw_payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The multi-tunnel candidate payload is not valid UTF-8 JSON.", 422, "invalid_config") from None
+            _ok(_prepare_multi_tunnel_candidate(
+                submitted_payload,
+                arguments[2],
+                arguments[4],
+                arguments[6],
+                arguments[8],
+                int(arguments[10]),
+            ))
+        elif (
+            action == "discard-prepared-multi-tunnel"
+            and len(arguments) == 5
+            and arguments[1] == "--candidate-id"
+            and arguments[3] == "--deployment-id"
+        ):
+            raw_token = sys.stdin.buffer.read(128)
+            try:
+                prepare_token = raw_token.decode("ascii")
+            except UnicodeDecodeError:
+                raise HelperError("A valid one-time prepare token is required.", 422, "invalid_prepare_token") from None
+            _ok(_discard_prepared_multi_tunnel_candidate(arguments[2], arguments[4], prepare_token))
+        elif (
             action == "discard-prepared-config"
             and len(arguments) == 5
             and arguments[1] == "--candidate-id"
@@ -4633,6 +4690,8 @@ def _run_cli(arguments: list[str]) -> None:
         "migrate-unit",
         "prepare-config",
         "discard-prepared-config",
+        "prepare-multi-tunnel",
+        "discard-prepared-multi-tunnel",
         "register-config",
         "register-tunnel",
         "remove-tunnel",
