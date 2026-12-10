@@ -1823,7 +1823,7 @@ def test_multi_tunnel_two_host_runtime_validation_requires_both_exact_builds_and
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
-    profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
+    _profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
     prepared_local = _multi_local_prepare_stub(monkeypatch)
     remote_calls = _fake_multi_tunnel_transport(monkeypatch)
     local_calls = _install_local_multi_tunnel_runtime_validation(monkeypatch, receipt=prepared_local.prepared_receipt)
