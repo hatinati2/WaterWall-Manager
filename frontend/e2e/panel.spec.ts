@@ -950,9 +950,12 @@ test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alia
   await expect(pass).toHaveAttribute("type", "password");
 
   await nodeEditor.getByLabel("username", { exact: true }).fill("second-user");
-  await expect(nodeEditor.getByRole("alert")).toContainText("Only one of user and username may be set at a time");
+  const aliasConflicts = nodeEditor.locator(".advanced-graph-conditional-conflict");
+  await expect(aliasConflicts).toHaveCount(2);
+  await expect(aliasConflicts.first()).toContainText("Only one of user and username may be set at a time");
+  await expect(aliasConflicts.nth(1)).toContainText("Only one of user and username may be set at a time");
   await nodeEditor.getByRole("button", { name: "Remove conflicting username" }).click();
-  await expect(nodeEditor.getByRole("alert")).toHaveCount(0);
+  await expect(aliasConflicts).toHaveCount(0);
   await expect(user).toHaveValue("legacy-user");
   await expect(pass).toBeVisible();
 });
