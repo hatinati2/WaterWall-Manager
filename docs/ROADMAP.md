@@ -170,6 +170,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a private persistent library for up to 100 independent Client/Server tunnel design drafts per Manager, with list/get/update/delete APIs and no Core side effects.
 - [x] Add local multi-tunnel Core generations with up to 32 independently registered Manager-owned node graphs, canonical hash-bound manifests, combined listener-conflict checks, stopped-service add/update/remove and eight retained whole-generation rollback snapshots.
 - [x] Define a strict, versioned protocol-v2 manifest contract and canonical design fingerprints for future coordinated multi-tunnel deployment. This is contract-only; it does not stage, commit, activate or contact a peer Manager. See [Multi-tunnel deployment contract](MULTI-TUNNEL-DEPLOYMENT.md).
+- [x] Resolve v2 manifests against each Manager's own private saved designs, verify full design fingerprints and local roles, recompile every Client/Server pair and produce a redacted local generation summary without Core or peer side effects.
 - Coordinated two-host multi-tunnel generations, per-tunnel remote lifecycle and distributed rollback remain planned.
 
 ## Phase 6 — monitoring and operations
