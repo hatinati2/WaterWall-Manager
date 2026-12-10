@@ -304,7 +304,7 @@ def _fake_transport(
     candidate_id: str | None = None,
 ):
     calls: list[tuple[str, str, str]] = []
-    remote_receipt: dict[str, Any] | None = None
+    remote_receipt = None
 
     async def exchange(profile, payload, *, timeout_seconds=8.0):
         operation = payload["operation"]
@@ -1607,8 +1607,8 @@ def _install_local_multi_tunnel_runtime_validation(monkeypatch, *, status: str =
                 "tunnel_count": len(body["manifest"]["tunnels"]),
                 "waterwall_version": "1.6.96",
                 "waterwall_binary_sha256": "5" * 64,
-                "prepared_at": 1800000000,
-                "expires_at": 1800000300,
+                "prepared_at": int(datetime.now(UTC).timestamp()),
+                "expires_at": int(datetime.now(UTC).timestamp()) + 300,
             },
             "runtime_validation": {
                 "status": status,
