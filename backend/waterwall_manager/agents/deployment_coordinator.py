@@ -1520,6 +1520,168 @@ def get_multi_tunnel_two_host_deployment(
         _release_deployment_lock(lock_fd)
 
 
+
+async def _validate_multi_tunnel_two_host_runtime_locked(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    record = _load_multi_tunnel_record(state_root, deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+    if record.get("state") == "runtime_validated":
+        return _multi_tunnel_public_record(record)
+    if record.get("state") not in {"prepared", "runtime_validation_incomplete"}:
+        raise AgentDeploymentCoordinatorError("Only a matching prepared two-host generation can be runtime-validated")
+    now = int(time.time())
+    if record.get("expires_at", 0) <= now:
+        record["state"] = "expired"
+        for item in record["peers"]:
+            receipt = item.get("receipt")
+            if isinstance(receipt, dict):
+                receipt.pop("prepare_token", None)
+                item["state"] = "expired"
+                item["error_code"] = "candidate_expired"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+
+    local_peer = next(item for item in record["peers"] if item["peer_type"] == "local")
+    remote_peer = next(item for item in record["peers"] if item["peer_type"] == "remote")
+    local_receipt = local_peer.get("receipt")
+    remote_receipt = remote_peer.get("receipt")
+    if (
+        not isinstance(local_receipt, dict)
+        or not isinstance(remote_receipt, dict)
+        or not local_receipt.get("prepare_token")
+        or not remote_receipt.get("prepare_token")
+        or local_receipt.get("expires_at", 0) <= now
+        or remote_receipt.get("expires_at", 0) <= now
+    ):
+        raise AgentDeploymentCoordinatorError("Both exact prepared candidate capabilities must still be valid before runtime validation")
+
+    profile = load_outbound_agent_peer_profile(state_root, remote_peer.get("profile_id", ""))
+    if (
+        profile.remote_manager_id != remote_peer.get("manager_id")
+        or profile.remote_agent_id != remote_peer.get("remote_agent_id")
+        or profile.local_role != remote_peer.get("local_role")
+        or not _profile_matches_binding(profile, remote_peer.get("profile_binding"))
+    ):
+        raise AgentDeploymentCoordinatorError("Remote peer identity or fixed endpoint changed")
+
+    for item in record["peers"]:
+        item["runtime_validation"] = {
+            "status": "running",
+            "runtime_validation_performed": False,
+            "runtime_validation_passed": False,
+            "waterwall_version": item["receipt"]["waterwall_version"],
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": item["receipt"]["waterwall_binary_sha256"],
+                "waterwall_version": item["receipt"]["waterwall_version"],
+            },
+            "tunnel_count": record["tunnel_count"],
+            "message": None,
+        }
+    record["state"] = "runtime_validating"
+    record["runtime_validation_started_at"] = now
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    local_result: dict[str, Any] | None = None
+    try:
+        local_result = await _validate_local_multi_tunnel_candidate_runtime(
+            local_receipt,
+            manifest=record["manifest"],
+        )
+    except (AgentDeploymentCoordinatorError, AgentPeerProfileError):
+        local_result = {
+            "status": "inconclusive",
+            "runtime_validation_performed": False,
+            "runtime_validation_passed": False,
+            "waterwall_version": local_receipt["waterwall_version"],
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": local_receipt["waterwall_binary_sha256"],
+                "waterwall_version": local_receipt["waterwall_version"],
+            },
+            "tunnel_count": record["tunnel_count"],
+            "message": "The local runtime acceptance result could not be confirmed.",
+        }
+    local_peer["runtime_validation"] = local_result
+    local_peer["error_code"] = None if local_result["status"] == "passed" else "runtime_validation_" + local_result["status"]
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    remote_result: dict[str, Any]
+    try:
+        remote_result = await _validate_remote_multi_tunnel_candidate_runtime(
+            profile,
+            remote_receipt,
+            manifest=record["manifest"],
+            timeout_seconds=float(timeout_seconds),
+        )
+    except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
+        remote_result = {
+            "status": "outcome_unknown",
+            "runtime_validation_performed": False,
+            "runtime_validation_passed": False,
+            "waterwall_version": remote_receipt["waterwall_version"],
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": remote_receipt["waterwall_binary_sha256"],
+                "waterwall_version": remote_receipt["waterwall_version"],
+            },
+            "tunnel_count": record["tunnel_count"],
+            "message": "The remote runtime validation outcome could not be confirmed.",
+        }
+    remote_peer["runtime_validation"] = remote_result
+    remote_peer["error_code"] = (
+        None if remote_result["status"] == "passed"
+        else "runtime_validation_" + remote_result["status"]
+    )
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    statuses = {local_result["status"], remote_result["status"]}
+    record["state"] = (
+        "runtime_validated" if statuses == {"passed"}
+        else "runtime_validation_rejected" if "rejected" in statuses
+        else "runtime_validation_incomplete"
+    )
+    record["runtime_validation_completed_at"] = int(time.time())
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    return _multi_tunnel_public_record(record)
+
+
+async def validate_multi_tunnel_two_host_runtime(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = await _acquire_deployment_lock_async(state_root, deployment_id)
+    try:
+        return await _validate_multi_tunnel_two_host_runtime_locked(
+            state_directory,
+            deployment_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+
 async def _cancel_multi_tunnel_two_host_locked(
     state_directory: str | os.PathLike[str],
     deployment_id: str,
