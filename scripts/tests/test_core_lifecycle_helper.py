@@ -1763,7 +1763,6 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             }
             runtime_root = root / "runtime"
             manifest_path = runtime_root / "tunnels" / "manifest.json"
-            original_private_read = helper._private_regular_file
             with ExitStack() as stack:
                 for item in patches:
                     stack.enter_context(item)
