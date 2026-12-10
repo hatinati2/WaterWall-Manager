@@ -942,7 +942,9 @@ test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alia
   await expect(alternative).toContainText("Satisfied by: address.");
 
   const user = nodeEditor.getByLabel("user", { exact: true });
-  const pass = nodeEditor.locator('input[type="password"]');
+  const pass = nodeEditor.locator("label.advanced-graph-field")
+    .filter({ hasText: /^pass \\*/ })
+    .locator('input[type="password"]');
   await user.fill("legacy-user");
   await expect(nodeEditor.getByText("Required when user is set.", { exact: true })).toBeVisible();
   await expect(pass).toHaveAttribute("type", "password");
