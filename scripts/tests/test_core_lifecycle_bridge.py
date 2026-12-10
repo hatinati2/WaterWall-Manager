@@ -81,6 +81,63 @@ def test_bridge_rejects_oversized_and_malformed_requests() -> None:
 
 
 
+def test_bridge_accepts_bounded_multi_tunnel_candidate_payload_and_fixed_discard_action() -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    arguments = [
+        "prepare-multi-tunnel",
+        "--role", "server",
+        "--deployment-id", deployment_id,
+        "--manifest-sha256", "a" * 64,
+        "--generation-sha256", "b" * 64,
+        "--ttl-seconds", "300",
+    ]
+    payload = '{"manifest_sha256":"' + "a" * 64 + '","generation_sha256":"' + "b" * 64 + '","tunnels":[]}'
+    validated, input_text = bridge._validate_request(request(arguments, payload))
+    assert validated == arguments
+    assert input_text == payload
+
+    discard = [
+        "discard-prepared-multi-tunnel",
+        "--candidate-id", candidate_id,
+        "--deployment-id", deployment_id,
+    ]
+    validated, input_text = bridge._validate_request(request(discard, "A" * 43))
+    assert validated == discard
+    assert input_text == "A" * 43
+
+
+def test_bridge_rejects_malformed_multi_tunnel_candidate_command_or_oversized_input() -> None:
+    valid_prefix = [
+        "prepare-multi-tunnel",
+        "--role", "client",
+        "--deployment-id", "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "--manifest-sha256", "a" * 64,
+        "--generation-sha256", "b" * 64,
+        "--ttl-seconds", "300",
+    ]
+    for arguments in (
+        [*valid_prefix[:-1], "601"],
+        [*valid_prefix[:2], "--deployment-id", "../bad", *valid_prefix[4:]],
+        ["discard-prepared-multi-tunnel", "--candidate-id", "../bad", "--deployment-id", "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"],
+    ):
+        try:
+            bridge._validate_request(request(arguments, "{}" if arguments[0] == "prepare-multi-tunnel" else "A" * 43))
+        except bridge.BridgeError:
+            pass
+        else:
+            raise AssertionError(f"invalid multi-tunnel bridge request was accepted: {arguments!r}")
+
+    with patch.object(bridge, "MAX_MULTI_TUNNEL_INPUT_BYTES", 16):
+        try:
+            bridge._validate_request(request(valid_prefix, "x" * 17))
+        except bridge.BridgeError as exc:
+            assert exc.code == "invalid_helper_request"
+        else:
+            raise AssertionError("oversized multi-tunnel input was accepted")
+
+
+
 def test_bridge_reads_peer_uid_from_unix_socket_credentials() -> None:
     if not hasattr(socket, "SO_PEERCRED"):
         raise AssertionError("Linux SO_PEERCRED support is required")
