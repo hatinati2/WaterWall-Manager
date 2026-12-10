@@ -794,24 +794,30 @@ def _verified_multi_tunnel_runtime_validation_response(
     ):
         if candidate.get(field) != receipt.get(field):
             raise AgentDeploymentCoordinatorError("Remote Manager runtime validation targeted a different prepared generation")
-    if not isinstance(fingerprint, dict) or (
-        fingerprint.get("algorithm") != "sha256"
-        or fingerprint.get("binary_sha256") != receipt["waterwall_binary_sha256"]
-        or fingerprint.get("waterwall_version") != receipt["waterwall_version"]
-        or not isinstance(fingerprint.get("platform"), dict)
-    ):
-        raise AgentDeploymentCoordinatorError("Remote Manager runtime evidence was not bound to its exact installed Core binary")
     if response["runtime_validation_passed"] and (
         runtime.get("status") != "startup_window_passed"
         or response["runtime_validation_performed"] is not True
     ):
         raise AgentDeploymentCoordinatorError("Remote Manager reported an inconsistent positive runtime result")
-    platform = fingerprint["platform"]
-    if any(
-        not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
-        for key in ("system", "machine", "python_platform")
+    platform = fingerprint.get("platform") if isinstance(fingerprint, dict) else None
+    if fingerprint is not None and (
+        fingerprint.get("algorithm") != "sha256"
+        or fingerprint.get("binary_sha256") != receipt["waterwall_binary_sha256"]
+        or fingerprint.get("waterwall_version") != receipt["waterwall_version"]
+        or not isinstance(platform, dict)
+        or any(
+            not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
+            for key in ("system", "machine", "python_platform")
+        )
     ):
-        raise AgentDeploymentCoordinatorError("Remote Manager platform fingerprint is incomplete")
+        raise AgentDeploymentCoordinatorError("Remote Manager runtime evidence was not bound to its exact installed Core binary")
+    if fingerprint is None and response["runtime_validation_performed"] is True:
+        raise AgentDeploymentCoordinatorError("Remote Manager performed runtime validation without a build fingerprint")
+    platform_summary = (
+        {key: platform[key] for key in ("system", "machine", "python_platform")}
+        if isinstance(platform, dict)
+        else None
+    )
     safe_result = {
         "status": (
             "passed" if response["runtime_validation_passed"]
@@ -825,10 +831,7 @@ def _verified_multi_tunnel_runtime_validation_response(
             "algorithm": "sha256",
             "binary_sha256": receipt["waterwall_binary_sha256"],
             "waterwall_version": receipt["waterwall_version"],
-            "platform": {
-                key: platform[key]
-                for key in ("system", "machine", "python_platform")
-            },
+            **({"platform": platform_summary} if platform_summary is not None else {}),
         },
         "tunnel_count": receipt["tunnel_count"],
         "message": runtime.get("message") if isinstance(runtime.get("message"), str) else None,
@@ -879,25 +882,34 @@ async def _validate_local_multi_tunnel_candidate_runtime(
         raise AgentDeploymentCoordinatorError("Local runtime validation did not target the exact prepared generation")
     runtime = result["runtime_validation"]
     fingerprint = runtime.get("core_build_fingerprint")
-    if not isinstance(fingerprint, dict) or (
-        fingerprint.get("algorithm") != "sha256"
+    passed = result.get("runtime_validation_passed") is True
+    performed = result.get("runtime_validation_performed") is True
+    if fingerprint is not None and (
+        not isinstance(fingerprint, dict)
+        or fingerprint.get("algorithm") != "sha256"
         or fingerprint.get("binary_sha256") != receipt["waterwall_binary_sha256"]
         or fingerprint.get("waterwall_version") != receipt["waterwall_version"]
     ):
         raise AgentDeploymentCoordinatorError("Local runtime evidence was not bound to the exact prepared Core binary")
-    passed = result.get("runtime_validation_passed") is True
-    performed = result.get("runtime_validation_performed") is True
+    if fingerprint is None and (performed or passed):
+        raise AgentDeploymentCoordinatorError("Local runtime evidence is missing its exact Core build fingerprint")
     status = (
         "passed" if passed
         else "rejected" if runtime.get("status") in {"rejected", "runtime_fingerprint_mismatch", "runtime_fingerprint_changed"}
         else "inconclusive"
     )
-    platform = fingerprint.get("platform")
-    if not isinstance(platform, dict) or any(
-        not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
-        for key in ("system", "machine", "python_platform")
-    ):
-        raise AgentDeploymentCoordinatorError("Local runtime platform fingerprint is incomplete")
+    platform = fingerprint.get("platform") if isinstance(fingerprint, dict) else None
+    platform_summary = None
+    if platform is not None:
+        if not isinstance(platform, dict) or any(
+            not isinstance(platform.get(key), str) or not 1 <= len(platform[key]) <= 64
+            for key in ("system", "machine", "python_platform")
+        ):
+            raise AgentDeploymentCoordinatorError("Local runtime platform fingerprint is incomplete")
+        platform_summary = {
+            key: platform[key]
+            for key in ("system", "machine", "python_platform")
+        }
     return {
         "status": status,
         "runtime_validation_performed": performed,
@@ -907,10 +919,7 @@ async def _validate_local_multi_tunnel_candidate_runtime(
             "algorithm": "sha256",
             "binary_sha256": receipt["waterwall_binary_sha256"],
             "waterwall_version": receipt["waterwall_version"],
-            "platform": {
-                key: platform[key]
-                for key in ("system", "machine", "python_platform")
-            },
+            **({"platform": platform_summary} if platform_summary is not None else {}),
         },
         "tunnel_count": receipt["tunnel_count"],
         "message": runtime.get("message") if isinstance(runtime.get("message"), str) else None,
