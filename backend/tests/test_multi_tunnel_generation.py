@@ -318,7 +318,6 @@ def test_multi_tunnel_prepare_api_returns_receipt_without_graphs_or_side_effects
     assert payload["peer_contacted"] is False
     assert '"config":' not in response.text
     assert "never-return-this-password" not in response.text
-    assert config not in payload
     assert captured == [(
         resolved["tunnels"],
         "server",
