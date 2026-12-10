@@ -1785,6 +1785,17 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     now_epoch=1800000000,
                 )
                 staged_descriptor = marker["staged_multi_tunnel_candidate"]
+                stop_service = stack.enter_context(patch.object(helper, "_systemctl"))
+                with self.assertRaises(helper.HelperError) as mismatched:
+                    helper._commit_prepared_multi_tunnel_candidate(
+                        prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
+                        generation_id=prepared["generation_id"],
+                        manifest_sha256="f" * 64,
+                        generation_sha256=prepared["generation_sha256"],
+                        now_epoch=1800000001,
+                    )
+                self.assertEqual(mismatched.exception.code, "deployment_mismatch")
+                stop_service.assert_not_called()
                 expected_core_sha256 = staged_descriptor["config_sha256"]
                 expected_manifest_file_sha256 = staged_descriptor["manifest_file_sha256"]
                 state = {
