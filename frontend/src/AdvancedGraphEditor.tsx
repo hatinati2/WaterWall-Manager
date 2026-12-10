@@ -2133,7 +2133,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
 
   async function removeRegisteredCoreTunnel(tunnelId: string) {
     if (coreTunnelAction) return;
-    if (!window.confirm("Remove only this tunnel from this Manager's local Core generation? Other registered tunnels are preserved. The Core must be stopped.")) return;
+    const selected = registeredCoreTunnels.find((item) => item.tunnel_id === tunnelId);
+    if (!selected) {
+      setCoreTunnelError("Refresh the Core inventory before removing a tunnel that is no longer listed.");
+      return;
+    }
+    const confirmation = "Remove only \"" + selected.name + "\" (" + selected.role.toUpperCase()
+      + ") from this Manager-owned Core? Other entries are preserved. The Core must already be stopped; it will not be stopped or restarted automatically.";
+    if (!window.confirm(confirmation)) return;
     setCoreTunnelError("");
     setCoreTunnelMessage("");
     setCoreTunnelAction(tunnelId);
@@ -2142,6 +2149,10 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       const payload = await response.json() as { message?: string; detail?: string };
       if (!response.ok) throw new Error(payload.detail ?? "The selected Core tunnel could not be removed.");
       setCoreTunnelMessage(payload.message ?? "Only the selected tunnel was removed. Core remains stopped.");
+      if (editingCoreTunnelId === tunnelId) {
+        setEditingCoreTunnelId("");
+        setEditingCoreTunnelConfig("");
+      }
       await refreshCoreTunnels();
     } catch (error) {
       setCoreTunnelError(error instanceof Error ? error.message : "The selected Core tunnel could not be removed.");
