@@ -15,6 +15,7 @@ from waterwall_manager.agents.deployment_protocol import (
     CancelPreparedMultiTunnelDeploymentRequest,
     PrepareDeploymentRequest,
     PrepareMultiTunnelDeploymentRequest,
+    ValidatePreparedMultiTunnelDeploymentRequest,
     validate_prepared_deployment_receipt,
     validate_prepared_multi_tunnel_deployment_receipt,
 )
@@ -374,6 +375,54 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
             "receipt": receipt.model_dump(mode="json"),
             "runtime_validation_required": True,
             "runtime_validation_performed": False,
+        }
+    elif isinstance(request, ValidatePreparedMultiTunnelDeploymentRequest):
+        from fastapi import HTTPException
+
+        from waterwall_manager.main import manager_core_multi_tunnel_candidate_runtime_validate
+
+        try:
+            validated = manager_core_multi_tunnel_candidate_runtime_validate(
+                request.candidate_id,
+                {
+                    "deployment_id": request.deployment_id,
+                    "manifest": request.manifest.model_dump(mode="json"),
+                    "prepare_token": request.prepare_token,
+                },
+            )
+        except HTTPException:
+            raise AgentDispatchError("The local Manager rejected multi-tunnel runtime validation.") from None
+        candidate = validated.get("candidate") if isinstance(validated, dict) else None
+        runtime = validated.get("runtime_validation") if isinstance(validated, dict) else None
+        if (
+            not isinstance(candidate, dict)
+            or not isinstance(runtime, dict)
+            or validated.get("deployment_protocol_version") != 2
+            or validated.get("runtime_validation_required") is not True
+            or candidate.get("candidate_id") != request.candidate_id
+            or candidate.get("deployment_id") != request.deployment_id
+            or candidate.get("generation_id") != request.generation_id
+            or candidate.get("local_role") != request.local_role
+            or candidate.get("manifest_sha256") != request.manifest_sha256
+            or candidate.get("generation_sha256") != request.generation_sha256
+            or validated.get("commit_performed") is not False
+            or validated.get("active_core_files_changed") is not False
+            or validated.get("core_service_changed") is not False
+            or validated.get("peer_contacted") is not False
+        ):
+            raise AgentDispatchError("The local Manager returned a runtime result for a different multi-tunnel generation.")
+        response = {
+            "deployment_protocol_version": 2,
+            "manager_id": manager_id,
+            "request_id": request.request_id,
+            "operation": "waterwall.multi_tunnel.runtime.validated",
+            "deployment_id": request.deployment_id,
+            "candidate": candidate,
+            "runtime_validation": runtime,
+            "runtime_validation_required": True,
+            "runtime_validation_performed": validated.get("runtime_validation_performed") is True,
+            "runtime_validation_passed": validated.get("runtime_validation_passed") is True,
+            "commit_performed": False,
         }
     elif isinstance(request, CancelPreparedMultiTunnelDeploymentRequest):
         from waterwall_manager.core_lifecycle import (
