@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import uuid
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
@@ -382,7 +383,7 @@ class CancelPreparedMultiTunnelDeploymentRequest(_StrictModel):
             raise ValueError("Request expiry must follow its issue time")
         if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
             raise ValueError("Request lifetime exceeds the deployment protocol limit")
-        for field in ("deployment_id", "candidate_id", "generation_id"):
+        for field in ("request_id", "deployment_id", "candidate_id", "generation_id"):
             value = getattr(self, field)
             try:
                 if str(uuid.UUID(value)) != value:
