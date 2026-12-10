@@ -395,3 +395,252 @@ def test_local_resolve_api_rejects_extra_fields_and_invalid_manifest(monkeypatch
         json={"manifest": {"manifest_version": 1, "tunnels": []}, "local_role": "client"},
     )
     assert invalid.status_code == 422
+
+
+
+def _verified_runtime_candidate(manifest_digest: str, generation_digest: str, config: dict) -> dict:
+    item = {
+        "tunnel_id": "00000000-0000-4000-8000-000000000123",
+        "name": "Prepared API tunnel",
+        "role": "server",
+        "design_sha256": "c" * 64,
+        "config_sha256": "d" * 64,
+        "node_count": len(config["nodes"]),
+    }
+    return {
+        "verified": True,
+        "candidate_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+        "generation_id": "a85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "local_role": "server",
+        "manifest_sha256": manifest_digest,
+        "generation_sha256": generation_digest,
+        "core_config_sha256": "e" * 64,
+        "manifest_file_sha256": "f" * 64,
+        "tunnel_count": 1,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "9" * 64,
+        "prepared_at": 1800000000,
+        "expires_at": 1800000300,
+        "tunnels": [item],
+    }
+
+
+def test_multi_tunnel_runtime_validation_api_binds_manifest_and_candidate_before_and_after_sandbox(
+    monkeypatch, tmp_path
+):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    token = "A" * 43
+    design = _design("never-return-runtime-password")
+    config = design["server_config"]
+    manifest = {
+        "manifest_version": 1,
+        "tunnels": [{"name": "Prepared API tunnel", "design_sha256": "c" * 64}],
+    }
+    resolved = {
+        "resolved": True,
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "tunnel_count": 1,
+        "tunnels": [{
+            "name": "Prepared API tunnel",
+            "tunnel_id": "00000000-0000-4000-8000-000000000123",
+            "local_role": "server",
+            "design_sha256": "c" * 64,
+            "config_sha256": "d" * 64,
+            "node_count": len(config["nodes"]),
+            "config": config,
+        }],
+    }
+    verified = _verified_runtime_candidate("a" * 64, "b" * 64, config)
+    verify_calls = []
+    runtime_calls = []
+
+    monkeypatch.setattr(
+        main_module,
+        "verify_prepared_core_multi_tunnel_candidate",
+        lambda *args: verify_calls.append(args) or verified,
+    )
+    monkeypatch.setattr(main_module, "resolve_local_multi_tunnel_manifest", lambda *_args: resolved)
+
+    def runtime(items, *, expected_waterwall_version, expected_binary_sha256):
+        runtime_calls.append((items, expected_waterwall_version, expected_binary_sha256))
+        return {
+            "status": "startup_window_passed",
+            "available": True,
+            "runtime_validation_attempted": True,
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+            "waterwall_version": expected_waterwall_version,
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": expected_binary_sha256,
+                "waterwall_version": expected_waterwall_version,
+                "platform": {"system": "Linux", "machine": "x86_64", "python_platform": "linux"},
+            },
+            "tunnel_count": 1,
+            "tunnels": [{"name": "Prepared API tunnel", "startup_status": "observed_in_combined_generation_startup"}],
+        }
+
+    monkeypatch.setattr(main_module, "validate_runtime_multi_tunnel", runtime)
+    response = client.post(
+        f"/api/core/tunnels/candidates/{candidate_id}/runtime-validate",
+        json={"deployment_id": deployment_id, "manifest": manifest, "prepare_token": token},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidate"]["candidate_id"] == candidate_id
+    assert payload["candidate"]["generation_id"] == verified["generation_id"]
+    assert payload["runtime_validation_passed"] is True
+    assert payload["runtime_validation_performed"] is True
+    assert payload["runtime_validation_required"] is True
+    assert payload["active_core_files_changed"] is False
+    assert payload["core_service_changed"] is False
+    assert payload["peer_contacted"] is False
+    assert payload["commit_performed"] is False
+    assert verify_calls == [
+        (candidate_id, deployment_id, token),
+        (candidate_id, deployment_id, token),
+    ]
+    assert runtime_calls[0][1:] == ("1.6.96", "9" * 64)
+    assert runtime_calls[0][0][0]["config"] == config
+    assert token not in response.text
+    assert "never-return-runtime-password" not in response.text
+    assert '"config":' not in response.text
+
+
+def test_multi_tunnel_runtime_validation_api_rejects_manifest_drift_before_sandbox(
+    monkeypatch, tmp_path
+):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    design = _design("never-return-runtime-password")
+    config = design["server_config"]
+    verified = _verified_runtime_candidate("a" * 64, "b" * 64, config)
+    verified_calls = []
+
+    monkeypatch.setattr(
+        main_module,
+        "verify_prepared_core_multi_tunnel_candidate",
+        lambda *args: verified_calls.append(args) or verified,
+    )
+    monkeypatch.setattr(
+        main_module,
+        "resolve_local_multi_tunnel_manifest",
+        lambda *_args: {
+            "manifest_sha256": "a" * 64,
+            "generation_sha256": "0" * 64,
+            "tunnel_count": 1,
+            "tunnels": [{
+                "name": "Prepared API tunnel",
+                "tunnel_id": "00000000-0000-4000-8000-000000000123",
+                "local_role": "server",
+                "design_sha256": "c" * 64,
+                "config_sha256": "d" * 64,
+                "node_count": len(config["nodes"]),
+                "config": config,
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        main_module,
+        "validate_runtime_multi_tunnel",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("runtime must not run")),
+    )
+    response = client.post(
+        f"/api/core/tunnels/candidates/{candidate_id}/runtime-validate",
+        json={
+            "deployment_id": deployment_id,
+            "manifest": {
+                "manifest_version": 1,
+                "tunnels": [{"name": "Prepared API tunnel", "design_sha256": "c" * 64}],
+            },
+            "prepare_token": "A" * 43,
+        },
+    )
+
+    assert response.status_code == 409
+    assert len(verified_calls) == 1
+
+
+def test_multi_tunnel_runtime_validation_api_rejects_candidate_changed_during_sandbox(
+    monkeypatch, tmp_path
+):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    design = _design("never-return-runtime-password")
+    config = design["server_config"]
+    manifest = {
+        "manifest_version": 1,
+        "tunnels": [{"name": "Prepared API tunnel", "design_sha256": "c" * 64}],
+    }
+    resolved = {
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "tunnel_count": 1,
+        "tunnels": [{
+            "name": "Prepared API tunnel",
+            "tunnel_id": "00000000-0000-4000-8000-000000000123",
+            "local_role": "server",
+            "design_sha256": "c" * 64,
+            "config_sha256": "d" * 64,
+            "node_count": len(config["nodes"]),
+            "config": config,
+        }],
+    }
+    before = _verified_runtime_candidate("a" * 64, "b" * 64, config)
+    after = {**before, "waterwall_binary_sha256": "8" * 64}
+    verify_calls = iter([before, after])
+    monkeypatch.setattr(
+        main_module,
+        "verify_prepared_core_multi_tunnel_candidate",
+        lambda *_args: next(verify_calls),
+    )
+    monkeypatch.setattr(main_module, "resolve_local_multi_tunnel_manifest", lambda *_args: resolved)
+    monkeypatch.setattr(
+        main_module,
+        "validate_runtime_multi_tunnel",
+        lambda *_args, **_kwargs: {
+            "status": "startup_window_passed",
+            "runtime_validation_performed": True,
+            "runtime_validation_passed": True,
+        },
+    )
+
+    response = client.post(
+        f"/api/core/tunnels/candidates/{candidate_id}/runtime-validate",
+        json={"deployment_id": deployment_id, "manifest": manifest, "prepare_token": "A" * 43},
+    )
+
+    assert response.status_code == 409
+    assert "changed during runtime validation" in response.text
+
+
+def test_multi_tunnel_runtime_validation_api_rejects_extra_fields(monkeypatch, tmp_path):
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        main_module,
+        "verify_prepared_core_multi_tunnel_candidate",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("invalid body must not verify candidate")),
+    )
+    response = client.post(
+        "/api/core/tunnels/candidates/d85f5a46-f4e2-42d2-8d85-5f5c2a665c44/runtime-validate",
+        json={
+            "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+            "manifest": {"manifest_version": 1, "tunnels": []},
+            "prepare_token": "A" * 43,
+            "skip_runtime_validation": True,
+        },
+    )
+    assert response.status_code == 422
+
