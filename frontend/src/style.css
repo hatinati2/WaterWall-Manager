@@ -2766,7 +2766,7 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   gap: 4px;
   min-width: 0;
 }
-.advanced-graph-registered-actions {
+.advanced-graph-registered-row > .advanced-graph-registered-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
