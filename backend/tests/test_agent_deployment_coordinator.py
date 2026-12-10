@@ -2052,7 +2052,7 @@ def test_multi_tunnel_remote_apply_rejects_receipt_for_different_generation(tmp_
         del timeout_seconds
         return {
             "deployment_protocol_version": 2,
-            "manager_id": profile.remote_manager_id,
+            "manager_id": _profile.remote_manager_id,
             "request_id": payload["request_id"],
             "operation": "waterwall.multi_tunnel.committed",
             "receipt": {
@@ -2072,7 +2072,7 @@ def test_multi_tunnel_remote_apply_rejects_receipt_for_different_generation(tmp_
     with pytest.raises(AgentDeploymentCoordinatorError, match="exact prepared generation"):
         asyncio.run(
             coordinator._apply_remote_multi_tunnel_deployment_action(
-                profile, receipt, MULTI_DEPLOYMENT_ID, "server", "commit", timeout_seconds=8.0
+                _profile, receipt, MULTI_DEPLOYMENT_ID, "server", "commit", timeout_seconds=8.0
             )
         )
 
