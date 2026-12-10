@@ -281,6 +281,7 @@ step.
   safe generation metadata; graph contents and credentials are omitted.
 - POST /api/core/tunnels/register — register or update one explicitly saved
   draft's selected local endpoint role after pair compilation and port checks.
+- POST /api/core/tunnels/resolve — read-only resolve a v2 manifest against this Manager's private saved drafts, compile every selected local endpoint graph and return only redacted digests/counts. It does not write Core files, stage a candidate, contact a peer or change the service.
 - DELETE /api/core/tunnels/{tunnel_id} — remove one entry from the stopped
   local Core generation without removing the others.
 - POST /api/core/tunnels/rollback — restore the previous complete,
