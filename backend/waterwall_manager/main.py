@@ -25,9 +25,12 @@ from waterwall_manager.agent_pairing import (
 )
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
+    cancel_multi_tunnel_two_host_deployment,
     cancel_two_host_deployment,
     deploy_two_host_deployment,
+    get_multi_tunnel_two_host_deployment,
     get_two_host_deployment,
+    prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
     rollback_two_host_deployment,
@@ -1538,6 +1541,70 @@ def manager_core_prepare_cancel(body: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+
+
+@app.post("/api/core/multi-tunnel/deployment/prepare", tags=["core"], response_model=None)
+async def manager_core_multi_tunnel_deployment_prepare(body: dict[str, Any]) -> Any:
+    """Stage and compare one exact multi-tunnel candidate on both Managers; never commit or activate."""
+    allowed_fields = {
+        "deployment_id", "manifest", "local_role", "remote_profile_id", "timeout_seconds",
+    }
+    required_fields = {"deployment_id", "manifest", "local_role", "remote_profile_id"}
+    if not required_fields.issubset(body) or set(body) - allowed_fields:
+        raise HTTPException(
+            status_code=422,
+            detail="Required fields are deployment_id, manifest, local_role and remote_profile_id; timeout_seconds is optional.",
+        )
+    timeout_seconds = body.get("timeout_seconds", 20.0)
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not 2.0 <= timeout_seconds <= 20.0
+        or not isinstance(body.get("deployment_id"), str)
+        or not isinstance(body.get("manifest"), dict)
+        or not isinstance(body.get("local_role"), str)
+        or body.get("local_role") not in {"client", "server"}
+        or not isinstance(body.get("remote_profile_id"), str)
+    ):
+        raise HTTPException(status_code=422, detail="Multi-tunnel deployment identifiers, manifest, role or timeout are invalid.")
+    try:
+        result = await prepare_multi_tunnel_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id=body["deployment_id"],
+            manifest=body["manifest"],
+            local_role=body["local_role"],
+            remote_profile_id=body["remote_profile_id"],
+            timeout_seconds=float(timeout_seconds),
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host multi-tunnel preparation was rejected by local validation or peer configuration.",
+        ) from None
+    if result.get("state") != "prepared":
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.get("/api/core/multi-tunnel/deployments/{deployment_id}", tags=["core"])
+def manager_core_multi_tunnel_deployment_status(deployment_id: str) -> dict[str, Any]:
+    """Return sanitized status for one encrypted two-host multi-tunnel prepare record."""
+    try:
+        return get_multi_tunnel_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=404, detail="Multi-tunnel deployment record was not found or is invalid.") from None
+
+
+@app.post("/api/core/multi-tunnel/deployments/{deployment_id}/cancel", tags=["core"], response_model=None)
+async def manager_core_multi_tunnel_deployment_cancel(deployment_id: str) -> Any:
+    """Cancel only the two exact staged candidates recorded for this multi-tunnel deployment."""
+    try:
+        result = await cancel_multi_tunnel_two_host_deployment(_manager_state_directory(), deployment_id)
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(status_code=409, detail="Multi-tunnel deployment cancellation was rejected or remains in progress.") from None
+    if result.get("cleanup_required") is True or result.get("state") == "partial_outcome_unknown":
+        return JSONResponse(status_code=503, content=result)
+    return result
 
 
 @app.post("/api/core/config/deployment/prepare", tags=["core"], response_model=None)
