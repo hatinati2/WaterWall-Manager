@@ -170,21 +170,22 @@ end-to-end application test. Rollback stops the Manager-owned service and
 restores only the exact immediately previous generation, or removes the first
 new generation after verifying each file hash. It leaves the service stopped.
 
-The local operations are implemented, but the paired two-host coordinator does
-not yet sequence them. No public two-host Commit/Activate API is exposed yet.
+The local operations and authenticated mTLS dispatcher are implemented.
+The two-host coordinator now persists both exact-generation receipts and
+lifecycle phases in its encrypted record. Its explicit Deploy operation
+commits both endpoints while stopped, verifies both, activates Server before
+Client, and checks both health receipts. If any stage fails, it attempts exact
+Rollback on both peers. An unreachable peer is recorded as
+`rollback_required`; the coordinator does not report success and a later
+explicit Rollback request can retry recovery. The public Manager API exposes
+separate explicit Deploy and Rollback routes. Prepare alone never starts or
+stops Core.
 
-## Remaining implementation stages
-
-1. Extend the encrypted two-host coordinator record to retain the exact v2
-   receipts and phase for both roles, without exposing Prepare tokens.
-2. Implement retry-safe two-host Commit/Verify barriers, then activate Server
-   before Client. Verify both Manager-owned service/endpoint health receipts.
-3. On any failure, issue exact-generation Rollback to both peers, retain
-   encrypted retry capabilities, and expose rollback_required when network
-   partition prevents acknowledgement. Add failure-injection and recovery tests.
+The current implementation is still undergoing CI and review. It has not been
+merged to `main`, deployed to either VPS, or exercised against the production
+tunnel. No production service was changed while implementing it.
 
 This path does not use Bubblewrap, a Sandbox or a second disposable Core
 process. Commit/Activate are live service operations and may briefly interrupt
 the current tunnel, so a real cutover requires an operator-approved maintenance
 window. The existing single-tunnel workflow remains separate and unchanged.
-No production service is changed by the Prepare/Commit/Verify API contract.
