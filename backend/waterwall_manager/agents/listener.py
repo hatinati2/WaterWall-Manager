@@ -22,6 +22,7 @@ from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
     dispatch_authenticated_agent_deployment_request,
+    dispatch_authenticated_agent_multi_tunnel_deployment_request,
     dispatch_authenticated_agent_request,
 )
 from waterwall_manager.agents.protocol import (
@@ -31,6 +32,7 @@ from waterwall_manager.agents.protocol import (
 from waterwall_manager.agents.transport import (
     AgentTransportError,
     authenticate_agent_deployment_request,
+    authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
 )
 
@@ -175,18 +177,35 @@ async def _handle_connection(
                 raw_message=raw_message,
             )
         except DeploymentProtocolError:
-            # Protocol v1 remains read-only. Only a strictly parsed deployment
-            # envelope can reach the separately authorized prepare/cancel dispatcher.
-            authenticated = await asyncio.to_thread(
-                authenticate_agent_request,
-                database_path,
-                peer_certificate_der=peer_certificate_der,
-                raw_message=raw_message,
-            )
-            response = await asyncio.wait_for(
-                asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
-                timeout=_OPERATION_TIMEOUT_SECONDS,
-            )
+            try:
+                authenticated_multi_tunnel = await asyncio.to_thread(
+                    authenticate_agent_multi_tunnel_deployment_request,
+                    database_path,
+                    peer_certificate_der=peer_certificate_der,
+                    raw_message=raw_message,
+                )
+            except DeploymentProtocolError:
+                # Read-only protocol v1 remains separate. Only a valid v1 or v2
+                # deployment envelope can reach a write-capable dispatcher.
+                authenticated = await asyncio.to_thread(
+                    authenticate_agent_request,
+                    database_path,
+                    peer_certificate_der=peer_certificate_der,
+                    raw_message=raw_message,
+                )
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
+                    timeout=_OPERATION_TIMEOUT_SECONDS,
+                )
+            else:
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        dispatch_authenticated_agent_multi_tunnel_deployment_request,
+                        authenticated_multi_tunnel,
+                        database_path=str(database_path),
+                    ),
+                    timeout=_OPERATION_TIMEOUT_SECONDS,
+                )
         else:
             response = await asyncio.wait_for(
                 asyncio.to_thread(
