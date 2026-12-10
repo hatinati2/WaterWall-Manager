@@ -1704,12 +1704,44 @@ def _multi_tunnel_deployment_receipt(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _restore_empty_multi_tunnel_generation(marker: dict[str, Any]) -> None:
+def _restore_empty_multi_tunnel_generation(
+    marker: dict[str, Any],
+    *,
+    expected_core_sha256: str | None = None,
+    expected_manifest_sha256: str | None = None,
+    expected_tunnel_files: dict[str, str] | None = None,
+) -> None:
     if marker.get("config_mode") == "multi":
         _load_multi_tunnel_state(marker)
         _remove_partial_tunnel_directory()
+    elif _path_exists(TUNNELS_ROOT):
+        _private_directory(TUNNELS_ROOT)
+        allowed = {"manifest.json", *(expected_tunnel_files or {}).keys()}
+        try:
+            actual = {item.name for item in TUNNELS_ROOT.iterdir()}
+        except OSError:
+            raise HelperError("The partial Manager tunnel directory could not be enumerated.", 409, "ownership_conflict") from None
+        if not actual.issubset(allowed):
+            raise HelperError("Unexpected files block partial multi-tunnel cleanup.", 409, "ownership_conflict")
+        for file_name, digest in (expected_tunnel_files or {}).items():
+            path = TUNNELS_ROOT / file_name
+            if _path_exists(path):
+                _private_regular_file(path, digest)
+                path.unlink()
+        manifest_path = TUNNEL_MANIFEST_FILE
+        if _path_exists(manifest_path):
+            if expected_manifest_sha256 is None:
+                raise HelperError("An unverified partial tunnel manifest blocks cleanup.", 409, "ownership_conflict")
+            _private_regular_file(manifest_path, expected_manifest_sha256)
+            manifest_path.unlink()
+        try:
+            TUNNELS_ROOT.rmdir()
+        except OSError:
+            raise HelperError("The partial Manager tunnel directory is not empty after verified cleanup.", 409, "ownership_conflict") from None
     if CONFIG_FILE.exists() or CONFIG_FILE.is_symlink():
-        _private_regular_file(CONFIG_FILE)
+        if expected_core_sha256 is None:
+            raise HelperError("An unverified Core config blocks empty-generation rollback.", 409, "ownership_conflict")
+        _private_regular_file(CONFIG_FILE, expected_core_sha256)
         CONFIG_FILE.unlink()
     if NODES_FILE.exists() or NODES_FILE.is_symlink():
         expected_legacy = marker.get("legacy_nodes_sha256")
@@ -1797,6 +1829,12 @@ def _commit_prepared_multi_tunnel_candidate(
     was_active = active_state == "active"
     if was_active and not _config_is_manager_owned(marker):
         raise HelperError("The running Core service is not proven to be Manager-owned; Commit was blocked.", 409, "ownership_conflict")
+    records = [
+        item for item in _multi_tunnel_deployment_history(marker)
+        if item["expires_at"] > now_epoch or item["state"] == "active"
+    ]
+    if len(records) >= 64:
+        raise HelperError("The bounded multi-tunnel deployment history is full; no service or config was changed.", 503, "deployment_history_full")
 
     staged_manifest_payload = _private_regular_file(STAGED_MULTI_MANIFEST_FILE, descriptor["manifest_file_sha256"])
     staged_core_payload = _private_regular_file(STAGED_MULTI_CORE_FILE, descriptor["config_sha256"])
@@ -1891,9 +1929,6 @@ def _commit_prepared_multi_tunnel_candidate(
             "activated_at": None,
             "rolled_back_at": None,
         }
-        records = [item for item in _multi_tunnel_deployment_history(old_marker) if item["expires_at"] > now_epoch or item["state"] == "active"]
-        if len(records) >= 64:
-            raise HelperError("The bounded multi-tunnel deployment history is full; no config was committed.", 503, "deployment_history_full")
         marker["multi_tunnel_deployments"] = records + [record]
         marker["staged_multi_tunnel_candidate"] = descriptor
         _save_owner(marker)
@@ -1923,7 +1958,15 @@ def _commit_prepared_multi_tunnel_candidate(
                 else:
                     marker.clear()
                     marker.update(old_marker)
-                    _restore_empty_multi_tunnel_generation(marker)
+                    _restore_empty_multi_tunnel_generation(
+                        marker,
+                        expected_core_sha256=_sha256(staged_core_payload),
+                        expected_manifest_sha256=_sha256(staged_manifest_payload),
+                        expected_tunnel_files={
+                            f"{item['tunnel_id']}.json": item["file_sha256"]
+                            for item in descriptor["tunnels"]
+                        },
+                    )
                 marker.clear()
                 marker.update(old_marker)
                 _save_owner(marker)
