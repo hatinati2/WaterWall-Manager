@@ -52,18 +52,20 @@ lifetime and clock-skew rules. Unknown fields, duplicate JSON keys, malformed
 fingerprints, invalid roles, duplicate references and out-of-window requests
 are rejected.
 
-A prepared v2 receipt is defined for the next implementation stage. It binds
-the candidate ID, generation ID, local role, manifest digest, Core config
-digest, tunnel count, exact WaterWall version and one-time prepare token.
-Receipts are strictly validated and bounded to the existing maximum
+A strict v2 prepared-generation receipt is now defined and validated. It
+binds the candidate ID, generation ID, local role, shared manifest digest,
+role-specific generation digest, Core wrapper digest, tunnel count, exact
+WaterWall version, exact installed Core binary SHA-256, one-time prepare token
+and prepared/expiry timestamps. Receipts are bounded to the existing maximum
 prepared-candidate lifetime.
 
 ## Privacy and compatibility
 
-No endpoint graph, node setting, password, private key, prepare token, path,
-remote host or command is included in the manifest request. The one-time token
-appears only in the prepared receipt after a future staging operation, not in
-the manifest itself.
+No endpoint graph, node setting, password, private key, prepare token,
+filesystem path, remote host or command is included in the manifest request.
+The one-time token is excluded from the manifest and appears only in the
+authenticated prepared receipt after local staging. It is persisted only as
+a verifier hash, not as plaintext in the root ownership marker or staged files.
 
 Protocol v1 remains a separate model and parser. No v1 fields or semantics are
 changed by this contract.
