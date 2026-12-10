@@ -1950,6 +1950,55 @@ def test_multi_tunnel_two_host_runtime_validation_is_idempotent_after_both_pass(
 
 
 
+
+def test_multi_tunnel_runtime_validation_recovery_marks_interrupted_results_unknown(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+
+    prepared = _run_multi_prepare(local_state)
+    state_root = coordinator._state_root(local_state)
+    record = coordinator._load_multi_tunnel_record(state_root, MULTI_DEPLOYMENT_ID)
+    record["state"] = "runtime_validating"
+    record["runtime_validation_started_at"] = int(datetime.now(UTC).timestamp()) - 181
+    for peer in record["peers"]:
+        peer["runtime_validation"] = {
+            "status": "running",
+            "runtime_validation_performed": False,
+            "runtime_validation_passed": False,
+            "waterwall_version": peer["receipt"]["waterwall_version"],
+            "core_build_fingerprint": {
+                "algorithm": "sha256",
+                "binary_sha256": peer["receipt"]["waterwall_binary_sha256"],
+                "waterwall_version": peer["receipt"]["waterwall_version"],
+            },
+            "tunnel_count": 2,
+            "message": None,
+        }
+    coordinator._persist_record(
+        state_root,
+        MULTI_DEPLOYMENT_ID,
+        record,
+        create=False,
+        protocol_version=2,
+    )
+
+    recovered = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+
+    assert prepared["state"] == "prepared"
+    assert recovered["state"] == "runtime_validation_incomplete"
+    assert recovered["runtime_validation_performed"] is False
+    assert recovered["runtime_validation_passed"] is False
+    assert all(peer["runtime_validation"]["status"] == "outcome_unknown" for peer in recovered["peers"])
+    assert "prepare_token" not in json.dumps(recovered)
+
+
+
 def test_multi_tunnel_two_host_prepare_reserves_deployment_id_before_second_prepare(tmp_path, monkeypatch):
     local_state = _state_directory(tmp_path, "local-manager-state")
     remote_state = _state_directory(tmp_path, "remote-manager-state")
