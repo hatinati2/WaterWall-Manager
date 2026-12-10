@@ -93,15 +93,34 @@ hashes and the exact binary SHA-256 for each Manager are retained separately;
 binary hashes need not be equal across different CPU architectures.
 
 The coordinator exposes sanitized status through
-`GET /api/core/multi-tunnel/deployments/{deployment_id}` and retryable
+`GET /api/core/multi-tunnel/deployments/{deployment_id}`, retryable
 exact-generation cancellation through
-`POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`.
-Unknown remote outcomes are explicit and bounded by candidate expiry. Public
-status never returns Prepare tokens.
+`POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`, and
+build-bound two-host runtime acceptance through
+`POST /api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate`.
 
-V2 remains Prepare/Cancel only. A paired prepared result has not passed the
-separate exact-build runtime acceptance gate and does not permit Commit,
-Activate, Core Start, health claims or distributed rollback. The existing
+- `waterwall.multi_tunnel.runtime.validate` is a strict, replay-protected
+  mTLS request carrying the exact deployment/candidate/generation/role,
+  manifest and generation digests, manifest references and one-time token.
+  The receiving Manager independently rechecks the staged candidate and
+  resolves the manifest against its own private drafts before running runtime
+  validation. The explicit local-role deployment grant is required.
+- The complete multi-tunnel Core wrapper and graph files are started together
+  in a bounded Bubblewrap namespace with no host network, read-only staged
+  files, dropped capabilities and temporary logs. The process is stopped after
+  the startup observation window; the active Core service is not started.
+- The result is bound to the exact Manager-owned WaterWall version and binary
+  SHA-256, checked before and after the sandbox run. Each host's fingerprint is
+  retained separately; the two executables are not required to be byte-identical.
+- The initiating Manager reports `runtime_validated` only when both sides
+  return matching candidate identities and positive exact-build results.
+  Rejection, unavailable sandbox, lost response and interrupted operations
+  remain rejected/incomplete/unknown. Evidence and tokens remain in the
+  private encrypted coordinator record, while public status redacts tokens.
+
+This startup acceptance is not end-to-end tunnel health, public bind/firewall
+validation or an independent per-node support guarantee. No Commit, Activate,
+Core Start, health claim or distributed rollback is included. The existing
 single-tunnel deployment v1 flow remains unchanged.
 
 ## Manager-initiated two-host prepare
@@ -119,6 +138,7 @@ API surfaces:
 - POST /api/core/multi-tunnel/deployment/prepare with exactly deployment_id, manifest, local_role, remote_profile_id and optional timeout_seconds (v2 prepare-only)
 - GET /api/core/multi-tunnel/deployments/{deployment_id}
 - POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel
+- POST /api/core/multi-tunnel/deployments/{deployment_id}/runtime-validate (exact-build runtime acceptance on both prepared Managers; no commit/activation)
 - POST /api/core/config/deployment/deploy with exactly deployment_id, topology, local_role, and remote_profile_id (complete coordinated workflow)
 - GET /api/core/config/deployments/{deployment_id}
 - POST /api/core/config/deployments/{deployment_id}/cancel
