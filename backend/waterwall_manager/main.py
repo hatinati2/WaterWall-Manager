@@ -27,12 +27,14 @@ from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
     cancel_multi_tunnel_two_host_deployment,
     cancel_two_host_deployment,
+    deploy_multi_tunnel_two_host_deployment,
     deploy_two_host_deployment,
     get_multi_tunnel_two_host_deployment,
     get_two_host_deployment,
     prepare_multi_tunnel_two_host_deployment,
     prepare_two_host_deployment,
     rebind_two_host_deployment_profile,
+    rollback_multi_tunnel_two_host_deployment,
     rollback_two_host_deployment,
 )
 from waterwall_manager.agents.deployment_protocol import (
@@ -1603,6 +1605,44 @@ async def manager_core_multi_tunnel_deployment_cancel(deployment_id: str) -> Any
     except AgentDeploymentCoordinatorError:
         raise HTTPException(status_code=409, detail="Multi-tunnel deployment cancellation was rejected or remains in progress.") from None
     if result.get("cleanup_required") is True or result.get("state") == "partial_outcome_unknown":
+        return JSONResponse(status_code=503, content=result)
+    return result
+
+
+@app.post("/api/core/multi-tunnel/deployments/{deployment_id}/deploy", tags=["core"], response_model=None)
+async def manager_core_multi_tunnel_deployment_deploy(deployment_id: str) -> Any:
+    """Explicit live cutover for two already-prepared exact multi-tunnel generations."""
+    try:
+        result = await deploy_multi_tunnel_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id,
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host multi-tunnel Commit/Verify/Activate was rejected or requires recovery.",
+        ) from None
+    if result.get("state") == "rollback_required":
+        return JSONResponse(status_code=503, content=result)
+    if result.get("failure_code") is not None:
+        return JSONResponse(status_code=502, content=result)
+    return result
+
+
+@app.post("/api/core/multi-tunnel/deployments/{deployment_id}/rollback", tags=["core"], response_model=None)
+async def manager_core_multi_tunnel_deployment_rollback(deployment_id: str) -> Any:
+    """Explicitly roll back the exact committed two-host multi-tunnel generations."""
+    try:
+        result = await rollback_multi_tunnel_two_host_deployment(
+            _manager_state_directory(),
+            deployment_id,
+        )
+    except AgentDeploymentCoordinatorError:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-host multi-tunnel Rollback was rejected or is not available for this deployment.",
+        ) from None
+    if result.get("state") == "rollback_required":
         return JSONResponse(status_code=503, content=result)
     return result
 
