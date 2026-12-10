@@ -1838,6 +1838,7 @@ def _commit_prepared_multi_tunnel_candidate(
     was_active = active_state == "active"
     if was_active and not _config_is_manager_owned(marker):
         raise HelperError("The running Core service is not proven to be Manager-owned; Commit was blocked.", 409, "ownership_conflict")
+    old_marker = json.loads(json.dumps(marker))
     records = [
         item for item in _multi_tunnel_deployment_history(marker)
         if item["expires_at"] > now_epoch or item["state"] == "active"
@@ -1875,7 +1876,6 @@ def _commit_prepared_multi_tunnel_candidate(
 
     previous: dict[str, str] | None = None
     committed = False
-    old_marker = json.loads(json.dumps(marker))
     try:
         # Capture the previous Manager-owned generation before any operation that
         # can fail after the old service has been stopped.
