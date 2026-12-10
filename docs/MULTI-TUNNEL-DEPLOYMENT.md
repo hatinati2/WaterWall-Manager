@@ -86,11 +86,15 @@ change the service.
 The authenticated `POST /api/core/tunnels/prepare` operation resolves
 the shared v2 manifest against the Manager's local private drafts and stages a
 complete generation under a distinct private directory. It recompiles both
-endpoint graphs, selects the local role, performs a combined host TCP listener
-preflight, and binds the candidate to its manifest/generation hashes, installed
-WaterWall version and exact Core binary SHA-256. The staged set consists of a
-Core wrapper, a manifest and one graph file per tunnel; the helper records and
-verifies every file hash and the bounded tunnel metadata.
+endpoint graphs, selects the local role, checks listener conflicts within the
+candidate graphs, and binds the candidate to its manifest/generation hashes,
+installed WaterWall version and exact Core binary SHA-256. Staging is permitted
+while the current Core is running only when that service and its current config
+are proven to be Manager-owned; the active files and service remain unchanged.
+The full host TCP listener preflight is deferred until Commit, after the
+Manager-owned Core unit has been stopped at the explicit cutover boundary.
+The staged set consists of a Core wrapper, a manifest and one graph file per
+tunnel; the helper records and verifies every file hash and bounded metadata.
 
 The candidate is limited to 32 tunnels and 16 MiB of aggregate graph data.
 It expires after 300 seconds by default (30–600 seconds allowed). A random
@@ -142,20 +146,46 @@ They do not expose tokens, certificates, private-key paths or host commands.
 
 A paired `prepared` result confirms matching staged generations and
 build fingerprints; it does not mean that Core is running or that the tunnel is
-healthy. This coordinator still has no v2 Commit, Activate, Start or distributed
-rollback operation.
+healthy.
 
-## Remaining implementation stages
+## Local v2 lifecycle operations
 
-1. Add strict v2 Commit/Verify/Activate/Health/Rollback messages, all bound to the exact candidate, generation, role, manifest/generation fingerprints and one-time Prepare capability.
-2. Implement the same operations in the local root-helper boundary and the authenticated mTLS dispatcher. Commit both stopped endpoints, verify both generations, activate Server before Client, then inspect the real Manager-owned services, listeners and configured targets.
-3. Add a two-host coordinator with encrypted recovery evidence, retry-safe rollback, failure injection, operator-facing progress and explicit handling for network partitions.
+The authenticated mTLS receiver now supports five exact-generation
+operations: Commit, Verify, Activate, Health and Rollback. The dispatcher checks
+the explicit Client/Server deployment grant, then passes the candidate,
+deployment, generation, role, manifest digest, generation digest and one-time
+Prepare capability to the local lifecycle boundary. The helper independently
+checks all of those values against its root-owned record before any service or
+file change. The Prepare token is supplied through private helper input, never
+as an argument or public receipt.
 
-The multi-tunnel runtime check will be the real, explicitly requested Core
-service activation and its health checks, followed by exact-generation rollback
-on failure. This path does not use Bubblewrap and does not launch a second
-disposable Core process. It is a live cutover, may briefly interrupt the active
-tunnel, and must not run without an operator-approved maintenance window.
+Commit is the explicit cutover boundary. It stops only the Manager-owned Core
+unit, snapshots the immediately previous Manager-owned generation, checks the
+host's TCP listener ports, and then installs the exact staged multi-tunnel
+generation while leaving the service stopped. Verify checks the exact files
+and hashes while stopped. Activate starts only that Manager-owned service.
+Health confirms the service is active and probes configured TCP listeners and
+TCP connector targets. It does not send application payloads and is not an
+end-to-end application test. Rollback stops the Manager-owned service and
+restores only the exact immediately previous generation, or removes the first
+new generation after verifying each file hash. It leaves the service stopped.
 
-The existing single-tunnel workflow remains separate and unchanged. No v2
-Commit or activation is implemented by this contract-only increment.
+The local operations and authenticated mTLS dispatcher are implemented.
+The two-host coordinator now persists both exact-generation receipts and
+lifecycle phases in its encrypted record. Its explicit Deploy operation
+commits both endpoints while stopped, verifies both, activates Server before
+Client, and checks both health receipts. If any stage fails, it attempts exact
+Rollback on both peers. An unreachable peer is recorded as
+`rollback_required`; the coordinator does not report success and a later
+explicit Rollback request can retry recovery. The public Manager API exposes
+separate explicit Deploy and Rollback routes. Prepare alone never starts or
+stops Core.
+
+The current implementation is still undergoing CI and review. It has not been
+merged to `main`, deployed to either VPS, or exercised against the production
+tunnel. No production service was changed while implementing it.
+
+This path does not use Bubblewrap, a Sandbox or a second disposable Core
+process. Commit/Activate are live service operations and may briefly interrupt
+the current tunnel, so a real cutover requires an operator-approved maintenance
+window. The existing single-tunnel workflow remains separate and unchanged.

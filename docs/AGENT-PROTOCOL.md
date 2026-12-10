@@ -155,16 +155,23 @@ fingerprints, and the one-time Prepare capability. The strict parser rejects
 unknown fields, unknown operations, non-canonical IDs, invalid digests,
 incorrect roles, malformed capabilities and expired requests.
 
-This is a message-contract increment only. The dispatcher and root helper do
-not yet execute these v2 lifecycle operations; they remain denied until the
-separate implementation and failure-recovery tests are complete. No service is
-started or modified by defining or parsing these messages.
+The receiver-side dispatcher and root helper now implement all five
+operations. Each command is passed through a fixed allow-listed helper bridge;
+the one-time Prepare token travels through the private helper input channel,
+not command-line arguments. Before any operation, the helper verifies the
+exact candidate, deployment, generation UUID, manifest digest, generation
+digest, endpoint role and token against its root-owned deployment record.
 
-The planned v2 cutover uses the Manager-owned Core service itself for the
-runtime check: Commit both stopped endpoints, verify both exact generations,
-activate Server before Client, then inspect each Manager-owned service and its
-configured listeners/targets. Any failure invokes exact-generation rollback
-on both peers. This flow does not use Bubblewrap or a second disposable Core
-process. Activation is an explicit live operation and must be run only with an
-approved maintenance window; a network partition can leave rollback pending
-until the peer is reachable again.
+The paired two-host coordinator does not yet invoke these operations. This is
+therefore not a complete or user-triggered multi-tunnel deployment workflow.
+The next stage must persist both exact receipts and encrypted recovery evidence,
+Commit both endpoints while stopped, Verify both, Activate Server before Client,
+and perform health checks and compensating exact-generation Rollback on both
+Managers. It must surface rollback_required when a peer is unreachable; it
+must never claim atomic success across a network partition.
+
+Runtime acceptance uses only the actual Manager-owned Core service and its
+configured listener/connector checks. It does not use Bubblewrap, a Sandbox or
+a second disposable Core process. Commit/Activate are live service operations
+that may interrupt the current tunnel and require an operator-approved
+maintenance window; no operation is run automatically by this message contract.

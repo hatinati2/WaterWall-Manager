@@ -355,3 +355,113 @@ def test_helper_error_from_socket_is_preserved_safely(monkeypatch) -> None:
         assert "Manager-created" in str(exc)
     else:
         raise AssertionError("helper error was not propagated")
+
+
+def test_multi_tunnel_v2_lifecycle_wrappers_use_exact_fixed_commands_and_private_token(monkeypatch) -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    generation_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    token = "A" * 43
+    generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+    base = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": generation_id,
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "c" * 64,
+    }
+    cases = (
+        (
+            core_lifecycle.commit_prepared_core_multi_tunnel_candidate,
+            "commit-prepared-multi-tunnel",
+            {**base, "committed": True, "service_active": False, "state": "committed"},
+        ),
+        (
+            core_lifecycle.verify_core_multi_tunnel_deployment,
+            "verify-multi-tunnel-deployment",
+            {**base, "verified": True, "phase": "committed", "service_active": False},
+        ),
+        (
+            core_lifecycle.activate_core_multi_tunnel_deployment,
+            "activate-multi-tunnel-deployment",
+            {**base, "activated": True, "service_active": True, "active_state": "active"},
+        ),
+        (
+            core_lifecycle.probe_core_multi_tunnel_deployment_health,
+            "probe-multi-tunnel-deployment-health",
+            {
+                **base,
+                "healthy": True,
+                "checks": {
+                    "manager_core_service": "active",
+                    "tcp_listeners": [],
+                    "tcp_connectors": [],
+                },
+            },
+        ),
+        (
+            core_lifecycle.rollback_core_multi_tunnel_deployment,
+            "rollback-multi-tunnel-deployment",
+            {**base, "rolled_back": True, "service_active": False, "service_state": "stopped"},
+        ),
+    )
+    for operation, action, expected in cases:
+        captured = {}
+
+        def fake_invoke(arguments, *, timeout, input_text, _captured=captured, _expected=expected):
+            _captured.update(arguments=arguments, timeout=timeout, input_text=input_text)
+            return _expected
+
+        monkeypatch.setattr(core_lifecycle, "_invoke", fake_invoke)
+        manifest_sha256 = "a" * 64
+        generation_sha256 = "b" * 64
+        result = operation(
+            candidate_id, deployment_id, "server", token,
+            generation_id, manifest_sha256, generation_sha256,
+        )
+        assert result == expected
+        assert captured["arguments"] == [
+            action,
+            "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            "server",
+        ]
+        assert captured["input_text"] == token
+        assert token not in " ".join(captured["arguments"])
+
+
+def test_multi_tunnel_v2_lifecycle_wrappers_reject_mismatched_receipts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        core_lifecycle,
+        "_invoke",
+        lambda *_args, **_kwargs: {
+            "committed": True,
+            "candidate_id": "00000000-0000-4000-8000-000000000001",
+            "deployment_id": "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+            "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "local_role": "server",
+            "manifest_sha256": "a" * 64,
+            "generation_sha256": "b" * 64,
+            "core_config_sha256": "c" * 64,
+            "service_active": False,
+        },
+    )
+    try:
+        core_lifecycle.commit_prepared_core_multi_tunnel_candidate(
+            "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+            "5a43a2e8-faf3-4312-9ee0-8d0986134e2b",
+            "server",
+            "A" * 43,
+            "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+            "a" * 64,
+            "b" * 64,
+        )
+    except core_lifecycle.CoreLifecycleError:
+        pass
+    else:
+        raise AssertionError("a receipt for a different candidate was accepted")

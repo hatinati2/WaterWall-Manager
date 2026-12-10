@@ -620,6 +620,256 @@ def rollback_core_config_deployment(
     return result
 
 
+def _multi_tunnel_lifecycle_capability(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> tuple[str, str, str, str, str, str, str]:
+    candidate_id, deployment_id, role, prepare_token = _deployment_capability(
+        candidate_id, deployment_id, role, prepare_token
+    )
+    uuid_pattern = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    if not isinstance(generation_id, str) or not re.fullmatch(uuid_pattern, generation_id):
+        raise CoreLifecycleError("A canonical generation UUID is required.", 422, "invalid_generation_id")
+    for field, value in (("manifest_sha256", manifest_sha256), ("generation_sha256", generation_sha256)):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise CoreLifecycleError(f"A canonical {field} digest is required.", 422, f"invalid_{field}")
+    return (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+
+
+def commit_prepared_core_multi_tunnel_candidate(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> dict[str, Any]:
+    (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ) = _multi_tunnel_lifecycle_capability(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+    result = _invoke(
+        [
+            "commit-prepared-multi-tunnel", "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            role,
+        ],
+        timeout=90,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("committed") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("manifest_sha256", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("generation_sha256", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("core_config_sha256", ""))
+        or result.get("service_active") is not False
+    ):
+        raise CoreLifecycleError("The Manager Core multi-tunnel Commit receipt is invalid.")
+    return result
+
+
+def verify_core_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> dict[str, Any]:
+    (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ) = _multi_tunnel_lifecycle_capability(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+    result = _invoke(
+        [
+            "verify-multi-tunnel-deployment", "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            role,
+        ],
+        timeout=45,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("verified") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("phase") != "committed"
+        or result.get("service_active") is not False
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("manifest_sha256", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("generation_sha256", ""))
+        or not re.fullmatch(r"[0-9a-f]{64}", result.get("core_config_sha256", ""))
+    ):
+        raise CoreLifecycleError("The committed Manager multi-tunnel generation failed verification.")
+    return result
+
+
+def activate_core_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> dict[str, Any]:
+    (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ) = _multi_tunnel_lifecycle_capability(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+    result = _invoke(
+        [
+            "activate-multi-tunnel-deployment", "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            role,
+        ],
+        timeout=60,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("activated") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("service_active") is not True
+        or result.get("active_state") != "active"
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
+    ):
+        raise CoreLifecycleError("The Manager Core multi-tunnel service did not activate.")
+    return result
+
+
+def probe_core_multi_tunnel_deployment_health(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> dict[str, Any]:
+    (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ) = _multi_tunnel_lifecycle_capability(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+    result = _invoke(
+        [
+            "probe-multi-tunnel-deployment-health", "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            role,
+        ],
+        timeout=60,
+        input_text=prepare_token,
+    )
+    checks = result.get("checks")
+    if (
+        result.get("healthy") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
+        or not isinstance(checks, dict)
+        or checks.get("manager_core_service") != "active"
+        or not isinstance(checks.get("tcp_listeners"), list)
+        or not isinstance(checks.get("tcp_connectors"), list)
+    ):
+        raise CoreLifecycleError(
+            "The Manager multi-tunnel deployment health check did not pass.",
+            503,
+            "health_check_failed",
+        )
+    return result
+
+
+def rollback_core_multi_tunnel_deployment(
+    candidate_id: str,
+    deployment_id: str,
+    role: str,
+    prepare_token: str,
+    generation_id: str,
+    manifest_sha256: str,
+    generation_sha256: str,
+) -> dict[str, Any]:
+    (
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ) = _multi_tunnel_lifecycle_capability(
+        candidate_id, deployment_id, role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    )
+    result = _invoke(
+        [
+            "rollback-multi-tunnel-deployment", "--candidate-id", candidate_id,
+            "--deployment-id", deployment_id,
+            "--generation-id", generation_id,
+            "--manifest-sha256", manifest_sha256,
+            "--generation-sha256", generation_sha256,
+            role,
+        ],
+        timeout=90,
+        input_text=prepare_token,
+    )
+    if (
+        result.get("rolled_back") is not True
+        or result.get("candidate_id") != candidate_id
+        or result.get("deployment_id") != deployment_id
+        or result.get("local_role") != role
+        or result.get("service_active") is not False
+        or result.get("service_state") != "stopped"
+        or result.get("generation_id") != generation_id
+        or result.get("manifest_sha256") != manifest_sha256
+        or result.get("generation_sha256") != generation_sha256
+    ):
+        raise CoreLifecycleError("The Manager multi-tunnel deployment rollback receipt is invalid.")
+    return result
+
 
 TUNNEL_ID_PATTERN = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"

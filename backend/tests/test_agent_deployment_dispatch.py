@@ -582,3 +582,92 @@ def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monk
         request.request.prepare_token,
     )]
 
+
+
+@pytest.mark.parametrize(
+    ("operation", "function_name", "response_operation", "result_fields"),
+    [
+        ("waterwall.multi_tunnel.commit", "commit_prepared_core_multi_tunnel_candidate", "waterwall.multi_tunnel.committed", {"committed": True, "state": "committed", "service_active": False}),
+        ("waterwall.multi_tunnel.verify", "verify_core_multi_tunnel_deployment", "waterwall.multi_tunnel.verified", {"verified": True, "phase": "committed", "service_active": False}),
+        ("waterwall.multi_tunnel.activate", "activate_core_multi_tunnel_deployment", "waterwall.multi_tunnel.activated", {"activated": True, "service_active": True}),
+        ("waterwall.multi_tunnel.health", "probe_core_multi_tunnel_deployment_health", "waterwall.multi_tunnel.healthy", {"healthy": True, "checks": {"manager_core_service": "active", "tcp_listeners": [], "tcp_connectors": []}}),
+        ("waterwall.multi_tunnel.rollback", "rollback_core_multi_tunnel_deployment", "waterwall.multi_tunnel.rolled_back", {"rolled_back": True, "service_active": False, "service_state": "stopped"}),
+    ],
+)
+def test_multi_tunnel_v2_apply_dispatch_binds_receipt_to_exact_generation(
+    monkeypatch, tmp_path, operation, function_name, response_operation, result_fields
+):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation=operation)
+    called = []
+
+    def apply(
+        candidate_id, deployment_id, local_role, prepare_token,
+        generation_id, manifest_sha256, generation_sha256,
+    ):
+        called.append((
+            candidate_id, deployment_id, local_role, prepare_token,
+            generation_id, manifest_sha256, generation_sha256,
+        ))
+        assert generation_id == request.request.generation_id
+        assert manifest_sha256 == request.request.manifest_sha256
+        assert generation_sha256 == request.request.generation_sha256
+        return {
+            **_multi_candidate_receipt(),
+            **result_fields,
+        }
+
+    monkeypatch.setattr(core_lifecycle, function_name, apply)
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        request,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert called == [(
+        request.request.candidate_id,
+        request.request.deployment_id,
+        request.request.local_role,
+        request.request.prepare_token,
+        request.request.generation_id,
+        request.request.manifest_sha256,
+        request.request.generation_sha256,
+    )]
+    assert response["operation"] == response_operation
+    assert response["deployment_protocol_version"] == 2
+    assert response["request_id"] == request.request.request_id
+    receipt = response["receipt"]
+    assert receipt["candidate_id"] == request.request.candidate_id
+    assert receipt["deployment_id"] == request.request.deployment_id
+    assert receipt["generation_id"] == request.request.generation_id
+    assert receipt["local_role"] == request.request.local_role
+    assert receipt["manifest_sha256"] == request.request.manifest_sha256
+    assert receipt["generation_sha256"] == request.request.generation_sha256
+    assert receipt["core_config_sha256"] == "c" * 64
+    assert "prepare_token" not in json.dumps(response)
+
+
+def test_multi_tunnel_v2_apply_dispatch_rejects_receipt_for_different_generation(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.activate")
+    monkeypatch.setattr(
+        core_lifecycle,
+        "activate_core_multi_tunnel_deployment",
+        lambda *_: {
+            **_multi_candidate_receipt(),
+            "generation_id": "00000000-0000-4000-8000-000000000001",
+            "activated": True,
+            "service_active": True,
+            "active_state": "active",
+        },
+    )
+    with pytest.raises(AgentDispatchError, match="different multi-tunnel generation"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            request,
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
