@@ -68,12 +68,20 @@ the manifest itself.
 Protocol v1 remains a separate model and parser. No v1 fields or semantics are
 changed by this contract.
 
+## Local manifest resolution
+
+The read-only `POST /api/core/tunnels/resolve` operation resolves each
+manifest entry against this Manager's private saved-design library. It
+requires one exact name/fingerprint match, checks the draft's selected local
+role, recompiles both endpoint graphs and pair mappings, and creates the local
+role's graph artifact in memory. The API returns only names, design/config
+fingerprints and node counts; it never returns graphs, credentials or local
+draft IDs. It does not write Core files, stage a candidate, contact a peer or
+change the service.
+
 ## Remaining implementation stages
 
-1. Resolve each manifest entry against the receiving Manager's own private
-   saved-design library, verify every fingerprint, compile both endpoint
-   graphs and validate that every tunnel is suitable for the local role.
-2. Stage one complete hash-bound multi-tunnel candidate per Manager, including
+1. Stage one complete hash-bound multi-tunnel candidate per Manager, including
    combined listener-conflict checks, exact Core-version binding and
    generation receipts. Preparing must not change the active Core config or
    service state.
