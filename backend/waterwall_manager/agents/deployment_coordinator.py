@@ -1721,7 +1721,6 @@ async def _cancel_one(
         raise AgentDeploymentCoordinatorError("Remote Manager cancellation receipt did not match")
 
 
-async 
 _MULTI_TUNNEL_APPLY_OPERATIONS = {
     "commit": ("waterwall.multi_tunnel.commit", "waterwall.multi_tunnel.committed"),
     "verify": ("waterwall.multi_tunnel.verify", "waterwall.multi_tunnel.verified"),
@@ -2253,7 +2252,7 @@ async def rollback_multi_tunnel_two_host_deployment(
         _release_deployment_lock(lock_fd)
 
 
-def _prepare_two_host_deployment_locked(
+async def _prepare_two_host_deployment_locked(
     state_directory: str | os.PathLike[str],
     *,
     deployment_id: str,
