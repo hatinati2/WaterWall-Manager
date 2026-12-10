@@ -199,6 +199,18 @@ def _validate_arguments(arguments: Any) -> list[str]:
             and arguments[3] == "--deployment-id"
             and arguments[5] in {"client", "server"}
         )
+        if action in {
+            "commit-prepared-multi-tunnel",
+            "verify-multi-tunnel-deployment",
+            "activate-multi-tunnel-deployment",
+            "probe-multi-tunnel-deployment-health",
+            "rollback-multi-tunnel-deployment",
+        }:
+            valid = (
+                valid
+                and TUNNEL_ID_PATTERN.fullmatch(arguments[2]) is not None
+                and TUNNEL_ID_PATTERN.fullmatch(arguments[4]) is not None
+            )
     elif action == "service":
         valid = len(arguments) == 2 and arguments[1] in {"start", "stop", "restart"}
     elif action == "agent-service":
