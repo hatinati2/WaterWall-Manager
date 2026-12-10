@@ -414,7 +414,10 @@ def _multi_manifest() -> dict:
 def _multi_local_prepare_stub(monkeypatch, *, version: str = "1.6.96"):
     from waterwall_manager import main
 
-    calls = []
+    class PrepareCalls(list):
+        prepared_receipt: dict | None = None
+
+    calls = PrepareCalls()
     manifest = _multi_manifest()
     manifest_digest = multi_tunnel_manifest_sha256(manifest)
 
@@ -422,6 +425,21 @@ def _multi_local_prepare_stub(monkeypatch, *, version: str = "1.6.96"):
         calls.append(body)
         role = body["local_role"]
         now = int(datetime.now(UTC).timestamp())
+        calls.prepared_receipt = {
+            "candidate_id": LOCAL_MULTI_CANDIDATE_ID,
+            "deployment_id": body["deployment_id"],
+            "generation_id": LOCAL_MULTI_GENERATION_ID,
+            "local_role": role,
+            "manifest_sha256": manifest_digest,
+            "generation_sha256": "3" * 64,
+            "core_config_sha256": "4" * 64,
+            "tunnel_count": len(body["manifest"]["tunnels"]),
+            "waterwall_version": version,
+            "waterwall_binary_sha256": "5" * 64,
+            "prepare_token": LOCAL_MULTI_TOKEN,
+            "prepared_at": now,
+            "expires_at": now + 300,
+        }
         return {
             "prepared": True,
             "candidate_files_staged": True,
@@ -430,21 +448,7 @@ def _multi_local_prepare_stub(monkeypatch, *, version: str = "1.6.96"):
             "peer_contacted": False,
             "runtime_validation_required": True,
             "runtime_validation_performed": False,
-            "candidate": {
-                "candidate_id": LOCAL_MULTI_CANDIDATE_ID,
-                "deployment_id": body["deployment_id"],
-                "generation_id": LOCAL_MULTI_GENERATION_ID,
-                "local_role": role,
-                "manifest_sha256": manifest_digest,
-                "generation_sha256": "3" * 64,
-                "core_config_sha256": "4" * 64,
-                "tunnel_count": len(body["manifest"]["tunnels"]),
-                "waterwall_version": version,
-                "waterwall_binary_sha256": "5" * 64,
-                "prepare_token": LOCAL_MULTI_TOKEN,
-                "prepared_at": now,
-                "expires_at": now + 300,
-            },
+            "candidate": calls.prepared_receipt,
         }
 
     monkeypatch.setattr(main, "manager_core_tunnels_prepare", prepare)
@@ -1586,7 +1590,7 @@ def test_recovery_rebind_rejects_expired_remote_tokens(tmp_path, monkeypatch):
 
 
 
-def _install_local_multi_tunnel_runtime_validation(monkeypatch, *, status: str = "startup_window_passed"):
+def _install_local_multi_tunnel_runtime_validation(monkeypatch, *, status: str = "startup_window_passed", receipt: dict | None = None):
     from waterwall_manager import main
 
     calls = []
@@ -1607,8 +1611,8 @@ def _install_local_multi_tunnel_runtime_validation(monkeypatch, *, status: str =
                 "tunnel_count": len(body["manifest"]["tunnels"]),
                 "waterwall_version": "1.6.96",
                 "waterwall_binary_sha256": "5" * 64,
-                "prepared_at": int(datetime.now(UTC).timestamp()),
-                "expires_at": int(datetime.now(UTC).timestamp()) + 300,
+                "prepared_at": receipt["prepared_at"] if receipt else int(datetime.now(UTC).timestamp()),
+                "expires_at": receipt["expires_at"] if receipt else int(datetime.now(UTC).timestamp()) + 300,
             },
             "runtime_validation": {
                 "status": status,
@@ -1818,9 +1822,9 @@ def test_multi_tunnel_two_host_runtime_validation_requires_both_exact_builds_and
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     local_manager_id = get_or_create_manager_id(local_state / "agents.sqlite3")
     profile, remote = _make_remote_profile(local_state, remote_state, local_role="client")
-    _multi_local_prepare_stub(monkeypatch)
+    prepared_local = _multi_local_prepare_stub(monkeypatch)
     remote_calls = _fake_multi_tunnel_transport(monkeypatch)
-    local_calls = _install_local_multi_tunnel_runtime_validation(monkeypatch)
+    local_calls = _install_local_multi_tunnel_runtime_validation(monkeypatch, receipt=prepared_local.prepared_receipt)
 
     prepared = _run_multi_prepare(local_state)
     validated = _run_multi_runtime_validation(local_state)
@@ -1874,9 +1878,9 @@ def test_multi_tunnel_two_host_runtime_validation_never_passes_if_local_graphs_a
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     get_or_create_manager_id(local_state / "agents.sqlite3")
     _make_remote_profile(local_state, remote_state, local_role="client")
-    _multi_local_prepare_stub(monkeypatch)
+    prepared_local = _multi_local_prepare_stub(monkeypatch)
     remote_calls = _fake_multi_tunnel_transport(monkeypatch)
-    _install_local_multi_tunnel_runtime_validation(monkeypatch, status="rejected")
+    _install_local_multi_tunnel_runtime_validation(monkeypatch, status="rejected", receipt=prepared_local.prepared_receipt)
 
     _run_multi_prepare(local_state)
     result = _run_multi_runtime_validation(local_state)
@@ -1899,9 +1903,9 @@ def test_multi_tunnel_two_host_runtime_validation_marks_remote_timeout_incomplet
     remote_state = _state_directory(tmp_path, "remote-manager-state")
     get_or_create_manager_id(local_state / "agents.sqlite3")
     _make_remote_profile(local_state, remote_state, local_role="client")
-    _multi_local_prepare_stub(monkeypatch)
+    prepared_local = _multi_local_prepare_stub(monkeypatch)
     calls = _fake_multi_tunnel_transport(monkeypatch)
-    _install_local_multi_tunnel_runtime_validation(monkeypatch)
+    _install_local_multi_tunnel_runtime_validation(monkeypatch, receipt=prepared_local.prepared_receipt)
     original = coordinator.exchange_deployment_request
 
     async def outage(profile, payload, *, timeout_seconds=8.0):
