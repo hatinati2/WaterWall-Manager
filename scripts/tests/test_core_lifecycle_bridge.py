@@ -403,6 +403,7 @@ def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_priva
 
 if __name__ == "__main__":
     test_bridge_accepts_only_fixed_core_lifecycle_actions()
+    test_bridge_accepts_only_exact_read_only_get_tunnel_command()
     test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token()
     test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments()
     test_bridge_rejects_oversized_and_malformed_requests()
