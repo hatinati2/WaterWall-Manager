@@ -108,18 +108,9 @@ The legacy WWM1 and single-tunnel deployment paths are unchanged.
 
 ## Remaining implementation stages
 
-1. Add authenticated mTLS dispatch for the v2 manifest-only prepare/cancel
-   operations, with strict opposite-role grants, replay protection, peer
-   identity checks, receipt validation and encrypted recovery records.
-2. Coordinate matching prepared generations on both Managers; verify the
-   shared manifest digest, role-specific generation receipts and exact Core
-   binary fingerprints before presenting an explicit commit decision.
-3. Add two-host commit/verify, server-first activation, health checks and
-   compensating rollback for the exact multi-tunnel generation on both
-   Managers. Surface incomplete rollback rather than claiming atomic success
-   across a network partition.
-4. Add contract, failure-path, rollback and GitHub Actions coverage before any
-   operator-facing deployment controls are enabled.
+1. Coordinate matching prepared v2 receipts on both Managers; verify peer Manager identities, opposite roles, shared manifest digest, role-specific generation receipts and exact Core binary fingerprints. Keep both one-time tokens only in a private encrypted coordinator record, with explicit recovery for unknown remote outcomes and cancellation retries.
+2. Add two-host multi-tunnel commit/verify, server-first activation, health checks and compensating rollback for the exact generation on both Managers. Surface incomplete rollback rather than claiming atomic success across a network partition.
+3. Add contract, failure-path, rollback and GitHub Actions coverage before any operator-facing distributed activation controls are enabled.
 
 The active single-tunnel workflow must remain available until the multi-tunnel
 path has passed its separate review and acceptance gates.

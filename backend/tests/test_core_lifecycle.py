@@ -315,6 +315,10 @@ def test_discard_prepared_core_multi_tunnel_candidate_keeps_token_out_of_command
     expected = {
         "candidate_id": candidate_id,
         "deployment_id": deployment_id,
+        "generation_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "generation_sha256": "b" * 64,
+        "manifest_sha256": "c" * 64,
         "discarded": True,
         "already_discarded": False,
     }

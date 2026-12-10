@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import uuid
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
@@ -337,7 +338,6 @@ class PrepareMultiTunnelDeploymentRequest(_StrictModel):
     operation: Literal["waterwall.multi_tunnel.prepare"]
     local_role: Literal["client", "server"]
     manifest: MultiTunnelGenerationManifest
-    skip_runtime_validation: bool = False
 
     @model_validator(mode="after")
     def validate_request_window(self) -> PrepareMultiTunnelDeploymentRequest:
@@ -345,7 +345,58 @@ class PrepareMultiTunnelDeploymentRequest(_StrictModel):
             raise ValueError("Request expiry must follow its issue time")
         if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
             raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        for field in ("request_id", "deployment_id"):
+            value = getattr(self, field)
+            try:
+                if str(uuid.UUID(value)) != value:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError(f"{field} must be a canonical lowercase UUID") from None
         return self
+
+
+class CancelPreparedMultiTunnelDeploymentRequest(_StrictModel):
+    """Cancel one exact multi-tunnel candidate using its local one-time capability."""
+
+    deployment_protocol_version: Literal[2]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal["waterwall.multi_tunnel.prepare.cancel"]
+    candidate_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    generation_id: Annotated[
+        str,
+        Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
+    ]
+    local_role: Literal["client", "server"]
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    generation_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> CancelPreparedMultiTunnelDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        for field in ("request_id", "deployment_id", "candidate_id", "generation_id"):
+            value = getattr(self, field)
+            try:
+                if str(uuid.UUID(value)) != value:
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError(f"{field} must be a canonical lowercase UUID") from None
+        return self
+
+
+MultiTunnelDeploymentRequest = Annotated[
+    PrepareMultiTunnelDeploymentRequest | CancelPreparedMultiTunnelDeploymentRequest,
+    Field(discriminator="operation"),
+]
 
 
 class PreparedMultiTunnelDeploymentReceipt(_StrictModel):
@@ -380,7 +431,7 @@ class PreparedMultiTunnelDeploymentReceipt(_StrictModel):
         return self
 
 
-_MULTI_TUNNEL_REQUEST_ADAPTER = TypeAdapter(PrepareMultiTunnelDeploymentRequest)
+_MULTI_TUNNEL_REQUEST_ADAPTER = TypeAdapter(MultiTunnelDeploymentRequest)
 _MULTI_TUNNEL_RECEIPT_ADAPTER = TypeAdapter(PreparedMultiTunnelDeploymentReceipt)
 
 
@@ -388,8 +439,8 @@ def parse_multi_tunnel_deployment_request(
     raw_message: bytes | bytearray,
     *,
     now_epoch: int | None = None,
-) -> PrepareMultiTunnelDeploymentRequest:
-    """Parse a bounded v2 manifest-only request after peer auth and replay checks."""
+) -> MultiTunnelDeploymentRequest:
+    """Parse a bounded v2 prepare/cancel request after peer authentication."""
     if not isinstance(raw_message, (bytes, bytearray)):
         raise DeploymentProtocolError("Deployment messages must be UTF-8 bytes")
     if not raw_message or len(raw_message) > MAX_DEPLOYMENT_MESSAGE_BYTES:

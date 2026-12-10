@@ -411,7 +411,7 @@ def test_multi_tunnel_manifest_enforces_count_and_unique_names_and_fingerprints(
         lambda p: p["manifest"]["tunnels"][0].update(config={"password": "must-not-be-sent"}),
         lambda p: p["manifest"]["tunnels"][0].update(design_sha256="not-a-digest"),
         lambda p: p["manifest"]["tunnels"][0].update(name=" padded "),
-        lambda p: p.update(skip_runtime_validation="true"),
+        lambda p: p.update(skip_runtime_validation=True),
     ],
 )
 def test_multi_tunnel_v2_rejects_unknown_fields_secrets_and_invalid_values(change) -> None:
@@ -439,6 +439,54 @@ def test_multi_tunnel_v2_validates_expiry_clock_and_duplicate_json_keys() -> Non
     )
     with pytest.raises(DeploymentProtocolError, match="Duplicate"):
         deployment_protocol.parse_multi_tunnel_deployment_request(raw, now_epoch=NOW)
+
+
+
+def test_multi_tunnel_v2_cancel_request_is_strict_and_bound_to_generation() -> None:
+    candidate_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+    generation_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": REQUEST_ID,
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare.cancel",
+        "candidate_id": candidate_id,
+        "generation_id": generation_id,
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "prepare_token": TOKEN,
+    }
+    request = parse_multi(payload)
+    assert isinstance(
+        request,
+        deployment_protocol.CancelPreparedMultiTunnelDeploymentRequest,
+    )
+    assert request.candidate_id == candidate_id
+    assert request.generation_id == generation_id
+    assert request.local_role == "server"
+
+    for field, value in (
+        ("candidate_id", "../candidate"),
+        ("generation_id", "not-a-uuid"),
+        ("local_role", "both"),
+        ("manifest_sha256", "invalid"),
+        ("generation_sha256", "invalid"),
+        ("prepare_token", "short"),
+        ("operation", "waterwall.multi_tunnel.commit"),
+        ("deployment_protocol_version", 1),
+        ("expires_at", NOW),
+    ):
+        invalid = dict(payload)
+        invalid[field] = value
+        with pytest.raises(DeploymentProtocolError):
+            parse_multi(invalid)
+
+    extra = dict(payload, config={"nodes": []})
+    with pytest.raises(DeploymentProtocolError):
+        parse_multi(extra)
 
 
 def test_multi_tunnel_v2_prepared_receipt_is_strict_and_bounded() -> None:

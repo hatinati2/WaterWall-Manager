@@ -8,6 +8,7 @@ from waterwall_manager.agents.deployment_protocol import parse_prepare_deploymen
 from waterwall_manager.agents.dispatch import (
     AgentDispatchError,
     dispatch_authenticated_agent_deployment_request,
+    dispatch_authenticated_agent_multi_tunnel_deployment_request,
 )
 from waterwall_manager.agents.registry import AgentPeer
 from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
@@ -311,3 +312,273 @@ def test_apply_dispatch_requires_role_specific_grant(monkeypatch, tmp_path):
             authenticated, database_path=str(tmp_path / "agents.sqlite3")
         )
     assert calls == ["server"]
+
+
+def _multi_authenticated(
+    *,
+    operation: str = "waterwall.multi_tunnel.prepare",
+    local_role: str = "server",
+):
+    from waterwall_manager.agents.deployment_protocol import parse_multi_tunnel_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentMultiTunnelDeploymentRequest
+
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": "c41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": operation,
+        "local_role": local_role,
+    }
+    if operation == "waterwall.multi_tunnel.prepare":
+        payload["manifest"] = {
+            "manifest_version": 1,
+            "tunnels": [
+                {"name": "Telegram", "design_sha256": "a" * 64},
+                {"name": "Web", "design_sha256": "b" * 64},
+            ],
+        }
+    else:
+        payload.update({
+            "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+            "generation_id": "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+            "manifest_sha256": "a" * 64,
+            "generation_sha256": "b" * 64,
+            "prepare_token": "A" * 43,
+        })
+    request = parse_multi_tunnel_deployment_request(
+        json.dumps(payload).encode(),
+        now_epoch=NOW,
+    )
+    return AuthenticatedAgentMultiTunnelDeploymentRequest(peer=_peer(), request=request)
+
+
+def _multi_candidate_receipt():
+    return {
+        "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "deployment_id": DEPLOYMENT_ID,
+        "generation_id": "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+        "local_role": "server",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "core_config_sha256": "c" * 64,
+        "tunnel_count": 2,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "d" * 64,
+        "prepare_token": "A" * 43,
+        "prepared_at": NOW,
+        "expires_at": NOW + 300,
+    }
+
+
+def test_multi_tunnel_v2_prepare_dispatches_only_to_local_prepare_api_and_returns_validated_receipt(
+    monkeypatch, tmp_path
+):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    captured = []
+    candidate = _multi_candidate_receipt()
+    monkeypatch.setattr(
+        main,
+        "manager_core_tunnels_prepare",
+        lambda body: captured.append(body) or {
+            "prepared": True,
+            "candidate": candidate,
+            "resolution": {"resolved": True, "tunnel_count": 2},
+            "runtime_validation_required": True,
+            "runtime_validation_performed": False,
+        },
+    )
+
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        _multi_authenticated(),
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert captured == [{
+        "deployment_id": DEPLOYMENT_ID,
+        "manifest": {
+            "manifest_version": 1,
+            "tunnels": [
+                {"name": "Telegram", "design_sha256": "a" * 64},
+                {"name": "Web", "design_sha256": "b" * 64},
+            ],
+        },
+        "local_role": "server",
+    }]
+    assert response["deployment_protocol_version"] == 2
+    assert response["operation"] == "waterwall.multi_tunnel.prepared"
+    assert response["manager_id"]
+    assert response["receipt"]["candidate_id"] == candidate["candidate_id"]
+    assert response["receipt"]["generation_sha256"] == "b" * 64
+    assert response["receipt"]["waterwall_binary_sha256"] == "d" * 64
+    assert response["receipt"]["prepare_token"] == "A" * 43
+    assert response["runtime_validation_required"] is True
+    assert response["runtime_validation_performed"] is False
+    assert "config" not in response
+    assert "nodes" not in json.dumps(response)
+
+
+def test_multi_tunnel_v2_prepare_requires_exact_role_grant(monkeypatch, tmp_path):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+
+    checked_roles = []
+    monkeypatch.setattr(
+        registry,
+        "has_agent_deployment_permission",
+        lambda _db, _agent, role: checked_roles.append(role) or False,
+    )
+    monkeypatch.setattr(
+        main,
+        "manager_core_tunnels_prepare",
+        lambda *_: (_ for _ in ()).throw(AssertionError("unauthorized peer must not stage")),
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            _multi_authenticated(local_role="client"),
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
+    assert checked_roles == ["client"]
+
+
+def test_multi_tunnel_v2_cancel_checks_exact_generation_before_discard(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.prepare.cancel")
+    candidate_status = {
+        "available": True,
+        "expired": False,
+        "cleanup_pending": False,
+        "candidate_id": request.request.candidate_id,
+        "deployment_id": request.request.deployment_id,
+        "generation_id": request.request.generation_id,
+        "local_role": request.request.local_role,
+        "tunnel_count": 2,
+        "manifest_sha256": request.request.manifest_sha256,
+        "generation_sha256": request.request.generation_sha256,
+    }
+    monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
+        "staged_multi_tunnel_candidate": candidate_status,
+    })
+    calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda candidate, deployment, token: calls.append((candidate, deployment, token)) or {
+            "candidate_id": candidate,
+            "deployment_id": deployment,
+            "generation_id": request.request.generation_id,
+            "local_role": request.request.local_role,
+            "generation_sha256": request.request.generation_sha256,
+            "manifest_sha256": request.request.manifest_sha256,
+            "discarded": True,
+            "already_discarded": False,
+        },
+    )
+
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        request,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert calls == [(
+        request.request.candidate_id,
+        request.request.deployment_id,
+        request.request.prepare_token,
+    )]
+    assert response["operation"] == "waterwall.multi_tunnel.prepare.cancelled"
+    assert response["candidate_id"] == request.request.candidate_id
+    assert response["generation_id"] == request.request.generation_id
+    assert response["manifest_sha256"] == request.request.manifest_sha256
+    assert response["generation_sha256"] == request.request.generation_sha256
+    assert response["cancelled"] is True
+    assert "prepare_token" not in response
+
+
+def test_multi_tunnel_v2_cancel_rejects_mismatched_generation_without_discard(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.prepare.cancel")
+    candidate_status = {
+        "candidate_id": request.request.candidate_id,
+        "deployment_id": request.request.deployment_id,
+        "generation_id": request.request.generation_id,
+        "local_role": request.request.local_role,
+        "manifest_sha256": request.request.manifest_sha256,
+        "generation_sha256": "f" * 64,
+    }
+    monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
+        "staged_multi_tunnel_candidate": candidate_status,
+    })
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda *_: (_ for _ in ()).throw(AssertionError("mismatched generation must not be discarded")),
+    )
+
+    with pytest.raises(AgentDispatchError, match="does not match the exact staged"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            request,
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
+
+
+
+def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.prepare.cancel")
+    monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
+        "staged_multi_tunnel_candidate": {
+            "available": False,
+            "expired": False,
+            "cleanup_pending": False,
+            "candidate_id": None,
+            "deployment_id": None,
+            "generation_id": None,
+            "local_role": None,
+            "manifest_sha256": None,
+            "generation_sha256": None,
+        },
+    })
+    calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda candidate, deployment, token: calls.append((candidate, deployment, token)) or {
+            "candidate_id": candidate,
+            "deployment_id": deployment,
+            "generation_id": request.request.generation_id,
+            "local_role": request.request.local_role,
+            "generation_sha256": request.request.generation_sha256,
+            "manifest_sha256": request.request.manifest_sha256,
+            "discarded": True,
+            "already_discarded": True,
+        },
+    )
+
+    response = dispatch_authenticated_agent_multi_tunnel_deployment_request(
+        request,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert response["cancelled"] is True
+    assert response["already_cancelled"] is True
+    assert response["generation_id"] == request.request.generation_id
+    assert calls == [(
+        request.request.candidate_id,
+        request.request.deployment_id,
+        request.request.prepare_token,
+    )]
+

@@ -436,6 +436,22 @@ def discard_prepared_core_multi_tunnel_candidate(
         or type(result.get("already_discarded")) is not bool
     ):
         raise CoreLifecycleError("The staged multi-tunnel candidate discard response is invalid.")
+    # Older local cancellation tombstones do not contain generation metadata.
+    # Preserve their local cleanup compatibility; protocol-v2 dispatch separately
+    # requires all generation fields before acknowledging a remote cancellation.
+    if "generation_id" in result and (
+        not isinstance(result.get("generation_id"), str)
+        or not re.fullmatch(uuid_pattern, result["generation_id"])
+    ):
+        raise CoreLifecycleError("The staged multi-tunnel candidate generation ID is invalid.")
+    if "local_role" in result and result["local_role"] not in {"client", "server"}:
+        raise CoreLifecycleError("The staged multi-tunnel candidate role is invalid.")
+    for field in ("generation_sha256", "manifest_sha256"):
+        if field in result and (
+            not isinstance(result.get(field), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", result[field])
+        ):
+            raise CoreLifecycleError("The staged multi-tunnel candidate digest is invalid.")
     return result
 
 

@@ -2396,14 +2396,15 @@ def _cancelled_multi_tunnel_candidate_history(marker: dict[str, Any]) -> list[di
     raw = marker.get("cancelled_multi_tunnel_candidates", [])
     if not isinstance(raw, list) or len(raw) > MAX_CANCELLED_MULTI_TUNNEL_CANDIDATES:
         raise HelperError("The cancelled multi-tunnel candidate history is invalid.", 409, "ownership_conflict")
-    expected = {
+    legacy_fields = {
         "candidate_id", "deployment_id", "prepare_token_sha256", "cancelled_at",
         "expires_at", "install_id", "generation_sha256", "manifest_sha256",
     }
+    extended_fields = legacy_fields | {"generation_id", "local_role"}
     for item in raw:
         if (
             not isinstance(item, dict)
-            or set(item) != expected
+            or set(item) not in (legacy_fields, extended_fields)
             or item.get("install_id") != marker.get("install_id")
             or type(item.get("cancelled_at")) is not int
             or type(item.get("expires_at")) is not int
@@ -2420,6 +2421,16 @@ def _cancelled_multi_tunnel_candidate_history(marker: dict[str, Any]) -> list[di
                     raise ValueError
             except (ValueError, AttributeError, TypeError):
                 raise HelperError("A cancelled multi-tunnel candidate identity is invalid.", 409, "ownership_conflict") from None
+        if set(item) == extended_fields:
+            try:
+                if (
+                    not isinstance(item.get("generation_id"), str)
+                    or str(uuid.UUID(item["generation_id"])) != item["generation_id"]
+                    or item.get("local_role") not in {"client", "server"}
+                ):
+                    raise ValueError
+            except (ValueError, AttributeError, TypeError):
+                raise HelperError("A cancelled multi-tunnel generation identity is invalid.", 409, "ownership_conflict") from None
     return raw
 
 
@@ -2462,8 +2473,14 @@ def _discard_prepared_multi_tunnel_candidate(
             raise HelperError("The prepare token is invalid.", 403, "invalid_prepare_token")
         marker["cancelled_multi_tunnel_candidates"] = history
         return {
-            "candidate_id": candidate_id, "deployment_id": deployment_id,
-            "discarded": True, "already_discarded": True,
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "generation_id": matches[0].get("generation_id"),
+            "local_role": matches[0].get("local_role"),
+            "generation_sha256": matches[0]["generation_sha256"],
+            "manifest_sha256": matches[0]["manifest_sha256"],
+            "discarded": True,
+            "already_discarded": True,
         }
 
     descriptor = marker.get("staged_multi_tunnel_candidate")
@@ -2490,6 +2507,8 @@ def _discard_prepared_multi_tunnel_candidate(
         "cancelled_at": now_epoch,
         "expires_at": now_epoch + CANCELLED_MULTI_TUNNEL_CANDIDATE_TTL_SECONDS,
         "install_id": marker["install_id"],
+        "generation_id": descriptor["generation_id"],
+        "local_role": descriptor["local_role"],
         "generation_sha256": descriptor["generation_sha256"],
         "manifest_sha256": descriptor["manifest_sha256"],
     }
@@ -2499,6 +2518,10 @@ def _discard_prepared_multi_tunnel_candidate(
     return {
         "candidate_id": candidate_id,
         "deployment_id": deployment_id,
+        "generation_id": descriptor["generation_id"],
+        "local_role": descriptor["local_role"],
+        "generation_sha256": descriptor["generation_sha256"],
+        "manifest_sha256": descriptor["manifest_sha256"],
         "discarded": True,
         "already_discarded": False,
     }

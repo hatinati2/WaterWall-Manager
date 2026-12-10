@@ -26,12 +26,14 @@ from waterwall_manager.agents.registry import (
     generate_agent_keypair,
     issue_pairing_invitation,
     revoke_agent,
+    set_agent_deployment_permission,
     sign_enrollment_proof,
 )
 from waterwall_manager.agents.transport import (
     AgentTransportError,
     agent_fingerprint_from_certificate,
     authenticate_agent_certificate,
+    authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
     build_client_tls_context,
     build_server_tls_context,
@@ -492,6 +494,109 @@ def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
 
 
 
+
+def test_authenticated_mtls_multi_tunnel_v2_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    request_id = "b41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": request_id,
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare",
+        "local_role": "server",
+        "manifest": {
+            "manifest_version": 1,
+            "tunnels": [
+                {"name": "Telegram", "design_sha256": "a" * 64},
+                {"name": "Web", "design_sha256": "b" * 64},
+            ],
+        },
+    }
+    raw = json.dumps(payload).encode("utf-8")
+
+    authenticated = authenticate_agent_multi_tunnel_deployment_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.peer.agent_id == approved.agent_id
+    assert authenticated.request.operation == "waterwall.multi_tunnel.prepare"
+    assert authenticated.request.local_role == "server"
+    assert len(authenticated.request.manifest.tunnels) == 2
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_multi_tunnel_deployment_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
+
+
+def test_authenticated_mtls_multi_tunnel_v2_cancel_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": "c41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.multi_tunnel.prepare.cancel",
+        "candidate_id": "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30",
+        "generation_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "client",
+        "manifest_sha256": "a" * 64,
+        "generation_sha256": "b" * 64,
+        "prepare_token": "A" * 43,
+    }
+    raw = json.dumps(payload).encode("utf-8")
+    authenticated = authenticate_agent_multi_tunnel_deployment_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.request.operation == "waterwall.multi_tunnel.prepare.cancel"
+    assert authenticated.request.candidate_id == payload["candidate_id"]
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_multi_tunnel_deployment_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
+
+
 def test_mtls_listener_dispatches_one_read_only_request_and_rejects_replay(tmp_path):
     state_directory = tmp_path / "manager-state"
     state_directory.mkdir(mode=0o700)
@@ -562,6 +667,175 @@ def test_mtls_listener_dispatches_one_read_only_request_and_rejects_replay(tmp_p
     assert first_response["result"]["status"] == "ok"
     assert replay_response["status"] == "rejected"
     assert replay_response["error"] == "request_rejected"
+
+
+def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp_path, monkeypatch):
+    from waterwall_manager import core_lifecycle, main
+
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    database = state_directory / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    set_agent_deployment_permission(database, approved.agent_id, enabled=True, local_role="server")
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    now = int(time.time())
+    deployment_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+    manifest_sha256 = "a" * 64
+    generation_sha256 = "b" * 64
+    token = "A" * 43
+    candidate = {
+        "candidate_id": candidate_id,
+        "deployment_id": deployment_id,
+        "generation_id": generation_id,
+        "local_role": "server",
+        "manifest_sha256": manifest_sha256,
+        "generation_sha256": generation_sha256,
+        "core_config_sha256": "c" * 64,
+        "tunnel_count": 2,
+        "waterwall_version": "1.6.96",
+        "waterwall_binary_sha256": "d" * 64,
+        "prepare_token": token,
+        "prepared_at": now,
+        "expires_at": now + 300,
+    }
+    prepare_calls = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_tunnels_prepare",
+        lambda body: prepare_calls.append(body) or {"prepared": True, "candidate": candidate},
+    )
+    monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
+        "staged_multi_tunnel_candidate": {
+            "available": True,
+            "expired": False,
+            "cleanup_pending": False,
+            "candidate_id": candidate_id,
+            "deployment_id": deployment_id,
+            "generation_id": generation_id,
+            "local_role": "server",
+            "tunnel_count": 2,
+            "manifest_sha256": manifest_sha256,
+            "generation_sha256": generation_sha256,
+        },
+    })
+    discard_calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_multi_tunnel_candidate",
+        lambda candidate_value, deployment_value, token_value: discard_calls.append(
+            (candidate_value, deployment_value, token_value)
+        ) or {
+            "candidate_id": candidate_value,
+            "deployment_id": deployment_value,
+            "generation_id": generation_id,
+            "local_role": "server",
+            "generation_sha256": generation_sha256,
+            "manifest_sha256": manifest_sha256,
+            "discarded": True,
+            "already_discarded": False,
+        },
+    )
+
+    manifest = {
+        "manifest_version": 1,
+        "tunnels": [
+            {"name": "Telegram", "design_sha256": "1" * 64},
+            {"name": "Web", "design_sha256": "2" * 64},
+        ],
+    }
+    prepare_raw = json.dumps({
+        "deployment_protocol_version": 2,
+        "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.prepare",
+        "local_role": "server",
+        "manifest": manifest,
+    }).encode("utf-8")
+    cancel_raw = json.dumps({
+        "deployment_protocol_version": 2,
+        "request_id": "c41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.prepare.cancel",
+        "candidate_id": candidate_id,
+        "generation_id": generation_id,
+        "local_role": "server",
+        "manifest_sha256": manifest_sha256,
+        "generation_sha256": generation_sha256,
+        "prepare_token": token,
+    }).encode("utf-8")
+
+    async def exchange(server, port: int, raw: bytes) -> dict:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=client_context,
+            server_hostname="localhost",
+        )
+        writer.write(struct.pack("!I", len(raw)) + raw)
+        await writer.drain()
+        header = await asyncio.wait_for(reader.readexactly(4), timeout=5)
+        response_size = struct.unpack("!I", header)[0]
+        body = await asyncio.wait_for(reader.readexactly(response_size), timeout=5)
+        writer.close()
+        await writer.wait_closed()
+        return json.loads(body)
+
+    async def exercise() -> tuple[dict, dict, dict]:
+        server = await start_agent_listener(
+            state_directory,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            port = server.sockets[0].getsockname()[1]
+            prepared = await exchange(server, port, prepare_raw)
+            cancelled = await exchange(server, port, cancel_raw)
+            replay = await exchange(server, port, cancel_raw)
+            return prepared, cancelled, replay
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    prepared, cancelled, replay = asyncio.run(exercise())
+
+    assert prepared["deployment_protocol_version"] == 2
+    assert prepared["operation"] == "waterwall.multi_tunnel.prepared"
+    assert prepared["receipt"]["candidate_id"] == candidate_id
+    assert prepared["receipt"]["generation_id"] == generation_id
+    assert prepared["receipt"]["prepare_token"] == token
+    assert prepared["runtime_validation_required"] is True
+    assert prepared["runtime_validation_performed"] is False
+    assert len(prepare_calls) == 1
+    assert prepare_calls[0]["local_role"] == "server"
+    assert prepare_calls[0]["manifest"] == manifest
+
+    assert cancelled["operation"] == "waterwall.multi_tunnel.prepare.cancelled"
+    assert cancelled["candidate_id"] == candidate_id
+    assert cancelled["generation_id"] == generation_id
+    assert cancelled["cancelled"] is True
+    assert token not in json.dumps(cancelled)
+    assert discard_calls == [(candidate_id, deployment_id, token)]
+    assert replay["status"] == "rejected"
+    assert replay["error"] == "request_rejected"
+
 
 
 def test_agent_listener_rejects_hostname_bind_and_non_mtls_context(tmp_path):

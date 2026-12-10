@@ -20,6 +20,8 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentRequest,
+    MultiTunnelDeploymentRequest,
+    parse_multi_tunnel_deployment_request,
     parse_prepare_deployment_request,
 )
 from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
@@ -49,6 +51,14 @@ class AuthenticatedAgentDeploymentRequest:
 
     peer: AgentPeer
     request: DeploymentRequest
+
+
+@dataclass(frozen=True)
+class AuthenticatedAgentMultiTunnelDeploymentRequest:
+    """A v2 multi-tunnel deployment request from an authenticated, replay-checked mTLS peer."""
+
+    peer: AgentPeer
+    request: MultiTunnelDeploymentRequest
 
 
 def _secure_tls_file(path_value: str | os.PathLike[str], *, private: bool) -> str:
@@ -281,3 +291,28 @@ def authenticate_agent_deployment_request(
     except AgentRegistryError:
         raise AgentTransportError("Agent deployment request was rejected by identity or replay protection") from None
     return AuthenticatedAgentDeploymentRequest(peer=peer, request=request)
+
+
+
+def authenticate_agent_multi_tunnel_deployment_request(
+    database_path: str | os.PathLike[str],
+    *,
+    peer_certificate_der: bytes,
+    raw_message: bytes | bytearray,
+    now_epoch: int | None = None,
+) -> AuthenticatedAgentMultiTunnelDeploymentRequest:
+    """Authenticate the enrolled TLS peer, parse v2 and durably reject request replay."""
+    peer = authenticate_agent_certificate(database_path, peer_certificate_der)
+    request = parse_multi_tunnel_deployment_request(raw_message, now_epoch=now_epoch)
+    try:
+        accept_agent_request_id(
+            database_path,
+            agent_id=peer.agent_id,
+            request_id=request.request_id,
+            issued_at=request.issued_at,
+            expires_at=request.expires_at,
+            now_epoch=now_epoch,
+        )
+    except AgentRegistryError:
+        raise AgentTransportError("Agent multi-tunnel request was rejected by identity or replay protection") from None
+    return AuthenticatedAgentMultiTunnelDeploymentRequest(peer=peer, request=request)
