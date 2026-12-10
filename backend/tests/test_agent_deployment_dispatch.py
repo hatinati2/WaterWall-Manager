@@ -673,8 +673,10 @@ def test_multi_tunnel_v2_runtime_validation_dispatches_to_local_candidate_bounda
             "prepare_token": request.request.prepare_token,
         },
     )]
-    assert request.request.prepare_token not in json.dumps(response)
-    assert "config" not in json.dumps(response)
+    serialized = json.dumps(response)
+    assert request.request.prepare_token not in serialized
+    assert '"config":' not in serialized
+    assert '"nodes":' not in serialized
 
 
 def test_multi_tunnel_v2_runtime_validation_dispatch_requires_exact_role_grant(monkeypatch, tmp_path):
