@@ -50,6 +50,46 @@ A successful Prepare response includes the receiver's Manager UUID and a strict 
 
 The prepare operation cannot activate the candidate, replace active config/history, start/stop/restart Core, change firewall rules, execute a shell, or access an arbitrary path. It validates both generated graphs but stages only its own explicitly requested endpoint.
 
+## Separate multi-tunnel deployment protocol v2
+
+Protocol v2 is a separate mTLS deployment family for coordinating references
+to saved multi-tunnel drafts. It does not change the read-only Agent v1 or the
+single-tunnel deployment v1 contracts.
+
+- `waterwall.multi_tunnel.prepare` carries a deployment UUID, request UUID,
+  short validity window, explicit local role, and a bounded manifest of tunnel
+  names plus canonical design SHA-256 fingerprints. It never carries graphs,
+  node settings, credentials, private keys or filesystem paths.
+- The receiving Manager authenticates the enrolled Agent certificate first,
+  durably accepts the request ID for replay protection, checks the explicit
+  deployment grant for exactly the requested local role, resolves the manifest
+  against its own private saved-draft library, recompiles every Client/Server
+  pair, and stages only its local endpoint graphs in the root-owned candidate
+  directory.
+- The prepared receipt returns the receiver Manager UUID, request/deployment/
+  candidate/generation IDs, local role, manifest and role-specific generation
+  hashes, Core wrapper hash, tunnel count, exact WaterWall version and exact
+  installed Core binary SHA-256, prepared/expiry timestamps and one-time token.
+  The token is returned only over the authenticated mTLS channel and is
+  persisted by the root helper only as a verifier hash.
+- `waterwall.multi_tunnel.prepare.cancel` is bound to the exact candidate,
+  generation, deployment, local role, manifest/generation hashes and one-time
+  prepare token. The receiver verifies the active candidate or a matching
+  bounded cancellation tombstone before acknowledging cancellation. A lost
+  Cancel response can therefore be retried with a fresh request ID without
+  touching a newer candidate.
+- Both operations require an approved peer and the independent administrator
+  deployment grant for the exact local endpoint role. Ordinary pairing
+  approval is insufficient. V1 and v2 share the same approved certificate
+  identity and durable Agent request-ID replay protection.
+
+V2 is currently Prepare/Cancel only. It does not coordinate the two prepared
+receipts into a deployment decision, commit either generation, activate
+Core, run health checks, or perform distributed rollback. The initiating
+Manager must compare both receipts and retain tokens in its private encrypted
+coordinator record before a later explicit commit workflow can exist. The
+existing single-tunnel deployment v1 flow remains unchanged.
+
 ## Manager-initiated two-host prepare
 
 The panel initiating a tunnel is itself one endpoint; it prepares its local Core through the existing local Manager lifecycle boundary. It then contacts exactly one opposite-role remote Manager using a fixed outbound peer profile installed by the local CLI. The profile pins the remote Manager ID, Agent ID, role, host, port, TLS hostname, local Agent client certificate and server trust material.
