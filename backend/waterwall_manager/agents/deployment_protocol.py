@@ -365,6 +365,7 @@ class PreparedMultiTunnelDeploymentReceipt(_StrictModel):
         str,
         Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9.+_-]*$"),
     ]
+    waterwall_binary_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
     prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
     prepared_at: EpochSeconds
     expires_at: EpochSeconds
