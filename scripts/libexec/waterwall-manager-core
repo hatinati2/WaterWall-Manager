@@ -2006,6 +2006,9 @@ def _activate_multi_tunnel_deployment(
                 "deployment_id": deployment_id,
                 "generation_id": record["generation_id"],
                 "local_role": role,
+                "manifest_sha256": record["manifest_sha256"],
+                "generation_sha256": record["generation_sha256"],
+                "core_config_sha256": record["core_config_sha256"],
                 "service_active": True,
                 "active_state": "active",
             }
@@ -2029,6 +2032,9 @@ def _activate_multi_tunnel_deployment(
         "deployment_id": deployment_id,
         "generation_id": record["generation_id"],
         "local_role": role,
+        "manifest_sha256": record["manifest_sha256"],
+        "generation_sha256": record["generation_sha256"],
+        "core_config_sha256": record["core_config_sha256"],
         "service_active": True,
         "active_state": properties.get("ActiveState"),
     }
@@ -2112,6 +2118,9 @@ def _probe_multi_tunnel_deployment_health(
         "deployment_id": deployment_id,
         "generation_id": record["generation_id"],
         "local_role": role,
+        "manifest_sha256": record["manifest_sha256"],
+        "generation_sha256": record["generation_sha256"],
+        "core_config_sha256": record["core_config_sha256"],
         "checks": {
             "manager_core_service": "active",
             "tcp_listeners": listener_checks,
@@ -2144,6 +2153,9 @@ def _rollback_multi_tunnel_deployment(
             "deployment_id": deployment_id,
             "generation_id": record["generation_id"],
             "local_role": role,
+            "manifest_sha256": record["manifest_sha256"],
+            "generation_sha256": record["generation_sha256"],
+            "core_config_sha256": record["core_config_sha256"],
             "service_active": False,
             "service_state": "stopped",
         }
@@ -2181,6 +2193,9 @@ def _rollback_multi_tunnel_deployment(
         "deployment_id": deployment_id,
         "generation_id": record["generation_id"],
         "local_role": role,
+        "manifest_sha256": record["manifest_sha256"],
+        "generation_sha256": record["generation_sha256"],
+        "core_config_sha256": record["core_config_sha256"],
         "service_active": False,
         "service_state": "stopped",
     }
