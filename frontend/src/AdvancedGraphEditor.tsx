@@ -13,11 +13,14 @@ type SchemaCondition = {
 type SchemaConditionalBranch = {
   required?: string[];
   not?: { required?: string[] };
+  properties?: Record<string, { const?: unknown; enum?: unknown[] }>;
 };
 type SchemaConditionalRule = {
   if?: SchemaCondition;
   then?: SchemaConditionalBranch;
   else?: SchemaConditionalBranch;
+  not?: { required?: string[] };
+  anyOf?: Array<{ required?: string[] }>;
 };
 type SchemaField = {
   type?: string;
@@ -415,10 +418,20 @@ function fieldSuggestions(field: SchemaField): unknown[] {
 }
 
 
+type SchemaValueConstraint = {
+  const?: unknown;
+  enum?: unknown[];
+  reason: string;
+};
+type ConditionalAlternativeGroup = {
+  alternatives: string[][];
+};
 type ConditionalFieldState = {
   required: Set<string>;
   prohibitedReasons: Map<string, string>;
   requiredReasons: Map<string, string>;
+  valueConstraints: Map<string, SchemaValueConstraint>;
+  alternativeGroups: ConditionalAlternativeGroup[];
 };
 
 function schemaConditionMatches(condition: SchemaCondition, value: JsonObject): boolean {
@@ -460,33 +473,97 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
   const required = new Set(schema?.required ?? []);
   const prohibitedReasons = new Map<string, string>();
   const requiredReasons = new Map<string, string>();
+  const valueConstraints = new Map<string, SchemaValueConstraint>();
+  const alternativeGroups: ConditionalAlternativeGroup[] = [];
 
-  for (const rule of schema?.allOf ?? []) {
-    if (!rule.if) continue;
-    const matches = schemaConditionMatches(rule.if, value);
-    const branch = matches ? rule.then : rule.else;
-    if (!branch) continue;
-    const reason = schemaConditionDescription(rule.if);
-
-    for (const name of branch.required ?? []) {
-      required.add(name);
-      const previous = requiredReasons.get(name);
-      requiredReasons.set(name, previous ? `${previous}; ${reason}` : reason);
-    }
-    for (const name of branch.not?.required ?? []) {
+  function addProhibited(fields: string[], reason: string) {
+    for (const name of fields) {
       const previous = prohibitedReasons.get(name);
       prohibitedReasons.set(name, previous ? `${previous}; ${reason}` : reason);
     }
   }
 
+  function applyBranch(branch: SchemaConditionalBranch | undefined, reason: string) {
+    if (!branch) return;
+    for (const name of branch.required ?? []) {
+      required.add(name);
+      const previous = requiredReasons.get(name);
+      requiredReasons.set(name, previous ? `${previous}; ${reason}` : reason);
+    }
+    if (branch.not?.required?.length) {
+      addProhibited(branch.not.required, reason);
+    }
+    for (const [name, constraint] of Object.entries(branch.properties ?? {})) {
+      if (constraint.const !== undefined || constraint.enum?.length) {
+        valueConstraints.set(name, { ...constraint, reason });
+      }
+    }
+  }
+
+  for (const rule of schema?.allOf ?? []) {
+    if (rule.if) {
+      const matches = schemaConditionMatches(rule.if, value);
+      const reason = schemaConditionDescription(rule.if);
+      applyBranch(matches ? rule.then : rule.else, reason);
+    }
+
+    // Simple source schemas use not.required to prevent simultaneous legacy aliases.
+    if (rule.not?.required?.length && rule.not.required.every((name) => (
+      value[name] !== undefined && value[name] !== null && value[name] !== ""
+    ))) {
+      addProhibited(
+        rule.not.required,
+        `Only one of ${rule.not.required.join(" and ")} may be set at a time`,
+      );
+    }
+
+    // Render only simple anyOf groups made entirely from required-field alternatives.
+    const alternatives = rule.anyOf?.map((item) => item.required ?? []) ?? [];
+    if (
+      alternatives.length > 1
+      && alternatives.every((fields) => fields.length > 0)
+    ) {
+      alternativeGroups.push({ alternatives });
+    }
+  }
+
   // Required wins if a source schema accidentally describes the same field in both sets.
   for (const name of required) prohibitedReasons.delete(name);
-  return { required, prohibitedReasons, requiredReasons };
+  return { required, prohibitedReasons, requiredReasons, valueConstraints, alternativeGroups };
+}
+
+function ConditionalAlternativeGuidance({
+  groups, value,
+}: {
+  groups: ConditionalAlternativeGroup[];
+  value: JsonObject;
+}) {
+  if (!groups.length) return null;
+  return (
+    <div className="advanced-graph-conditional-alternative-list">
+      {groups.map((group, index) => {
+        const satisfied = group.alternatives.find((fields) => fields.every((name) => (
+          value[name] !== undefined && value[name] !== null && value[name] !== ""
+        )));
+        const choices = group.alternatives.map((fields) => fields.join(" + ")).join(" OR ");
+        return (
+          <div className="advanced-graph-conditional-alternative" role="note" key={index}>
+            <strong>Provide one of: {choices}</strong>
+            <small>{satisfied ? `Satisfied by: ${satisfied.join(" + ")}.` : "No alternative is selected yet."}</small>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function fieldType(field: SchemaField): string {
   return field.type ?? field.oneOf?.find((item) => item.type)?.type
     ?? (field.properties ? "object" : field.items || field.prefixItems ? "array" : "string");
+}
+
+function isSensitiveSettingName(name: string): boolean {
+  return /(?:^pass$|password|secret|private.?key|pre.?shared.?key|token)/i.test(name);
 }
 
 type SimpleOneOfKind = "string" | "integer" | "number" | "boolean" | "numeric-range";
@@ -641,7 +718,7 @@ function OneOfSchemaFieldEditor({
         <label className="advanced-graph-field">
           <span>Custom value</span>
           <input
-            type={/(password|secret|private.?key|token)/i.test(name) ? "password" : "text"}
+            type={isSensitiveSettingName(name) ? "password" : "text"}
             aria-label={name + " custom value"}
             pattern={selected.pattern}
             minLength={selected.minLength}
@@ -756,7 +833,7 @@ function SchemaFieldEditor({
   const enumOnly = Boolean(field.enum) || Boolean(
     field.oneOf?.length && field.oneOf.every((item) => Array.isArray(item.enum) || item.const !== undefined)
   ) || field.const !== undefined;
-  const password = /(password|secret|private.?key|token)/i.test(name);
+  const password = isSensitiveSettingName(name);
   const tooDeep = depth >= 8;
   const oneOfVariants = simpleOneOfVariants(field);
 
@@ -796,7 +873,9 @@ function SchemaFieldEditor({
             <Plus size={12} /> Add object
           </button>
         ) : (
-          <div className="advanced-graph-schema-nested-grid">
+          <>
+            <ConditionalAlternativeGuidance groups={nestedState.alternativeGroups} value={objectValue} />
+            <div className="advanced-graph-schema-nested-grid">
             {Object.entries(field.properties).map(([childName, childField]) => (
               <ConditionalSchemaFieldEditor
                 key={childName}
@@ -805,6 +884,7 @@ function SchemaFieldEditor({
                 required={nestedState.required.has(childName)}
                 requiredReason={nestedState.requiredReasons.get(childName)}
                 prohibitedReason={nestedState.prohibitedReasons.get(childName)}
+                valueConstraint={nestedState.valueConstraints.get(childName)}
                 value={objectValue[childName]}
                 depth={depth + 1}
                 onChange={(childValue) => {
@@ -815,7 +895,8 @@ function SchemaFieldEditor({
                 }}
               />
             ))}
-          </div>
+            </div>
+          </>
         )}
         {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
       </div>
@@ -947,13 +1028,14 @@ function SchemaFieldEditor({
 }
 
 function ConditionalSchemaFieldEditor({
-  name, field, required, requiredReason, prohibitedReason, value, depth = 0, onChange,
+  name, field, required, requiredReason, prohibitedReason, valueConstraint, value, depth = 0, onChange,
 }: {
   name: string;
   field: SchemaField;
   required: boolean;
   requiredReason?: string;
   prohibitedReason?: string;
+  valueConstraint?: SchemaValueConstraint;
   value: unknown;
   depth?: number;
   onChange: (value: unknown) => void;
@@ -976,11 +1058,46 @@ function ConditionalSchemaFieldEditor({
     );
   }
 
+  const allowedConstraintValues = valueConstraint
+    ? (valueConstraint.const !== undefined ? [valueConstraint.const] : valueConstraint.enum ?? [])
+    : [];
+  const violatesValueConstraint = valueConstraint
+    && allowedConstraintValues.length > 0
+    && value !== undefined
+    && value !== null
+    && !allowedConstraintValues.some((candidate) => Object.is(candidate, value));
+  if (violatesValueConstraint) {
+    const replacement = allowedConstraintValues[0];
+    return (
+      <div className="advanced-graph-conditional-conflict" role="alert">
+        <div>
+          <strong>{name} must be {String(replacement)} for the selected settings</strong>
+          <small>Condition: {valueConstraint.reason}. The existing value is preserved until you change it explicitly.</small>
+        </div>
+        <button
+          type="button"
+          className="advanced-graph-small-button"
+          aria-label={`Set ${name} to ${String(replacement)}`}
+          onClick={() => onChange(replacement)}
+        >Set value to {String(replacement)}</button>
+      </div>
+    );
+  }
+
+  const constrainedField: SchemaField = valueConstraint
+    ? {
+      ...field,
+      const: valueConstraint.const,
+      enum: allowedConstraintValues.length ? allowedConstraintValues : field.enum,
+      oneOf: undefined,
+    }
+    : field;
+
   return (
     <div className="advanced-graph-conditional-field">
       <SchemaFieldEditor
         name={name}
-        field={field}
+        field={constrainedField}
         required={required}
         value={value}
         depth={depth}
@@ -2349,7 +2466,9 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                   <div className="advanced-graph-settings">
                     <h4>Schema-backed settings</h4>
                     {Object.keys(settingsFields).length > 0 ? (
-                      <div className="advanced-graph-fields-grid">
+                      <>
+                        <ConditionalAlternativeGuidance groups={settingsState.alternativeGroups} value={selectedNode.settings} />
+                        <div className="advanced-graph-fields-grid">
                         {Object.entries(settingsFields).map(([name, field]) => (
                           <ConditionalSchemaFieldEditor
                             key={name}
@@ -2358,6 +2477,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             required={settingsState.required.has(name)}
                             requiredReason={settingsState.requiredReasons.get(name)}
                             prohibitedReason={settingsState.prohibitedReasons.get(name)}
+                            valueConstraint={settingsState.valueConstraints.get(name)}
                             value={selectedNode.settings[name]}
                             onChange={(value) => {
                               const settings = { ...selectedNode.settings };
@@ -2367,7 +2487,8 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             }}
                           />
                         ))}
-                      </div>
+                        </div>
+                      </>
                     ) : (
                       <p className="advanced-graph-hint">No extracted settings schema is available for this node. Use raw node JSON to edit its settings.</p>
                     )}

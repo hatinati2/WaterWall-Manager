@@ -924,6 +924,68 @@ test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions
   await expect(fragment.getByLabel("tls-hello-timeout-ms")).toHaveCount(0);
 });
 
+
+test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alias conditions", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("Socks5Client");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const settings = nodeEditor.locator(".advanced-graph-settings");
+  const alternative = settings.getByRole("note");
+  await expect(alternative).toContainText("Provide one of: address OR target-address OR target");
+  await expect(alternative).toContainText("No alternative is selected yet.");
+
+  await nodeEditor.getByLabel("address").fill("127.0.0.1");
+  await expect(alternative).toContainText("Satisfied by: address.");
+
+  const user = nodeEditor.getByLabel("user");
+  const pass = nodeEditor.getByLabel("pass");
+  await user.fill("legacy-user");
+  await expect(nodeEditor.getByText("Required when user is set.", { exact: true })).toBeVisible();
+  await expect(pass).toHaveAttribute("type", "password");
+
+  await nodeEditor.getByLabel("username").fill("second-user");
+  await expect(nodeEditor.getByRole("alert")).toContainText("Only one of user and username may be set at a time");
+  await nodeEditor.getByRole("button", { name: "Remove conflicting username" }).click();
+  await expect(nodeEditor.getByRole("alert")).toHaveCount(0);
+  await expect(user).toHaveValue("legacy-user");
+  await expect(pass).toBeVisible();
+});
+
+test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEAD constraints", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await page.getByLabel("Add node").selectOption("HttpProxyClient");
+  await page.getByRole("button", { name: "Add to Client" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const mode = nodeEditor.getByLabel("mode");
+  await mode.selectOption(JSON.stringify("http"));
+  await expect(nodeEditor.getByText("Required when mode = http.", { exact: true })).toBeVisible();
+
+  const bodyMode = nodeEditor.getByLabel("body-mode");
+  await bodyMode.selectOption(JSON.stringify("fixed"));
+  await expect(nodeEditor.getByText("Required when body-mode = fixed.", { exact: true })).toBeVisible();
+  const contentLength = nodeEditor.getByLabel("content-length");
+  await contentLength.fill("512");
+
+  await bodyMode.selectOption(JSON.stringify("none"));
+  await expect(nodeEditor.getByRole("alert")).toContainText("content-length is not allowed for the selected settings");
+  await nodeEditor.getByRole("button", { name: "Remove conflicting content-length" }).click();
+  await expect(nodeEditor.getByLabel("content-length")).toHaveCount(0);
+
+  await bodyMode.selectOption(JSON.stringify("chunked"));
+  await nodeEditor.getByLabel("method").selectOption(JSON.stringify("HEAD"));
+  await expect(nodeEditor.getByRole("alert")).toContainText("body-mode must be none for the selected settings");
+  await nodeEditor.getByRole("button", { name: "Set body-mode to none" }).click();
+  await expect(bodyMode).toHaveValue(JSON.stringify("none"));
+  await expect(bodyMode.locator("option")).toContainText(["none"]);
+});
+
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
