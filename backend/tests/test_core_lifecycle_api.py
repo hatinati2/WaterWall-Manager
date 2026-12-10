@@ -684,6 +684,54 @@ def test_multi_tunnel_core_list_uses_owned_core_lifecycle(monkeypatch) -> None:
     assert response.json() == expected
 
 
+def test_registered_core_tunnel_detail_and_update_are_scoped(monkeypatch) -> None:
+    tunnel_id = "00000000-0000-4000-8000-000000000123"
+    graph = {
+        "name": "local-server",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [{"name": "listener", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 14021, "nodelay": True}}],
+    }
+    detail = {
+        "tunnel": {
+            "tunnel_id": tunnel_id,
+            "name": "Migrated existing tunnel",
+            "role": "server",
+            "node_count": 1,
+            "status": "registered-legacy",
+        },
+        "config": graph,
+    }
+    calls: list[tuple[str, str, dict]] = []
+    monkeypatch.setattr(main, "get_core_tunnel", lambda value: detail if value == tunnel_id else {})
+    monkeypatch.setattr(main, "update_core_tunnel", lambda value, name, config: (
+        calls.append((value, name, config))
+        or {
+            "updated": True,
+            "tunnel": {"tunnel_id": value, "name": name, "role": "server"},
+            "service_state": "stopped",
+        }
+    ))
+
+    read = client.get(f"/api/core/tunnels/{tunnel_id}")
+    updated = client.put(
+        f"/api/core/tunnels/{tunnel_id}",
+        json={"name": "Updated tunnel", "config": graph},
+    )
+    invalid = client.put(
+        f"/api/core/tunnels/{tunnel_id}",
+        json={"name": "Updated tunnel", "config": graph, "role": "client"},
+    )
+
+    assert read.status_code == 200
+    assert read.json() == detail
+    assert updated.status_code == 200
+    assert updated.json()["updated"] is True
+    assert calls == [(tunnel_id, "Updated tunnel", graph)]
+    assert invalid.status_code == 422
+
+
 def test_multi_tunnel_core_register_uses_compiled_local_endpoint_from_saved_draft(monkeypatch) -> None:
     draft = _saved_draft("server")
     selected = {"name": "normalized-server", "nodes": [{"name": "server-node", "type": "TcpListener", "settings": {}}]}
