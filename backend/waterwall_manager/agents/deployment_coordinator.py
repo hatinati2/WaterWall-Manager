@@ -1,8 +1,8 @@
-"""Two-host prepare coordinator using fixed, pre-provisioned mTLS peer profiles.
+"""Two-host multi-tunnel coordinator using fixed, pre-provisioned mTLS peer profiles.
 
-This module can stage and cancel Manager-owned candidates on two explicitly
-configured remote Managers. It has no commit, activation, service-control,
-arbitrary-path, shell, or host-discovery operation.
+The v2 path prepares, commits, verifies, activates, health-checks and rolls
+back only exact Manager-owned generations. Live service changes are explicit
+operations and are never run by Prepare or by background recovery.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from waterwall_manager.agents.deployment_protocol import (
     MAX_DEPLOYMENT_MESSAGE_BYTES,
+    MAX_DEPLOYMENT_REQUEST_TTL_SECONDS,
     MAX_PREPARED_CANDIDATE_TTL_SECONDS,
     DeploymentProtocolError,
     topology_blueprint_sha256,
@@ -790,6 +791,10 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
             "remote_agent_id": item.get("remote_agent_id"),
             "local_role": item.get("local_role"),
             "state": item.get("state"),
+            "commit_attempted": item.get("commit_attempted") is True,
+            "rollback_state": item.get("rollback_state"),
+            "capability_expires_at": item.get("capability_expires_at"),
+            "lifecycle": item.get("lifecycle") if isinstance(item.get("lifecycle"), dict) else {},
             "outcome_expires_at": item.get("outcome_expires_at"),
             "receipt": public_receipt,
             "error_code": item.get("error_code"),
@@ -800,13 +805,24 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
         "local_manager_id": record.get("local_manager_id"),
         "local_role": record.get("local_role"),
         "state": record.get("state"),
+        "phase": record.get("phase"),
         "manifest_sha256": record.get("manifest_sha256"),
         "tunnel_count": record.get("tunnel_count"),
         "created_at": record.get("created_at"),
         "expires_at": record.get("expires_at"),
+        "activated_at": record.get("activated_at"),
+        "failure_phase": record.get("failure_phase"),
+        "failure_code": record.get("failure_code"),
         "peers": peers,
         "pair_error": record.get("pair_error"),
         "cleanup_required": record.get("state") == "cleanup_required",
+        "commit_performed": record.get("commit_performed") is True,
+        "rollback_complete": record.get("rollback_complete"),
+        "rollback_required": record.get("state") == "rollback_required",
+        "runtime_validation_scope": (
+            "Manager-owned Core service state and configured TCP listener/connector reachability; no application payload sent."
+            if record.get("state") == "active" else None
+        ),
         "unknown_peer_outcomes": [
             {
                 "peer_type": item.get("peer_type"),
@@ -817,8 +833,7 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
             if item.get("state") == "outcome_unknown"
         ],
         "runtime_validation_required": True,
-        "runtime_validation_performed": False,
-        "commit_performed": False,
+        "runtime_validation_performed": record.get("state") == "active",
         "note": (
             "At least one local or remote preparation outcome is unknown; "
             "any untracked candidate is bounded by the Manager's automatic candidate expiry."
@@ -1689,7 +1704,539 @@ async def _cancel_one(
         raise AgentDeploymentCoordinatorError("Remote Manager cancellation receipt did not match")
 
 
-async def _prepare_two_host_deployment_locked(
+async 
+_MULTI_TUNNEL_APPLY_OPERATIONS = {
+    "commit": ("waterwall.multi_tunnel.commit", "waterwall.multi_tunnel.committed"),
+    "verify": ("waterwall.multi_tunnel.verify", "waterwall.multi_tunnel.verified"),
+    "activate": ("waterwall.multi_tunnel.activate", "waterwall.multi_tunnel.activated"),
+    "health": ("waterwall.multi_tunnel.health", "waterwall.multi_tunnel.healthy"),
+    "rollback": ("waterwall.multi_tunnel.rollback", "waterwall.multi_tunnel.rolled_back"),
+}
+
+
+def _multi_tunnel_apply_request_payload(
+    deployment_id: str,
+    receipt: dict[str, Any],
+    role: str,
+    action: str,
+    *,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    operation = _MULTI_TUNNEL_APPLY_OPERATIONS.get(action)
+    if operation is None:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle operation is not allowed")
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("prepare_token"), str):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle capability is unavailable")
+    if (
+        receipt.get("deployment_id") != deployment_id
+        or receipt.get("local_role") != role
+        or role not in {"client", "server"}
+    ):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle receipt identity changed")
+    for field in ("candidate_id", "generation_id"):
+        value = receipt.get(field)
+        try:
+            if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle receipt UUID is invalid") from None
+    for field in ("manifest_sha256", "generation_sha256", "core_config_sha256"):
+        value = receipt.get(field)
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(character not in "0123456789abcdef" for character in value)
+        ):
+            raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle receipt fingerprint is invalid")
+    return {
+        "deployment_protocol_version": 2,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now_epoch,
+        "expires_at": now_epoch + MAX_DEPLOYMENT_REQUEST_TTL_SECONDS,
+        "operation": operation[0],
+        "candidate_id": receipt["candidate_id"],
+        "generation_id": receipt["generation_id"],
+        "local_role": role,
+        "manifest_sha256": receipt["manifest_sha256"],
+        "generation_sha256": receipt["generation_sha256"],
+        "prepare_token": receipt["prepare_token"],
+    }
+
+
+def _verified_multi_tunnel_apply_result(
+    result: object,
+    *,
+    receipt: dict[str, Any],
+    deployment_id: str,
+    role: str,
+    action: str,
+) -> dict[str, Any]:
+    if not isinstance(result, dict):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle receipt is invalid")
+    expected = {
+        "candidate_id": receipt["candidate_id"],
+        "deployment_id": deployment_id,
+        "generation_id": receipt["generation_id"],
+        "local_role": role,
+        "manifest_sha256": receipt["manifest_sha256"],
+        "generation_sha256": receipt["generation_sha256"],
+        "core_config_sha256": receipt["core_config_sha256"],
+    }
+    if any(result.get(key) != value for key, value in expected.items()):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle receipt does not match the exact prepared generation")
+
+    if action == "commit":
+        valid = result.get("committed") is True and result.get("service_active") is False
+    elif action == "verify":
+        valid = (
+            result.get("verified") is True
+            and result.get("phase") == "committed"
+            and result.get("service_active") is False
+        )
+    elif action == "activate":
+        valid = result.get("activated") is True and result.get("service_active") is True
+    elif action == "health":
+        checks = result.get("checks")
+        valid = (
+            result.get("healthy") is True
+            and isinstance(checks, dict)
+            and checks.get("manager_core_service") == "active"
+            and isinstance(checks.get("tcp_listeners"), list)
+            and isinstance(checks.get("tcp_connectors"), list)
+            and all(item.get("status") == "accepting" for item in checks["tcp_listeners"] if isinstance(item, dict))
+            and all(item.get("status") == "reachable" for item in checks["tcp_connectors"] if isinstance(item, dict))
+        )
+    elif action == "rollback":
+        valid = (
+            result.get("rolled_back") is True
+            and result.get("service_active") is False
+            and result.get("service_state") == "stopped"
+        )
+    else:
+        valid = False
+    if not valid:
+        raise AgentDeploymentCoordinatorError(f"Multi-tunnel {action} receipt did not confirm the requested lifecycle state")
+
+    safe = {
+        **expected,
+        "action": action,
+    }
+    for key in (
+        "state", "phase", "service_active", "service_state", "healthy",
+        "already_committed", "already_activated", "already_rolled_back",
+    ):
+        value = result.get(key)
+        if value is not None:
+            safe[key] = value
+    if action == "health":
+        safe["checks"] = result["checks"]
+        safe["scope"] = result.get("scope")
+    return safe
+
+
+def _apply_local_multi_tunnel_deployment_action(
+    receipt: dict[str, Any],
+    deployment_id: str,
+    role: str,
+    action: str,
+) -> dict[str, Any]:
+    from waterwall_manager.core_lifecycle import (
+        activate_core_multi_tunnel_deployment,
+        commit_prepared_core_multi_tunnel_candidate,
+        probe_core_multi_tunnel_deployment_health,
+        rollback_core_multi_tunnel_deployment,
+        verify_core_multi_tunnel_deployment,
+    )
+
+    operations = {
+        "commit": commit_prepared_core_multi_tunnel_candidate,
+        "verify": verify_core_multi_tunnel_deployment,
+        "activate": activate_core_multi_tunnel_deployment,
+        "health": probe_core_multi_tunnel_deployment_health,
+        "rollback": rollback_core_multi_tunnel_deployment,
+    }
+    try:
+        result = operations[action](
+            receipt["candidate_id"],
+            deployment_id,
+            role,
+            receipt["prepare_token"],
+            receipt["generation_id"],
+            receipt["manifest_sha256"],
+            receipt["generation_sha256"],
+        )
+    except Exception:
+        raise AgentDeploymentCoordinatorError(f"Local multi-tunnel {action} operation failed") from None
+    return _verified_multi_tunnel_apply_result(
+        result,
+        receipt=receipt,
+        deployment_id=deployment_id,
+        role=role,
+        action=action,
+    )
+
+
+async def _apply_remote_multi_tunnel_deployment_action(
+    profile: OutboundAgentPeerProfile,
+    receipt: dict[str, Any],
+    deployment_id: str,
+    role: str,
+    action: str,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError, parse_multi_tunnel_deployment_request
+
+    payload = _multi_tunnel_apply_request_payload(deployment_id, receipt, role, action)
+    try:
+        parse_multi_tunnel_deployment_request(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+    except DeploymentProtocolError:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel lifecycle request failed local protocol validation") from None
+
+    response = await exchange_deployment_request(
+        profile,
+        payload,
+        timeout_seconds=timeout_seconds,
+    )
+    expected_operation = _MULTI_TUNNEL_APPLY_OPERATIONS[action][1]
+    if (
+        not isinstance(response, dict)
+        or set(response) != {"deployment_protocol_version", "manager_id", "request_id", "operation", "receipt"}
+        or response.get("deployment_protocol_version") != 2
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != payload["request_id"]
+        or response.get("operation") != expected_operation
+        or not isinstance(response.get("receipt"), dict)
+    ):
+        raise AgentDeploymentCoordinatorError(f"Remote multi-tunnel {action} response identity did not match the request")
+    return _verified_multi_tunnel_apply_result(
+        response["receipt"],
+        receipt=receipt,
+        deployment_id=deployment_id,
+        role=role,
+        action=action,
+    )
+
+
+async def _apply_multi_tunnel_deployment_peer_action(
+    state_root: Path,
+    record: dict[str, Any],
+    peer: dict[str, Any],
+    action: str,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    receipt = peer.get("receipt")
+    role = peer.get("local_role")
+    if (
+        not isinstance(receipt, dict)
+        or not isinstance(receipt.get("prepare_token"), str)
+        or receipt.get("deployment_id") != record.get("deployment_id")
+        or receipt.get("local_role") != role
+        or role not in {"client", "server"}
+    ):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel peer has no matching live lifecycle capability")
+
+    if peer.get("peer_type") == "local":
+        if peer.get("manager_id") != record.get("local_manager_id"):
+            raise AgentDeploymentCoordinatorError("Local Manager identity changed")
+        return await asyncio.to_thread(
+            _apply_local_multi_tunnel_deployment_action,
+            receipt,
+            record["deployment_id"],
+            role,
+            action,
+        )
+
+    if peer.get("peer_type") != "remote":
+        raise AgentDeploymentCoordinatorError("Multi-tunnel peer type is invalid")
+    try:
+        profile = load_outbound_agent_peer_profile(state_root, peer.get("profile_id", ""))
+    except AgentPeerProfileError:
+        raise AgentDeploymentCoordinatorError("The fixed outbound multi-tunnel peer profile is unavailable") from None
+    if (
+        profile.remote_manager_id != peer.get("manager_id")
+        or profile.remote_agent_id != peer.get("remote_agent_id")
+        or profile.local_role != record.get("local_role")
+        or not _profile_matches_binding(profile, peer.get("profile_binding"))
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager identity or fixed peer destination changed")
+    return await _apply_remote_multi_tunnel_deployment_action(
+        profile,
+        receipt,
+        record["deployment_id"],
+        role,
+        action,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+async def _rollback_multi_tunnel_two_host_locked(
+    state_directory: str | os.PathLike[str],
+    record: dict[str, Any],
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    record["state"] = "rollback_in_progress"
+    record["phase"] = "rollback"
+    record["rollback_complete"] = False
+    _persist_record(state_root, record["deployment_id"], record, create=False, protocol_version=2)
+
+    for peer in record.get("peers", []):
+        if peer.get("rollback_state") in {"rolled_back", "cancelled"}:
+            continue
+        receipt = peer.get("receipt")
+        if not isinstance(receipt, dict) or not isinstance(receipt.get("prepare_token"), str):
+            peer["rollback_state"] = "rollback_required"
+            peer["state"] = "rollback_required"
+            peer["error_code"] = "rollback_capability_unavailable"
+            _persist_record(state_root, record["deployment_id"], record, create=False, protocol_version=2)
+            continue
+
+        try:
+            if peer.get("commit_attempted") is True:
+                result = await _apply_multi_tunnel_deployment_peer_action(
+                    state_root, record, peer, "rollback", timeout_seconds=timeout_seconds
+                )
+                peer.setdefault("lifecycle", {})["rollback"] = result
+                peer["rollback_state"] = "rolled_back"
+                peer["state"] = "rolled_back"
+            else:
+                raise AgentDeploymentCoordinatorError("Commit was not attempted for this peer")
+        except Exception:
+            # A request with an unknown Commit outcome may still be only staged.
+            # Exact-token cancellation is safe in that case and fails closed if
+            # the candidate was already committed.
+            try:
+                if peer.get("peer_type") == "local":
+                    await asyncio.to_thread(_cancel_local_multi_tunnel_candidate, receipt)
+                else:
+                    profile = load_outbound_agent_peer_profile(state_root, peer.get("profile_id", ""))
+                    if (
+                        profile.remote_manager_id != peer.get("manager_id")
+                        or profile.remote_agent_id != peer.get("remote_agent_id")
+                        or profile.local_role != record.get("local_role")
+                        or not _profile_matches_binding(profile, peer.get("profile_binding"))
+                    ):
+                        raise AgentDeploymentCoordinatorError("Remote Manager identity or fixed peer destination changed")
+                    await _cancel_remote_multi_tunnel_candidate(
+                        profile, receipt, record["deployment_id"], timeout_seconds=timeout_seconds
+                    )
+                peer["rollback_state"] = "cancelled"
+                peer["state"] = "cancelled"
+                peer.setdefault("lifecycle", {})["cancel"] = {"cancelled": True}
+            except Exception:
+                peer["rollback_state"] = "rollback_required"
+                peer["state"] = "rollback_required"
+                peer["error_code"] = "rollback_failed"
+        if peer.get("rollback_state") in {"rolled_back", "cancelled"}:
+            receipt.pop("prepare_token", None)
+            peer["error_code"] = None
+        _persist_record(state_root, record["deployment_id"], record, create=False, protocol_version=2)
+
+    complete = all(
+        peer.get("rollback_state") in {"rolled_back", "cancelled"}
+        for peer in record.get("peers", [])
+    )
+    record["rollback_complete"] = complete
+    record["state"] = "rolled_back" if complete and record.get("commit_performed") is True else (
+        "cancelled" if complete else "rollback_required"
+    )
+    record["phase"] = "rollback_complete" if complete else "rollback_required"
+    _persist_record(state_root, record["deployment_id"], record, create=False, protocol_version=2)
+    return _multi_tunnel_public_record(record)
+
+
+async def _deploy_multi_tunnel_two_host_locked(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    record = _load_multi_tunnel_record(state_root, deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+    if record.get("state") == "active":
+        return _multi_tunnel_public_record(record)
+    if record.get("state") != "prepared":
+        raise AgentDeploymentCoordinatorError("Both Manager candidates must be prepared before live Commit")
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    now = int(time.time())
+    peers = record.get("peers")
+    if not isinstance(peers, list) or len(peers) != 2:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment does not contain exactly two peers")
+    if {peer.get("local_role") for peer in peers} != {"client", "server"}:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment roles are not an exact Client/Server pair")
+    for peer in peers:
+        receipt = peer.get("receipt")
+        if (
+            peer.get("state") != "prepared"
+            or not isinstance(receipt, dict)
+            or not isinstance(receipt.get("prepare_token"), str)
+            or receipt.get("deployment_id") != deployment_id
+            or receipt.get("local_role") != peer.get("local_role")
+            or receipt.get("manifest_sha256") != record.get("manifest_sha256")
+            or receipt.get("expires_at", 0) <= now
+        ):
+            raise AgentDeploymentCoordinatorError("Both exact Manager candidates must be prepared and unexpired")
+    if peers[0].get("peer_type") == peers[1].get("peer_type"):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment must contain one local and one remote peer")
+
+    for peer in peers:
+        peer["commit_attempted"] = False
+        peer["rollback_state"] = None
+        peer["lifecycle"] = {}
+        peer["capability_expires_at"] = now + 86400
+    record["commit_performed"] = False
+    record["rollback_complete"] = None
+    record["phase"] = "commit"
+    record["state"] = "committing"
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    phase = "commit"
+    try:
+        # Both endpoints are committed while stopped; activation is deliberately later.
+        for peer in peers:
+            peer["commit_attempted"] = True
+            peer["state"] = "committing"
+            record["commit_performed"] = True
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+            result = await _apply_multi_tunnel_deployment_peer_action(
+                state_root, record, peer, "commit", timeout_seconds=timeout_seconds
+            )
+            peer["lifecycle"]["commit"] = result
+            peer["state"] = "committed"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+        phase = "verify"
+        record["phase"] = phase
+        record["state"] = "verifying"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        for peer in peers:
+            peer["state"] = "verifying"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+            result = await _apply_multi_tunnel_deployment_peer_action(
+                state_root, record, peer, "verify", timeout_seconds=timeout_seconds
+            )
+            peer["lifecycle"]["verify"] = result
+            peer["state"] = "verified"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+        phase = "activate"
+        record["phase"] = phase
+        record["state"] = "activating"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        activation_order = sorted(peers, key=lambda peer: 0 if peer["local_role"] == "server" else 1)
+        for peer in activation_order:
+            peer["state"] = "activating"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+            result = await _apply_multi_tunnel_deployment_peer_action(
+                state_root, record, peer, "activate", timeout_seconds=timeout_seconds
+            )
+            peer["lifecycle"]["activate"] = result
+            peer["state"] = "active"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+        phase = "health"
+        record["phase"] = phase
+        record["state"] = "checking_health"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        for peer in activation_order:
+            peer["state"] = "checking_health"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+            result = await _apply_multi_tunnel_deployment_peer_action(
+                state_root, record, peer, "health", timeout_seconds=timeout_seconds
+            )
+            peer["lifecycle"]["health"] = result
+            peer["state"] = "healthy"
+            _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+        record["state"] = "active"
+        record["phase"] = "complete"
+        record["activated_at"] = int(time.time())
+        record["expires_at"] = int(time.time()) + 86400
+        record["rollback_complete"] = False
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+    except Exception:
+        record["failure_phase"] = phase
+        record["failure_code"] = f"{phase}_failed"
+        record["state"] = "rollback_in_progress"
+        record["phase"] = "rollback"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return await _rollback_multi_tunnel_two_host_locked(
+            state_directory,
+            record,
+            timeout_seconds=timeout_seconds,
+        )
+
+
+async def deploy_multi_tunnel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = await _acquire_deployment_lock_async(state_root, deployment_id)
+    try:
+        return await _deploy_multi_tunnel_two_host_locked(
+            state_directory,
+            deployment_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+async def rollback_multi_tunnel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = await _acquire_deployment_lock_async(state_root, deployment_id)
+    try:
+        record = _load_multi_tunnel_record(state_root, deployment_id)
+        if _local_manager_id(state_root) != record.get("local_manager_id"):
+            raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+        if record.get("state") in {"rolled_back", "cancelled"}:
+            return _multi_tunnel_public_record(record)
+        if record.get("state") not in {"active", "rollback_required", "rollback_in_progress"}:
+            raise AgentDeploymentCoordinatorError("Only an active or partially rolled-back multi-tunnel deployment can be rolled back")
+        return await _rollback_multi_tunnel_two_host_locked(
+            state_directory,
+            record,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+def _prepare_two_host_deployment_locked(
     state_directory: str | os.PathLike[str],
     *,
     deployment_id: str,
