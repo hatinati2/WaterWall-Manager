@@ -46,8 +46,10 @@ _MAX_TIMEOUT_SECONDS = 20.0
 _MIN_TIMEOUT_SECONDS = 2.0
 _COORDINATOR_KEY_NAME = "agent-deployment-coordinator.key"
 _COORDINATOR_ROOT_NAME = "agent-deployments"
+_MULTI_TUNNEL_COORDINATOR_ROOT_NAME = "agent-multi-tunnel-deployments"
 _RECORD_NAME = "record.bin"
 _RECORD_PREFIX = b"WWM-DEPLOYMENT-RECORD-V1\x00"
+_MULTI_TUNNEL_RECORD_PREFIX = b"WWM-MULTI-TUNNEL-DEPLOYMENT-RECORD-V2\x00"
 _MAX_RECORD_BYTES = 256 * 1024
 _DEPLOYMENT_LOCK_WAIT_SECONDS = 90.0
 _DEPLOYMENT_LOCK_SLOTS = 64
@@ -60,6 +62,10 @@ class AgentDeploymentCoordinatorError(ValueError):
 
 class AgentPeerConnectionError(ValueError):
     """Raised when an authenticated, framed outbound Agent exchange fails."""
+
+
+class _LocalMultiTunnelCandidateRejected(AgentDeploymentCoordinatorError):
+    """The local Manager rejected a v2 candidate before returning a staged receipt."""
 
 
 def _deployment_lock_path(state_root: Path, deployment_id: str) -> Path:
@@ -408,8 +414,16 @@ def _load_or_create_encryption_key(state_root: Path) -> bytes:
         os.close(lock_descriptor)
 
 
-def _record_directory(state_root: Path, deployment_id: str, *, create: bool) -> Path:
-    root = state_root / _COORDINATOR_ROOT_NAME
+def _record_directory(
+    state_root: Path,
+    deployment_id: str,
+    *,
+    create: bool,
+    root_name: str = _COORDINATOR_ROOT_NAME,
+) -> Path:
+    if root_name not in {_COORDINATOR_ROOT_NAME, _MULTI_TUNNEL_COORDINATOR_ROOT_NAME}:
+        raise AgentDeploymentCoordinatorError("Deployment coordinator record namespace is invalid")
+    root = state_root / root_name
     if create:
         _ensure_private_directory(root)
     else:
@@ -468,11 +482,23 @@ def _record_directory(state_root: Path, deployment_id: str, *, create: bool) -> 
     return directory
 
 
-def _record_aad(deployment_id: str) -> bytes:
-    return b"waterwall-manager-agent-deployment-v1\x00" + deployment_id.encode("ascii")
+def _record_aad(deployment_id: str, *, protocol_version: int = 1) -> bytes:
+    if protocol_version == 1:
+        prefix = b"waterwall-manager-agent-deployment-v1\x00"
+    elif protocol_version == 2:
+        prefix = b"waterwall-manager-agent-multi-tunnel-deployment-v2\x00"
+    else:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    return prefix + deployment_id.encode("ascii")
 
 
-def _encode_record(state_root: Path, deployment_id: str, record: dict[str, Any]) -> bytes:
+def _encode_record(
+    state_root: Path,
+    deployment_id: str,
+    record: dict[str, Any],
+    *,
+    protocol_version: int = 1,
+) -> bytes:
     try:
         plaintext = json.dumps(
             record,
@@ -487,20 +513,30 @@ def _encode_record(state_root: Path, deployment_id: str, record: dict[str, Any])
         raise AgentDeploymentCoordinatorError("Deployment coordinator record exceeds its size limit")
     key = _load_or_create_encryption_key(state_root)
     nonce = secrets.token_bytes(12)
-    return _RECORD_PREFIX + nonce + AESGCM(key).encrypt(nonce, plaintext, _record_aad(deployment_id))
+    prefix = _RECORD_PREFIX if protocol_version == 1 else _MULTI_TUNNEL_RECORD_PREFIX if protocol_version == 2 else None
+    if prefix is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    return prefix + nonce + AESGCM(key).encrypt(nonce, plaintext, _record_aad(deployment_id, protocol_version=protocol_version))
 
 
-def _decode_record(state_root: Path, deployment_id: str, encoded: bytes) -> dict[str, Any]:
-    if not encoded.startswith(_RECORD_PREFIX) or len(encoded) < len(_RECORD_PREFIX) + 12 + 16:
+def _decode_record(
+    state_root: Path,
+    deployment_id: str,
+    encoded: bytes,
+    *,
+    protocol_version: int = 1,
+) -> dict[str, Any]:
+    prefix = _RECORD_PREFIX if protocol_version == 1 else _MULTI_TUNNEL_RECORD_PREFIX if protocol_version == 2 else None
+    if prefix is None or not encoded.startswith(prefix) or len(encoded) < len(prefix) + 12 + 16:
         raise AgentDeploymentCoordinatorError("Deployment coordinator record is invalid")
     key = _load_or_create_encryption_key(state_root)
-    offset = len(_RECORD_PREFIX)
+    offset = len(prefix)
     nonce = encoded[offset : offset + 12]
     try:
         plaintext = AESGCM(key).decrypt(
             nonce,
             encoded[offset + 12 :],
-            _record_aad(deployment_id),
+            _record_aad(deployment_id, protocol_version=protocol_version),
         )
         record = json.loads(plaintext.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except (InvalidTag, ValueError):
@@ -508,6 +544,7 @@ def _decode_record(state_root: Path, deployment_id: str, encoded: bytes) -> dict
     if (
         not isinstance(record, dict)
         or record.get("schema_version") != 1
+        or record.get("protocol_version", 1) != protocol_version
         or record.get("deployment_id") != deployment_id
     ):
         raise AgentDeploymentCoordinatorError("Deployment coordinator record metadata is invalid")
@@ -520,9 +557,13 @@ def _persist_record(
     record: dict[str, Any],
     *,
     create: bool,
+    protocol_version: int = 1,
 ) -> None:
-    encoded = _encode_record(state_root, deployment_id, record)
-    directory = _record_directory(state_root, deployment_id, create=create)
+    encoded = _encode_record(state_root, deployment_id, record, protocol_version=protocol_version)
+    root_name = _COORDINATOR_ROOT_NAME if protocol_version == 1 else _MULTI_TUNNEL_COORDINATOR_ROOT_NAME if protocol_version == 2 else None
+    if root_name is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    directory = _record_directory(state_root, deployment_id, create=create, root_name=root_name)
     target = directory / _RECORD_NAME
     if create:
         try:
@@ -571,8 +612,16 @@ def _persist_record(
             raise AgentDeploymentCoordinatorError("Deployment coordinator record update failed") from None
 
 
-def _load_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
-    directory = _record_directory(state_root, deployment_id, create=False)
+def _load_record(
+    state_root: Path,
+    deployment_id: str,
+    *,
+    protocol_version: int = 1,
+) -> dict[str, Any]:
+    root_name = _COORDINATOR_ROOT_NAME if protocol_version == 1 else _MULTI_TUNNEL_COORDINATOR_ROOT_NAME if protocol_version == 2 else None
+    if root_name is None:
+        raise AgentDeploymentCoordinatorError("Deployment record protocol version is invalid")
+    directory = _record_directory(state_root, deployment_id, create=False, root_name=root_name)
     try:
         inventory = {entry.name for entry in directory.iterdir()}
     except OSError:
@@ -580,7 +629,738 @@ def _load_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
     if inventory != {_RECORD_NAME}:
         raise AgentDeploymentCoordinatorError("Deployment coordinator record inventory is invalid")
     encoded = _read_owner_file(directory / _RECORD_NAME, max_bytes=_MAX_RECORD_BYTES + 1024)
-    return _decode_record(state_root, deployment_id, encoded)
+    return _decode_record(state_root, deployment_id, encoded, protocol_version=protocol_version)
+
+
+
+def _multi_tunnel_request_payload(
+    *,
+    deployment_id: str,
+    local_role: str,
+    manifest: dict[str, Any],
+    now: int,
+) -> dict[str, Any]:
+    return {
+        "deployment_protocol_version": 2,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.prepare",
+        "local_role": local_role,
+        "manifest": manifest,
+    }
+
+
+def _verified_multi_tunnel_receipt(
+    response: dict[str, Any],
+    *,
+    profile: OutboundAgentPeerProfile,
+    request_payload: dict[str, Any],
+    deployment_id: str,
+    now: int,
+) -> dict[str, Any]:
+    expected_fields = {
+        "deployment_protocol_version",
+        "manager_id",
+        "request_id",
+        "operation",
+        "receipt",
+        "runtime_validation_required",
+        "runtime_validation_performed",
+    }
+    if set(response) != expected_fields or (
+        response.get("deployment_protocol_version") != 2
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != request_payload["request_id"]
+        or response.get("operation") != "waterwall.multi_tunnel.prepared"
+        or response.get("runtime_validation_required") is not True
+        or response.get("runtime_validation_performed") is not False
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager multi-tunnel prepared response identity or safety flags did not match")
+    try:
+        from waterwall_manager.agents.deployment_protocol import (
+            validate_prepared_multi_tunnel_deployment_receipt,
+        )
+        receipt = validate_prepared_multi_tunnel_deployment_receipt(response["receipt"])
+    except (DeploymentProtocolError, KeyError):
+        raise AgentDeploymentCoordinatorError("Remote Manager multi-tunnel prepared receipt is invalid") from None
+    if (
+        receipt.request_id != request_payload["request_id"]
+        or receipt.deployment_id != deployment_id
+        or receipt.local_role != profile.local_role
+        or receipt.expires_at <= now
+        or receipt.prepared_at > now + 30
+    ):
+        raise AgentDeploymentCoordinatorError("Remote Manager multi-tunnel receipt does not match the authenticated request")
+    return receipt.model_dump(mode="json")
+
+
+async def _prepare_local_multi_tunnel_candidate(
+    *,
+    deployment_id: str,
+    local_role: str,
+    manifest: dict[str, Any],
+    manifest_digest: str,
+    expected_tunnel_count: int,
+) -> dict[str, Any]:
+    from fastapi import HTTPException
+
+    from waterwall_manager.agents.deployment_protocol import (
+        validate_prepared_multi_tunnel_deployment_receipt,
+    )
+    from waterwall_manager.main import manager_core_tunnels_prepare
+
+    request_id = str(uuid.uuid4())
+    try:
+        staged = await asyncio.to_thread(
+            manager_core_tunnels_prepare,
+            {
+                "deployment_id": deployment_id,
+                "manifest": manifest,
+                "local_role": local_role,
+            },
+        )
+    except HTTPException:
+        raise _LocalMultiTunnelCandidateRejected("Local Manager rejected multi-tunnel candidate preparation") from None
+    if (
+        not isinstance(staged, dict)
+        or staged.get("prepared") is not True
+        or staged.get("candidate_files_staged") is not True
+        or staged.get("active_core_files_changed") is not False
+        or staged.get("core_service_changed") is not False
+        or staged.get("peer_contacted") is not False
+        or staged.get("runtime_validation_required") is not True
+        or staged.get("runtime_validation_performed") is not False
+    ):
+        raise AgentDeploymentCoordinatorError("Local Manager did not return a safe prepare-only multi-tunnel result")
+    candidate = staged.get("candidate")
+    if not isinstance(candidate, dict):
+        raise AgentDeploymentCoordinatorError("Local Manager did not return a multi-tunnel candidate receipt")
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": request_id,
+        "deployment_id": deployment_id,
+        "candidate_id": candidate.get("candidate_id"),
+        "generation_id": candidate.get("generation_id"),
+        "operation": "waterwall.multi_tunnel.prepared",
+        "local_role": local_role,
+        "manifest_sha256": candidate.get("manifest_sha256"),
+        "generation_sha256": candidate.get("generation_sha256"),
+        "core_config_sha256": candidate.get("core_config_sha256"),
+        "tunnel_count": candidate.get("tunnel_count"),
+        "waterwall_version": candidate.get("waterwall_version"),
+        "waterwall_binary_sha256": candidate.get("waterwall_binary_sha256"),
+        "prepare_token": candidate.get("prepare_token"),
+        "prepared_at": candidate.get("prepared_at"),
+        "expires_at": candidate.get("expires_at"),
+    }
+    try:
+        receipt = validate_prepared_multi_tunnel_deployment_receipt(payload)
+    except DeploymentProtocolError:
+        raise AgentDeploymentCoordinatorError("Local multi-tunnel prepared receipt is invalid") from None
+    now = int(time.time())
+    if (
+        receipt.manifest_sha256 != manifest_digest
+        or receipt.tunnel_count != expected_tunnel_count
+        or receipt.local_role != local_role
+        or receipt.deployment_id != deployment_id
+        or receipt.expires_at <= now
+        or receipt.prepared_at > now + 30
+    ):
+        raise AgentDeploymentCoordinatorError("Local multi-tunnel receipt does not match the requested generation manifest or time window")
+    return receipt.model_dump(mode="json")
+
+
+def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
+    peers: list[dict[str, Any]] = []
+    for item in record.get("peers", []):
+        receipt = item.get("receipt")
+        public_receipt = None
+        if isinstance(receipt, dict):
+            public_receipt = {
+                key: value
+                for key, value in receipt.items()
+                if key != "prepare_token"
+            }
+        peers.append({
+            "peer_type": item.get("peer_type"),
+            "profile_id": item.get("profile_id"),
+            "manager_id": item.get("manager_id"),
+            "remote_agent_id": item.get("remote_agent_id"),
+            "local_role": item.get("local_role"),
+            "state": item.get("state"),
+            "outcome_expires_at": item.get("outcome_expires_at"),
+            "receipt": public_receipt,
+            "error_code": item.get("error_code"),
+        })
+    return {
+        "deployment_protocol_version": 2,
+        "deployment_id": record.get("deployment_id"),
+        "local_manager_id": record.get("local_manager_id"),
+        "local_role": record.get("local_role"),
+        "state": record.get("state"),
+        "manifest_sha256": record.get("manifest_sha256"),
+        "tunnel_count": record.get("tunnel_count"),
+        "created_at": record.get("created_at"),
+        "expires_at": record.get("expires_at"),
+        "peers": peers,
+        "pair_error": record.get("pair_error"),
+        "cleanup_required": record.get("state") == "cleanup_required",
+        "unknown_peer_outcomes": [
+            {
+                "peer_type": item.get("peer_type"),
+                "manager_id": item.get("manager_id"),
+                "local_role": item.get("local_role"),
+            }
+            for item in record.get("peers", [])
+            if item.get("state") == "outcome_unknown"
+        ],
+        "runtime_validation_required": True,
+        "runtime_validation_performed": False,
+        "commit_performed": False,
+        "note": (
+            "At least one local or remote preparation outcome is unknown; "
+            "any untracked candidate is bounded by the Manager's automatic candidate expiry."
+            if any(item.get("state") == "outcome_unknown" for item in record.get("peers", []))
+            else None
+        ),
+    }
+
+
+def _load_multi_tunnel_record(state_root: Path, deployment_id: str) -> dict[str, Any]:
+    record = _load_record(state_root, deployment_id, protocol_version=2)
+    try:
+        from waterwall_manager.agents.deployment_protocol import (
+            MultiTunnelGenerationManifest,
+            multi_tunnel_manifest_sha256,
+        )
+        manifest = MultiTunnelGenerationManifest.model_validate(record.get("manifest"), strict=True)
+        manifest_digest = multi_tunnel_manifest_sha256(manifest.model_dump(mode="json"))
+    except (ValueError, DeploymentProtocolError):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record manifest is invalid") from None
+    if (
+        record.get("protocol_version") != 2
+        or not isinstance(record.get("peers"), list)
+        or len(record["peers"]) != 2
+        or record.get("local_role") not in {"client", "server"}
+        or not isinstance(record.get("manifest_sha256"), str)
+        or not all(character in "0123456789abcdef" for character in record["manifest_sha256"])
+        or len(record["manifest_sha256"]) != 64
+        or record.get("manifest_sha256") != manifest_digest
+        or type(record.get("tunnel_count")) is not int
+        or record["tunnel_count"] != len(manifest.tunnels)
+        or not 1 <= record["tunnel_count"] <= 32
+        or any(
+            not isinstance(item, dict)
+            or item.get("peer_type") not in {"local", "remote"}
+            or item.get("local_role") not in {"client", "server"}
+            for item in record["peers"]
+        )
+        or {item.get("peer_type") for item in record["peers"]} != {"local", "remote"}
+        or {item.get("local_role") for item in record["peers"]} != {"client", "server"}
+        or next(item for item in record["peers"] if item.get("peer_type") == "local").get("local_role") != record["local_role"]
+    ):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record metadata is invalid")
+    return record
+
+
+async def _cancel_local_multi_tunnel_candidate(receipt: dict[str, Any]) -> None:
+    from waterwall_manager.core_lifecycle import (
+        CoreLifecycleError,
+        discard_prepared_core_multi_tunnel_candidate,
+    )
+
+    try:
+        discarded = await asyncio.to_thread(
+            discard_prepared_core_multi_tunnel_candidate,
+            receipt["candidate_id"],
+            receipt["deployment_id"],
+            receipt["prepare_token"],
+        )
+    except CoreLifecycleError:
+        raise AgentDeploymentCoordinatorError("Local Manager rejected multi-tunnel candidate cancellation") from None
+    _verify_multi_tunnel_cancel_receipt(discarded, receipt)
+
+
+def _verify_multi_tunnel_cancel_receipt(
+    result: object,
+    receipt: dict[str, Any],
+) -> None:
+    if (
+        not isinstance(result, dict)
+        or result.get("discarded") is not True
+        or result.get("candidate_id") != receipt.get("candidate_id")
+        or result.get("deployment_id") != receipt.get("deployment_id")
+        or result.get("generation_id") != receipt.get("generation_id")
+        or result.get("local_role") != receipt.get("local_role")
+        or result.get("manifest_sha256") != receipt.get("manifest_sha256")
+        or result.get("generation_sha256") != receipt.get("generation_sha256")
+    ):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel cancellation receipt did not match the exact generation")
+
+
+async def _cancel_remote_multi_tunnel_candidate(
+    profile: OutboundAgentPeerProfile,
+    receipt: dict[str, Any],
+    deployment_id: str,
+    *,
+    timeout_seconds: float,
+) -> None:
+    now = int(time.time())
+    payload = {
+        "deployment_protocol_version": 2,
+        "request_id": str(uuid.uuid4()),
+        "deployment_id": deployment_id,
+        "issued_at": now,
+        "expires_at": now + 30,
+        "operation": "waterwall.multi_tunnel.prepare.cancel",
+        "candidate_id": receipt["candidate_id"],
+        "generation_id": receipt["generation_id"],
+        "local_role": receipt["local_role"],
+        "manifest_sha256": receipt["manifest_sha256"],
+        "generation_sha256": receipt["generation_sha256"],
+        "prepare_token": receipt["prepare_token"],
+    }
+    response = await exchange_deployment_request(profile, payload, timeout_seconds=timeout_seconds)
+    expected_fields = {
+        "deployment_protocol_version", "manager_id", "request_id", "operation",
+        "deployment_id", "candidate_id", "generation_id", "local_role",
+        "manifest_sha256", "generation_sha256", "cancelled", "already_cancelled",
+    }
+    if set(response) != expected_fields or (
+        response.get("deployment_protocol_version") != 2
+        or response.get("manager_id") != profile.remote_manager_id
+        or response.get("request_id") != payload["request_id"]
+        or response.get("operation") != "waterwall.multi_tunnel.prepare.cancelled"
+        or response.get("deployment_id") != deployment_id
+        or response.get("candidate_id") != receipt["candidate_id"]
+        or response.get("generation_id") != receipt["generation_id"]
+        or response.get("local_role") != receipt["local_role"]
+        or response.get("manifest_sha256") != receipt["manifest_sha256"]
+        or response.get("generation_sha256") != receipt["generation_sha256"]
+        or response.get("cancelled") is not True
+        or type(response.get("already_cancelled")) is not bool
+    ):
+        raise AgentDeploymentCoordinatorError("Remote multi-tunnel cancellation response did not match the exact generation")
+
+
+async def _prepare_multi_tunnel_two_host_locked(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    manifest: dict[str, Any],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    from waterwall_manager.agents.deployment_protocol import (
+        MultiTunnelGenerationManifest,
+        multi_tunnel_manifest_sha256,
+    )
+
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    if local_role not in {"client", "server"}:
+        raise AgentDeploymentCoordinatorError("local_role must be client or server")
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    try:
+        validated_manifest = MultiTunnelGenerationManifest.model_validate(manifest, strict=True)
+        canonical_manifest = validated_manifest.model_dump(mode="json")
+        manifest_digest = multi_tunnel_manifest_sha256(canonical_manifest)
+    except DeploymentProtocolError:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment manifest is invalid") from None
+    except ValueError:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment manifest is invalid") from None
+
+    local_manager_id = _local_manager_id(state_root)
+    remote_profile = _load_remote_profile(
+        state_root,
+        remote_profile_id,
+        local_role=local_role,
+        local_manager_id=local_manager_id,
+    )
+    remote_role = "server" if local_role == "client" else "client"
+    now = int(time.time())
+    local_peer = {
+        "peer_type": "local",
+        "profile_id": None,
+        "manager_id": local_manager_id,
+        "remote_agent_id": None,
+        "local_role": local_role,
+        "state": "request_pending",
+        "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
+        "receipt": None,
+        "error_code": None,
+    }
+    remote_peer = {
+        "peer_type": "remote",
+        "profile_id": remote_profile.profile_id,
+        "profile_binding": _profile_binding(remote_profile),
+        "manager_id": remote_profile.remote_manager_id,
+        "remote_agent_id": remote_profile.remote_agent_id,
+        "local_role": remote_role,
+        "state": "not_contacted",
+        "outcome_expires_at": now + MAX_PREPARED_CANDIDATE_TTL_SECONDS,
+        "receipt": None,
+        "error_code": None,
+    }
+    record: dict[str, Any] = {
+        "schema_version": 1,
+        "protocol_version": 2,
+        "deployment_id": deployment_id,
+        "local_manager_id": local_manager_id,
+        "local_role": local_role,
+        "state": "preparing",
+        "manifest": canonical_manifest,
+        "manifest_sha256": manifest_digest,
+        "tunnel_count": len(validated_manifest.tunnels),
+        "created_at": now,
+        "expires_at": now + 300,
+        "peers": [local_peer, remote_peer],
+        "pair_error": None,
+    }
+    _persist_record(state_root, deployment_id, record, create=True, protocol_version=2)
+
+    try:
+        local_receipt = await _prepare_local_multi_tunnel_candidate(
+            deployment_id=deployment_id,
+            local_role=local_role,
+            manifest=canonical_manifest,
+            manifest_digest=manifest_digest,
+            expected_tunnel_count=len(validated_manifest.tunnels),
+        )
+    except _LocalMultiTunnelCandidateRejected:
+        local_peer["state"] = "failed"
+        local_peer["error_code"] = "local_prepare_rejected"
+        record["state"] = "prepare_failed"
+        record["pair_error"] = "local_prepare_rejected"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+    except AgentDeploymentCoordinatorError:
+        # The local Manager may have staged the candidate but failed to return
+        # a receipt that this coordinator can trust. Do not claim that nothing
+        # exists and do not lose the possibility of a live candidate. Its
+        # bounded local TTL is the cleanup backstop when no token is available.
+        local_peer["state"] = "outcome_unknown"
+        local_peer["error_code"] = "local_prepare_outcome_unknown"
+        record["state"] = "partial_outcome_unknown"
+        record["pair_error"] = "local_prepare_outcome_unknown"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+
+    local_peer["state"] = "prepared"
+    local_peer["receipt"] = local_receipt
+    record["state"] = "remote_preparing"
+    record["expires_at"] = local_receipt["expires_at"]
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    request = _multi_tunnel_request_payload(
+        deployment_id=deployment_id,
+        local_role=remote_role,
+        manifest=canonical_manifest,
+        now=int(time.time()),
+    )
+    remote_peer["state"] = "request_pending"
+    remote_peer["outcome_expires_at"] = request["expires_at"] + MAX_PREPARED_CANDIDATE_TTL_SECONDS
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    remote_receipt: dict[str, Any] | None = None
+    try:
+        response = await exchange_deployment_request(
+            remote_profile,
+            request,
+            timeout_seconds=timeout_seconds,
+        )
+        remote_receipt = _verified_multi_tunnel_receipt(
+            response,
+            profile=remote_profile,
+            request_payload=request,
+            deployment_id=deployment_id,
+            now=int(time.time()),
+        )
+        remote_peer["state"] = "prepared"
+        remote_peer["receipt"] = remote_receipt
+    except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
+        remote_peer["state"] = "outcome_unknown"
+        remote_peer["error_code"] = "prepare_failed_or_receipt_invalid"
+
+    pair_error = None
+    if remote_receipt is not None:
+        if remote_receipt["manifest_sha256"] != manifest_digest:
+            pair_error = "manifest_digest_mismatch"
+        elif remote_receipt["tunnel_count"] != len(validated_manifest.tunnels):
+            pair_error = "tunnel_count_mismatch"
+        elif local_receipt["candidate_id"] == remote_receipt["candidate_id"]:
+            pair_error = "duplicate_candidate_id"
+        elif local_receipt["generation_id"] == remote_receipt["generation_id"]:
+            pair_error = "duplicate_generation_id"
+        elif local_receipt["waterwall_version"] != remote_receipt["waterwall_version"]:
+            pair_error = "core_version_mismatch"
+
+    record["pair_error"] = pair_error
+    record["expires_at"] = min(
+        local_receipt["expires_at"],
+        remote_receipt["expires_at"] if remote_receipt is not None else local_receipt["expires_at"],
+    )
+    if remote_receipt is not None and pair_error is None:
+        record["state"] = "prepared"
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+        return _multi_tunnel_public_record(record)
+
+    record["state"] = "cleanup_pending"
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    for item in record["peers"]:
+        receipt = item.get("receipt")
+        if not isinstance(receipt, dict) or not receipt.get("prepare_token"):
+            continue
+        try:
+            if item["peer_type"] == "local":
+                await _cancel_local_multi_tunnel_candidate(receipt)
+            elif item["peer_type"] == "remote":
+                await _cancel_remote_multi_tunnel_candidate(
+                    remote_profile,
+                    receipt,
+                    deployment_id,
+                    timeout_seconds=timeout_seconds,
+                )
+            else:
+                raise AgentDeploymentCoordinatorError("Multi-tunnel deployment peer type is invalid")
+        except (AgentDeploymentCoordinatorError, AgentPeerConnectionError):
+            item["state"] = "cleanup_required"
+            item["error_code"] = "cancel_failed"
+        else:
+            receipt.pop("prepare_token", None)
+            item["state"] = "cancelled"
+            item["error_code"] = None
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+
+    known_cleanup_pending = any(
+        isinstance(item.get("receipt"), dict)
+        and bool(item["receipt"].get("prepare_token"))
+        for item in record["peers"]
+    )
+    unknown_outcome = any(item.get("state") == "outcome_unknown" for item in record["peers"])
+    record["state"] = (
+        "cleanup_required" if known_cleanup_pending
+        else "partial_outcome_unknown" if unknown_outcome
+        else "cancelled_after_partial_prepare"
+    )
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    return _multi_tunnel_public_record(record)
+
+
+async def prepare_multi_tunnel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    *,
+    deployment_id: str,
+    manifest: dict[str, Any],
+    local_role: str,
+    remote_profile_id: str,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = await _acquire_deployment_lock_async(state_root, deployment_id)
+    try:
+        return await _prepare_multi_tunnel_two_host_locked(
+            state_directory,
+            deployment_id=deployment_id,
+            manifest=manifest,
+            local_role=local_role,
+            remote_profile_id=remote_profile_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+def _get_multi_tunnel_record_locked(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    record = _load_multi_tunnel_record(state_root, deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+    now = int(time.time())
+    changed = False
+    if record.get("state") in {"preparing", "remote_preparing"} and now - record.get("created_at", now) > 180:
+        for item in record["peers"]:
+            if item.get("state") == "request_pending":
+                item["state"] = "outcome_unknown"
+                item["error_code"] = "coordinator_interrupted"
+        record["state"] = "partial_outcome_unknown"
+        changed = True
+    for item in record["peers"]:
+        if (
+            item.get("state") == "outcome_unknown"
+            and isinstance(item.get("outcome_expires_at"), int)
+            and item["outcome_expires_at"] <= now
+        ):
+            item["state"] = "expired"
+            item["error_code"] = "candidate_ttl_elapsed"
+            changed = True
+        receipt = item.get("receipt")
+        if isinstance(receipt, dict) and receipt.get("prepare_token") and receipt.get("expires_at", 0) <= now:
+            receipt.pop("prepare_token", None)
+            item["state"] = "expired"
+            item["error_code"] = "candidate_expired"
+            changed = True
+    if changed:
+        has_live_tokens = any(
+            isinstance(item.get("receipt"), dict) and bool(item["receipt"].get("prepare_token"))
+            for item in record["peers"]
+        )
+        unknown_outcome = any(item.get("state") == "outcome_unknown" for item in record["peers"])
+        expired_outcome = any(item.get("state") == "expired" for item in record["peers"])
+        record["state"] = (
+            "cleanup_required" if has_live_tokens
+            else "partial_outcome_unknown" if unknown_outcome
+            else "expired" if expired_outcome
+            else record.get("state")
+        )
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    return _multi_tunnel_public_record(record)
+
+
+def get_multi_tunnel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = _acquire_deployment_lock(state_root, deployment_id)
+    try:
+        return _get_multi_tunnel_record_locked(state_directory, deployment_id)
+    finally:
+        _release_deployment_lock(lock_fd)
+
+
+async def _cancel_multi_tunnel_two_host_locked(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not _MIN_TIMEOUT_SECONDS <= timeout_seconds <= _MAX_TIMEOUT_SECONDS
+    ):
+        raise AgentDeploymentCoordinatorError("Peer timeout is outside the permitted range")
+    record = _load_multi_tunnel_record(state_root, deployment_id)
+    if _local_manager_id(state_root) != record.get("local_manager_id"):
+        raise AgentDeploymentCoordinatorError("Multi-tunnel deployment record belongs to a different local Manager")
+    if record.get("state") in {"prepare_failed", "cancelled", "cancelled_after_partial_prepare", "expired"}:
+        return _multi_tunnel_public_record(record)
+    now = int(time.time())
+    if record.get("state") in {"preparing", "remote_preparing"} and now - record.get("created_at", now) <= 180:
+        raise AgentDeploymentCoordinatorError("Multi-tunnel preparation is still in progress")
+    if record.get("state") in {"preparing", "remote_preparing"}:
+        for item in record["peers"]:
+            if item.get("state") == "request_pending":
+                item["state"] = "outcome_unknown"
+                item["error_code"] = "coordinator_interrupted"
+    for item in record["peers"]:
+        if item.get("state") == "request_pending":
+            item["state"] = "outcome_unknown"
+            item["error_code"] = "coordinator_interrupted"
+        receipt = item.get("receipt")
+        if not isinstance(receipt, dict) or not receipt.get("prepare_token"):
+            continue
+        if receipt.get("expires_at", 0) <= now:
+            receipt.pop("prepare_token", None)
+            item["state"] = "expired"
+            item["error_code"] = "candidate_expired"
+            continue
+        try:
+            if item.get("peer_type") == "local":
+                if item.get("manager_id") != record.get("local_manager_id"):
+                    raise AgentDeploymentCoordinatorError("Local Manager identity changed")
+                await _cancel_local_multi_tunnel_candidate(receipt)
+            elif item.get("peer_type") == "remote":
+                profile = load_outbound_agent_peer_profile(state_root, item.get("profile_id", ""))
+                if (
+                    profile.remote_manager_id != item.get("manager_id")
+                    or profile.remote_agent_id != item.get("remote_agent_id")
+                    or profile.local_role != item.get("local_role")
+                    or not _profile_matches_binding(profile, item.get("profile_binding"))
+                ):
+                    raise AgentDeploymentCoordinatorError("Remote peer identity or fixed endpoint changed")
+                await _cancel_remote_multi_tunnel_candidate(
+                    profile, receipt, deployment_id, timeout_seconds=timeout_seconds
+                )
+            else:
+                raise AgentDeploymentCoordinatorError("Multi-tunnel peer type is invalid")
+        except (AgentDeploymentCoordinatorError, AgentPeerProfileError, AgentPeerConnectionError):
+            item["state"] = "cleanup_required"
+            item["error_code"] = "cancel_failed"
+        else:
+            receipt.pop("prepare_token", None)
+            item["state"] = "cancelled"
+            item["error_code"] = None
+        _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    remaining = any(
+        isinstance(item.get("receipt"), dict) and bool(item["receipt"].get("prepare_token"))
+        for item in record["peers"]
+    )
+    unknown = any(item.get("state") == "outcome_unknown" for item in record["peers"])
+    expired = any(item.get("state") == "expired" for item in record["peers"])
+    record["state"] = (
+        "cleanup_required" if remaining
+        else "partial_outcome_unknown" if unknown
+        else "expired" if expired
+        else "cancelled"
+    )
+    _persist_record(state_root, deployment_id, record, create=False, protocol_version=2)
+    return _multi_tunnel_public_record(record)
+
+
+async def cancel_multi_tunnel_two_host_deployment(
+    state_directory: str | os.PathLike[str],
+    deployment_id: str,
+    *,
+    timeout_seconds: float = 20.0,
+) -> dict[str, Any]:
+    state_root = _state_root(state_directory)
+    try:
+        if str(uuid.UUID(deployment_id)) != deployment_id:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise AgentDeploymentCoordinatorError("deployment_id must be a canonical lowercase UUID") from None
+    lock_fd = await _acquire_deployment_lock_async(state_root, deployment_id)
+    try:
+        return await _cancel_multi_tunnel_two_host_locked(
+            state_directory,
+            deployment_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        _release_deployment_lock(lock_fd)
 
 
 def _request_payload(

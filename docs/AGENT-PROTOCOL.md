@@ -83,12 +83,26 @@ single-tunnel deployment v1 contracts.
   approval is insufficient. V1 and v2 share the same approved certificate
   identity and durable Agent request-ID replay protection.
 
-V2 is currently Prepare/Cancel only. It does not coordinate the two prepared
-receipts into a deployment decision, commit either generation, activate
-Core, run health checks, or perform distributed rollback. The initiating
-Manager must compare both receipts and retain tokens in its private encrypted
-coordinator record before a later explicit commit workflow can exist. The
-existing single-tunnel deployment v1 flow remains unchanged.
+The initiating Manager now has a separate prepare-only coordinator at
+`POST /api/core/multi-tunnel/deployment/prepare`. It stages its
+own endpoint, sends one opposite-role v2 Prepare over the fixed outbound mTLS
+profile, verifies the remote Manager identity and matching manifest/version,
+and stores both strict receipts and one-time cancellation tokens in a
+private AES-GCM encrypted coordinator record. The two role-specific generation
+hashes and the exact binary SHA-256 for each Manager are retained separately;
+binary hashes need not be equal across different CPU architectures.
+
+The coordinator exposes sanitized status through
+`GET /api/core/multi-tunnel/deployments/{deployment_id}` and retryable
+exact-generation cancellation through
+`POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel`.
+Unknown remote outcomes are explicit and bounded by candidate expiry. Public
+status never returns Prepare tokens.
+
+V2 remains Prepare/Cancel only. A paired prepared result has not passed the
+separate exact-build runtime acceptance gate and does not permit Commit,
+Activate, Core Start, health claims or distributed rollback. The existing
+single-tunnel deployment v1 flow remains unchanged.
 
 ## Manager-initiated two-host prepare
 
@@ -102,6 +116,9 @@ API surfaces:
 
 - GET /api/agents/outbound-peers
 - POST /api/core/config/deployment/prepare with exactly deployment_id, topology, local_role, and remote_profile_id (prepare-only, no activation)
+- POST /api/core/multi-tunnel/deployment/prepare with exactly deployment_id, manifest, local_role, remote_profile_id and optional timeout_seconds (v2 prepare-only)
+- GET /api/core/multi-tunnel/deployments/{deployment_id}
+- POST /api/core/multi-tunnel/deployments/{deployment_id}/cancel
 - POST /api/core/config/deployment/deploy with exactly deployment_id, topology, local_role, and remote_profile_id (complete coordinated workflow)
 - GET /api/core/config/deployments/{deployment_id}
 - POST /api/core/config/deployments/{deployment_id}/cancel
