@@ -1018,15 +1018,19 @@ test("Advanced Graph Editor renders nested SOCKS5 DNS oneOf variants and preserv
   await mode.selectOption(JSON.stringify("direct"));
   const dnsNextConflict = dns.locator(".advanced-graph-conditional-conflict").filter({ hasText: "dns-next is not allowed for the selected settings" });
   await expect(dnsNextConflict).toContainText("dns.internal");
-  await expect(dns.getByLabel(/^servers/)).toBeVisible();
+  await expect(dns.getByRole("group", { name: "servers items" })).toBeVisible();
+  const dnsNext = dns.getByLabel(/^dns-next/);
+  await expect(dnsNext).toHaveValue("dns.internal");
 
   await variant.selectOption("0");
   const variantReplacement = dns.locator(".advanced-graph-conditional-conflict").filter({ hasText: "Replace the existing dns-behaviour settings" });
-  await expect(variantReplacement).toContainText("dns.internal");
+  await expect(variantReplacement).toBeVisible();
+  await expect(dnsNext).toHaveValue("dns.internal");
   await expect(variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" })).toBeVisible();
   await variantReplacement.getByRole("button", { name: "Replace dns-behaviour settings with selected variant" }).click();
   await expect(dns.getByLabel("resolve", { exact: true })).toHaveValue("false");
   await expect(dns.getByLabel(/^mode/)).toHaveCount(0);
+  await expect(dns.getByLabel(/^dns-next/)).toHaveCount(0);
 });
 
 test("Advanced Graph Editor reuses nested DNS oneOf forms in HTTP Proxy Client", async ({ page }) => {
@@ -1044,7 +1048,7 @@ test("Advanced Graph Editor reuses nested DNS oneOf forms in HTTP Proxy Client",
 
   const mode = dns.getByLabel(/^mode/);
   await mode.selectOption(JSON.stringify("direct"));
-  await expect(dns.getByLabel(/^servers/)).toBeVisible();
+  await expect(dns.getByRole("group", { name: "servers items" })).toBeVisible();
   await expect(dns.getByText("Required when mode is direct or chain.", { exact: true })).toBeVisible();
 });
 

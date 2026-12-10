@@ -980,8 +980,10 @@ function OneOfObjectSchemaFieldEditor({
   const showUnsupportedValue = objectValue !== null && activeIndex === null && pendingIndex === null;
   const showPendingReplacement = objectValue !== null && pendingIndex !== null && pendingIndex !== activeIndex;
   const showActiveObject = objectValue !== null && activeIndex !== null && pendingIndex === null;
-  const branchState = showActiveObject && variants[activeIndex]
-    ? conditionalFieldState(variants[activeIndex], objectValue)
+  const activeVariantIndex = activeIndex ?? 0;
+  const activeVariant = activeIndex === null ? undefined : variants[activeIndex];
+  const branchState = objectValue && activeVariant && pendingIndex === null
+    ? conditionalFieldState(activeVariant, objectValue)
     : null;
 
   return (
@@ -1034,14 +1036,14 @@ function OneOfObjectSchemaFieldEditor({
           </button>
         </div>
       )}
-      {showActiveObject && branchState && (
+      {showActiveObject && branchState && activeVariant && objectValue && (
         <>
           <div className="advanced-graph-schema-union-object-description">
-            {oneOfObjectVariantLabel(variants[activeIndex], activeIndex)}
+            {oneOfObjectVariantLabel(activeVariant, activeVariantIndex)}
           </div>
           <ConditionalAlternativeGuidance groups={branchState.alternativeGroups} value={objectValue} />
           <div className="advanced-graph-schema-nested-grid">
-            {Object.entries(variants[activeIndex].properties ?? {}).map(([childName, childField]) => (
+            {Object.entries(activeVariant.properties ?? {}).map(([childName, childField]) => (
               <ConditionalSchemaFieldEditor
                 key={childName}
                 name={childName}
