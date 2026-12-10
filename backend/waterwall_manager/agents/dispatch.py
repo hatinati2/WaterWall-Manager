@@ -241,10 +241,6 @@ def dispatch_authenticated_agent_deployment_request(
             discarded.get("discarded") is not True
             or discarded.get("candidate_id") != request.candidate_id
             or discarded.get("deployment_id") != request.deployment_id
-            or discarded.get("generation_id") != request.generation_id
-            or discarded.get("local_role") != request.local_role
-            or discarded.get("manifest_sha256") != request.manifest_sha256
-            or discarded.get("generation_sha256") != request.generation_sha256
         ):
             raise AgentDispatchError("The local Manager returned an invalid cancellation receipt.")
         response = {
@@ -417,6 +413,10 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
             or discarded.get("discarded") is not True
             or discarded.get("candidate_id") != request.candidate_id
             or discarded.get("deployment_id") != request.deployment_id
+            or discarded.get("generation_id") != request.generation_id
+            or discarded.get("local_role") != request.local_role
+            or discarded.get("manifest_sha256") != request.manifest_sha256
+            or discarded.get("generation_sha256") != request.generation_sha256
         ):
             raise AgentDispatchError("The local Manager returned an invalid multi-tunnel cancellation receipt.")
         response = {
