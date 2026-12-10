@@ -143,3 +143,28 @@ Commit occurs on both stopped Managers before verification and activation. The s
 The protocol still has no generic service lifecycle action, arbitrary shell, filesystem path, host-wide resource discovery or firewall mutation. Agent permissions do not authorize any unrelated resource.
 
 The Manager-local invitation, Ed25519 proof-of-possession and peer approval primitives are documented in AGENT-PAIRING.md.
+
+
+## Multi-tunnel v2 lifecycle message contract
+
+The v2 envelope reserves five exact-generation lifecycle operations:
+`waterwall.multi_tunnel.commit`, `verify`, `activate`, `health` and
+`rollback`. Each message is bound to the deployment UUID, candidate UUID,
+generation UUID, endpoint role, canonical manifest and generation SHA-256
+fingerprints, and the one-time Prepare capability. The strict parser rejects
+unknown fields, unknown operations, non-canonical IDs, invalid digests,
+incorrect roles, malformed capabilities and expired requests.
+
+This is a message-contract increment only. The dispatcher and root helper do
+not yet execute these v2 lifecycle operations; they remain denied until the
+separate implementation and failure-recovery tests are complete. No service is
+started or modified by defining or parsing these messages.
+
+The planned v2 cutover uses the Manager-owned Core service itself for the
+runtime check: Commit both stopped endpoints, verify both exact generations,
+activate Server before Client, then inspect each Manager-owned service and its
+configured listeners/targets. Any failure invokes exact-generation rollback
+on both peers. This flow does not use Bubblewrap or a second disposable Core
+process. Activation is an explicit live operation and must be run only with an
+approved maintenance window; a network partition can leave rollback pending
+until the peer is reachable again.
