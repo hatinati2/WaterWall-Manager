@@ -281,3 +281,173 @@ def topology_blueprint_sha256(blueprint: dict[str, object]) -> str:
 def topology_sha256(request: PrepareDeploymentRequest) -> str:
     """Return a canonical digest shared by both endpoints without exposing secrets."""
     return topology_blueprint_sha256(request.topology.model_dump(mode="json"))
+
+
+# Protocol v2 is deliberately separate from v1. Its prepare message carries
+# only bounded references to designs already saved on each Manager; it never
+# transports endpoint graphs, node settings, credentials or private keys.
+MAX_MULTI_TUNNEL_COUNT = 32
+MULTI_TUNNEL_DEPLOYMENT_PROTOCOL_VERSION = 2
+
+
+class MultiTunnelDesignReference(_StrictModel):
+    """One locally saved design, identified by its canonical content digest."""
+
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    design_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+
+    @model_validator(mode="after")
+    def validate_reference(self) -> MultiTunnelDesignReference:
+        if (
+            self.name != self.name.strip()
+            or any(ord(character) < 32 or ord(character) == 127 for character in self.name)
+        ):
+            raise ValueError("Tunnel reference name must be trimmed printable text")
+        return self
+
+
+class MultiTunnelGenerationManifest(_StrictModel):
+    """Role-independent, bounded manifest shared by both endpoint Managers."""
+
+    manifest_version: Literal[1]
+    tunnels: Annotated[
+        list[MultiTunnelDesignReference],
+        Field(min_length=1, max_length=MAX_MULTI_TUNNEL_COUNT),
+    ]
+
+    @model_validator(mode="after")
+    def validate_unique_references(self) -> MultiTunnelGenerationManifest:
+        names = [item.name.casefold() for item in self.tunnels]
+        digests = [item.design_sha256 for item in self.tunnels]
+        if len(set(names)) != len(names):
+            raise ValueError("Tunnel reference names must be unique")
+        if len(set(digests)) != len(digests):
+            raise ValueError("Tunnel design fingerprints must be unique")
+        return self
+
+
+class PrepareMultiTunnelDeploymentRequest(_StrictModel):
+    """Prepare a matching multi-tunnel generation without transmitting designs."""
+
+    deployment_protocol_version: Literal[2]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    issued_at: EpochSeconds
+    expires_at: EpochSeconds
+    operation: Literal["waterwall.multi_tunnel.prepare"]
+    local_role: Literal["client", "server"]
+    manifest: MultiTunnelGenerationManifest
+    skip_runtime_validation: bool = False
+
+    @model_validator(mode="after")
+    def validate_request_window(self) -> PrepareMultiTunnelDeploymentRequest:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Request expiry must follow its issue time")
+        if self.expires_at - self.issued_at > MAX_DEPLOYMENT_REQUEST_TTL_SECONDS:
+            raise ValueError("Request lifetime exceeds the deployment protocol limit")
+        return self
+
+
+class PreparedMultiTunnelDeploymentReceipt(_StrictModel):
+    """Secret-minimised receipt for a locally staged multi-tunnel generation."""
+
+    deployment_protocol_version: Literal[2]
+    request_id: UUIDString
+    deployment_id: UUIDString
+    candidate_id: UUIDString
+    generation_id: UUIDString
+    operation: Literal["waterwall.multi_tunnel.prepared"]
+    local_role: Literal["client", "server"]
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    core_config_sha256: Annotated[str, Field(pattern=_SHA256_PATTERN)]
+    tunnel_count: Annotated[int, Field(ge=1, le=MAX_MULTI_TUNNEL_COUNT)]
+    waterwall_version: Annotated[
+        str,
+        Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9.+_-]*$"),
+    ]
+    prepare_token: Annotated[str, Field(pattern=_TOKEN_PATTERN)]
+    prepared_at: EpochSeconds
+    expires_at: EpochSeconds
+
+    @model_validator(mode="after")
+    def validate_candidate_window(self) -> PreparedMultiTunnelDeploymentReceipt:
+        if self.expires_at <= self.prepared_at:
+            raise ValueError("Prepared candidate expiry must follow preparation time")
+        if self.expires_at - self.prepared_at > MAX_PREPARED_CANDIDATE_TTL_SECONDS:
+            raise ValueError("Prepared candidate lifetime exceeds the protocol limit")
+        return self
+
+
+_MULTI_TUNNEL_REQUEST_ADAPTER = TypeAdapter(PrepareMultiTunnelDeploymentRequest)
+_MULTI_TUNNEL_RECEIPT_ADAPTER = TypeAdapter(PreparedMultiTunnelDeploymentReceipt)
+
+
+def parse_multi_tunnel_deployment_request(
+    raw_message: bytes | bytearray,
+    *,
+    now_epoch: int | None = None,
+) -> PrepareMultiTunnelDeploymentRequest:
+    """Parse a bounded v2 manifest-only request after peer auth and replay checks."""
+    if not isinstance(raw_message, (bytes, bytearray)):
+        raise DeploymentProtocolError("Deployment messages must be UTF-8 bytes")
+    if not raw_message or len(raw_message) > MAX_DEPLOYMENT_MESSAGE_BYTES:
+        raise DeploymentProtocolError("Deployment messages are outside the size limit")
+    try:
+        decoded = bytes(raw_message).decode("utf-8")
+    except UnicodeDecodeError:
+        raise DeploymentProtocolError("Deployment messages must be valid UTF-8") from None
+    try:
+        payload = json.loads(decoded, object_pairs_hook=_reject_duplicate_keys)
+    except DeploymentProtocolError:
+        raise
+    except (json.JSONDecodeError, RecursionError):
+        raise DeploymentProtocolError("Deployment message is not valid JSON") from None
+    if not isinstance(payload, dict):
+        raise DeploymentProtocolError("Deployment request must be a JSON object")
+    try:
+        request = _MULTI_TUNNEL_REQUEST_ADAPTER.validate_python(payload, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Deployment request does not match multi-tunnel protocol v2") from None
+
+    if now_epoch is None:
+        now_epoch = int(time.time())
+    if isinstance(now_epoch, bool) or not isinstance(now_epoch, int) or now_epoch < 0:
+        raise DeploymentProtocolError("Invalid deployment protocol clock value")
+    if request.issued_at > now_epoch + MAX_DEPLOYMENT_CLOCK_SKEW_SECONDS:
+        raise DeploymentProtocolError("Deployment request issue time is too far in the future")
+    if request.expires_at <= now_epoch:
+        raise DeploymentProtocolError("Deployment request has expired")
+    return request
+
+
+def multi_tunnel_manifest_sha256(manifest: object) -> str:
+    """Hash a validated manifest independent of list order or local endpoint role."""
+    try:
+        validated = MultiTunnelGenerationManifest.model_validate(manifest, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Multi-tunnel generation manifest is invalid") from None
+    canonical = {
+        "manifest_version": validated.manifest_version,
+        "tunnels": [
+            item.model_dump(mode="json")
+            for item in sorted(validated.tunnels, key=lambda item: (item.name.casefold(), item.name))
+        ],
+    }
+    encoded = json.dumps(
+        canonical,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def validate_prepared_multi_tunnel_deployment_receipt(
+    payload: object,
+) -> PreparedMultiTunnelDeploymentReceipt:
+    """Validate a peer's v2 prepared receipt before a coordinator can use it."""
+    try:
+        return _MULTI_TUNNEL_RECEIPT_ADAPTER.validate_python(payload, strict=True)
+    except ValidationError:
+        raise DeploymentProtocolError("Multi-tunnel prepared receipt is invalid") from None
