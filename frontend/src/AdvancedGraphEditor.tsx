@@ -509,11 +509,7 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     }
     for (const alternative of branch.not?.anyOf ?? []) {
       const fields = alternative.required ?? [];
-      if (fields.length > 0 && fields.every((name) => (
-        value[name] !== undefined && value[name] !== null && value[name] !== ""
-      ))) {
-        addProhibited(fields, reason);
-      }
+      if (fields.length === 1) addProhibited(fields, reason);
     }
     for (const [name, constraint] of Object.entries(branch.properties ?? {})) {
       if (constraint.const !== undefined || constraint.enum?.length) {
@@ -540,10 +536,8 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     }
     for (const alternative of rule.not?.anyOf ?? []) {
       const fields = alternative.required ?? [];
-      if (fields.length > 0 && fields.every((name) => (
-        value[name] !== undefined && value[name] !== null && value[name] !== ""
-      ))) {
-        addProhibited(fields, `These settings are not allowed together: ${fields.join(" and ")}`);
+      if (fields.length === 1) {
+        addProhibited(fields, `This setting is not allowed in the selected schema branch: ${fields[0]}`);
       }
     }
 
@@ -599,7 +593,7 @@ function isSupportedCondition(condition: SchemaCondition | undefined): boolean {
 function isSupportedNotConstraint(value: SchemaNotConstraint | undefined): boolean {
   if (!value) return true;
   if (value.required && !value.required.every((name) => typeof name === "string")) return false;
-  return (value.anyOf ?? []).every((item) => Array.isArray(item.required) && item.required.length > 0);
+  return (value.anyOf ?? []).every((item) => Array.isArray(item.required) && item.required.length === 1);
 }
 
 function isSupportedConditionalBranch(branch: SchemaConditionalBranch | undefined): boolean {
