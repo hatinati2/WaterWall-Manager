@@ -362,6 +362,7 @@ def test_multi_tunnel_v2_lifecycle_wrappers_use_exact_fixed_commands_and_private
     deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
     generation_id = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
     token = "A" * 43
+    generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
     base = {
         "candidate_id": candidate_id,
         "deployment_id": deployment_id,
@@ -414,7 +415,6 @@ def test_multi_tunnel_v2_lifecycle_wrappers_use_exact_fixed_commands_and_private
             return _expected
 
         monkeypatch.setattr(core_lifecycle, "_invoke", fake_invoke)
-        generation_id = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
         manifest_sha256 = "a" * 64
         generation_sha256 = "b" * 64
         result = operation(
