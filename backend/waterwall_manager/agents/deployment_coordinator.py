@@ -1822,6 +1822,7 @@ def _verified_multi_tunnel_apply_result(
             and checks.get("manager_core_service") == "active"
             and isinstance(checks.get("tcp_listeners"), list)
             and isinstance(checks.get("tcp_connectors"), list)
+            and bool(checks["tcp_listeners"] or checks["tcp_connectors"])
             and all(
                 isinstance(item, dict) and item.get("status") == "accepting"
                 for item in checks["tcp_listeners"]
