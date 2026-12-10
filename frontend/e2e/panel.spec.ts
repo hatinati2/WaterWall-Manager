@@ -869,7 +869,9 @@ test("Advanced Graph Editor applies HeaderClient conditional fields without sile
   await page.getByLabel("Add node").selectOption("HeaderClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
 
-  const data = page.getByLabel("data");
+  const dataFormat = page.getByLabel("data format");
+  await dataFormat.selectOption("1");
+  const data = page.getByLabel("data preset");
   await data.selectOption(JSON.stringify("proxy-protocol"));
   await expect(page.getByText("frontend-ipv4 *", { exact: true })).toBeVisible();
   await expect(page.getByText("Required when data is proxy-protocol or proxy-protocol-v1 or proxy-protocol-v2.", { exact: true })).toBeVisible();
