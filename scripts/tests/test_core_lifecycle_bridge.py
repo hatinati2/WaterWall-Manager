@@ -138,6 +138,33 @@ def test_bridge_rejects_malformed_multi_tunnel_candidate_command_or_oversized_in
 
 
 
+def test_bridge_accepts_token_bound_multi_tunnel_candidate_verification() -> None:
+    candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
+    deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
+    token = "A" * 43
+    arguments = [
+        "verify-prepared-multi-tunnel",
+        "--candidate-id", candidate_id,
+        "--deployment-id", deployment_id,
+    ]
+
+    validated, input_text = bridge._validate_request(request(arguments, token))
+
+    assert validated == arguments
+    assert input_text == token
+    assert token not in " ".join(validated)
+
+    for invalid in (
+        ["verify-prepared-multi-tunnel", "--candidate-id", "../candidate", "--deployment-id", deployment_id],
+        ["verify-prepared-multi-tunnel", "--candidate-id", candidate_id, "--deployment-id", "../deployment"],
+    ):
+        with pytest.raises(bridge.BridgeError):
+            bridge._validate_request(request(invalid, token))
+    with patch.object(bridge, "MAX_MULTI_TUNNEL_INPUT_BYTES", 8):
+        with pytest.raises(bridge.BridgeError, match="too large"):
+            bridge._validate_request(request(arguments, token))
+
+
 def test_bridge_reads_peer_uid_from_unix_socket_credentials() -> None:
     if not hasattr(socket, "SO_PEERCRED"):
         raise AssertionError("Linux SO_PEERCRED support is required")
