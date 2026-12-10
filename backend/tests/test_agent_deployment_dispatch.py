@@ -355,6 +355,9 @@ def _multi_authenticated(
                     {"name": "Web", "design_sha256": "b" * 64},
                 ],
             }
+            from waterwall_manager.agents.deployment_protocol import multi_tunnel_manifest_sha256
+
+            payload["manifest_sha256"] = multi_tunnel_manifest_sha256(payload["manifest"])
     request = parse_multi_tunnel_deployment_request(
         json.dumps(payload).encode(),
         now_epoch=NOW,
