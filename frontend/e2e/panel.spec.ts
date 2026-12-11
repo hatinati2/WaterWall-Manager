@@ -165,6 +165,7 @@ test("Modular Tunnel Builder generates one shared password for both Encryption n
   const encryptionCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
   const panels = encryptionCard.locator(".modular-peer-panel");
   await expect(panels).toHaveCount(2);
+  await expect(panels.nth(0).locator('input[type="checkbox"]')).toHaveCount(0);
   const clientPassword = panels.nth(0).locator('input[type="password"]');
   const serverPassword = panels.nth(1).locator('input[type="password"]');
 
@@ -341,8 +342,10 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
   await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
-  await expect(page.locator("details.advanced-tunnel-tools > summary")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toHaveCount(0);
+  const advancedTools = page.locator("details.advanced-tunnel-tools");
+  await expect(advancedTools).toBeVisible();
+  await expect(advancedTools).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).not.toBeVisible();
 });
 
 test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
