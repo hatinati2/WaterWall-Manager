@@ -62,6 +62,8 @@ class TransferClientTunnelRequest(_StrictModel):
                 raise ValueError(f"{field_name} must be a UUID") from None
             if canonical != value:
                 raise ValueError(f"{field_name} must be a canonical lowercase UUID")
+        if self.transfer_id != self.request_id:
+            raise ValueError("transfer_id must match the replay-protected request_id")
 
         if self.expires_at <= self.issued_at:
             raise ValueError("Transfer expiry must follow its issue time")
