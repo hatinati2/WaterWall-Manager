@@ -16,6 +16,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+
 from waterwall_manager.agent_pairing import (
     BUNDLE_VERSION,
     INVITATION_FORMAT,
@@ -26,6 +34,7 @@ from waterwall_manager.agent_pairing import (
     _endpoint_role,
     _validate_server_ca,
 )
+from waterwall_manager.agents.ca_store import _load_or_create_manager_ca_material
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
@@ -62,8 +71,21 @@ def _decode_json(raw: bytes) -> dict[str, Any]:
     return value
 
 
-def encode_pairing_code(invitation: dict[str, Any]) -> str:
-    """Encode the existing short-lived invitation into a compact pasteable code."""
+def _canonical_invitation(invitation: dict[str, Any]) -> bytes:
+    return json.dumps(
+        invitation,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def encode_pairing_code(
+    invitation: dict[str, Any],
+    state_directory: str | Path,
+) -> str:
+    """Sign the invitation with this Manager's private CA and encode it for copy/paste."""
     required = {
         "format", "version", "manager_id", "token", "created_at", "expires_at",
         "listener", "endpoint_role", "manager_ca_pem",
@@ -72,8 +94,37 @@ def encode_pairing_code(invitation: dict[str, Any]) -> str:
         raise AgentPairingExchangeError("The Manager invitation has an unsupported structure.")
     if invitation.get("format") != INVITATION_FORMAT or invitation.get("version") != BUNDLE_VERSION:
         raise AgentPairingExchangeError("The Manager invitation version is unsupported.")
+    try:
+        ca_certificate_pem, ca_private_key_pem, _ = _load_or_create_manager_ca_material(
+            state_directory
+        )
+        if invitation["manager_ca_pem"].encode("ascii") != ca_certificate_pem:
+            raise ValueError
+        private_key = serialization.load_pem_private_key(ca_private_key_pem, password=None)
+        certificate = x509.load_pem_x509_certificate(ca_certificate_pem)
+        if (
+            not isinstance(private_key, Ed25519PrivateKey)
+            or not isinstance(certificate.public_key(), Ed25519PublicKey)
+            or private_key.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ) != certificate.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            )
+        ):
+            raise ValueError
+        signature = base64.urlsafe_b64encode(
+            private_key.sign(_canonical_invitation(invitation))
+        ).decode("ascii").rstrip("=")
+    except (OSError, ValueError, TypeError, UnicodeError):
+        raise AgentPairingExchangeError("This Manager could not authenticate its connection invitation.") from None
+    code_document = {
+        "invitation": invitation,
+        "signature": signature,
+    }
     payload = json.dumps(
-        invitation,
+        code_document,
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
@@ -85,7 +136,7 @@ def encode_pairing_code(invitation: dict[str, Any]) -> str:
 
 
 def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[str, Any]:
-    """Decode and validate the shape of a WWM1 code before network use."""
+    """Decode, authenticate and validate a signed WWM1 code before network use."""
     if (
         not isinstance(code, str)
         or not code.startswith(PAIRING_CODE_PREFIX)
@@ -93,7 +144,10 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
     ):
         raise AgentPairingExchangeError("Enter a valid WaterWall Manager connection code.")
     encoded = code[len(PAIRING_CODE_PREFIX):]
-    if not encoded or any(character not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for character in encoded):
+    if not encoded or any(
+        character not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        for character in encoded
+    ):
         raise AgentPairingExchangeError("The connection code contains invalid characters.")
     try:
         raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
@@ -101,15 +155,38 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
         raise AgentPairingExchangeError("The connection code could not be decoded.") from None
     if len(raw) > _MAX_CODE_BYTES:
         raise AgentPairingExchangeError("The connection code is too large.")
-    invitation = _decode_json(raw)
+    code_document = _decode_json(raw)
+    if set(code_document) != {"invitation", "signature"}:
+        raise AgentPairingExchangeError("The connection code has missing or unsupported fields.")
+    invitation = code_document.get("invitation")
+    signature_text = code_document.get("signature")
     required = {
         "format", "version", "manager_id", "token", "created_at", "expires_at",
         "listener", "endpoint_role", "manager_ca_pem",
     }
-    if set(invitation) != required:
+    if not isinstance(invitation, dict) or set(invitation) != required:
         raise AgentPairingExchangeError("The connection code has missing or unsupported fields.")
     if invitation.get("format") != INVITATION_FORMAT or invitation.get("version") != BUNDLE_VERSION:
         raise AgentPairingExchangeError("The connection code version is unsupported.")
+    if not isinstance(signature_text, str) or len(signature_text) != 86:
+        raise AgentPairingExchangeError("The connection code signature is invalid.")
+    try:
+        signature = base64.urlsafe_b64decode(signature_text + "=" * (-len(signature_text) % 4))
+        ca_pem = invitation.get("manager_ca_pem")
+        if (
+            not isinstance(ca_pem, str)
+            or "PRIVATE KEY" in ca_pem
+            or len(ca_pem) > 32 * 1024
+        ):
+            raise ValueError
+        ca_certificate = x509.load_pem_x509_certificate(ca_pem.encode("ascii"))
+        ca_public_key = ca_certificate.public_key()
+        if not isinstance(ca_public_key, Ed25519PublicKey) or len(signature) != 64:
+            raise ValueError
+        ca_public_key.verify(signature, _canonical_invitation(invitation))
+        _validate_server_ca(ca_pem.encode("ascii"))
+    except (InvalidSignature, ValueError, TypeError, UnicodeError):
+        raise AgentPairingExchangeError("The connection code signature or Manager CA is invalid.") from None
     manager_id = invitation.get("manager_id")
     token = invitation.get("token")
     created_at = invitation.get("created_at")
@@ -143,25 +220,9 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
     try:
         _endpoint(invitation.get("listener"))
         _endpoint_role(invitation.get("endpoint_role"))
-        ca_pem = invitation.get("manager_ca_pem")
-        if not isinstance(ca_pem, str) or "PRIVATE KEY" in ca_pem or len(ca_pem) > 32 * 1024:
-            raise ValueError
-        _validate_server_ca(ca_pem.encode("ascii"))
-    except (AgentPairingError, ValueError, UnicodeError):
-        raise AgentPairingExchangeError("The connection code trust or endpoint data is invalid.") from None
+    except AgentPairingError:
+        raise AgentPairingExchangeError("The connection code endpoint data is invalid.") from None
     return invitation
-
-
-def _read_exact(sock: socket.socket, count: int) -> bytes:
-    chunks: list[bytes] = []
-    remaining = count
-    while remaining:
-        chunk = sock.recv(remaining)
-        if not chunk:
-            raise AgentPairingExchangeError("The other Manager closed the pairing connection.")
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return b"".join(chunks)
 
 
 def exchange_pairing_bootstrap(
