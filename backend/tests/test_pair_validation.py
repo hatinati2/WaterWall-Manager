@@ -2609,6 +2609,16 @@ def test_udp_over_tcp_pair_accepts_fixed_length_prefix_framing() -> None:
     )
 
 
+def test_udp_over_tcp_pair_accepts_well_known_server_udp_destination_port() -> None:
+    request = udp_over_tcp_pair_request()
+    request["server_config"]["nodes"][2]["settings"]["port"] = 53
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["server_graph"]["valid"] is True
+
+
 
 def kcp_pair_request(
     *,

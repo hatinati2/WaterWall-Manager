@@ -453,7 +453,7 @@ test("Datagram family provides a pair-validated UDP-over-TCP template", async ({
   await expect(builder.getByLabel("Server TCP listener port")).toHaveValue("4433");
 
   await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
-  await builder.getByLabel("Server-side UDP destination port").fill("8443");
+  await builder.getByLabel("Server-side UDP destination port").fill("53");
   await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
   await expect(builder.getByText("Both UDP-over-TCP endpoint graphs are valid")).toBeVisible();
   await expect(builder).toContainText("fixed 2-byte big-endian UDP datagram length framing");
@@ -480,7 +480,7 @@ test("Datagram family provides a pair-validated UDP-over-TCP template", async ({
   });
   expect(request.server_config.nodes[1]).toMatchObject({ next: "udp-destination" });
   expect(request.server_config.nodes[2]).toMatchObject({
-    settings: { address: "127.0.0.1", port: 8443 },
+    settings: { address: "127.0.0.1", port: 53 },
   });
 
   const clientDownload = page.waitForEvent("download");

@@ -95,8 +95,10 @@ function validHost(value: string): boolean {
   return Boolean(trimmed) && !trimmed.includes("://") && !/\s/.test(trimmed);
 }
 
-function validPort(value: number): boolean {
-  return Number.isInteger(value) && value >= 1024 && value <= 65535;
+function validPort(value: number, allowPrivileged = false): boolean {
+  return Number.isInteger(value)
+    && value >= (allowPrivileged ? 1 : 1024)
+    && value <= 65535;
 }
 
 export default function UdpOverTcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
@@ -126,8 +128,8 @@ export default function UdpOverTcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
       setError("Enter the Server-side UDP destination hostname or IP address.");
       return;
     }
-    if (![serverTcpPort, clientUdpPort, destinationUdpPort].every(validPort)) {
-      setError("Use ports from 1024 to 65535 for the Client UDP bind, Server TCP listener and Server-side UDP destination.");
+    if (!validPort(serverTcpPort) || !validPort(clientUdpPort) || !validPort(destinationUdpPort, true)) {
+      setError("Use ports 1024–65535 for the Client UDP bind and Server TCP listener, and 1–65535 for the Server-side UDP destination.");
       return;
     }
 
@@ -210,7 +212,7 @@ export default function UdpOverTcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
         </label>
         <label className="datagram-builder-field">
           <span>Server-side UDP destination port</span>
-          <input type="number" min={1024} max={65535} value={destinationUdpPort}
+          <input type="number" min={1} max={65535} value={destinationUdpPort}
             onChange={(event) => { setDestinationUdpPort(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
         </label>
       </div>
