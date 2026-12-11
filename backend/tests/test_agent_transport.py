@@ -35,6 +35,7 @@ from waterwall_manager.agents.transport import (
     authenticate_agent_certificate,
     authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
+    authenticate_agent_tunnel_transfer_request,
     build_client_tls_context,
     build_server_tls_context,
 )
@@ -984,3 +985,52 @@ def test_mtls_listener_routes_explicitly_granted_prepare_to_local_manager_only(
     assert response["receipt"]["prepare_token"] == "A" * 43
     assert calls[0]["role"] == "client"
     assert calls[0]["deployment_id"] == deployment_id
+
+
+def test_authenticated_mtls_client_tunnel_transfer_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    payload = {
+        "tunnel_transfer_protocol_version": 1,
+        "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "transfer_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.tunnel.client.transfer",
+        "local_role": "client",
+        "name": "Office tunnel",
+        "client_config": {"nodes": []},
+        "listen_address": "127.0.0.1",
+        "listen_port": 7589,
+    }
+    raw = json.dumps(payload).encode("utf-8")
+
+    authenticated = authenticate_agent_tunnel_transfer_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.peer.agent_id == approved.agent_id
+    assert authenticated.request.operation == "waterwall.tunnel.client.transfer"
+    assert authenticated.request.local_role == "client"
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_tunnel_transfer_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
