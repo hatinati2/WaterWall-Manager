@@ -403,6 +403,7 @@ def create_invitation_bundle(
     listen_port: int,
     advertised_host: str,
     endpoint_role: str,
+    websocket_endpoint: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     role = _endpoint_role(endpoint_role)
     endpoint = _configure_listener(
@@ -420,7 +421,7 @@ def create_invitation_bundle(
         _validate_server_ca(manager_ca_pem.encode("ascii"))
     except (AgentRegistryError, ManagerCAStoreError, AgentPeerProfileError, OSError):
         raise AgentPairingError("A one-time invitation or its public trust anchor could not be created.") from None
-    return {
+    result = {
         "format": INVITATION_FORMAT,
         "version": BUNDLE_VERSION,
         "manager_id": invitation.manager_id,
@@ -431,6 +432,16 @@ def create_invitation_bundle(
         "endpoint_role": role,
         "manager_ca_pem": manager_ca_pem,
     }
+    if websocket_endpoint is not None:
+        if (
+            not isinstance(websocket_endpoint, dict)
+            or set(websocket_endpoint) != {"url"}
+            or not isinstance(websocket_endpoint.get("url"), str)
+            or len(websocket_endpoint["url"]) > 2048
+        ):
+            raise AgentPairingError("The panel WebSocket fallback endpoint is invalid.")
+        result["websocket"] = websocket_endpoint
+    return result
 
 
 def _pairing_attempt_path(state_directory: Path, token_hash: str) -> Path:
@@ -448,10 +459,14 @@ def create_pairing_request(
     display_name: str,
 ) -> dict[str, Any]:
     invitation = _parse_bundle(invitation_bundle_text, INVITATION_FORMAT)
-    if set(invitation) != {
+    required_invitation_fields = {
         "format", "version", "manager_id", "token", "created_at",
         "expires_at", "listener", "endpoint_role", "manager_ca_pem",
-    }:
+    }
+    if set(invitation) not in (
+        required_invitation_fields,
+        required_invitation_fields | {"websocket"},
+    ):
         raise AgentPairingError("The invitation bundle contains unsupported fields.")
     manager_id = _canonical_manager_id(invitation.get("manager_id"))
     token = invitation.get("token")
