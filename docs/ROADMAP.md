@@ -218,7 +218,8 @@ rollback gates.
 - [x] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection. The three-minute usability target remains unverified until timed first-time-operator testing.
 - [x] Keep the existing encrypted TCP code wizard as one fast preset within the TCP family, not the only tunnel type.
 - [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
-- [ ] Add reviewed beginner templates for application proxy protocols: SOCKS5, HTTP proxy, VLESS, VMess, Trojan and HTTP/WebSocket.
+- [x] Add static, schema-validated local-only proxy templates for SOCKS5 (TCP CONNECT + UDP ASSOCIATE) and HTTP proxy (HTTP + CONNECT), with loopback-only unauthenticated listeners and downloadable configs.
+- [ ] Add remote-exit application-proxy templates for VLESS, VMess, Trojan and HTTP/WebSocket, including paired endpoint transfer/import flows.
 - [ ] Add dedicated, topology-correct UDP/datagram templates: QUIC, KCP, UDP-over-TCP, ENet, GNS and RTMP.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
