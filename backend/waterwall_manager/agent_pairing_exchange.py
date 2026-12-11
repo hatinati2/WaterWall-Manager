@@ -1,8 +1,8 @@
-"""Direct, one-time TLS pairing exchange for two WaterWall Manager panels.
+"""One-time Noise-PSK pairing exchange for two WaterWall Manager panels.
 
-The initiating Manager sends only a signed public-key proof. Its Ed25519
-private key remains local. The receiving Manager's CA is pinned from the
-short-lived invitation code and TLS 1.3 hostname verification stays enabled.
+The initiating Manager sends only a signed public-key proof inside the
+invitation-bound encrypted channel. Its Ed25519 private key remains local.
+The invitation is signed by the receiving Manager's private Agent CA.
 """
 from __future__ import annotations
 
