@@ -2,16 +2,13 @@
 
 ## Status
 
-The repository includes a complete local pairing registry and administrator-controlled pairing UI under **Servers**. The receiving Manager can create a short-lived one-use invitation; the initiating host creates an Ed25519 keypair locally and signs proof-of-possession bound to that Manager ID and invitation. The new `waterwall-manager-agent-enroll` CLI makes this workflow usable without an enrollment network endpoint:
+The default **Servers** onboarding path now uses one short-lived `WWM1.` connection code. The initiating Manager creates its Ed25519 identity locally, signs proof-of-possession bound to the invitation and sends only the signed public identity over a direct TLS 1.3 connection. The receiving Manager verifies the one-use token and signature, automatically approves the new Agent because creating the invitation is explicit administrator consent, grants only the role recorded in that invitation, and returns a public client certificate plus CA trust. The initiating Manager validates and stores the peer profile automatically. Private keys never leave their own Manager.
 
-- `identity create` creates the initiating Agent's private key once under the local Manager state directory.
-- `prepare` creates a mode-0600 enrollment request using the one-time token and local signature. The request contains only the public key and proof, never the private key.
-- `accept` consumes the request on the receiving Manager and creates a `pending_approval` peer.
-- After an administrator explicitly approves the peer and grants the exact local endpoint role, `issue-certificate` issues a short-lived Agent client certificate and exports only public certificate/CA trust material for secure out-of-band transfer.
+The direct bootstrap operation is deliberately narrow. The listener uses `CERT_OPTIONAL` only when the Manager has explicitly enabled pairing for a freshly-created invitation; a connection without a client certificate can reach only the exact `agent.pairing.bootstrap` envelope. All normal Agent inspection and deployment operations still require TLS 1.3 mTLS, the exact approved Agent URI identity and replay validation. Retrying the same signed exchange after a dropped response is idempotent; a different request cannot reuse the consumed token.
 
-The optional standalone Agent listener and the two-host deployment coordinator are also implemented. The listener requires TLS 1.3 mTLS, validates the exact approved Agent URI identity and replay state, and exposes read-only inspection plus owner-bound deployment operations. The Tunnel Builder can coordinate Prepare, Commit, Verify, server-first activation, TCP health checks and compensating rollback across one local Manager and exactly one remote Manager.
+The two-host deployment coordinator remains a separate explicit lifecycle: Prepare, Commit, Verify, server-first Activate, TCP health checks and compensating rollback across one local Manager and exactly one remote Manager. Pairing itself does not write Core files, deploy a tunnel, restart the Core service or change firewall rules. See [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md) and [Agent listener](AGENT-LISTENER.md).
 
-This does **not** make enrollment or certificate delivery automatic. Pairing requests and public trust/certificate files must be transferred through an independently authenticated channel (for example SSH/SCP); the listener must be explicitly started on the receiving Manager, and no firewall rule or persistent Agent systemd service is created. See [Two-server tunnel quickstart](TWO-SERVER-QUICKSTART.md) and [Agent listener](AGENT-LISTENER.md).
+The new panel flow does not require SSH/SCP or manual certificate bundles. The prior four-step bundle workflow remains under **Manual pairing and recovery (advanced)** for troubleshooting and compatibility; the `waterwall-manager-agent-enroll` CLI also remains available. The Agent listener is enabled only by the explicit invitation action. No firewall rule is created or modified.
 ## Manager identity and storage
 
 - The Manager receives a stable UUID stored in the Agent registry database.
@@ -19,7 +16,7 @@ This does **not** make enrollment or certificate delivery automatic. Pairing req
 - The database file is created with mode 0600; an existing file must be a regular file, owned by the Manager service account, and have no group/other permission bits.
 - Symlink paths, noncanonical paths and insecure database files are rejected.
 - The registry uses SQLite transactions with BEGIN IMMEDIATE so invitation consumption and peer creation are atomic under concurrent requests.
-- Only SHA-256 hashes of invitation tokens are stored. The plaintext is returned once at issue time and must never be logged.
+- The invitation registry stores only SHA-256 token hashes. On the initiating Manager, the exact signed retry request (which necessarily contains the one-use token) is retained in a service-owned mode-0600 file under `agent-pairing/outgoing-attempts/` until certificate import succeeds. This lets a dropped connection resume the same exchange; the file is removed after successful import and is never logged.
 - The Manager Agent CA is stored as one PEM bundle at `manager-ca/manager-ca.pem` below the state directory. The subdirectory is mode 0700 and the bundle is mode 0600, owned by the Manager service account. The private key is unencrypted PEM protected by these filesystem permissions; it is never returned by the public provisioning result or certificate-issuance result.
 - CA creation is serialized with a Manager-local file lock. Provisioning is idempotent and never replaces an existing bundle; invalid, expired, symlinked, hard-linked or insecure material fails closed. The root is self-signed Ed25519 with a 10-year validity and path length zero.
 - The Manager server identity is stored separately in `manager-server-identity/` with a mode-0700 directory and mode-0600 certificate/key files. Its Ed25519 key is generated locally, and the CA-signed certificate is restricted to `serverAuth` with only explicitly supplied DNS/IP Subject Alternative Names. A repeated request reuses the certificate only when the exact SAN set matches and the certificate is still valid; it never replaces identity material automatically.
@@ -27,16 +24,19 @@ This does **not** make enrollment or certificate delivery automatic. Pairing req
 
 The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and configures WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager. The API also verifies that the configured directory is canonical, service-owned, and private before opening the registry. This affects future installations/updates only; no running panel or VPS was modified here.
 
-## One-time invitation flow
+## One-time connection-code flow
 
-1. An authenticated administrator creates an invitation from the Servers page or calls POST /api/agents/pairing-invitations (CSRF protected). The UI offers 1, 5 or 10 minute lifetimes.
-2. The Manager returns a wwm1. token once. Its default lifetime is 10 minutes and the allowed lifetime is 30–600 seconds.
-3. The Agent generates an Ed25519 keypair locally. The private key stays on that Agent and must be saved with owner-only permissions.
-4. The Agent presents its public key and signs a domain-separated proof message that binds the Manager UUID, invitation token and public key.
-5. The Manager verifies proof-of-possession, invitation expiry, Manager binding and unused status in one database transaction.
-6. A successful enrollment consumes the token atomically and creates a peer with status pending_approval. A token cannot enroll a second identity.
-7. An authenticated administrator reviews peers through GET /api/agents and explicitly approves a pending peer with POST /api/agents/{agent_id}/approve. Only an approved peer may be considered for future authenticated sessions.
-8. The administrator can revoke a pending or approved peer with POST /api/agents/{agent_id}/revoke. Revoked identities remain in the registry for auditability and cannot be re-approved through the pending-only approval operation.
+1. An authenticated administrator on the receiving Manager creates an invitation from **Servers → Create a code**. The panel defaults to a five-minute lifetime and creates the existing Manager-owned Agent listener on the explicitly selected TCP endpoint.
+2. The API returns a `WWM1.` code containing the one-use token, listener endpoint, endpoint role, validity window and public Manager CA certificate. It contains no private key. Treat the full code as a temporary password and transfer it privately.
+3. The initiating Manager submits the code to `POST /api/agents/pairing/connect` (authenticated and CSRF protected). It creates or reuses its local Ed25519 identity and a signed request. The private key remains in the initiating Manager's protected state directory.
+4. The initiating Manager connects directly to the advertised endpoint over TLS 1.3. It validates the receiving Manager's server certificate against the CA carried in the invitation and verifies the endpoint hostname/IP. The bootstrap connection presents no Agent client certificate because a new Agent has not received one yet.
+5. Only on a listener explicitly configured for pairing bootstrap, the no-client-certificate path accepts the exact `agent.pairing.bootstrap` operation. It verifies the invitation token, Manager binding, Ed25519 proof and signed exchange ID. It cannot reach the regular Agent dispatcher or Core lifecycle handlers.
+6. Creating the invitation is the administrator's explicit consent to enrollment. The receiver atomically consumes the token, registers and approves the Agent, and grants only the endpoint role encoded in the invitation. The receiver issues a client certificate for the exact enrolled public key and returns only the public certificate and public CA.
+7. The initiating Manager validates the certificate chain and its local public-key fingerprint, configures the outbound peer profile and removes the persisted retry request. The remote Manager role is known from the invitation; Tunnel Builder infers the complementary local role.
+8. A lost response can be retried using the exact same signed exchange and identity. The receiver resumes only if the existing Agent, origin Manager, exchange ID, listener and role all match. A new request cannot reuse an already consumed token. Expired invitations must be recreated.
+9. Either Manager can revoke its Agent peer through `POST /api/agents/{agent_id}/revoke`. Revoked identities remain in the registry for auditability.
+
+The listener never changes firewall rules. The selected TCP endpoint must already be reachable from the initiating Manager. The quick flow establishes a peer profile only; it does not compile, deploy or activate a WaterWall Core tunnel.
 
 ## Peer identity
 
@@ -47,8 +47,6 @@ The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and co
 
 ## Remaining work
 
-- Add a dedicated, sandboxed systemd service for the Agent listener, with explicit enablement, bounded lifecycle and ownership-verified install/upgrade/uninstall handling. It must remain opt-in and must not open firewall ports automatically.
-- Automate enrollment request delivery and public certificate/CA trust distribution without exposing private keys or weakening independent identity verification.
 - Back up and rotate the Manager Agent CA; provide deliberate Agent certificate renewal/recovery and Manager server-certificate renewal/rotation.
-- Add a guided UI for the local bootstrap and remote peer profile instead of relying on the CLI and manual secure file transfer.
-- Complete disposable-host live mTLS/listener and two-host deployment acceptance tests, including disconnect/rollback recovery.
+- Complete disposable-host live mTLS/listener acceptance, including invalid/expired code, untrusted server certificate, dropped-response retry, revocation and concurrent-token tests.
+- Complete two-host deployment acceptance on an isolated staging pair, including application-level proxy validation and exact rollback recovery.
