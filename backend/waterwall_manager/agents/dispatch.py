@@ -556,21 +556,21 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
     request = authenticated.request
     if request.local_role != "client":
         raise AgentDispatchError("Only the Client endpoint transfer operation is supported.")
+    from waterwall_manager.core_lifecycle import (
+        CoreLifecycleError,
+        check_core_config_ports,
+        register_core_tunnel,
+    )
+    from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
+    from waterwall_manager.tunnel_bundle import (
+        TunnelBundleError,
+        set_client_listener,
+        validate_client_endpoint_config,
+    )
+
     try:
         if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
             raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
-        from waterwall_manager.core_lifecycle import (
-            CoreLifecycleError,
-            check_core_config_ports,
-            register_core_tunnel,
-        )
-        from waterwall_manager.graph_validator import validate_config_graph
-        from waterwall_manager.tunnel_bundle import (
-            TunnelBundleError,
-            set_client_listener,
-            validate_client_endpoint_config,
-        )
-
         validate_client_endpoint_config(request.client_config)
         client_config = set_client_listener(
             request.client_config,
@@ -593,7 +593,7 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
         )
     except AgentDispatchError:
         raise
-    except (AgentRegistryError, CoreLifecycleError, TunnelBundleError, ValueError, OSError):
+    except (AgentRegistryError, CoreLifecycleError, TunnelBundleError, GraphValidationError, ValueError, OSError):
         raise AgentDispatchError("The receiving Manager rejected the Client tunnel transfer; no unrelated tunnel was changed.") from None
 
     tunnel = registration.get("tunnel") if isinstance(registration, dict) else None
