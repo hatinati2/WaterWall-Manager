@@ -9,13 +9,13 @@
 
 ## One-line installation
 
-After the installer change is merged into \`main\`, run:
+Install the latest version from `main`:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh | sudo bash
 ```
 
-The installer reads sensitive answers directly from the controlling terminal, not from the curl pipe. For a staging branch, the same installer accepts `WATERWALL_MANAGER_INSTALL_BRANCH`; it validates the Git branch name before cloning.
+The installer reads sensitive answers directly from the controlling terminal, not from the curl pipe. Normal installations use `main`; the optional branch override is only for explicit developer testing.
 
 During setup it asks for:
 1. An unused TCP port from 1024 through 65535.
@@ -31,13 +31,6 @@ The panel is served over HTTP on all IPv4 interfaces, on the selected port and g
 \`http://SERVER_IP:PORT/RANDOM_PATH\`
 
 The installer prints the address template and admin username at the end. Replace \`SERVER_IP\` with the server's public or VPN-reachable address. The password itself is not printed or stored in reversible form.
-
-For the current one-time-pairing acceptance branch, use this command on each staging host instead of the `main` command above:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/install.sh \
-  | sudo env WATERWALL_MANAGER_INSTALL_BRANCH=feature/one-time-agent-pairing bash
-```
 
 The installer:
 - Creates a dedicated unprivileged \`waterwall-manager\` Linux account.
