@@ -54,12 +54,26 @@ def test_write_config_persists_only_non_secret_listener_settings(tmp_path, monke
         "listen_port": 24786,
         "dns_names": [],
         "ip_addresses": ["203.0.113.20"],
+        "pairing_bootstrap": False,
     }
 
     args = _read_private_config(state)
     assert args.listen_host == "10.20.0.2"
     assert args.listen_port == 24786
     assert args.ip_address == ["203.0.113.20"]
+    assert args.pairing_bootstrap is False
+
+
+def test_write_config_can_explicitly_enable_pairing_bootstrap(tmp_path, monkeypatch, capsys):
+    state = _state_directory(tmp_path)
+    assert _write_config(monkeypatch, state, "--allow-pairing-bootstrap") == 0
+    payload = json.loads(capsys.readouterr().out)
+    stored = json.loads((state / "agent-listener.json").read_text(encoding="utf-8"))
+
+    assert stored["pairing_bootstrap"] is True
+    assert payload["firewall_changed"] is False
+    assert payload["listener_started"] is False
+    assert _read_private_config(state).pairing_bootstrap is True
 
 
 def test_write_config_never_overwrites_existing_file_without_explicit_replace(
