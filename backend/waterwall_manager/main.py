@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import os
 import stat
@@ -127,17 +126,6 @@ from waterwall_manager.node_schema_service import (
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.port_observer import observe_listener_ports
-from waterwall_manager.proxy_transfer import (
-    ProxyTransferError,
-    create_proxy_transfer,
-    create_transfer_source_url,
-    decode_proxy_transfer_code,
-    fetch_proxy_transfer_payload,
-    hash_proxy_transfer_token,
-    proxy_transfer_metadata,
-    set_proxy_endpoint_listener,
-    validate_proxy_endpoint_config,
-)
 from waterwall_manager.request_security import (
     InvalidHostHeader,
     InvalidOriginHeader,
@@ -179,11 +167,8 @@ from waterwall_manager.tunnel_store import (
     TunnelDesignNotFound,
     TunnelStoreFull,
     TunnelStoreUnavailable,
-    TunnelTransferNotFound,
-    create_proxy_transfer_record,
     create_tunnel_design,
     delete_tunnel_design,
-    get_proxy_transfer_record,
     get_tunnel_design,
     list_tunnel_designs,
     update_tunnel_design,
@@ -200,7 +185,7 @@ app = FastAPI(
 )
 
 
-_PUBLIC_AUTH_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login", "/api/proxy-transfer/inspect", "/api/proxy-transfer/consume"}
+_PUBLIC_AUTH_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login"}
 
 
 @app.middleware("http")
@@ -1418,231 +1403,6 @@ def export_client_tunnel_bundle(body: dict[str, Any]) -> dict[str, Any]:
             "Base64 is not encryption and the SHA-256 checksum is not a digital signature. "
             "The code includes the shared tunnel credential; share it only with the intended Client operator."
         ),
-    }
-
-
-
-
-
-@app.post("/api/proxy-transfer/export", tags=["tunnels"])
-def export_proxy_endpoint_transfer(request: Request, body: dict[str, Any]) -> dict[str, Any]:
-    """Issue a ten-minute bearer code for exactly one guided proxy endpoint."""
-    if set(body) != {"client_config", "server_config", "pairs", "role"}:
-        raise HTTPException(
-            status_code=422,
-            detail="Only client_config, server_config, pairs and role are accepted.",
-        )
-    role = body.get("role")
-    if role not in {"client", "server"}:
-        raise HTTPException(status_code=422, detail="Choose the Client or Server endpoint to transfer.")
-    client_config = body.get("client_config")
-    server_config = body.get("server_config")
-    pairs = body.get("pairs")
-    if not isinstance(client_config, dict) or not isinstance(server_config, dict) or not isinstance(pairs, list):
-        raise HTTPException(status_code=422, detail="Both endpoint configs and the pair manifest must be valid objects.")
-    try:
-        pair_validation = validate_config_pair({
-            "client_config": client_config,
-            "server_config": server_config,
-            "pairs": pairs,
-        })
-    except PairValidationError:
-        raise HTTPException(status_code=503, detail="Config pair validation is unavailable.") from None
-    if pair_validation.get("valid") is not True:
-        raise HTTPException(
-            status_code=422,
-            detail="Both endpoint graphs and their pair mappings must pass validation before transfer.",
-        )
-    client_validation = validate_config_graph(client_config)
-    server_validation = validate_config_graph(server_config)
-    if client_validation.get("valid") is not True or server_validation.get("valid") is not True:
-        raise HTTPException(
-            status_code=422,
-            detail="Both endpoint graphs must pass schema and graph validation before transfer.",
-        )
-    selected = client_config if role == "client" else server_config
-    try:
-        source_url = create_transfer_source_url(
-            request.url.scheme,
-            request.headers.get("host", ""),
-            admin_auth.get_base_path() or "",
-        )
-        transfer = create_proxy_transfer(
-            selected,
-            role=role,
-            source_url=source_url,
-        )
-        create_proxy_transfer_record(
-            _tunnel_database_path(),
-            transfer_id=transfer["transfer_id"],
-            token_hash=transfer["token_hash"],
-            payload=transfer["payload"],
-            created_at=transfer["created_at"],
-            expires_at=transfer["expires_at"],
-        )
-    except ProxyTransferError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except TunnelDesignInvalid as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except TunnelStoreFull as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-    except TunnelStoreUnavailable:
-        raise HTTPException(status_code=503, detail="Private Manager transfer storage is unavailable.") from None
-    return {
-        "code": transfer["code"],
-        "role": transfer["role"],
-        "protocol": transfer["protocol"],
-        "listen_address": transfer["listen_address"],
-        "listen_port": transfer["listen_port"],
-        "created_at": transfer["created_at"],
-        "expires_at": transfer["expires_at"],
-        "expires_in_seconds": transfer["expires_at"] - transfer["created_at"],
-        "security_note": (
-            "The code contains only a short-lived bearer token, not the endpoint config. "
-            "The selected endpoint is fetched from this Manager over verified HTTPS and the token is consumed once. "
-            "The source Manager must remain reachable until import completes; keep the code private."
-        ),
-    }
-
-
-@app.post("/api/proxy-transfer/inspect", tags=["tunnels"])
-def inspect_issued_proxy_transfer(body: dict[str, Any]) -> dict[str, Any]:
-    """Public bearer-token lookup used only by the other Manager before local preflight."""
-    if set(body) != {"transfer_id", "token"}:
-        raise HTTPException(status_code=422, detail="Only transfer_id and token are accepted.")
-    try:
-        token_hash = hash_proxy_transfer_token(body.get("token"))
-        payload = get_proxy_transfer_record(
-            _tunnel_database_path(),
-            transfer_id=body.get("transfer_id"),
-            token_hash=token_hash,
-            consume=False,
-        )
-        validated = validate_proxy_endpoint_config(payload.get("config"), payload.get("role"))
-        if (
-            validated["protocol"] != payload.get("protocol")
-            or validated["listen_address"] != payload.get("listen_address")
-            or validated["listen_port"] != payload.get("listen_port")
-        ):
-            raise TunnelTransferNotFound("Proxy transfer payload does not match its stored metadata")
-        digest = hashlib.sha256(json.dumps(
-            payload, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")).hexdigest()
-    except (ProxyTransferError, TunnelDesignInvalid, TunnelTransferNotFound, TunnelStoreUnavailable):
-        raise HTTPException(status_code=404, detail="The proxy transfer was not found, has expired or is no longer available.") from None
-    return {"status": "ready", "transfer": payload, "payload_sha256": digest}
-
-
-@app.post("/api/proxy-transfer/consume", tags=["tunnels"])
-def consume_issued_proxy_transfer(body: dict[str, Any]) -> dict[str, Any]:
-    """Redeem a transfer bearer token once, atomically, on the issuing Manager."""
-    if set(body) != {"transfer_id", "token"}:
-        raise HTTPException(status_code=422, detail="Only transfer_id and token are accepted.")
-    try:
-        token_hash = hash_proxy_transfer_token(body.get("token"))
-        payload = get_proxy_transfer_record(
-            _tunnel_database_path(),
-            transfer_id=body.get("transfer_id"),
-            token_hash=token_hash,
-            consume=True,
-        )
-        validated = validate_proxy_endpoint_config(payload.get("config"), payload.get("role"))
-        if (
-            validated["protocol"] != payload.get("protocol")
-            or validated["listen_address"] != payload.get("listen_address")
-            or validated["listen_port"] != payload.get("listen_port")
-        ):
-            raise TunnelTransferNotFound("Proxy transfer payload does not match its stored metadata")
-        digest = hashlib.sha256(json.dumps(
-            payload, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")).hexdigest()
-    except (ProxyTransferError, TunnelDesignInvalid, TunnelTransferNotFound, TunnelStoreUnavailable):
-        raise HTTPException(status_code=404, detail="The proxy transfer was not found, has expired or was already used.") from None
-    return {"status": "ready", "transfer": payload, "payload_sha256": digest}
-
-
-@app.post("/api/proxy-transfer/code/inspect", tags=["tunnels"])
-def inspect_proxy_transfer_code(body: dict[str, Any]) -> dict[str, Any]:
-    """Inspect an opaque code remotely without consuming it or returning credentials to the browser."""
-    if set(body) != {"code"}:
-        raise HTTPException(status_code=422, detail="Only the code field is accepted.")
-    try:
-        code = decode_proxy_transfer_code(body.get("code"))
-        payload = fetch_proxy_transfer_payload(body.get("code"), consume=False)
-    except ProxyTransferError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    return {
-        "ready": True,
-        **proxy_transfer_metadata(payload),
-        "expires_at": code["expires_at"],
-        "source_manager": code["source_url"].split("/api/proxy-transfer/", 1)[0],
-        "message": "The selected endpoint is available from the source Manager. Import will consume this code once.",
-    }
-
-
-@app.post("/api/proxy-transfer/import", tags=["core"])
-def import_proxy_transfer_code(body: dict[str, Any]) -> Any:
-    """Import and register only the endpoint carried by one unexpired, unredeemed code."""
-    if set(body) != {"code", "listen_port"}:
-        raise HTTPException(status_code=422, detail="Only code and listen_port are accepted.")
-    try:
-        decode_proxy_transfer_code(body.get("code"))
-        payload = fetch_proxy_transfer_payload(body.get("code"), consume=False)
-        role = payload["role"]
-        config = set_proxy_endpoint_listener(payload["config"], role, body.get("listen_port"))
-    except ProxyTransferError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except TunnelDesignInvalid as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-
-    graph_validation = validate_config_graph(config)
-    if graph_validation.get("valid") is not True:
-        raise HTTPException(
-            status_code=422,
-            detail="The selected endpoint did not pass this Manager's local schema and graph validation.",
-        )
-
-    port_report = _core_api_call(check_core_config_ports, config, role)
-    if port_report.get("status") != "clear":
-        conflict = port_report.get("status") == "conflict"
-        return JSONResponse(
-            status_code=409,
-            content={
-                "code": "listener_conflict" if conflict else "port_check_inconclusive",
-                "message": (
-                    "The selected endpoint listener port overlaps an existing TCP listener. No config was registered and the transfer code remains unused."
-                    if conflict else
-                    "The selected endpoint listener port could not be checked safely. No config was registered and the transfer code remains unused."
-                ),
-                "port_check": port_report,
-            },
-        )
-
-    try:
-        consumed_payload = fetch_proxy_transfer_payload(body.get("code"), consume=True)
-    except ProxyTransferError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
-    if consumed_payload != payload:
-        raise HTTPException(status_code=409, detail="The source transfer changed during import. No config was registered.")
-
-    registration = _core_api_call(register_core_config, config, role)
-    service = registration.get("status", {}).get("service", {})
-    return {
-        "imported": True,
-        "role": role,
-        "protocol": payload["protocol"],
-        "config_id": registration["config_id"],
-        "config_sha256": registration["config_sha256"],
-        "nodes_sha256": registration["nodes_sha256"],
-        "node_count": registration["node_count"],
-        "config_ready": service.get("config_ready") is True,
-        "service_active": service.get("active_state") == "active",
-        "runtime_validation_skipped": True,
-        "message": (
-            f"Only this Manager's {role.title()} endpoint was registered after local schema, graph and listener-port checks. "
-            "The Core service was not started; review this endpoint and start it explicitly."
-        ),
-        "security_note": "The source Manager consumed the transfer token once. The endpoint config was retrieved over verified HTTPS.",
     }
 
 

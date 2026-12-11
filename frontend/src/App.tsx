@@ -6,7 +6,6 @@ import VlessTunnelBuilder from "./VlessTunnelBuilder";
 import VmessTunnelBuilder from "./VmessTunnelBuilder";
 import TrojanTunnelBuilder from "./TrojanTunnelBuilder";
 import HttpWebSocketTunnelBuilder from "./HttpWebSocketTunnelBuilder";
-import ProxyEndpointTransferImport from "./ProxyEndpointTransferImport";
 import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
 import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
@@ -3766,7 +3765,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </div>
                 )}
               </section>
-              {selectedTunnelFamily === "proxy" && <><ProxyEndpointTransferImport apiFetch={panelFetch} /><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
+              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>

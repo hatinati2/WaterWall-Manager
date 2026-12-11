@@ -1,5 +1,4 @@
 import { useState } from "react";
-import ProxyEndpointTransferControls from "./ProxyEndpointTransferControls";
 import { CheckCircle2, ChevronDown, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
@@ -388,7 +387,6 @@ export default function HttpWebSocketTunnelBuilder({ apiFetch }: { apiFetch: Api
                   <Download size={15} /> Download Server config
                 </button>
               </div>
-              {report.valid && <ProxyEndpointTransferControls apiFetch={apiFetch} clientConfig={generated.client} serverConfig={generated.server} pairs={generated.pairs} />}
             </div>
           )}
         </section>

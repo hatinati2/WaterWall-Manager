@@ -6,7 +6,6 @@ WaterWall Core, written to Core config paths, or started by this store.
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import os
 import sqlite3
@@ -39,16 +38,6 @@ CREATE TABLE IF NOT EXISTS tunnel_designs (
 );
 CREATE INDEX IF NOT EXISTS tunnel_designs_updated
     ON tunnel_designs(updated_at DESC, tunnel_id);
-CREATE TABLE IF NOT EXISTS proxy_transfer_records (
-    transfer_id TEXT PRIMARY KEY,
-    token_hash TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    consumed_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS proxy_transfer_expiry
-    ON proxy_transfer_records(expires_at, consumed_at);
 """
 
 
@@ -70,14 +59,6 @@ class TunnelDesignNotFound(TunnelStoreError):
 
 class TunnelStoreFull(TunnelStoreError):
     """Raised when the fixed saved-design retention limit is reached."""
-
-
-class TunnelTransferNotFound(TunnelStoreError):
-    """Raised when a one-time proxy transfer is missing, expired, used or invalid."""
-
-
-MAX_ACTIVE_PROXY_TRANSFERS = 100
-MAX_PROXY_TRANSFER_PAYLOAD_BYTES = 1024 * 1024
 
 
 def _now_epoch(value: int | None) -> int:
@@ -331,125 +312,6 @@ def _row_summary(row: sqlite3.Row) -> dict[str, Any]:
         "created_at": int(row["created_at"]),
         "updated_at": int(row["updated_at"]),
     }
-
-
-
-
-def _validate_proxy_transfer_id(value: object) -> str:
-    if not isinstance(value, str):
-        raise TunnelDesignInvalid("Proxy transfer identifier is invalid")
-    try:
-        canonical = str(uuid.UUID(value))
-    except (ValueError, TypeError, AttributeError):
-        raise TunnelDesignInvalid("Proxy transfer identifier is invalid") from None
-    if canonical != value:
-        raise TunnelDesignInvalid("Proxy transfer identifier must be a canonical lowercase UUID")
-    return canonical
-
-
-def _validate_proxy_transfer_token_hash(value: object) -> str:
-    if not isinstance(value, str) or len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
-        raise TunnelDesignInvalid("Proxy transfer token hash is invalid")
-    return value
-
-
-def create_proxy_transfer_record(
-    database_path: str | os.PathLike[str],
-    *,
-    transfer_id: str,
-    token_hash: str,
-    payload: object,
-    created_at: int,
-    expires_at: int,
-    now_epoch: int | None = None,
-) -> None:
-    """Persist only one selected endpoint and a hash of its 256-bit bearer token."""
-    transfer_id = _validate_proxy_transfer_id(transfer_id)
-    token_hash = _validate_proxy_transfer_token_hash(token_hash)
-    now = _now_epoch(now_epoch)
-    if (
-        isinstance(created_at, bool) or not isinstance(created_at, int) or created_at <= 0
-        or isinstance(expires_at, bool) or not isinstance(expires_at, int)
-        or expires_at <= created_at or expires_at - created_at > 600
-        or expires_at <= now
-    ):
-        raise TunnelDesignInvalid("Proxy transfer lifetime is invalid")
-    encoded = _canonical_json(payload)
-    if len(encoded.encode("utf-8")) > MAX_PROXY_TRANSFER_PAYLOAD_BYTES:
-        raise TunnelDesignInvalid("Proxy transfer payload exceeds the 1 MiB limit")
-    with _connection(database_path) as connection, _transaction(connection):
-        connection.execute(
-            "DELETE FROM proxy_transfer_records WHERE expires_at <= ?",
-            (now,),
-        )
-        row = connection.execute(
-            "SELECT COUNT(*) AS total FROM proxy_transfer_records WHERE consumed_at IS NULL"
-        ).fetchone()
-        if int(row["total"]) >= MAX_ACTIVE_PROXY_TRANSFERS:
-            raise TunnelStoreFull("The Manager already has 100 active proxy transfers")
-        try:
-            connection.execute(
-                """
-                INSERT INTO proxy_transfer_records(
-                    transfer_id, token_hash, payload_json, created_at, expires_at, consumed_at
-                ) VALUES (?, ?, ?, ?, ?, NULL)
-                """,
-                (transfer_id, token_hash, encoded, created_at, expires_at),
-            )
-        except sqlite3.IntegrityError:
-            raise TunnelDesignInvalid("Proxy transfer identifier already exists") from None
-
-
-def get_proxy_transfer_record(
-    database_path: str | os.PathLike[str],
-    *,
-    transfer_id: str,
-    token_hash: str,
-    consume: bool = False,
-    now_epoch: int | None = None,
-) -> dict[str, Any]:
-    """Authenticate and read a pending transfer, optionally consuming it atomically."""
-    transfer_id = _validate_proxy_transfer_id(transfer_id)
-    token_hash = _validate_proxy_transfer_token_hash(token_hash)
-    now = _now_epoch(now_epoch)
-    with _connection(database_path) as connection:
-        # Purge expired endpoint credentials before opening the read/redeem transaction.
-        connection.execute(
-            "DELETE FROM proxy_transfer_records WHERE expires_at <= ?",
-            (now,),
-        )
-        with _transaction(connection):
-            row = connection.execute(
-                """
-                SELECT token_hash, payload_json, expires_at, consumed_at
-                FROM proxy_transfer_records WHERE transfer_id = ?
-                """,
-                (transfer_id,),
-            ).fetchone()
-            if (
-                row is None
-                or row["consumed_at"] is not None
-                or int(row["expires_at"]) <= now
-                or not hmac.compare_digest(str(row["token_hash"]), token_hash)
-            ):
-                raise TunnelTransferNotFound("Proxy transfer was not found, has expired or was already used")
-            try:
-                payload = json.loads(str(row["payload_json"]))
-            except (json.JSONDecodeError, TypeError):
-                raise TunnelStoreUnavailable("Stored proxy transfer payload is invalid") from None
-            if not isinstance(payload, dict):
-                raise TunnelStoreUnavailable("Stored proxy transfer payload is invalid")
-            if consume:
-                cursor = connection.execute(
-                    """
-                    DELETE FROM proxy_transfer_records
-                    WHERE transfer_id = ? AND consumed_at IS NULL AND expires_at > ?
-                    """,
-                    (transfer_id, now),
-                )
-                if cursor.rowcount != 1:
-                    raise TunnelTransferNotFound("Proxy transfer was not found, has expired or was already used")
-            return payload
 
 
 def list_tunnel_designs(database_path: str | os.PathLike[str]) -> dict[str, Any]:
