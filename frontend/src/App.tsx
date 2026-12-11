@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "re
 import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
 import LocalProxyBuilder from "./LocalProxyBuilder";
+import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -1694,7 +1695,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
   function selectTunnelFamily(family: TunnelFamilyChoice) {
     setSelectedTunnelFamily(family);
-    if (family === "tcp-stream" || family === "proxy") {
+    if (family === "tcp-stream" || family === "proxy" || family === "datagram") {
       if (advancedTunnelToolsRef.current) advancedTunnelToolsRef.current.open = false;
       return;
     }
@@ -3735,8 +3736,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
                     <Activity size={20} />
-                    <span><strong>UDP / datagram traffic</strong><small>QUIC, KCP, UDP-over-TCP, ENet, GNS or RTMP.</small></span>
-                    <em>Advanced for now</em>
+                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC over UDP. KCP, UDP-over-TCP, ENet, GNS and RTMP still need their own templates.</small></span>
+                    <em>QUIC guided</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
                     <Network size={20} />
@@ -3753,13 +3754,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   <div className="tunnel-family-selection" role="status">
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer below, or use the separate quick encrypted TCP preset.</>}
                     {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 (TCP + UDP) or HTTP/CONNECT below. These templates bind to loopback and connect directly from this host; they do not create a remote exit tunnel.</>}
-                    {selectedTunnelFamily === "datagram" && <><strong>Datagram templates need dedicated carrier layouts.</strong> The advanced graph editor is open; these designs are not forced into a TCP stream chain.</>}
+                    {selectedTunnelFamily === "datagram" && <><strong>QUIC over UDP guided setup selected.</strong> Generate and validate the matching Client and Server configs below. Other datagram protocols remain in Advanced tools until their own templates are ready.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
                 )}
               </section>
               {selectedTunnelFamily === "proxy" && <LocalProxyBuilder apiFetch={panelFetch} />}
+              {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />

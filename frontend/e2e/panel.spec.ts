@@ -237,6 +237,90 @@ test("Local proxy templates generate only schema-valid loopback SOCKS5 and HTTP 
   });
 });
 
+test("Datagram family provides a pair-validated QUIC-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "quic",
+          server_node: "quic",
+          checks: ["shared QUIC ALPN protocol matches (h3)"],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const builder = page.locator(".datagram-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "QUIC over UDP" })).toBeVisible();
+  await expect(page.locator(".advanced-tunnel-tools")).not.toHaveAttribute("open", "");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("4433");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("1080");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("TLS SNI / certificate DNS name").fill("edge.example.test");
+  await builder.getByLabel("Server-side destination port").fill("8443");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both QUIC endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("shared QUIC ALPN protocol matches (h3)");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "quic", server_node: "quic" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "QuicClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "quic",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { sni: "edge.example.test", verify: true, "ca-file": "server.crt", protocol: "h3" },
+    next: "carrier",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 4433 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "QuicServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 4433 },
+    next: "quic",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: { "cert-file": "server.crt", "key-file": "server.key", protocol: "h3" },
+    next: "application",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("server.key");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-quic-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-quic-server.json");
+});
+
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

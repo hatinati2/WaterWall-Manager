@@ -3657,3 +3657,44 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     flex: 1 1 100%;
   }
 }
+
+
+/* Guided QUIC-over-UDP endpoint pair */
+.datagram-builder {
+  margin:16px 0 20px; padding:16px;
+  border:1px solid #2d4056; border-radius:11px;
+  background:linear-gradient(150deg,rgba(20,33,49,.97),rgba(12,21,33,.98));
+}
+.datagram-builder-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.datagram-builder-eyebrow { color:#78d5bf; font-size:8px; font-weight:750; letter-spacing:1.2px; }
+.datagram-builder-heading h3 { margin:5px 0; color:#e4edf8; font-size:14px; }
+.datagram-builder-heading p { max-width:650px; margin:0; color:#91a2b8; font-size:9px; line-height:1.55; }
+.datagram-builder-badge { flex:0 0 auto; padding:4px 7px; border:1px solid #38645a; border-radius:999px; color:#a5e5d3; background:#142923; font-size:7px; font-weight:750; letter-spacing:.6px; }
+.datagram-builder-note { display:flex; align-items:flex-start; gap:9px; margin:13px 0; padding:10px 11px; border:1px solid #35584f; border-left:3px solid #66cdb3; border-radius:7px; color:#a9dfd0; background:#122522; }
+.datagram-builder-note svg { flex:0 0 auto; margin-top:1px; }
+.datagram-builder-note p { margin:0; color:#9cbab1; font-size:8px; line-height:1.6; }
+.datagram-builder-note strong { color:#c8eee3; }
+.datagram-builder-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.datagram-builder-field { display:flex; min-width:0; flex-direction:column; gap:5px; color:#b5c5d6; font-size:9px; }
+.datagram-builder-field > span { color:#d5e0ec; font-weight:650; }
+.datagram-builder-field input,.datagram-builder-preview textarea {
+  width:100%; min-width:0; padding:8px 9px; color:#e0e9f4; background:#0c1623;
+  border:1px solid #34465d; border-radius:6px; outline:none; font:inherit; font-size:10px;
+}
+.datagram-builder-field input:focus,.datagram-builder-preview textarea:focus { border-color:#64cbb1; }
+.datagram-builder-field small { color:#8395ab; font-size:8px; line-height:1.5; }
+.datagram-builder-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:13px; }
+.datagram-builder-result { margin-top:13px; padding:12px; border:1px solid #30435a; border-radius:8px; background:#101b29; }
+.datagram-builder-result-state { display:flex; align-items:center; gap:7px; font-size:10px; }
+.datagram-builder-result-state.success { color:#8ee0c3; }
+.datagram-builder-result-state.failed { color:#f1a2a2; }
+.datagram-builder-result > p { margin:8px 0; color:#93a5ba; font-size:8px; line-height:1.55; }
+.datagram-builder-checks { display:flex; flex-direction:column; gap:4px; margin:10px 0; padding:9px; border:1px solid #34584f; border-radius:7px; color:#9fddca; background:#122522; font-size:8px; }
+.datagram-builder-checks strong { color:#c8eee3; }
+.datagram-builder-previews { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+.datagram-builder-preview { display:flex; min-width:0; flex-direction:column; gap:5px; color:#d5e0ec; font-size:9px; font-weight:650; }
+.datagram-builder-preview textarea { min-height:210px; resize:vertical; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:8px; font-weight:400; }
+@media (max-width:640px) {
+  .datagram-builder { padding:12px; }
+  .datagram-builder-fields,.datagram-builder-previews { grid-template-columns:1fr; }
+}
