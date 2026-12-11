@@ -254,7 +254,7 @@ test("Tunnel Builder rejects invalid imports without replacing the current draft
   await expect(editor).toHaveValue(originalDraft);
 });
 
-test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ page }) => {
+test("Agent registry exposes quick one-time pairing and advanced recovery", async ({ page }) => {
   await signIn(page);
 
   await page.route("**/api/agents", async (route) => {
@@ -287,13 +287,10 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
     listener: { host: "198.51.100.10", port: 24786, server_name: "198.51.100.10" },
     endpoint_role: "server",
   };
-  const invitationRequest = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
-  );
   await page.route("**/api/agents/pairing-invitations", async (route) => {
     const body = route.request().postDataJSON();
-    expect(body.ttl_seconds).toBe(600);
+    expect(body.ttl_seconds).toBeGreaterThanOrEqual(300);
+    expect(body.ttl_seconds).toBeLessThanOrEqual(600);
     expect(body.listener).toMatchObject({
       listen_host: "0.0.0.0",
       listen_port: 24786,
@@ -309,6 +306,7 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
         created_at: invitationBundle.created_at,
         expires_at: invitationBundle.expires_at,
         bundle: invitationBundle,
+        code: "WWM1.browser-smoke-one-time-code",
         listener: invitationBundle.listener,
         listener_active: true,
       }),
@@ -318,14 +316,31 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
   await navigate(page, "Servers");
   await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
   await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
-  await expect(page.locator(".agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
-  await expect(page.locator(".agent-transport-note")).toContainText("Agent private keys remain local");
 
+  await page.getByLabel("Public address the other Manager can reach").fill("198.51.100.10");
+  const quickCodeRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
+  );
+  await page.getByRole("button", { name: "Create one-time code" }).click();
+  const quickRequest = await quickCodeRequest;
+  expect(quickRequest.headers()["x-csrf-token"]).toBeTruthy();
+  await expect(page.getByText("Copy this code to the other Manager")).toBeVisible();
+  await expect(page.locator(".agent-quick-wizard .agent-bundle-output textarea")).toHaveValue("WWM1.browser-smoke-one-time-code");
+
+  await page.locator("details.agent-manual-pairing > summary").click();
+  await expect(page.locator("details.agent-manual-pairing .agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
+  await expect(page.locator("details.agent-manual-pairing .agent-transport-note")).toContainText("Agent private keys remain local");
+
+  const manualInvitationRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
+  );
   await page.getByRole("button", { name: "Prepare listener and create invitation" }).click();
-  const request = await invitationRequest;
-  expect(request.headers()["x-csrf-token"]).toBeTruthy();
+  const manualRequest = await manualInvitationRequest;
+  expect(manualRequest.headers()["x-csrf-token"]).toBeTruthy();
   await expect(page.getByText("Copy this invitation bundle to the other Manager")).toBeVisible();
-  await expect(page.locator(".agent-bundle-output textarea").first()).toContainText("waterwall-manager-invitation");
+  await expect(page.locator("details.agent-manual-pairing .agent-bundle-output textarea")).toContainText("waterwall-manager-invitation");
 });
 
 test("WaterWall Core installs the latest Manager-owned binary with a simple flow", async ({ page }) => {
