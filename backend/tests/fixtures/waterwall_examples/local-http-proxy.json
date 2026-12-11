@@ -1,0 +1,35 @@
+{
+  "name": "local-http-proxy",
+  "author": "waterwall-manager",
+  "config-version": 1,
+  "core-minimum-version": 0,
+  "nodes": [
+    {
+      "name": "local-listener",
+      "type": "TcpListener",
+      "settings": {
+        "address": "127.0.0.1",
+        "port": 8080,
+        "nodelay": true
+      },
+      "next": "http-proxy"
+    },
+    {
+      "name": "http-proxy",
+      "type": "HttpProxyServer",
+      "settings": {
+        "no-auth": true
+      },
+      "next": "direct"
+    },
+    {
+      "name": "direct",
+      "type": "TcpConnector",
+      "settings": {
+        "address": "dest_context->address",
+        "port": "dest_context->port",
+        "nodelay": true
+      }
+    }
+  ]
+}
