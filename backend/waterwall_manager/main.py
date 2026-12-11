@@ -1,3 +1,4 @@
+import json
 import os
 import stat
 import uuid
@@ -22,6 +23,12 @@ from waterwall_manager.agent_pairing import (
     create_pairing_request,
     grant_incoming_pairing_role,
     import_connection_response_bundle,
+)
+from waterwall_manager.agent_pairing_exchange import (
+    AgentPairingExchangeError,
+    decode_pairing_code,
+    encode_pairing_code,
+    exchange_pairing_bootstrap,
 )
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
@@ -318,6 +325,7 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
             "created_at": bundle["created_at"],
             "expires_at": bundle["expires_at"],
             "bundle": bundle,
+            "code": encode_pairing_code(bundle),
             "listener": bundle["listener"],
             "listener_active": True,
         }
@@ -347,6 +355,30 @@ def start_agent_pairing(body: dict[str, Any]) -> dict[str, Any]:
     except AgentPairingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {"bundle": bundle}
+
+
+@app.post("/api/agents/pairing/connect", tags=["agents"])
+def connect_agent_pairing(body: dict[str, Any]) -> dict[str, Any]:
+    """Connect to a Manager using one short-lived code and the existing Agent identity."""
+    if set(body) != {"code", "display_name"}:
+        raise HTTPException(status_code=422, detail="Provide a connection code and this server's display name.")
+    try:
+        invitation = decode_pairing_code(body["code"])
+        request_bundle = create_pairing_request(
+            _manager_state_directory(),
+            invitation_bundle_text=json.dumps(invitation, ensure_ascii=True, separators=(",", ":")),
+            display_name=body["display_name"],
+        )
+        response_bundle = exchange_pairing_bootstrap(invitation, request_bundle)
+        result = import_connection_response_bundle(
+            _manager_state_directory(),
+            response_bundle_text=json.dumps(response_bundle, ensure_ascii=True, separators=(",", ":")),
+        )
+    except AgentPairingExchangeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return result
 
 
 @app.post("/api/agents/pairing/accept", tags=["agents"])
