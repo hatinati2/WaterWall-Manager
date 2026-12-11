@@ -125,7 +125,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add WireGuard static-peer public-key/PSK matching and connection-mode AuthenticationClient reference checks; document the inaccessible dynamic account-table boundary.
 - Additional checks for newly introduced or changed upstream protocol pairs and installed-build version gates.
 - [x] Add lossless full-config JSON import/export in the Tunnel Builder, preserving the original UTF-8 text and rejecting malformed imports without replacing the current draft; cover exact browser round-trips and import failures. See [Lossless JSON import/export](LOSSLESS-JSON-IMPORT-EXPORT.md).
-- Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
+- Presets still planned: TCP+Mux, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
 ## Phase 4 — visual tunnel builder
 - [x] Add JSON-based full-config editor and graph validation report to the Tunnel Builder.
@@ -211,3 +211,30 @@ Existing automated unit and regression checks remain in CI to prevent code
 regressions. The deferral applies to live cutover testing; it is not permission to deploy
 configurations that have not passed the applicable production validation and
 rollback gates.
+
+
+## Phase 7 — beginner-first multi-protocol tunnel setup
+
+- [x] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection. The three-minute usability target remains unverified until timed first-time-operator testing.
+- [x] Keep the existing encrypted TCP code wizard as one fast preset within the TCP family, not the only tunnel type.
+- [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
+- [x] Add a dedicated RTMP/RTMPS-over-TCP template with the documented Client/Server graph, matched app/stream names and verified TLS mode.
+- [x] Add static, schema-validated local-only proxy templates for SOCKS5 (TCP CONNECT + UDP ASSOCIATE) and HTTP proxy (HTTP + CONNECT), with loopback-only unauthenticated listeners and downloadable configs.
+- [x] Add a remote-exit VLESS-over-TLS template with loopback SOCKS5 TCP/UDP ingress, local UUID authentication, paired VLESS/TLS validation and separate Client/Server downloads.
+- [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
+- [x] Add a Trojan-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, a generated high-entropy shared raw password, verified TLS, paired Client/Server validation and separate endpoint downloads.
+- [x] Add an HTTP/1.1 WebSocket + TLS remote-exit template using the official VMess-over-WebSocket example, loopback SOCKS5 TCP/UDP ingress, matching Host/path/ALPN, shared UUID and separate Client/Server configs.
+- [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
+- [ ] Add dedicated, topology-correct UDP/datagram templates:
+  - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
+  - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
+  - [x] UDP-over-TCP with paired Client/Server configs, fixed-framing pair validation and separate endpoint downloads.
+  - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
+  - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
+- [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
+- [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
+- [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
+- [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
+- [ ] Keep advanced graph editing and the preserved runtime-validation procedures available for uncommon designs and engineering acceptance.
+
+The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).

@@ -10,6 +10,8 @@ from waterwall_manager.pair_validator import validate_config_pair
 EXAMPLES_DIR = Path(__file__).resolve().parent / "fixtures" / "waterwall_examples"
 
 OFFICIAL_EXAMPLES = (
+    "local-socks5",
+    "local-http-proxy",
     "wireguard-client",
     "wireguard-packet-server",
     "wireguard-connection-server",
@@ -38,6 +40,38 @@ def test_pinned_official_waterwall_examples_pass_node_schema_and_graph_validatio
     assert result["errors"] == []
     assert result["schema_nodes_checked"] == result["node_count"]
     assert result["runtime_validation_required"] is True
+
+
+def test_guided_quic_over_udp_pair_accepts_public_server_listener() -> None:
+    client = _load_example("quic-datagram-client")
+    server = _load_example("quic-datagram-server")
+
+    client["nodes"][1]["settings"].update(
+        {"sni": "edge.example.test", "verify": True, "ca-file": "server.crt", "protocol": "h3"}
+    )
+    client["nodes"][2]["settings"].update({"address": "edge.example.test", "port": 4433})
+    server["nodes"][0]["settings"].update({"address": "0.0.0.0", "port": 4433})
+    server["nodes"][1]["settings"].update(
+        {"cert-file": "server.crt", "key-file": "server.key", "protocol": "h3"}
+    )
+    server["nodes"][2]["settings"].update({"address": "127.0.0.1", "port": 9000})
+
+    result = validate_config_pair(
+        {
+            "client_config": client,
+            "server_config": server,
+            "pairs": [{"client_node": "quic", "server_node": "quic"}],
+        }
+    )
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert server["nodes"][0]["settings"]["address"] == "0.0.0.0"
+    assert any(
+        "shared QUIC ALPN protocol matches (h3)" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
 
 
 def test_official_wireguard_packet_example_passes_static_peer_pair_validation() -> None:

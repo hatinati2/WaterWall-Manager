@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Upgrade only WaterWall Manager; preserve all tunnel engines and unrelated services.
 # Never update or operate an already-installed Core or any unmanaged WaterWall.
-# Staging: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
+# Staging: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feat/beginner-first-multiprotocol-setup/scripts/upgrade.sh | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feat/beginner-first-multiprotocol-setup bash
 
 set -Eeuo pipefail
 set +x
 umask 077
 
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
-readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-main}"
+readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-feat/beginner-first-multiprotocol-setup}"
 readonly INSTALL_ROOT="/opt/waterwall-manager"
 readonly SOURCE_DIR="${INSTALL_ROOT}/source"
 readonly VENV_DIR="${INSTALL_ROOT}/venv"
@@ -26,12 +26,12 @@ die() { printf '[WaterWall Manager upgrade] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Upgrade WaterWall Manager from the selected branch (main by default).
+Upgrade WaterWall Manager from the selected branch (feat/beginner-first-multiprotocol-setup by default in staging).
 
 Usage:
   sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
-  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh \\
-    | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feat/beginner-first-multiprotocol-setup/scripts/upgrade.sh \\
+    | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feat/beginner-first-multiprotocol-setup bash
 
 The command validates the selected Git branch, creates and verifies a private
 Manager-state backup, then replaces only the Manager source and Python

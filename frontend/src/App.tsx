@@ -1,6 +1,13 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
+import LocalProxyBuilder from "./LocalProxyBuilder";
+import VlessTunnelBuilder from "./VlessTunnelBuilder";
+import VmessTunnelBuilder from "./VmessTunnelBuilder";
+import TrojanTunnelBuilder from "./TrojanTunnelBuilder";
+import HttpWebSocketTunnelBuilder from "./HttpWebSocketTunnelBuilder";
+import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
+import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -8,6 +15,8 @@ import {
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
   TerminalSquare, XCircle, SlidersHorizontal, LogOut
 } from "lucide-react";
+
+type TunnelFamilyChoice = "tcp-stream" | "proxy" | "datagram" | "network" | "custom";
 
 type Health = {
   status: string;
@@ -1684,8 +1693,24 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [backupNotice, setBackupNotice] = useState("");
   const [restoreGuideBackup, setRestoreGuideBackup] = useState<ManagerBackup | null>(null);
   const [activePage, setActivePage] = useState("Dashboard");
+  const [selectedTunnelFamily, setSelectedTunnelFamily] = useState<TunnelFamilyChoice | null>(null);
+  const advancedTunnelToolsRef = useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
+
+  function selectTunnelFamily(family: TunnelFamilyChoice) {
+    setSelectedTunnelFamily(family);
+    if (family === "tcp-stream" || family === "proxy" || family === "datagram") {
+      if (advancedTunnelToolsRef.current) advancedTunnelToolsRef.current.open = false;
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const tools = advancedTunnelToolsRef.current;
+      if (!tools) return;
+      tools.open = true;
+      tools.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   useEffect(() => {
     panelFetch("/api/health")
@@ -3690,21 +3715,67 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             <section className="core-editor graph-editor">
               <div className="core-editor-heading">
                 <div>
-                  <h2>WaterWall node graph</h2>
-                  <p>Full config-file JSON with nodes[], named next links and Router branch targets.</p>
+                  <h2>Create a WaterWall tunnel</h2>
+                  <p>Choose a tunnel type and enter only the connection details. Full graph editing and multi-host controls are grouped under Advanced tools below.</p>
                 </div>
                 <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">
-                  Graph and deployment rules <ArrowRight size={13} />
+                  Architecture and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
-              <ModularTunnelBuilder apiFetch={panelFetch} />
-              <AdvancedGraphEditor apiFetch={panelFetch} />
-              <MultiTunnelDeployment apiFetch={panelFetch} />
-              <div className="topology-builder-block tunnel-share-wizard">
+              <section className="tunnel-family-picker" aria-labelledby="tunnel-family-heading">
+                <div className="tunnel-family-picker-heading">
+                  <span className="tunnel-family-step">STEP 1 · CHOOSE A TUNNEL FAMILY</span>
+                  <h3 id="tunnel-family-heading">What do you want to connect?</h3>
+                  <p>Start with the type of traffic or network. The panel only opens a guided setup where a reviewed template exists.</p>
+                </div>
+                <div className="tunnel-family-grid">
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "tcp-stream" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "tcp-stream"} onClick={() => selectTunnelFamily("tcp-stream")}>
+                    <Cable size={20} />
+                    <span><strong>TCP service forwarding</strong><small>Carry a local TCP service or build an RTMP / RTMPS transport between two Managers.</small></span>
+                    <em>Guided setup</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
+                    <Globe size={20} />
+                    <span><strong>Application proxy</strong><small>Local SOCKS5 / HTTP or remote VLESS / VMess / Trojan over verified TLS.</small></span>
+                    <em>Guided setup</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
+                    <Activity size={20} />
+                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC, KCP, UDP-over-TCP, ENet and GNS templates. RTMP / RTMPS uses TCP and is in the TCP family.</small></span>
+                    <em>Guided setup</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
+                    <Network size={20} />
+                    <span><strong>Connect networks</strong><small>WireGuard, TUN, reverse paths and multi-path designs.</small></span>
+                    <em>Advanced for now</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "custom" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "custom"} onClick={() => selectTunnelFamily("custom")}>
+                    <Blocks size={20} />
+                    <span><strong>Custom graph</strong><small>Build a specialist WaterWall graph from the full node catalogue.</small></span>
+                    <em>Advanced editor</em>
+                  </button>
+                </div>
+                {selectedTunnelFamily && (
+                  <div className="tunnel-family-selection" role="status">
+                    {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
+                    {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/VMess/Trojan TLS exit or the VMess over WebSocket/TLS option. Remote templates keep unauthenticated SOCKS5 input on loopback and use protocol-specific credentials.</>}
+                    {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
+                    {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
+                    {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
+                  </div>
+                )}
+              </section>
+              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
+              {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
+              {selectedTunnelFamily === "tcp-stream" && (
+                <>
+                  <ModularTunnelBuilder apiFetch={panelFetch} />
+                  <RtmpTunnelBuilder apiFetch={panelFetch} />
+                  <div id="quick-encrypted-tcp" className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>
-                    <h2>Quick two-panel tunnel</h2>
-                    <p>Create the Server on the foreign panel, then copy one text code into the Client panel. No panel-to-panel login, SSH setup or QR scanner is needed.</p>
+                    <h2>Quick encrypted TCP tunnel</h2>
+                    <p>This is the fastest ready-made path for encrypted TCP forwarding. It is one option, not the only tunnel model; use the guided builder above for other stream modules and the advanced graph tools for UDP, packet, proxy and custom layouts.</p>
                   </div>
                   <span className="tunnel-wizard-version">WWM1 · Base64URL</span>
                 </div>
@@ -3895,11 +3966,17 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     </aside>
                   </div>
                 )}
-              </div>
+                  </div>
+                </>
+              )}
 
-              <details className="advanced-tunnel-tools">
-                <summary>Advanced tools: topology builder, JSON editor, validators and legacy paired-Manager deployment</summary>
+              <details ref={advancedTunnelToolsRef} className="advanced-tunnel-tools">
+                <summary>Advanced tools: all graph layouts, multi-tunnel deployment, topology editor and diagnostics</summary>
                 <div className="advanced-tunnel-tools-content">
+              <div id="advanced-graph-tools">
+                <AdvancedGraphEditor apiFetch={panelFetch} />
+                <MultiTunnelDeployment apiFetch={panelFetch} />
+              </div>
               <div className="topology-builder-block">
                 <div className="core-editor-heading">
                   <div>

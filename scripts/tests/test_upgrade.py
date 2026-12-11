@@ -220,7 +220,7 @@ def test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back() -> No
 
 def test_upgrade_allows_validated_staging_branch_and_never_installs_tunnel_engines() -> None:
     script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
-    assert 'readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-main}"' in script
+    assert 'readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-feat/beginner-first-multiprotocol-setup}"' in script
     assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in script
     assert 'git clone --depth 1 --branch "$REPOSITORY_BRANCH"' in script
     assert 'bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"' in script
@@ -242,6 +242,52 @@ def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> Non
     assert direct_backup_calls == []
 
 
+def test_upgrade_uses_current_staging_branch_by_default_and_validates_overrides() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    staging_branch = "feat/beginner-first-multiprotocol-setup"
+    assert "WATERWALL_MANAGER_UPGRADE_BRANCH:-" + staging_branch + "}" in script
+    assert 'git clone --depth 1 --branch "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$STAGE_SOURCE"' in script
+    assert f"https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/{staging_branch}/scripts/upgrade.sh" in script
+    assert f"WATERWALL_MANAGER_UPGRADE_BRANCH={staging_branch}" in script
+    assert "feature/one-time-agent-pairing" not in script
+    assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in script
+
+
+def test_upgrade_verifies_manager_backup_before_stopping_and_preserves_service_states() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    backup_create = script.index("run_staged_backup_cli create")
+    backup_verify = script.index('run_staged_backup_cli verify "$BACKUP_FILE"')
+    manager_state_capture = script.index('if systemctl is-active --quiet "$SERVICE_NAME"; then')
+    agent_state_capture = script.index('if systemctl is-active --quiet "$AGENT_SERVICE_NAME"; then')
+    agent_stop = script.index('systemctl stop "$AGENT_SERVICE_NAME"', backup_verify)
+    manager_stop = script.index('systemctl stop "$SERVICE_NAME"', backup_verify)
+    assert backup_create < backup_verify < manager_state_capture < agent_state_capture
+    assert backup_verify < agent_stop < manager_stop
+    assert "if (( WAS_ACTIVE == 1 )); then" in script
+    assert "if (( AGENT_WAS_ACTIVE == 1 )); then" in script
+    assert 'log "The Manager was inactive before the upgrade and remains inactive."' in script
+    assert "The previously active Agent listener did not become active." in script
+    assert 'systemctl start "$SERVICE_NAME"' in script
+    assert 'systemctl start "$AGENT_SERVICE_NAME"' in script
+    assert 'rm -rf -- "$SOURCE_ROLLBACK" "$VENV_ROLLBACK"' in script
+    assert 'rm -f -- "$BACKUP_FILE"' not in script
+
+
+def test_upgrade_stays_manager_only_and_does_not_change_panel_or_pairing() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    assert 'readonly ENV_FILE="/etc/waterwall-manager/manager.env"' in script
+    assert 'readonly STATE_DIR="/var/lib/waterwall-manager"' in script
+    assert 'readonly SERVICE_NAME="waterwall-manager.service"' in script
+    assert "waterwall-manager-agent.service" in script
+    assert "No tunnel engine or unrelated service was installed, upgraded, or restarted." in script
+    assert "An existing Manager-owned Core version/service and all unmanaged WaterWall resources were left unchanged." in script
+    assert "apt-get" not in script
+    assert "ufw" not in script.lower()
+    assert "WATERWALL_MANAGER_PORT" in script and "WATERWALL_MANAGER_BASE_PATH" in script
+    assert "install.sh" not in script
+    assert "waterwall-manager-core.service" not in script
+
+
 if __name__ == "__main__":
     test_upgrade_script_normalizes_all_service_runtime_permissions()
     test_upgrade_preserves_generated_backend_build_directory()
@@ -252,4 +298,7 @@ if __name__ == "__main__":
     test_upgrade_allows_validated_staging_branch_and_never_installs_tunnel_engines()
     test_upgrade_runs_backup_cli_from_staged_source_before_install_swap()
     test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back()
+    test_upgrade_uses_current_staging_branch_by_default_and_validates_overrides()
+    test_upgrade_verifies_manager_backup_before_stopping_and_preserves_service_states()
+    test_upgrade_stays_manager_only_and_does_not_change_panel_or_pairing()
     print("Upgrade regression tests passed.")

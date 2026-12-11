@@ -71,8 +71,15 @@ async function navigate(page: Page, label: string): Promise<void> {
   await page.locator("nav").getByRole("button", { name: label, exact: true }).click();
 }
 
+async function openTcpTunnelFamily(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await expect(page.locator(".modular-builder")).toBeVisible();
+}
+
 async function openAdvancedTunnelTools(page: Page): Promise<void> {
-  await page.locator("details.advanced-tunnel-tools > summary").click();
+  await page.getByRole("button", { name: /Custom graph/ }).click();
+  const section = page.locator("details.advanced-tunnel-tools");
+  await expect(section).toHaveAttribute("open", "");
 }
 
 async function signIn(page: Page): Promise<void> {
@@ -150,18 +157,1035 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
-test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
+test("Tunnel Builder starts with a plain-language family choice and opens the matching local proxy template", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
 
+  await expect(page.getByRole("heading", { name: "What do you want to connect?" })).toBeVisible();
+  await expect(page.locator(".modular-builder")).toHaveCount(0);
+  await expect(page.locator(".local-proxy-builder")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await expect(page.locator(".tunnel-family-selection")).toContainText("Local application proxy selected.");
+  await expect(page.locator(".local-proxy-builder")).toBeVisible();
+  await expect(page.locator(".advanced-tunnel-tools")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".modular-builder")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await expect(page.locator(".modular-builder")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
+});
+
+test("Local proxy templates generate only schema-valid loopback SOCKS5 and HTTP graphs", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/config", async (route) => {
+    submitted.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        valid: true,
+        errors: [],
+        warnings: [],
+        schema_nodes_checked: 3,
+        runtime_validation_required: true,
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+
+  const proxy = page.locator(".local-proxy-builder");
+  await expect(proxy.getByLabel("Local proxy type")).toHaveValue("socks5");
+  await expect(proxy.getByLabel("Local proxy port")).toHaveValue("1080");
+  await proxy.getByRole("button", { name: "Validate and generate config" }).click();
+  await expect(proxy.getByText("Config graph is valid")).toBeVisible();
+  const socksDownload = page.waitForEvent("download");
+  await proxy.getByRole("button", { name: "Download SOCKS5 config" }).click();
+  expect((await socksDownload).suggestedFilename()).toBe("waterwall-local-socks5.json");
+
+  const socks = submitted[0] as { nodes?: Array<Record<string, unknown>> };
+  expect(socks.nodes?.map((node) => node.type)).toEqual(["TcpUdpListener", "Socks5Server", "TcpUdpConnector"]);
+  expect(socks.nodes?.[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "socks5-server",
+  });
+  expect(socks.nodes?.[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" },
+    next: "direct-out",
+  });
+  expect(socks.nodes?.[2]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+
+  await proxy.getByLabel("Local proxy type").selectOption("http");
+  await expect(proxy.getByLabel("Local proxy port")).toHaveValue("8080");
+  await proxy.getByRole("button", { name: "Validate and generate config" }).click();
+  await expect(proxy.getByText("Config graph is valid")).toBeVisible();
+  const http = submitted[1] as { nodes?: Array<Record<string, unknown>> };
+  expect(http.nodes?.map((node) => node.type)).toEqual(["TcpListener", "HttpProxyServer", "TcpConnector"]);
+  expect(http.nodes?.[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8080 },
+    next: "http-proxy-server",
+  });
+  expect(http.nodes?.[1]).toMatchObject({ settings: { "no-auth": true }, next: "direct-out" });
+  expect(http.nodes?.[2]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+});
+
+test("Remote VLESS over TLS builds a SOCKS5 TCP/UDP exit with paired Client and Server configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as typeof submitted[number];
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 2,
+        pair_checks: [
+          {
+            client_node: "vless",
+            server_node: "vless",
+            checks: [
+              "VlessClient UUID membership in VlessServer local authentication entries",
+              "VlessClient command selection versus VlessServer connect/udp flags",
+            ],
+          },
+          {
+            client_node: "tls",
+            server_node: "tls",
+            checks: [
+              "TlsClient SNI matches TlsServer SNI filter",
+              "TlsClient certificate verification enabled",
+            ],
+          },
+        ],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the VLESS/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VLESS / TLS setup" }).click();
+
+  const builder = page.locator(".vless-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "VLESS remote exit over TLS" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder).toContainText("does not encrypt traffic");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const uuidField = builder.getByLabel("Shared VLESS UUID");
+  const generatedUuid = await uuidField.inputValue();
+  expect(generatedUuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  await builder.getByLabel("Remote VLESS Server address").fill("198.51.100.20");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VLESS endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("VlessClient command selection versus VlessServer connect/udp flags");
+  await expect(builder).toContainText("TlsClient certificate verification enabled");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "vless", server_node: "vless" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "VlessClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" },
+    next: "vless",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      uuid: generatedUuid,
+      address: "dest_context->address",
+      port: "dest_context->port",
+      protocol: "dest_context->protocol",
+      "dns-behaviour": { resolve: false },
+    },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true },
+    next: "server",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { address: "198.51.100.20", port: 443 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "VlessServer", "TcpUdpConnector",
+  ]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443 },
+    next: "tls",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem",
+      "key-file": "/etc/waterwall/privkey.pem",
+    },
+    next: "vless",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { uuid: generatedUuid, connect: true, udp: true },
+    next: "outbound",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("/etc/waterwall/privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-vless-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-vless-server.json");
+});
+
+
+test("Remote VMess over TLS builds a SOCKS5 TCP/UDP exit with paired Client and Server configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 2,
+        pair_checks: [
+          { client_node: "vmess", server_node: "vmess", checks: [
+            "VMess client UUIDv5/UUID identity is present in local server credentials",
+            "VmessClient TCP/UDP command selection versus VmessServer connect/udp flags",
+            "VMess client body-security mode is allowed by the server",
+          ] },
+          { client_node: "tls", server_node: "tls", checks: [
+            "TlsServer accepts any Client SNI",
+            "TLS ALPN intersection includes http/1.1",
+          ] },
+        ],
+        errors: [],
+        warnings: [{ path: "pairs[0].client.next", message: "TLS preserves the VMess byte-stream carrier." }],
+        runtime_validation_required: true,
+        message: "Both config graphs and the VMess/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VMess / TLS setup" }).click();
+
+  const builder = page.locator(".vmess-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "VMess remote exit over TLS" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder).toContainText("AES-128-GCM");
+  await expect(builder).toContainText("clocks synchronized");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const uuidField = builder.getByLabel("Shared VMess UUID");
+  const generatedUuid = await uuidField.inputValue();
+  expect(generatedUuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  await builder.getByLabel("Remote VMess Server address").fill("198.51.100.20");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VMess endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("VMess client body-security mode is allowed by the server");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "vmess", server_node: "vmess" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "VmessClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 }, next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" }, next: "vmess",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      uuid: generatedUuid, address: "dest_context->address", port: "dest_context->port",
+      protocol: "dest_context->protocol", security: "aes-128-gcm",
+      "dns-behaviour": { resolve: false },
+    },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true }, next: "server",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { address: "198.51.100.20", port: 443 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "VmessServer", "TcpUdpConnector",
+  ]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443 }, next: "tls",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem", "key-file": "/etc/waterwall/privkey.pem",
+    },
+    next: "vmess",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { uuid: generatedUuid, connect: true, udp: true }, next: "outbound",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("/etc/waterwall/privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-vmess-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-vmess-server.json");
+});
+
+
+test("Remote Trojan over TLS builds a SOCKS5 TCP/UDP exit with paired Client and Server configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 2,
+        pair_checks: [
+          { client_node: "trojan", server_node: "trojan", checks: [
+            "TrojanClient SHA224 password membership in TrojanServer local password entries",
+            "TrojanClient command selection versus TrojanServer connect/udp flags",
+          ] },
+          { client_node: "tls", server_node: "tls", checks: [
+            "TlsServer accepts any Client SNI",
+            "TLS ALPN intersection includes http/1.1",
+          ] },
+        ],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the Trojan/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote Trojan / TLS setup" }).click();
+
+  const builder = page.locator(".trojan-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "Trojan remote exit over TLS" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder).toContainText("Trojan does not encrypt traffic by itself");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const passwordField = builder.getByLabel("Shared Trojan password");
+  const generatedPassword = await passwordField.inputValue();
+  expect(generatedPassword).toMatch(/^[0-9a-f]{64}$/);
+
+  await builder.getByLabel("Remote Trojan Server address").fill("198.51.100.20");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both Trojan endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("TrojanClient SHA224 password membership in TrojanServer local password entries");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "trojan", server_node: "trojan" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "TrojanClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 }, next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" }, next: "trojan",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      password: generatedPassword, address: "dest_context->address", port: "dest_context->port",
+      protocol: "dest_context->protocol", "dns-behaviour": { resolve: false },
+    },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true }, next: "server",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { address: "198.51.100.20", port: 443, nodelay: true },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "TrojanServer", "TcpUdpConnector",
+  ]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443, nodelay: true }, next: "tls",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem", "key-file": "/etc/waterwall/privkey.pem",
+    }, next: "trojan",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { password: generatedPassword, connect: true, udp: true }, next: "outbound",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port", nodelay: true },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("/etc/waterwall/privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-trojan-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-trojan-server.json");
+});
+
+test("Datagram family provides a pair-validated QUIC-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "quic",
+          server_node: "quic",
+          checks: ["shared QUIC ALPN protocol matches (h3)"],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const builder = page.locator(".datagram-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "QUIC over UDP" })).toBeVisible();
+  await expect(page.locator(".advanced-tunnel-tools")).not.toHaveAttribute("open", "");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("4433");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("1080");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("TLS SNI / certificate DNS name").fill("edge.example.test");
+  await builder.getByLabel("Server-side destination port").fill("8443");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both QUIC endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("shared QUIC ALPN protocol matches (h3)");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "quic", server_node: "quic" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "QuicClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "quic",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { sni: "edge.example.test", verify: true, "ca-file": "server.crt", protocol: "h3" },
+    next: "carrier",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 4433 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "QuicServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 4433 },
+    next: "quic",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: { "cert-file": "server.crt", "key-file": "server.key", protocol: "h3" },
+    next: "application",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("server.key");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-quic-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-quic-server.json");
+});
+
+test("Datagram family provides a pair-validated KCP-over-UDP template with matching FEC", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "kcp",
+          server_node: "kcp",
+          checks: [
+            "shared KCP FEC data/parity shard counts match",
+            "KCP peers negotiate the smaller close-drain interval (30000 ms)",
+          ],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "KCP over UDP" }).click();
+
+  const builder = page.locator(".kcp-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "KCP over UDP" })).toBeVisible();
+  await expect(builder).toContainText("KCP is not encryption or authentication.");
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side destination port").fill("8443");
+  await builder.getByLabel("Enable KCP FEC").check();
+  await expect(builder.getByLabel("FEC data shards")).toHaveValue("10");
+  await expect(builder.getByLabel("FEC parity shards")).toHaveValue("3");
+
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both KCP endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("shared KCP FEC data/parity shard counts match");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "kcp", server_node: "kcp" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "KcpClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "kcp",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { fec: true, "fec-data-shards": 10, "fec-parity-shards": 3 },
+    next: "carrier",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 4433 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "KcpServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 4433 },
+    next: "kcp",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: { fec: true, "fec-data-shards": 10, "fec-parity-shards": 3 },
+    next: "application",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-kcp-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-kcp-server.json");
+});
+
+test("Datagram family provides a pair-validated UDP-over-TCP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "udp-over-tcp",
+          server_node: "udp-over-tcp",
+          checks: ["fixed 2-byte big-endian UDP datagram length framing"],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "UDP-over-TCP" }).click();
+
+  const builder = page.locator(".udp-over-tcp-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "UDP-over-TCP" })).toBeVisible();
+  await expect(builder).toContainText("does not encrypt or authenticate");
+  await expect(builder.getByLabel("Client local UDP port")).toHaveValue("5353");
+  await expect(builder.getByLabel("Server TCP listener port")).toHaveValue("4433");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side UDP destination port").fill("53");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both UDP-over-TCP endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("fixed 2-byte big-endian UDP datagram length framing");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "udp-over-tcp", server_node: "udp-over-tcp" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "UdpOverTcpClient", "TcpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 5353 },
+    next: "udp-over-tcp",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({ next: "tcp-carrier" });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 4433 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "UdpOverTcpServer", "UdpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 4433 },
+    next: "udp-over-tcp",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({ next: "udp-destination" });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 53 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-udp-over-tcp-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-udp-over-tcp-server.json");
+});
+
+test("Datagram family provides a pair-validated ENet-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "enet",
+          server_node: "enet",
+          checks: [
+            "EnetClient/EnetServer use the native ENet 1.3.18 reliable ordered channel-0 protocol",
+            "each application stream uses one ENet connection over a datagram-preserving carrier",
+          ],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "ENet over UDP" }).click();
+
+  const builder = page.locator(".enet-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "ENet over UDP" })).toBeVisible();
+  await expect(builder).toContainText("does not encrypt or authenticate peers");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("9000");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8080");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side TCP destination port").fill("8443");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both ENet endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("reliable ordered channel-0");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "enet", server_node: "enet" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "EnetClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8080 },
+    next: "enet",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({ settings: {}, next: "carrier" });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 9000 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "EnetServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 9000 },
+    next: "enet",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({ settings: {}, next: "application" });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-enet-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-enet-server.json");
+});
+
+test("Datagram family provides a pair-validated GNS-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "gns",
+          server_node: "gns",
+          checks: [
+            "GnsClient/GnsServer use the native GameNetworkingSockets reliable-message protocol",
+            "each application stream uses one GNS connection over a datagram-preserving carrier",
+            "GameNetworkingSockets does not negotiate WaterWall node settings between peers",
+          ],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "GNS over UDP" }).click();
+
+  const builder = page.locator(".gns-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "GNS over UDP" })).toBeVisible();
+  await expect(builder).toContainText("encrypts traffic but does not authenticate peer identity");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("9001");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8081");
+  await expect(builder.getByLabel("Client send MTU (bytes)")).toHaveValue("1400");
+  await expect(builder.getByLabel("Server send MTU (bytes)")).toHaveValue("1400");
+  await expect(builder.getByLabel("Client send rate (bytes/s)")).toHaveValue("262144");
+  await expect(builder.getByLabel("Server send rate (bytes/s)")).toHaveValue("262144");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side TCP destination port").fill("8443");
+  await builder.getByLabel("Client send MTU (bytes)").fill("1360");
+  await builder.getByLabel("Server send MTU (bytes)").fill("1400");
+  await builder.getByLabel("Client send rate (bytes/s)").fill("1048576");
+  await builder.getByLabel("Server send rate (bytes/s)").fill("4194304");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both GNS endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("does not negotiate WaterWall node settings");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "gns", server_node: "gns" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "GnsClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8081 },
+    next: "gns",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "send-mtu": 1360, "send-rate": 1048576 },
+    next: "carrier",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 9001 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "GnsServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 9001 },
+    next: "gns",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: { "send-mtu": 1400, "send-rate": 4194304 },
+    next: "application",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-gns-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-gns-server.json");
+});
+
+test("TCP family provides pair-validated RTMP and verified RTMPS templates", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as {
+      client_config: { nodes: Array<Record<string, unknown>> };
+      server_config: { nodes: Array<Record<string, unknown>> };
+      pairs: Array<Record<string, unknown>>;
+    };
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: body.pairs.length,
+        pair_checks: body.pairs.map((pair) => ({
+          client_node: pair.client_node,
+          server_node: pair.server_node,
+          checks: pair.client_node === "rtmp"
+            ? ["shared RTMP application name", "shared RTMP stream name"]
+            : ["TlsClient certificate verification enabled", "RTMPS TLS peer pair"],
+        })),
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the requested RTMP/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
+  await page.getByRole("button", { name: "Show RTMP / RTMPS setup" }).click();
+
+  const builder = page.locator(".rtmp-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "RTMP / RTMPS transport" })).toBeVisible();
+  await expect(builder.getByRole("button", { name: "RTMPS · verified TLS" })).toHaveAttribute("aria-pressed", "true");
+  await expect(builder.getByLabel("Server TCP carrier port")).toHaveValue("443");
+  await expect(builder.getByLabel("RTMP URL port")).toHaveValue("443");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8080");
+  await expect(builder.getByLabel("RTMP application name")).toHaveValue("waterwall");
+  await expect(builder.getByLabel("RTMP stream name")).toHaveValue("tunnel");
+
+  await builder.getByLabel("Server TCP carrier address").fill("203.0.113.20");
+  await builder.getByLabel("RTMP URL hostname").fill("tunnel.example.test");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both RTMPS endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("TlsClient certificate verification enabled");
+  await expect(builder).toContainText("rtmps://tunnel.example.test:443/waterwall");
+
+  const secureRequest = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(secureRequest.pairs).toEqual([
+    { client_node: "rtmp", server_node: "rtmp" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(secureRequest.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(secureRequest.client_config.nodes[1]).toMatchObject({
+    settings: {
+      "tc-url": "rtmps://tunnel.example.test:443/waterwall",
+      app: "waterwall",
+      stream: "tunnel",
+    },
+    next: "tls",
+  });
+  expect(secureRequest.client_config.nodes[2]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true, alpns: [] },
+    next: "carrier",
+  });
+  expect(secureRequest.client_config.nodes[3]).toMatchObject({
+    settings: { address: "203.0.113.20", port: 443 },
+  });
+  expect(secureRequest.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "RtmpServer", "TcpConnector",
+  ]);
+  expect(secureRequest.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443 },
+    next: "tls",
+  });
+  expect(secureRequest.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem",
+      "key-file": "/etc/waterwall/privkey.pem",
+      "select-alpns": [],
+    },
+    next: "rtmp",
+  });
+  expect(secureRequest.server_config.nodes[2]).toMatchObject({
+    settings: { app: "waterwall", stream: "tunnel" },
+    next: "application",
+  });
+  const secureClientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await secureClientDownload).suggestedFilename()).toBe("waterwall-rtmps-client.json");
+
+  await builder.getByRole("button", { name: "RTMP · plain TCP" }).click();
+  await expect(builder.getByLabel("Server TCP carrier port")).toHaveValue("1935");
+  await expect(builder.getByLabel("RTMP URL port")).toHaveValue("1935");
+  await expect(builder).toContainText("Plain RTMP is not encrypted");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both RTMP endpoint graphs are valid")).toBeVisible();
+
+  const plainRequest = submitted[1] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(plainRequest.pairs).toEqual([{ client_node: "rtmp", server_node: "rtmp" }]);
+  expect(plainRequest.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpClient", "TcpConnector",
+  ]);
+  expect(plainRequest.client_config.nodes[1]).toMatchObject({
+    settings: { "tc-url": "rtmp://tunnel.example.test:1935/waterwall", app: "waterwall", stream: "tunnel" },
+    next: "carrier",
+  });
+  expect(plainRequest.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpServer", "TcpConnector",
+  ]);
+  const plainServerDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await plainServerDownload).suggestedFilename()).toBe("waterwall-rtmp-server.json");
+});
+
+test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
+
   const builder = page.locator(".modular-builder");
-  await expect(builder.getByRole("heading", { name: "Modular Tunnel Builder" })).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "Guided tunnel builder" })).toBeVisible();
   await builder.locator(".modular-add-control select").selectOption("EncryptionClient");
   await builder.getByRole("button", { name: "Add module" }).click();
 
   const encryptionCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
   const panels = encryptionCard.locator(".modular-peer-panel");
   await expect(panels).toHaveCount(2);
+  await expect(panels.nth(0).locator('input[type="checkbox"]')).toHaveCount(0);
   const clientPassword = panels.nth(0).locator('input[type="password"]');
   const serverPassword = panels.nth(1).locator('input[type="password"]');
 
@@ -301,6 +1325,7 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
   const builder = page.locator(".modular-builder");
   await builder.getByRole("button", { name: "Add module" }).click();
   const moduleCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
@@ -337,9 +1362,13 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
-  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
-  await expect(page.locator("details.advanced-tunnel-tools > summary")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "What do you want to connect?" })).toBeVisible();
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
+  const advancedTools = page.locator("details.advanced-tunnel-tools");
+  await expect(advancedTools).toBeVisible();
+  await expect(advancedTools).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).not.toBeVisible();
 });
 
 test("Tunnel Builder explains incompatible packet and stream connections", async ({ page }) => {
@@ -411,7 +1440,7 @@ test("Tunnel Builder imports and exports WaterWall JSON without rewriting its te
     buffer: Buffer.from(original, "utf8"),
   });
   await expect(editor).toHaveValue(original);
-  await expect(page.getByRole("status")).toContainText(
+  await expect(page.locator(".graph-io-status")).toContainText(
     "JSON formatting and key order were preserved.",
   );
 });
@@ -919,8 +1948,9 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
 
-  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
   await page.getByLabel("Public IP address or domain of this Server").fill("203.0.113.20");
   await page.getByRole("button", { name: "Create & start Server, generate Client code" }).click();
 
@@ -1058,6 +2088,7 @@ test("Backups view reports verification failures for an existing archive", async
 test("Advanced Graph Editor loads the full palette and adds nodes to both endpoint graphs", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
   await expect(page.locator(".advanced-graph-count")).toContainText("96");
   await page.getByLabel("Add node").selectOption("TcpListener");
@@ -1067,13 +2098,20 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await page.getByLabel("Add node").selectOption("TcpConnector");
   await page.getByRole("button", { name: "Add to Server" }).click();
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
-  await expect(page.locator(".modular-runtime-deferred")).toContainText("temporary and permanent product test phases");
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await page.locator(".modular-builder").getByRole("button", { name: "Expert settings" }).click();
+  await expect(page.locator(".modular-runtime-deferred")).toContainText("archived procedures are available at the runtime-validation archive");
+  const runtimeNotes = page.locator(".modular-runtime-deferred");
+  await runtimeNotes.locator(":scope > summary").click();
+  const archiveLink = runtimeNotes.getByRole("link", { name: "the runtime-validation archive" });
+  await expect(archiveLink).toHaveAttribute("href", /\/archive\/deferred-runtime-validation-2026-12-11$/);
 });
 
 
 test("Advanced Graph Editor renders nested arrays of objects as schema-backed peer forms", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("WireGuardServer");
@@ -1098,6 +2136,7 @@ test("Advanced Graph Editor renders nested arrays of objects as schema-backed pe
 test("Advanced Graph Editor renders oneOf presets and custom string formats", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("TlsServer");
@@ -1120,6 +2159,7 @@ test("Advanced Graph Editor renders oneOf presets and custom string formats", as
 test("Advanced Graph Editor switches numeric oneOf values to a two-bound range form", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("TlsServer");
@@ -1145,6 +2185,7 @@ test("Advanced Graph Editor switches numeric oneOf values to a two-bound range f
 test("Advanced Graph Editor applies MuxClient mode-specific required settings", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("MuxClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1167,6 +2208,7 @@ test("Advanced Graph Editor applies MuxClient mode-specific required settings", 
 test("Advanced Graph Editor applies HeaderClient conditional fields without silently deleting stale values", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("HeaderClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1195,6 +2237,7 @@ test("Advanced Graph Editor applies HeaderClient conditional fields without sile
 test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("TlsClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1229,6 +2272,7 @@ test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions
 test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alias conditions", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("Socks5Client");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1264,6 +2308,7 @@ test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alia
 test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEAD constraints", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("HttpProxyClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1296,6 +2341,7 @@ test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEA
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1327,6 +2373,7 @@ test("Advanced Graph Editor provides dedicated Router branch target and match co
 test("Advanced Graph Editor connects SniffRouter routes with the correct target key", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "SniffRouter", "TcpConnector"]) {
@@ -1347,6 +2394,7 @@ test("Advanced Graph Editor connects SniffRouter routes with the correct target 
 test("Advanced Graph Editor exposes PacketSplitStream upload and return branches as separate targets", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "TcpConnector", "BlackHole", "PacketSplitStream"]) {
@@ -1369,6 +2417,7 @@ test("Advanced Graph Editor exposes PacketSplitStream upload and return branches
 test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1390,6 +2439,7 @@ test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async 
 test("Advanced Graph Editor connects ordinary next edges by dragging a Link handle", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1457,6 +2507,7 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
 
   await page.getByRole("button", { name: "Generate full design code" }).click();
@@ -1478,6 +2529,7 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 test("Advanced Graph Editor reports compatible, ambiguous, unknown and incompatible endpoint connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "TunDevice"]) {
@@ -1675,6 +2727,7 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await page.getByLabel("Add node").selectOption("TcpListener");
   await page.getByRole("button", { name: "Add to Client" }).click();
   await page.getByRole("tab", { name: /Server graph/ }).click();
@@ -1704,6 +2757,7 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
 test("Advanced Graph Editor stores multiple independent tunnel drafts locally", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const library = page.locator(".advanced-graph-library");
   await expect(library.getByRole("heading", { name: "Saved tunnel library" })).toBeVisible();
@@ -1834,6 +2888,7 @@ test("Advanced Graph Editor registers, edits, removes and rolls back only local 
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const library = page.locator(".advanced-graph-library");
   await page.getByLabel("Saved tunnel name").fill("Local Core draft");
@@ -2281,6 +3336,7 @@ test("Multi-Tunnel v2 validates, prepares both endpoints, deploys Server-first, 
   await installMultiTunnelUiFixtures(page, "active");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await expect(panel.getByRole("heading", { name: "Multi-Tunnel Deployment" })).toBeVisible();
@@ -2315,6 +3371,7 @@ test("Multi-Tunnel v2 keeps incomplete rollback visible and offers an exact-gene
   await installMultiTunnelUiFixtures(page, "rollback_required");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
@@ -2337,6 +3394,7 @@ test("Multi-Tunnel v2 lets the operator cancel prepared candidates without a liv
   await installMultiTunnelUiFixtures(page, "active");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
@@ -2349,4 +3407,138 @@ test("Multi-Tunnel v2 lets the operator cancel prepared candidates without a liv
   await expect(panel).toContainText("Prepared candidates were cancelled or safely expired");
   await expect(panel).toContainText("cancelled");
   await expect(panel.getByRole("button", { name: "Confirm live Deploy" })).toHaveCount(0);
+});
+
+test("Remote VMess over WebSocket and TLS builds a SOCKS5 TCP/UDP exit with paired configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 3,
+        pair_checks: [
+          { client_node: "vmess", server_node: "vmess", checks: [
+            "VMess client UUIDv5/UUID identity is present in local server credentials",
+            "VmessClient TCP/UDP command selection versus VmessServer connect/udp flags",
+            "VMess client body-security mode is allowed by the server",
+          ] },
+          { client_node: "websocket", server_node: "websocket", checks: [
+            "HTTP wire-version capability intersection",
+            "HTTP Host/authority match",
+            "HTTP request path match",
+            "WebSocket mode and handshake expectations",
+            "HTTP request/response transport pairing",
+          ] },
+          { client_node: "tls", server_node: "tls", checks: [
+            "TlsServer accepts any Client SNI",
+            "TLS ALPN intersection includes http/1.1",
+          ] },
+        ],
+        errors: [],
+        warnings: [{
+          path: "pairs[0].client.next",
+          message: "VmessClient next is not a direct TCP connector; verify the complete byte-stream path through HttpClient.",
+        }],
+        runtime_validation_required: true,
+        message: "Both config graphs and the VMess/WebSocket/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VMess over WebSocket / TLS setup" }).click();
+
+  const builder = page.locator(".websocket-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "VMess over WebSocket and TLS remote exit" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder.getByLabel("WebSocket request path")).toHaveValue("/vmess");
+  await expect(builder).toContainText("HTTP/1.1 WebSocket");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const uuidField = builder.getByLabel("Shared VMess UUID");
+  const generatedUuid = await uuidField.inputValue();
+  expect(generatedUuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  await builder.getByLabel("Remote WebSocket Server address").fill("198.51.100.20");
+  await builder.getByLabel("WebSocket Host / TLS SNI").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VMess WebSocket endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("TLS ALPN intersection includes http/1.1");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "vmess", server_node: "vmess" },
+    { client_node: "websocket", server_node: "websocket" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "VmessClient", "HttpClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "HttpServer", "VmessServer", "TcpUdpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 }, next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" }, next: "vmess",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      uuid: generatedUuid, address: "dest_context->address", port: "dest_context->port",
+      protocol: "dest_context->protocol", security: "aes-128-gcm",
+      "dns-behaviour": { resolve: false },
+    },
+    next: "websocket",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { "http-version": 1, websocket: true, host: "tunnel.example.test", path: "/vmess" },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true, alpns: ["http/1.1"] },
+    next: "server",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem",
+      "key-file": "/etc/waterwall/privkey.pem",
+      "select-alpns": ["http/1.1"],
+    },
+    next: "websocket",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { "http-version": 1, websocket: true, host: "tunnel.example.test", path: "/vmess" },
+    next: "vmess",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { uuid: generatedUuid, connect: true, udp: true },
+    next: "outbound",
+  });
+  expect(request.server_config.nodes[4]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port", nodelay: true },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-vmess-websocket-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-vmess-websocket-server.json");
 });
