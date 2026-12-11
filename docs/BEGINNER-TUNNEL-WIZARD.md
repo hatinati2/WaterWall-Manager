@@ -1,0 +1,67 @@
+# Beginner-first multi-protocol tunnel setup
+
+## Product target
+
+A person with no networking or WaterWall experience should be able to create a supported tunnel in **three minutes or less**, using the panel only. The goal is not to force every design into one template. The user must be able to choose the tunnel family and protocol that matches the real use case.
+
+This document is a product target and implementation plan. It does not claim that every catalogue node already has a ready-made beginner wizard.
+
+## Intended user flow
+
+1. **Choose what you need:** forward one TCP service, use a proxy protocol, carry UDP/datagrams, connect two networks, create a reverse path, or build a custom graph.
+2. **Choose the actual protocol/model:** show the supported models for that goal with a short plain-language explanation, typical use and compatibility warnings.
+3. **Enter only essential information:** the Server address, local destination, client-side local bind and any protocol-specific credentials. Generate shared random secrets automatically where appropriate. Keep expert-only fields collapsed and prefilled with validated defaults.
+4. **Build both sides together:** generate the Client and Server graphs from one design, select matching protocol counterparts automatically, and run schema, graph, pair and local port checks.
+5. **Transfer one setup code:** produce one short-lived, integrity-checked, private transfer code that contains exactly the data required by the receiving endpoint. It must not contain host-private service destinations, Manager private keys, or credentials unrelated to the selected tunnel.
+6. **Import on the other panel:** the second operator pastes the code, confirms only the local values that cannot be known remotely, and the Manager validates and prepares its own endpoint.
+7. **Finish with a clear result:** show whether the local endpoint is prepared, active and healthy. Do not equate a successful local start request with end-to-end traffic.
+
+The normal path must not ask the beginner to edit JSON, copy shell commands, SSH between panels, create certificates manually, understand node names, or choose arbitrary graph edges.
+
+## Protocol coverage model
+
+The product must not be restricted to one fixed TCP+AEAD example. The wizard should organize supported designs by topology family and then present the appropriate protocol choices.
+
+| Family | Examples to cover with guided templates |
+|---|---|
+| TCP stream and transport layers | TCP forwarding, Encryption, Header, Mux, Obfuscator, TLS, Reality |
+| Application proxy protocols | SOCKS5, HTTP proxy, VLESS, VMess, Trojan, HTTP/WebSocket |
+| UDP and datagram transports | QUIC, KCP, UDP-over-TCP, ENet, GNS, RTMP, UDP/TCP connector pairs |
+| Reverse and multi-path designs | Reverse client/server, HalfDuplex, ConnectionFisher, ConnectionStripe |
+| Packet and network interfaces | WireGuard, TUN, RawSocket, packet/stream bridges, Router and packet split layouts |
+| Special service/control nodes | Authentication, KeepAlive, Ping, Tester, SpeedTest and other source-paired nodes |
+
+The list is a coverage plan, not a claim that every example can be safely composed by the current linear builder. Some are middle-layer pairs; others are complete transports, packet carriers, interface endpoints, branches or supporting nodes. Each needs a correct topology recipe rather than a generic TCP wrapper.
+
+## Current implementation boundary
+
+- The existing WWM1 two-panel wizard is a fast, copy/paste path for one encrypted TCP topology. Keep it as a quick option, not as the only model.
+- The guided linear composer currently supports the schema-backed stream pairs that can be safely inserted into one linear TCP chain: Encryption, Header, Mux, Obfuscator, TLS and Reality.
+- The full catalogue, pair validator and Advanced Graph Editor retain the other documented protocol pairs and graph primitives. They are not yet all exposed as one-click beginner templates.
+- The 96-node schema inventory is documentation-derived. A schema or successful graph compilation is not proof that the exact Core binary installed on both hosts supports the design.
+
+## Safety and release requirements
+
+- Never adopt, stop, restart, overwrite or reconfigure an existing WaterWall service that is not owned by this Manager.
+- Only operate on the explicitly selected Manager-owned Core endpoint. Keep unrelated tunnels, Hiddify/HAProxy, proxy services, ports and firewall rules outside the workflow.
+- Detect and explain local listener conflicts before activation. Never open firewall ports automatically as part of tunnel creation.
+- Generate and compare protocol counterpart settings automatically. Do not silently drop unsupported fields or coerce packet/datagram graphs into stream chains.
+- Check every selected endpoint against its own installed Core version and binary. Unknown or unsupported capability must stop activation with a readable explanation.
+- Keep prepare/validate separate from live activation. Show a clear live-cutover confirmation, take verified backups, activate in a safe order, run applicable health checks and roll back the exact prior Manager-owned generation on failure.
+- TCP checks must not be presented as proof of UDP, application-proxy or Telegram traffic. Each family needs the right health probe or an explicit limitation.
+- Keep engineering validation, automated tests and recovery procedures available to developers, but out of the three-minute beginner journey.
+
+## Acceptance criteria
+
+A release is not complete until:
+- A first-time operator completes each supported beginner template in three minutes or less in a timed usability test, without help or terminal access.
+- Every advertised protocol has a version-bound template, valid paired graphs, generated-config tests, exact-build capability evidence and documented limitations.
+- A template that is not supported by either installed Core is blocked before activation with a specific, beginner-readable reason.
+- Importing a transfer code on the second Manager creates only that Manager's local endpoint and never reveals or overwrites the first host's private destination.
+- A failed activation yields an explicit failed/recovery state and a verifiable rollback path; it is never reported as a successful connection.
+- Users can still open the full graph editor for uncommon or custom WaterWall designs.
+
+## Preserved engineering archive
+
+Runtime-isolation and staging-acceptance procedures are retained in the repository archive, with their contents preserved for later retrieval:
+[Deferred runtime-validation archive](../archive/deferred-runtime-validation-2026-12-11/README.md).

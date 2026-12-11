@@ -3698,13 +3698,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 </a>
               </div>
               <ModularTunnelBuilder apiFetch={panelFetch} />
-              <AdvancedGraphEditor apiFetch={panelFetch} />
-              <MultiTunnelDeployment apiFetch={panelFetch} />
               <div className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>
-                    <h2>Quick two-panel tunnel</h2>
-                    <p>Create the Server on the foreign panel, then copy one text code into the Client panel. No panel-to-panel login, SSH setup or QR scanner is needed.</p>
+                    <h2>Quick encrypted TCP tunnel</h2>
+                    <p>This is the fastest ready-made path for encrypted TCP forwarding. It is one option, not the only tunnel model; use the guided builder above for other stream modules and the advanced graph tools for UDP, packet, proxy and custom layouts.</p>
                   </div>
                   <span className="tunnel-wizard-version">WWM1 · Base64URL</span>
                 </div>
@@ -3898,8 +3896,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
               </div>
 
               <details className="advanced-tunnel-tools">
-                <summary>Advanced tools: topology builder, JSON editor, validators and legacy paired-Manager deployment</summary>
+                <summary>Advanced tools: all graph layouts, multi-tunnel deployment, topology editor and diagnostics</summary>
                 <div className="advanced-tunnel-tools-content">
+              <div id="advanced-graph-tools">
+                <AdvancedGraphEditor apiFetch={panelFetch} />
+                <MultiTunnelDeployment apiFetch={panelFetch} />
+              </div>
               <div className="topology-builder-block">
                 <div className="core-editor-heading">
                   <div>

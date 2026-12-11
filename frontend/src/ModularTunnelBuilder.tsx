@@ -308,8 +308,8 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     if (!catalog) return [];
     return catalog.items.filter((item) => (
       mode === "easy"
-        ? item.composition === "easy-tcp-stream"
-        : item.composition === "easy-tcp-stream" || item.composition === "advanced-tcp-stream"
+        ? item.composition !== "advanced-graph-only"
+        : item.composition !== "advanced-graph-only"
     ));
   }, [catalog, mode]);
 
@@ -537,19 +537,19 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     <section className="modular-builder">
       <div className="modular-heading">
         <div>
-          <div className="modular-eyebrow">NEW · SCHEMA-DRIVEN COMPOSER</div>
-          <h2>Modular Tunnel Builder</h2>
-          <p>Assemble compatible paired modules and generate both endpoint graphs from one design.</p>
+          <div className="modular-eyebrow">GUIDED · MULTI-PROTOCOL STREAM BUILDER</div>
+          <h2>Guided tunnel builder</h2>
+          <p>Choose a supported stream protocol or layer. Its matching Server-side module is selected automatically.</p>
         </div>
         <div className="modular-mode-switch" role="group" aria-label="Builder mode">
-          <button type="button" className={mode === "easy" ? "active" : ""} onClick={() => setMode("easy")}>Easy</button>
-          <button type="button" className={mode === "advanced" ? "active" : ""} onClick={() => setMode("advanced")}>Advanced</button>
+          <button type="button" className={mode === "easy" ? "active" : ""} onClick={() => setMode("easy")}>Guided settings</button>
+          <button type="button" className={mode === "advanced" ? "active" : ""} onClick={() => setMode("advanced")}>Expert settings</button>
         </div>
       </div>
 
       <div className="modular-scope-note">
         <ShieldCheck size={18} />
-        <p><strong>Schema-backed, not capability-assumed.</strong> The 96-node catalogue describes documented settings. The exact WaterWall binary on each endpoint must still pass runtime validation. This first composer builds linear TCP-stream chains; packet, UDP, TUN and Router branch topologies need dedicated layouts.</p>
+        <p><strong>More than one tunnel type.</strong> Guided settings include all stream pairs that this composer can safely assemble. UDP/datagram, WireGuard/TUN, proxy-protocol and branch/multipath layouts remain available in the full graph editor under Advanced tools; they are never forced into a TCP chain. Every selected design is still checked against the exact installed Core build before live use.</p>
       </div>
 
       {loadingCatalog && <div className="modular-empty">Loading WaterWall module schemas…</div>}
@@ -559,8 +559,8 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
         <div className="modular-stats">
           <div><strong>{catalog.catalog_node_count}</strong><span>documented node types</span></div>
           <div><strong>{catalog.module_pair_count}</strong><span>schema-backed pairs</span></div>
-          <div><strong>{catalog.easy_module_count}</strong><span>Easy modules</span></div>
-          <div><strong>{catalog.advanced_stream_module_count}</strong><span>Advanced stream modules</span></div>
+          <div><strong>{catalog.easy_module_count + catalog.advanced_stream_module_count}</strong><span>Guided stream pairs</span></div>
+          <div><strong>{catalog.module_pair_count - catalog.easy_module_count - catalog.advanced_stream_module_count}</strong><span>Other graph layouts</span></div>
         </div>
 
         <div className="modular-endpoints">
@@ -591,7 +591,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
         <div className="modular-stack">
           <div className="modular-stack-heading">
-            <div><h3>Module chain</h3><p>Choose the order on the Client. Matching Server nodes are added in reverse order automatically.</p></div>
+            <div><h3>Choose tunnel layers</h3><p>Add only the layers you need. The matching Server side is assembled automatically in the correct reverse order.</p></div>
             <div className="modular-add-control">
               <select value={selectedType} onChange={(event) => setSelectedType(event.target.value)}>
                 {options.map((item) => <option value={item.client_type} key={item.client_type}>{item.client_type} ↔ {item.server_type}</option>)}
@@ -599,7 +599,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
               <button type="button" className="modular-primary" onClick={addModule}><Plus size={15} /> Add module</button>
             </div>
           </div>
-          {modules.length === 0 && <div className="modular-empty">No middle modules added. The builder will create a direct TCP listener-to-connector path. Add Encryption, Mux, Header or Obfuscator to build a layered chain.</div>}
+          {modules.length === 0 && <div className="modular-empty">No extra layer selected. The builder will create a direct TCP stream path. You can add Encryption, Mux, Header, Obfuscator, TLS or Reality when your design needs them.</div>}
           {selectedDefinitions.map(({ selected, definition }, index) => {
             if (!definition) return null;
             return (
@@ -645,15 +645,15 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           })}
         </div>
 
-        {mode === "advanced" && <details className="modular-advanced-catalog">
-          <summary>Other documented pairs not auto-inserted into a linear TCP chain ({graphOnly.length})</summary>
-          <p>These are still in the node catalogue, but they require their own UDP/datagram/packet, branch, or control-chain placement. They are not silently forced into a TCP pipeline.</p>
+        <details className="modular-advanced-catalog">
+          <summary>Other tunnel protocols and graph layouts ({graphOnly.length})</summary>
+          <p>These protocol pairs are not missing. They need a topology designed for their transport or graph shape, so they are opened in the full graph editor under Advanced tools rather than inserted into this linear stream composer.</p>
           <div className="modular-other-pairs">
             {graphOnly.map((item) => <div key={item.client_type}>
               <strong>{item.client_type} ↔ {item.server_type}</strong><span>{item.family}</span><small>{item.composition_message}</small>
             </div>)}
           </div>
-        </details>}
+        </details>
 
         <div className="modular-actions">
           <button type="button" className="modular-primary" onClick={() => void build()} disabled={building || loadingCatalog}>
@@ -716,7 +716,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           </div>}
         </div>}
 
-        <div className="modular-runtime-deferred"><strong>Runtime Sandbox testing is postponed.</strong><p>Continue with schema, graph and pair validation during implementation. Runtime acceptance will be revisited after the temporary and permanent product test phases.</p></div>
+        {mode === "advanced" && <details className="modular-runtime-deferred"><summary>Runtime validation and acceptance notes</summary><p>The exact-build isolated startup validator and its procedures remain preserved for engineering use. They are not part of the beginner connection flow. The archived procedures are available at <a href="https://github.com/hatinati2/WaterWall-Manager/tree/main/archive/deferred-runtime-validation-2026-12-11" target="_blank" rel="noreferrer">the runtime-validation archive</a>.</p></details>}
       </>}
     </section>
   );

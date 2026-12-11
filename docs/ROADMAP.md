@@ -211,3 +211,19 @@ Existing automated unit and regression checks remain in CI to prevent code
 regressions. The deferral applies to live cutover testing; it is not permission to deploy
 configurations that have not passed the applicable production validation and
 rollback gates.
+
+
+## Phase 7 — beginner-first multi-protocol tunnel setup
+
+- [ ] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection and a three-minute usability target.
+- [ ] Keep the existing encrypted TCP code wizard as one fast preset, not the only tunnel type.
+- [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
+- [ ] Add reviewed beginner templates for application proxy protocols: SOCKS5, HTTP proxy, VLESS, VMess, Trojan and HTTP/WebSocket.
+- [ ] Add dedicated, topology-correct UDP/datagram templates: QUIC, KCP, UDP-over-TCP, ENet, GNS and RTMP.
+- [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
+- [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
+- [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
+- [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
+- [ ] Keep advanced graph editing and the preserved runtime-validation procedures available for uncommon designs and engineering acceptance.
+
+The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).
