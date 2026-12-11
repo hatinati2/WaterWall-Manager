@@ -1076,7 +1076,8 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
   await page.locator(".modular-builder").getByRole("button", { name: "Expert settings" }).click();
   await expect(page.locator(".modular-runtime-deferred")).toContainText("archived procedures are available at the runtime-validation archive");
-  await expect(page.locator(".modular-runtime-deferred")).toContainText("deferred-runtime-validation-2026-12-11");
+  const archiveLink = page.locator(".modular-runtime-deferred").getByRole("link", { name: "the runtime-validation archive" });
+  await expect(archiveLink).toHaveAttribute("href", /\/archive\/deferred-runtime-validation-2026-12-11$/);
 });
 
 
