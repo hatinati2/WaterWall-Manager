@@ -1005,7 +1005,7 @@ def test_authenticated_mtls_client_tunnel_transfer_request_is_replay_checked(tmp
     payload = {
         "tunnel_transfer_protocol_version": 1,
         "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
-        "transfer_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "transfer_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
         "issued_at": NOW,
         "expires_at": NOW + 30,
         "operation": "waterwall.tunnel.client.transfer",
