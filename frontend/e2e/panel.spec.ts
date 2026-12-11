@@ -648,6 +648,7 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
 });
 
 test("WaterWall Core offers a bounded recovery action when its Manager-owned binary pointer is missing", async ({ page }) => {
+  allowExpectedHttpFailure(page, "/api/core/status", 409);
   let installed = false;
   let serviceActionRequests = 0;
   const statusPayload = () => ({
