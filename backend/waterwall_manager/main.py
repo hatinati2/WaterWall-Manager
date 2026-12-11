@@ -325,7 +325,7 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
             "created_at": bundle["created_at"],
             "expires_at": bundle["expires_at"],
             "bundle": bundle,
-            "code": encode_pairing_code(bundle),
+            "code": encode_pairing_code(bundle, _manager_state_directory()),
             "listener": bundle["listener"],
             "listener_active": True,
         }
