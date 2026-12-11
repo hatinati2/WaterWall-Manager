@@ -3730,7 +3730,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
                     <Globe size={20} />
-                    <span><strong>Application proxy</strong><small>SOCKS5, HTTP proxy, VLESS, VMess, Trojan or HTTP/WebSocket.</small></span>
+                    <span><strong>Application proxy</strong><small>Local SOCKS5 or HTTP proxy. Remote VLESS, VMess and Trojan templates are planned separately.</small></span>
                     <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
