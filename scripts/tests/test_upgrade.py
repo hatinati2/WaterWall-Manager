@@ -220,7 +220,7 @@ def test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back() -> No
 
 def test_upgrade_allows_validated_staging_branch_and_never_installs_tunnel_engines() -> None:
     script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
-    assert 'readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-main}"' in script
+    assert 'readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-feat/beginner-first-multiprotocol-setup}"' in script
     assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in script
     assert 'git clone --depth 1 --branch "$REPOSITORY_BRANCH"' in script
     assert 'bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"' in script
