@@ -82,8 +82,6 @@ def test_pairing_invitation_stores_only_token_hash(tmp_path) -> None:
     assert stored[3] is None
 
 
-@pytest.mark.parametrize("ttl", [True, 0, 29, 601, "600"])
-
 def test_pairing_noise_psk_is_derived_and_private_to_the_unexpired_invitation(tmp_path) -> None:
     database = database_path(tmp_path)
     invitation = issue_pairing_invitation(database, now_epoch=NOW)
@@ -106,6 +104,7 @@ def test_pairing_noise_psk_is_derived_and_private_to_the_unexpired_invitation(tm
         )
 
 
+@pytest.mark.parametrize("ttl", [True, 0, 29, 601, "600"])
 def test_pairing_invitation_rejects_unsafe_lifetime(tmp_path, ttl) -> None:
     with pytest.raises(AgentRegistryError):
         issue_pairing_invitation(database_path(tmp_path), ttl_seconds=ttl, now_epoch=NOW)
