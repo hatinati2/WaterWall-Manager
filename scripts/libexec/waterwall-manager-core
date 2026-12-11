@@ -4100,7 +4100,7 @@ def _commit_prepared_config(
         "rolled_back_at": None,
     }
     try:
-        if previous_descriptor is not None:
+        if was_owned and previous_descriptor is not None:
             _atomic_write(HISTORY_CORE_FILE, old_files[CONFIG_FILE], 0o600)
             _atomic_write(HISTORY_NODES_FILE, old_files[NODES_FILE], 0o600)
         _atomic_write(NODES_FILE, nodes_payload, 0o600)
