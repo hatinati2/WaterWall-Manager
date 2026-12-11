@@ -297,8 +297,8 @@ fi
 if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
   INSTALL_LIBEXEC_DIR_PREEXISTED=1
 fi
-for path in "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" \
-  "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP"; do
+for path in "$CORE_HELPER_PATH" "$CORE_BRIDGE_PATH" \
+  "$CORE_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"; do
   if [[ -e "$path" || -L "$path" ]]; then
     INSTALL_CORE_ASSETS_PREEXISTED=1
   fi
@@ -308,8 +308,7 @@ if (( INSTALL_CORE_ASSETS_PREEXISTED == 1 )) \
   systemctl is-enabled --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ENABLED=1 || true
   systemctl is-active --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ACTIVE=1 || true
 fi
-if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
-    || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" ]]; then
   INSTALL_AGENT_UNIT_PREEXISTED=1
 fi
 
