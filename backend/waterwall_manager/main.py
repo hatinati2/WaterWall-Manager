@@ -56,6 +56,10 @@ from waterwall_manager.agents.noise_pairing import (
     NoisePairingError,
     serve_noise_pairing_session,
 )
+from waterwall_manager.agents.tunnel_transfer import (
+    AgentTunnelTransferError,
+    transfer_saved_client_tunnel,
+)
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
     list_outbound_agent_peer_profiles,
@@ -1225,6 +1229,36 @@ def manager_core_tunnel_register(body: dict[str, Any]) -> dict[str, Any]:
         "tunnel": registration,
         "message": "The selected draft was registered in this host's Core. Core remains stopped until explicitly started.",
     }
+
+
+@app.post("/api/core/tunnels/transfer-client", tags=["core"])
+async def manager_core_tunnel_transfer_client(body: dict[str, Any]) -> dict[str, Any]:
+    """Transfer only the generated Client endpoint to a paired Manager over authenticated Agent mTLS."""
+    required = {"draft_id", "remote_profile_id", "listen_address", "listen_port"}
+    if set(body) != required:
+        raise HTTPException(
+            status_code=422,
+            detail="Only draft_id, remote_profile_id, listen_address and listen_port are accepted.",
+        )
+    if (
+        not isinstance(body.get("draft_id"), str)
+        or not isinstance(body.get("remote_profile_id"), str)
+        or not isinstance(body.get("listen_address"), str)
+        or isinstance(body.get("listen_port"), bool)
+        or not isinstance(body.get("listen_port"), int)
+    ):
+        raise HTTPException(status_code=422, detail="Client transfer identifiers or listener settings are invalid.")
+    try:
+        return await transfer_saved_client_tunnel(
+            _manager_state_directory(),
+            _tunnel_database_path(),
+            draft_id=body["draft_id"],
+            remote_profile_id=body["remote_profile_id"],
+            listen_address=body["listen_address"],
+            listen_port=body["listen_port"],
+        )
+    except AgentTunnelTransferError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 @app.delete("/api/core/tunnels/{tunnel_id}", tags=["core"])
