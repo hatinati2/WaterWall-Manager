@@ -107,7 +107,7 @@ function validPort(value: number, allowPrivileged = false): boolean {
 
 function validHost(value: string): boolean {
   const trimmed = value.trim();
-  return Boolean(trimmed) && !trimmed.includes("://") && !/\\s/.test(trimmed);
+  return Boolean(trimmed) && !trimmed.includes("://") && !/\s/.test(trimmed);
 }
 
 export default function KcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
