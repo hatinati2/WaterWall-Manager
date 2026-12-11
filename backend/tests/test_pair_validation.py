@@ -6320,7 +6320,7 @@ def test_guided_vmess_over_websocket_pair_rejects_mismatched_http_path() -> None
     result = validate_config_pair(request)
 
     assert result["valid"] is False
-    assert any("HTTP request path must match" in item["message"] for item in result["errors"])
+    assert any("HttpClient request path must match" in item["message"] for item in result["errors"])
 
 
 def test_guided_vmess_over_websocket_pair_rejects_mismatched_uuid_without_echoing_it() -> None:
