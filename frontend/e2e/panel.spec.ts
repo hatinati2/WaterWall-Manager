@@ -308,7 +308,7 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
   const password = await moduleCard.locator(".modular-peer-panel").nth(0).locator('input[type="password"]').inputValue();
   await builder.getByLabel("Server public address").fill("91.107.144.214");
   await builder.getByRole("button", { name: "Build and validate both configs" }).click();
-  await expect(builder.getByText("Both endpoint configs compiled")).toBeVisible();
+  await expect(builder.getByText("Both endpoint configs compiled", { exact: true })).toBeVisible();
 
   const buildBody = compiledRequest as { modules?: Array<{ client_settings?: Record<string, unknown>; server_settings?: Record<string, unknown> }> } | null;
   expect(buildBody?.modules?.[0]?.client_settings?.password).toBe(password);
