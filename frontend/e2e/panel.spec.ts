@@ -72,7 +72,10 @@ async function navigate(page: Page, label: string): Promise<void> {
 }
 
 async function openAdvancedTunnelTools(page: Page): Promise<void> {
-  await page.locator("details.advanced-tunnel-tools > summary").click();
+  const section = page.locator("details.advanced-tunnel-tools");
+  if (!(await section.evaluate((element) => (element as HTMLDetailsElement).open))) {
+    await section.locator(":scope > summary").click();
+  }
 }
 
 async function signIn(page: Page): Promise<void> {
@@ -155,7 +158,7 @@ test("Modular Tunnel Builder generates one shared password for both Encryption n
   await navigate(page, "Tunnel Builder");
 
   const builder = page.locator(".modular-builder");
-  await expect(builder.getByRole("heading", { name: "Modular Tunnel Builder" })).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "Guided tunnel builder" })).toBeVisible();
   await builder.locator(".modular-add-control select").selectOption("EncryptionClient");
   await builder.getByRole("button", { name: "Add module" }).click();
 
@@ -337,7 +340,7 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
-  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
   await expect(page.locator("details.advanced-tunnel-tools > summary")).toBeVisible();
   await expect(page.getByRole("heading", { name: "High-level tunnel topology" })).toHaveCount(0);
 });
@@ -920,7 +923,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
   await signIn(page);
   await navigate(page, "Tunnel Builder");
 
-  await expect(page.getByRole("heading", { name: "Quick two-panel tunnel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
   await page.getByLabel("Public IP address or domain of this Server").fill("203.0.113.20");
   await page.getByRole("button", { name: "Create & start Server, generate Client code" }).click();
 
@@ -1058,6 +1061,7 @@ test("Backups view reports verification failures for an existing archive", async
 test("Advanced Graph Editor loads the full palette and adds nodes to both endpoint graphs", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
   await expect(page.locator(".advanced-graph-count")).toContainText("96");
   await page.getByLabel("Add node").selectOption("TcpListener");
@@ -1067,13 +1071,16 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await page.getByLabel("Add node").selectOption("TcpConnector");
   await page.getByRole("button", { name: "Add to Server" }).click();
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
-  await expect(page.locator(".modular-runtime-deferred")).toContainText("temporary and permanent product test phases");
+  await page.locator(".modular-builder").getByRole("button", { name: "Expert settings" }).click();
+  await expect(page.locator(".modular-runtime-deferred")).toContainText("archived procedures are available for engineering use");
+  await expect(page.locator(".modular-runtime-deferred")).toContainText("deferred-runtime-validation-2026-12-11");
 });
 
 
 test("Advanced Graph Editor renders nested arrays of objects as schema-backed peer forms", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("WireGuardServer");
@@ -1098,6 +1105,7 @@ test("Advanced Graph Editor renders nested arrays of objects as schema-backed pe
 test("Advanced Graph Editor renders oneOf presets and custom string formats", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("TlsServer");
@@ -1120,6 +1128,7 @@ test("Advanced Graph Editor renders oneOf presets and custom string formats", as
 test("Advanced Graph Editor switches numeric oneOf values to a two-bound range form", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
   await page.getByLabel("Add node").selectOption("TlsServer");
@@ -1145,6 +1154,7 @@ test("Advanced Graph Editor switches numeric oneOf values to a two-bound range f
 test("Advanced Graph Editor applies MuxClient mode-specific required settings", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("MuxClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1167,6 +1177,7 @@ test("Advanced Graph Editor applies MuxClient mode-specific required settings", 
 test("Advanced Graph Editor applies HeaderClient conditional fields without silently deleting stale values", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("HeaderClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1195,6 +1206,7 @@ test("Advanced Graph Editor applies HeaderClient conditional fields without sile
 test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("TlsClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1229,6 +1241,7 @@ test("Advanced Graph Editor applies nested TLS fragment mode and flag conditions
 test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alias conditions", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("Socks5Client");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1264,6 +1277,7 @@ test("Advanced Graph Editor shows SOCKS5 alternative targets and credential alia
 test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEAD constraints", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   await page.getByLabel("Add node").selectOption("HttpProxyClient");
   await page.getByRole("button", { name: "Add to Client" }).click();
@@ -1296,6 +1310,7 @@ test("Advanced Graph Editor applies HTTP Proxy body-mode, content-length and HEA
 test("Advanced Graph Editor provides dedicated Router branch target and match controls", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1327,6 +1342,7 @@ test("Advanced Graph Editor provides dedicated Router branch target and match co
 test("Advanced Graph Editor connects SniffRouter routes with the correct target key", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "SniffRouter", "TcpConnector"]) {
@@ -1347,6 +1363,7 @@ test("Advanced Graph Editor connects SniffRouter routes with the correct target 
 test("Advanced Graph Editor exposes PacketSplitStream upload and return branches as separate targets", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "TcpConnector", "BlackHole", "PacketSplitStream"]) {
@@ -1369,6 +1386,7 @@ test("Advanced Graph Editor exposes PacketSplitStream upload and return branches
 test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1390,6 +1408,7 @@ test("Advanced Graph Editor only offers another Bridge as a Bridge pair", async 
 test("Advanced Graph Editor connects ordinary next edges by dragging a Link handle", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   await palette.selectOption("TcpListener");
@@ -1457,6 +1476,7 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
 
   await page.getByRole("button", { name: "Generate full design code" }).click();
@@ -1478,6 +1498,7 @@ test("Advanced Graph Editor transfers a complete two-endpoint design with a past
 test("Advanced Graph Editor reports compatible, ambiguous, unknown and incompatible endpoint connections", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const palette = page.getByLabel("Add node");
   for (const type of ["TcpListener", "TunDevice"]) {
@@ -1675,6 +1696,7 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
   await page.getByLabel("Add node").selectOption("TcpListener");
   await page.getByRole("button", { name: "Add to Client" }).click();
   await page.getByRole("tab", { name: /Server graph/ }).click();
@@ -1704,6 +1726,7 @@ test("Advanced Graph Editor runs a manual isolated startup check after compile a
 test("Advanced Graph Editor stores multiple independent tunnel drafts locally", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const library = page.locator(".advanced-graph-library");
   await expect(library.getByRole("heading", { name: "Saved tunnel library" })).toBeVisible();
@@ -1834,6 +1857,7 @@ test("Advanced Graph Editor registers, edits, removes and rolls back only local 
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const library = page.locator(".advanced-graph-library");
   await page.getByLabel("Saved tunnel name").fill("Local Core draft");
@@ -2281,6 +2305,7 @@ test("Multi-Tunnel v2 validates, prepares both endpoints, deploys Server-first, 
   await installMultiTunnelUiFixtures(page, "active");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await expect(panel.getByRole("heading", { name: "Multi-Tunnel Deployment" })).toBeVisible();
@@ -2315,6 +2340,7 @@ test("Multi-Tunnel v2 keeps incomplete rollback visible and offers an exact-gene
   await installMultiTunnelUiFixtures(page, "rollback_required");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
@@ -2337,6 +2363,7 @@ test("Multi-Tunnel v2 lets the operator cancel prepared candidates without a liv
   await installMultiTunnelUiFixtures(page, "active");
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
 
   const panel = page.locator(".multi-tunnel-deployment");
   await panel.locator(".multi-tunnel-draft-row").filter({ hasText: "Telegram design" }).locator("input").check();
