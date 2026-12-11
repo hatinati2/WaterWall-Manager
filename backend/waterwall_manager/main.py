@@ -126,7 +126,6 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
-from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.proxy_transfer import (
     ProxyTransferError,
     create_proxy_transfer,
@@ -138,6 +137,7 @@ from waterwall_manager.proxy_transfer import (
     set_proxy_endpoint_listener,
     validate_proxy_endpoint_config,
 )
+from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.request_security import (
     InvalidHostHeader,
     InvalidOriginHeader,
@@ -181,9 +181,9 @@ from waterwall_manager.tunnel_store import (
     TunnelStoreUnavailable,
     TunnelTransferNotFound,
     create_proxy_transfer_record,
-    get_proxy_transfer_record,
     create_tunnel_design,
     delete_tunnel_design,
+    get_proxy_transfer_record,
     get_tunnel_design,
     list_tunnel_designs,
     update_tunnel_design,
@@ -1525,7 +1525,6 @@ def inspect_issued_proxy_transfer(body: dict[str, Any]) -> dict[str, Any]:
             or validated["listen_port"] != payload.get("listen_port")
         ):
             raise TunnelTransferNotFound("Proxy transfer payload does not match its stored metadata")
-        import json
         digest = hashlib.sha256(json.dumps(
             payload, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")).hexdigest()
@@ -1554,7 +1553,6 @@ def consume_issued_proxy_transfer(body: dict[str, Any]) -> dict[str, Any]:
             or validated["listen_port"] != payload.get("listen_port")
         ):
             raise TunnelTransferNotFound("Proxy transfer payload does not match its stored metadata")
-        import json
         digest = hashlib.sha256(json.dumps(
             payload, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")).hexdigest()
@@ -1569,7 +1567,7 @@ def inspect_proxy_transfer_code(body: dict[str, Any]) -> dict[str, Any]:
     if set(body) != {"code"}:
         raise HTTPException(status_code=422, detail="Only the code field is accepted.")
     try:
-        decode_proxy_transfer_code(body.get("code"))
+        code = decode_proxy_transfer_code(body.get("code"))
         payload = fetch_proxy_transfer_payload(body.get("code"), consume=False)
     except ProxyTransferError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -1588,7 +1586,7 @@ def import_proxy_transfer_code(body: dict[str, Any]) -> Any:
     if set(body) != {"code", "listen_port"}:
         raise HTTPException(status_code=422, detail="Only code and listen_port are accepted.")
     try:
-        code = decode_proxy_transfer_code(body.get("code"))
+        decode_proxy_transfer_code(body.get("code"))
         payload = fetch_proxy_transfer_payload(body.get("code"), consume=False)
         role = payload["role"]
         config = set_proxy_endpoint_listener(payload["config"], role, body.get("listen_port"))
