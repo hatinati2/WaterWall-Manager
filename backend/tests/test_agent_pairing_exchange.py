@@ -48,7 +48,7 @@ def test_single_code_pairing_connects_two_managers_and_resumes_exact_retry(tmp_p
         advertised_host="192.0.2.90",
         endpoint_role="server",
     )
-    code = encode_pairing_code(invitation)
+    code = encode_pairing_code(invitation, inviter_state)
     assert code.startswith("WWM1.")
     decoded = decode_pairing_code(code)
     assert decoded == invitation
@@ -97,26 +97,54 @@ def test_single_code_pairing_connects_two_managers_and_resumes_exact_retry(tmp_p
     assert not list((joining_state / "agent-pairing" / "outgoing-attempts").glob("*.json"))
 
 
-def test_pairing_code_rejects_bad_prefix_or_expired_code():
+def test_pairing_code_rejects_bad_prefix_or_expired_code(tmp_path, monkeypatch):
     with pytest.raises(AgentPairingExchangeError):
         decode_pairing_code("not-a-waterwall-code")
 
-    invitation = {
-        "format": "waterwall-manager-invitation",
-        "version": 1,
-        "manager_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
-        "token": "wwm1." + "A" * 43,
-        "created_at": 100,
-        "expires_at": 200,
-        "listener": {"host": "192.0.2.1", "port": 24786, "server_name": "192.0.2.1"},
-        "endpoint_role": "server",
-        "manager_ca_pem": "not-a-certificate",
-    }
-    # Even a correctly prefixed payload cannot bypass the expiry check.
-    raw = json.dumps(invitation).encode("utf-8")
-    code = "WWM1." + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    state = _private_state(tmp_path / "expired-inviter")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+    invitation = create_invitation_bundle(
+        state,
+        ttl_seconds=30,
+        listen_host="0.0.0.0",
+        listen_port=24786,
+        advertised_host="192.0.2.91",
+        endpoint_role="server",
+    )
+    code = encode_pairing_code(invitation, state)
     with pytest.raises(AgentPairingExchangeError, match="expired"):
-        decode_pairing_code(code, now_epoch=250)
+        decode_pairing_code(code, now_epoch=invitation["expires_at"] + 1)
+
+
+def test_pairing_code_signature_prevents_endpoint_and_role_tampering(tmp_path, monkeypatch):
+    state = _private_state(tmp_path / "signed-inviter")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+    invitation = create_invitation_bundle(
+        state,
+        ttl_seconds=300,
+        listen_host="0.0.0.0",
+        listen_port=24786,
+        advertised_host="192.0.2.92",
+        endpoint_role="server",
+    )
+    code = encode_pairing_code(invitation, state)
+    import json
+    import base64
+
+    raw = base64.urlsafe_b64decode(code[len("WWM1."): ] + "=" * (-len(code[len("WWM1."):]) % 4))
+    payload = json.loads(raw)
+    payload["invitation"]["endpoint_role"] = "client"
+    modified = "WWM1." + base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    with pytest.raises(AgentPairingExchangeError, match="signature"):
+        decode_pairing_code(modified)
 
 
 def test_pairing_bootstrap_accepts_only_the_exact_one_time_operation(tmp_path):
