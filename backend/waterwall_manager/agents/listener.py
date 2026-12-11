@@ -17,6 +17,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
+from waterwall_manager.agent_pairing_exchange import dispatch_pairing_bootstrap
 from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
@@ -73,6 +74,7 @@ def _validate_listener_options(
     listen_port: int,
     tls_context: ssl.SSLContext,
     max_connections: int,
+    allow_pairing_bootstrap: bool,
 ) -> None:
     try:
         ipaddress.ip_address(listen_host)
@@ -98,9 +100,11 @@ def _validate_listener_options(
     if (
         tls_context.minimum_version != ssl.TLSVersion.TLSv1_3
         or tls_context.maximum_version != ssl.TLSVersion.TLSv1_3
-        or tls_context.verify_mode != ssl.CERT_REQUIRED
+        or tls_context.verify_mode != (
+            ssl.CERT_OPTIONAL if allow_pairing_bootstrap else ssl.CERT_REQUIRED
+        )
     ):
-        raise AgentListenerError("Agent listener requires a TLS 1.3 mTLS server context.")
+        raise AgentListenerError("Agent listener TLS client-certificate policy is invalid.")
 
 
 def _encode_frame(payload: dict[str, Any], *, max_bytes: int) -> bytes:
@@ -137,7 +141,9 @@ async def _handle_connection(
     writer: asyncio.StreamWriter,
     *,
     database_path: Path,
+    state_directory: Path,
     semaphore: asyncio.Semaphore,
+    allow_pairing_bootstrap: bool,
 ) -> None:
     acquired = False
     try:
@@ -166,55 +172,63 @@ async def _handle_connection(
             return
         peer_certificate_der = ssl_object.getpeercert(binary_form=True)
         if not peer_certificate_der:
-            await _write_rejection(writer)
-            return
-
-        try:
-            authenticated_deployment = await asyncio.to_thread(
-                authenticate_agent_deployment_request,
-                database_path,
-                peer_certificate_der=peer_certificate_der,
-                raw_message=raw_message,
+            if not allow_pairing_bootstrap:
+                await _write_rejection(writer)
+                return
+            # This unauthenticated TLS path is intentionally limited to the
+            # signed, one-use enrollment envelope; it cannot reach normal
+            # Agent dispatch or any Core lifecycle operation.
+            response = await asyncio.wait_for(
+                asyncio.to_thread(dispatch_pairing_bootstrap, state_directory, raw_message),
+                timeout=_OPERATION_TIMEOUT_SECONDS,
             )
-        except DeploymentProtocolError:
+        else:
             try:
-                authenticated_multi_tunnel = await asyncio.to_thread(
-                    authenticate_agent_multi_tunnel_deployment_request,
+                authenticated_deployment = await asyncio.to_thread(
+                    authenticate_agent_deployment_request,
                     database_path,
                     peer_certificate_der=peer_certificate_der,
                     raw_message=raw_message,
                 )
             except DeploymentProtocolError:
-                # Read-only protocol v1 remains separate. Only a valid v1 or v2
-                # deployment envelope can reach a write-capable dispatcher.
-                authenticated = await asyncio.to_thread(
-                    authenticate_agent_request,
-                    database_path,
-                    peer_certificate_der=peer_certificate_der,
-                    raw_message=raw_message,
-                )
-                response = await asyncio.wait_for(
-                    asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
-                    timeout=_OPERATION_TIMEOUT_SECONDS,
-                )
+                try:
+                    authenticated_multi_tunnel = await asyncio.to_thread(
+                        authenticate_agent_multi_tunnel_deployment_request,
+                        database_path,
+                        peer_certificate_der=peer_certificate_der,
+                        raw_message=raw_message,
+                    )
+                except DeploymentProtocolError:
+                    # Read-only protocol v1 remains separate. Only a valid
+                    # authenticated envelope reaches the existing dispatcher.
+                    authenticated = await asyncio.to_thread(
+                        authenticate_agent_request,
+                        database_path,
+                        peer_certificate_der=peer_certificate_der,
+                        raw_message=raw_message,
+                    )
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
+                        timeout=_OPERATION_TIMEOUT_SECONDS,
+                    )
+                else:
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            dispatch_authenticated_agent_multi_tunnel_deployment_request,
+                            authenticated_multi_tunnel,
+                            database_path=str(database_path),
+                        ),
+                        timeout=_OPERATION_TIMEOUT_SECONDS,
+                    )
             else:
                 response = await asyncio.wait_for(
                     asyncio.to_thread(
-                        dispatch_authenticated_agent_multi_tunnel_deployment_request,
-                        authenticated_multi_tunnel,
+                        dispatch_authenticated_agent_deployment_request,
+                        authenticated_deployment,
                         database_path=str(database_path),
                     ),
                     timeout=_OPERATION_TIMEOUT_SECONDS,
                 )
-        else:
-            response = await asyncio.wait_for(
-                asyncio.to_thread(
-                    dispatch_authenticated_agent_deployment_request,
-                    authenticated_deployment,
-                    database_path=str(database_path),
-                ),
-                timeout=_OPERATION_TIMEOUT_SECONDS,
-            )
         frame = _encode_frame(response, max_bytes=MAX_AGENT_RESPONSE_BYTES)
         writer.write(frame)
         await asyncio.wait_for(writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
@@ -252,6 +266,7 @@ async def start_agent_listener(
     listen_port: int,
     tls_context: ssl.SSLContext,
     max_connections: int = _MAX_CONCURRENT_CONNECTIONS,
+    allow_pairing_bootstrap: bool = False,
 ) -> asyncio.AbstractServer:
     """Start an explicitly configured TLS 1.3 mTLS listener.
 
@@ -259,7 +274,13 @@ async def start_agent_listener(
     explicit non-privileged port. The function never alters firewall settings.
     """
     state_path = _validated_state_directory(state_directory)
-    _validate_listener_options(listen_host, listen_port, tls_context, max_connections)
+    _validate_listener_options(
+        listen_host,
+        listen_port,
+        tls_context,
+        max_connections,
+        allow_pairing_bootstrap,
+    )
     database_path = state_path / "agents.sqlite3"
     semaphore = asyncio.Semaphore(max_connections)
 
@@ -271,7 +292,9 @@ async def start_agent_listener(
             reader,
             writer,
             database_path=database_path,
+            state_directory=state_path,
             semaphore=semaphore,
+            allow_pairing_bootstrap=allow_pairing_bootstrap,
         )
 
     try:
