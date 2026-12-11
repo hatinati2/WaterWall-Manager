@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+from waterwall_manager.agents import tunnel_transfer
+
+
+LOCAL_MANAGER_ID = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
+REMOTE_MANAGER_ID = "3b76c608-d00a-4a2d-b1ab-aecb00000001"
+REMOTE_AGENT_ID = "6e92cc72-8398-4f29-80ad-0b448f3dc244"
+DRAFT_ID = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+
+
+def _draft() -> dict:
+    return {
+        "tunnel_id": DRAFT_ID,
+        "name": "Office tunnel",
+        "local_role": "server",
+        "design": {
+            "format": "waterwall-manager-tunnel-design",
+            "version": 1,
+            "endpoints": {
+                "client": {"id": "client-endpoint", "label": "Client"},
+                "server": {"id": "server-endpoint", "label": "Server"},
+            },
+            "client_config": {"nodes": []},
+            "server_config": {
+                "nodes": [
+                    {
+                        "name": "local-service",
+                        "type": "TcpConnector",
+                        "settings": {"address": "127.0.0.1", "port": 7589},
+                    }
+                ]
+            },
+            "pairs": [],
+        },
+    }
+
+
+def _client_graph() -> dict:
+    return {
+        "name": "client",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [
+            {
+                "name": "local-entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True},
+                "next": "encrypt-out",
+            },
+            {
+                "name": "encrypt-out",
+                "type": "EncryptionClient",
+                "settings": {
+                    "algorithm": "chacha20-poly1305",
+                    "password": "shared-secret-test-value",
+                    "salt": "unique-salt",
+                    "kdf-iterations": 12000,
+                    "packet-mode": False,
+                    "max-frame-size": 16356,
+                },
+                "next": "remote-transport",
+            },
+            {
+                "name": "remote-transport",
+                "type": "TcpConnector",
+                "settings": {"address": "203.0.113.20", "port": 24787, "nodelay": True},
+            },
+        ],
+    }
+
+
+def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch) -> None:
+    profile = SimpleNamespace(
+        profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=REMOTE_MANAGER_ID,
+        remote_agent_id=REMOTE_AGENT_ID,
+        local_role="client",
+    )
+    client_graph = _client_graph()
+    server_graph = {
+        "nodes": [
+            {
+                "name": "local-service",
+                "type": "TcpConnector",
+                "settings": {"address": "192.0.2.99", "port": 7589},
+            }
+        ]
+    }
+    sent: list[dict] = []
+
+    monkeypatch.setattr(tunnel_transfer, "load_outbound_agent_peer_profile", lambda *_: profile)
+    monkeypatch.setattr(tunnel_transfer, "get_or_create_manager_id", lambda *_: LOCAL_MANAGER_ID)
+    monkeypatch.setattr(tunnel_transfer, "get_tunnel_design", lambda *_: _draft())
+    monkeypatch.setattr(tunnel_transfer, "validate_tunnel_design", lambda design: design)
+    monkeypatch.setattr(
+        tunnel_transfer,
+        "compile_config_pair",
+        lambda _design: {
+            "compiled": True,
+            "artifacts": {
+                "client": {"config": client_graph},
+                "server": {"config": server_graph},
+            },
+        },
+    )
+    monkeypatch.setattr(tunnel_transfer, "validate_client_endpoint_config", lambda _config: {"address": "203.0.113.20", "port": 24787})
+
+    async def exchange(_profile, payload, *, timeout_seconds):
+        sent.append(payload)
+        return {
+            "tunnel_transfer_protocol_version": 1,
+            "manager_id": REMOTE_MANAGER_ID,
+            "request_id": payload["request_id"],
+            "transfer_id": payload["transfer_id"],
+            "operation": "waterwall.tunnel.client.transferred",
+            "local_role": "client",
+            "registered": True,
+            "service_state": "stopped",
+            "core_service_changed": False,
+            "active_tunnel_count": 1,
+            "tunnel": {
+                "tunnel_id": payload["transfer_id"],
+                "name": payload["name"],
+                "role": "client",
+            },
+        }
+
+    monkeypatch.setattr(tunnel_transfer, "exchange_deployment_request", exchange)
+
+    result = asyncio.run(
+        tunnel_transfer.transfer_saved_client_tunnel(
+            "/state",
+            "/state/tunnels.sqlite3",
+            draft_id=DRAFT_ID,
+            remote_profile_id=profile.profile_id,
+            listen_address="127.0.0.1",
+            listen_port=7589,
+        )
+    )
+
+    assert result["transferred"] is True
+    assert result["remote_role"] == "client"
+    assert result["started"] is False
+    assert len(sent) == 1
+    assert sent[0]["client_config"] == client_graph
+    assert "server_config" not in sent[0]
+    assert "192.0.2.99" not in str(sent[0])
+    assert "shared-secret-test-value" in str(sent[0])
+    assert "shared-secret-test-value" not in str(result)
+
+
+def test_transfer_rejects_profile_without_remote_client_role(monkeypatch) -> None:
+    profile = SimpleNamespace(
+        profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=REMOTE_MANAGER_ID,
+        remote_agent_id=REMOTE_AGENT_ID,
+        local_role="server",
+    )
+    monkeypatch.setattr(tunnel_transfer, "load_outbound_agent_peer_profile", lambda *_: profile)
+    monkeypatch.setattr(tunnel_transfer, "get_or_create_manager_id", lambda *_: LOCAL_MANAGER_ID)
+    monkeypatch.setattr(tunnel_transfer, "get_tunnel_design", lambda *_: _draft())
+
+    try:
+        asyncio.run(
+            tunnel_transfer.transfer_saved_client_tunnel(
+                "/state",
+                "/state/tunnels.sqlite3",
+                draft_id=DRAFT_ID,
+                remote_profile_id=profile.profile_id,
+                listen_address="127.0.0.1",
+                listen_port=7589,
+            )
+        )
+    except tunnel_transfer.AgentTunnelTransferError as exc:
+        assert "remote Client endpoint" in str(exc)
+    else:
+        raise AssertionError("A peer profile without the Client role must be rejected")
