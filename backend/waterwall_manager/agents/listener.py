@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
-from waterwall_manager.agents.tunnel_transfer_protocol import TunnelTransferProtocolError
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
@@ -44,6 +43,7 @@ from waterwall_manager.agents.transport import (
     authenticate_agent_request,
     authenticate_agent_tunnel_transfer_request,
 )
+from waterwall_manager.agents.tunnel_transfer_protocol import TunnelTransferProtocolError
 
 LOGGER = logging.getLogger(__name__)
 
