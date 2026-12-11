@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,7 +18,7 @@ def main() -> int:
     assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in source, (
         "Installer must validate the selected branch before cloning."
     )
-    assert not re.search(r"\\bufw\\b", source, flags=re.IGNORECASE), (
+    assert "ufw" not in source.lower(), (
         "Installer must not inspect or mutate UFW; firewall access is operator-managed."
     )
     assert "wm_ensure_manager_owned_core" not in source, (
