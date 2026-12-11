@@ -146,7 +146,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Define a bounded, strict, read-only Agent request envelope v1 with an explicit operation allowlist and parser tests. This is protocol scaffolding only; it is not a running Agent or transport.
 - [x] Add durable one-time pairing invitations, Ed25519 proof-of-possession and explicit pending/approved/revoked peer states.
 - [x] Add administrator-only pairing invitation, peer listing, approval and revocation API routes with CSRF enforcement and private state storage.
-- [x] Add the authenticated Agent inventory UI under Servers, including one-time token display/copy and explicit approval/revocation controls. Pairing completion remains out-of-band through the Agent enrollment CLI; peer enrollment is not exposed as an unauthenticated network endpoint.
+- [x] Replace manual pairing as the default with a CA-signed five-minute `WWM1.` code, direct TLS 1.3 enrollment, exact one-time bootstrap dispatch, automatic public certificate/CA exchange and retry-safe completion. Normal Agent operations remain strict mTLS; no firewall rule is modified.
+- [x] Add the one-code Servers UI with a manual recovery expander and automatically infer the complementary Client/Server role from the stored peer profile.
 - [x] Add TLS 1.3 mutual-authentication contexts, Ed25519 certificate-to-approved-peer/SAN binding, short-lived CA-signed Agent client certificates, and durable per-Agent replay checks. The inbound listener is now available as an opt-in sandboxed systemd service; the outbound Manager connection remains on-demand.
 - [x] Provision and securely store the Manager Agent CA as a single owner-only PEM bundle with idempotent, fail-closed creation.
 - [x] Provision and persist a CA-signed Manager server TLS identity from explicit DNS/IP SANs; validate its serverAuth usage, SAN set, CA signature and private file permissions.

@@ -70,13 +70,18 @@ def test_bridge_accepts_only_exact_read_only_get_tunnel_command() -> None:
             raise AssertionError(f"invalid get-tunnel request was accepted: {arguments!r}")
 
 
+def test_bridge_accepts_only_the_fixed_manager_agent_restart_action() -> None:
+    arguments, input_text = bridge._validate_request(request(["agent-service", "restart"]))
+    assert arguments == ["agent-service", "restart"]
+    assert input_text is None
+
+
 def test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments() -> None:
     cases = [
         request(["bash", "-c", "id"]),
         request(["status", "--extra"]),
         request(["service", "enable"]),
         request(["agent-service", "enable"]),
-        request(["agent-service", "restart"]),
         request(["uninstall"]),
         request(["verify-uninstall"]),
         request(["logs", "--lines", "999"]),
@@ -198,7 +203,11 @@ def test_bridge_accepts_only_fixed_agent_listener_service_actions() -> None:
     assert arguments == ["agent-service", "status"]
     assert input_text is None
 
-    for action in ("enable", "restart", "reload", "../../etc/passwd"):
+    arguments, input_text = bridge._validate_request(request(["agent-service", "restart"]))
+    assert arguments == ["agent-service", "restart"]
+    assert input_text is None
+
+    for action in ("enable", "reload", "../../etc/passwd"):
         try:
             bridge._validate_request(request(["agent-service", action]))
         except bridge.BridgeError:

@@ -157,6 +157,14 @@ export default function CoreRuntimePanel() {
     }
   }
 
+  async function repairManagerOwnedCore() {
+    const confirmed = window.confirm(
+      "REPAIR MANAGER-OWNED WATERWALL CORE\n\nThe Manager will install or repair only its isolated Core under /opt/waterwall-manager-core and the dedicated waterwall-manager-core.service unit. Existing WaterWall installations and services will not be adopted, stopped or changed. The dedicated service will be enabled but will not be started. If a reserved path has an ownership conflict, the repair will stop without overwriting it. Continue?"
+    );
+    if (!confirmed) return;
+    await installCore();
+  }
+
   async function serviceAction(action: "start" | "stop") {
     setWorking(action);
     setError("");
@@ -221,6 +229,14 @@ export default function CoreRuntimePanel() {
         <div className="core-runtime-install-card">
           <strong>وضعیت نصب قابل بررسی نیست</strong>
           <p className="core-runtime-help">ابتدا ارتباط پنل با ابزار مدیریتی Core باید درست شود. متن خطای بالا علت را نشان می‌دهد.</p>
+          {error.includes("The Manager-owned Core binary pointer or unit is unavailable.") && (
+            <>
+              <button className="primary-button" onClick={() => void repairManagerOwnedCore()} disabled={working !== ""}>
+                <Download size={13} /> {working === "install" ? "در حال بازیابی…" : "بازیابی Core اختصاصی Manager"}
+              </button>
+              <p className="core-runtime-help">این عملیات فقط نسخه و سرویس اختصاصی همین Manager را در مسیرهای خودش ایجاد یا تکمیل می‌کند. سرویس جدید شروع نمی‌شود و نصب‌ها یا سرویس‌های WaterWall موجود دست‌کاری نمی‌شوند. در صورت تعارض مالکیت، عملیات متوقف می‌شود.</p>
+            </>
+          )}
           <button className="secondary-button" onClick={() => void refresh()} disabled={working !== ""}>تلاش دوباره</button>
         </div>
       )}

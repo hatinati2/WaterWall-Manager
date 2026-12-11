@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Upgrade WaterWall Manager and ensure its own official Core exists when missing.
+# Upgrade only WaterWall Manager; preserve all tunnel engines and unrelated services.
 # Never update or operate an already-installed Core or any unmanaged WaterWall.
-# Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
+# Staging: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
 
 set -Eeuo pipefail
 set +x
 umask 077
 
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
-readonly REPOSITORY_BRANCH="main"
+readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-main}"
 readonly INSTALL_ROOT="/opt/waterwall-manager"
 readonly SOURCE_DIR="${INSTALL_ROOT}/source"
 readonly VENV_DIR="${INSTALL_ROOT}/venv"
@@ -26,25 +26,23 @@ die() { printf '[WaterWall Manager upgrade] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-Upgrade WaterWall Manager from the latest main branch.
+Upgrade WaterWall Manager from the selected branch (main by default).
 
 Usage:
-  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
+  sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh \\
+    | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
 
-Fetch the current upgrader from main, especially when upgrading an installation
-that predates a previous upgrade-script fix. The command creates and verifies
-a private Manager-state backup before replacing the Manager source and Python
+The command validates the selected Git branch, creates and verifies a private
+Manager-state backup, then replaces only the Manager source and Python
 environment. If installation or the local health check fails, it attempts to
 restore the previous source and Python environment.
 
 Only waterwall-manager.service and the optional waterwall-manager-agent.service
 are stopped/restarted when they were active before the upgrade. The optional
-Agent unit is installed disabled and inactive unless an administrator enabled
-it. If this Manager has no valid Core ownership record,
-the upgrader installs the official Core into its dedicated Manager-owned paths.
-An existing Manager-owned Core version and service state are left unchanged.
-Unmanaged WaterWall services, configs, binaries, ports and firewall rules are
-never changed. The panel remains HTTP-only and single-admin.
+Agent unit is refreshed while preserving its prior enabled/active state.
+No WaterWall Core, tunnel, Hiddify, HAProxy, unrelated service, provider
+networking, port or firewall configuration is installed or changed.
 
 The backup archive is not encrypted. It contains Manager credentials and
 private keys; keep /var/backups/waterwall-manager protected.
@@ -61,6 +59,8 @@ fi
 for command_name in git python3 npm node systemctl curl flock install stat getent grep find runuser visudo cp; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
+git check-ref-format --branch "$REPOSITORY_BRANCH" >/dev/null 2>&1 \
+  || die "WATERWALL_MANAGER_UPGRADE_BRANCH is not a valid Git branch name."
 
 [[ -d "$INSTALL_ROOT" && ! -L "$INSTALL_ROOT" ]] || die "The Manager install root is missing or is a symlink."
 [[ -d "$SOURCE_DIR" && ! -L "$SOURCE_DIR" ]] || die "The Manager source directory is missing or is a symlink."
@@ -465,12 +465,6 @@ bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"
 # Refresh the optional Agent unit without enabling it or opening a port.
 bash "$SOURCE_DIR/scripts/lib/install-agent-listener-service.sh"
 
-# Install Core only when this Manager has no valid Core ownership record.
-# Existing Core versions/services and all unmanaged WaterWall resources remain untouched.
-# shellcheck source=lib/ensure-core.sh
-source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
-wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager upgrade" || true
-
 # Restore only the Agent listener's prior active state. A previously inactive
 # (or disabled) listener remains inactive (or disabled).
 if (( AGENT_WAS_ACTIVE == 1 )); then
@@ -483,7 +477,8 @@ fi
 SWAP_STARTED=0
 log "Upgrade succeeded: ${CURRENT_COMMIT} -> ${TARGET_COMMIT}."
 log "Verified pre-upgrade backup: ${BACKUP_FILE}"
-log "The panel's manager.env, state, HTTP-only access model, and firewall rules were not changed."
+log "The panel's manager.env, state, selected branch, and firewall rules were not changed."
+log "No tunnel engine or unrelated service was installed, upgraded, or restarted."
 log "An existing Manager-owned Core version/service and all unmanaged WaterWall resources were left unchanged."
 
 # Keep the verified state archive; remove only the rollback source and venv.

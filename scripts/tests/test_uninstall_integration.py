@@ -23,6 +23,7 @@ VENV_DIR = INSTALL_ROOT / "venv"
 ENV_DIR = Path("/etc/waterwall-manager")
 ENV_FILE = ENV_DIR / "manager.env"
 STATE_DIR = Path("/var/lib/waterwall-manager")
+BACKUP_STATE_DIR = Path("/var/lib/waterwall-manager-backups")
 SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager.service")
 AGENT_SERVICE_FILE = Path("/etc/systemd/system/waterwall-manager-agent.service")
 AGENT_SERVICE_STAMP = Path("/usr/local/libexec/waterwall-manager-agent.service.sha256")
@@ -140,7 +141,7 @@ class HostFixture:
         require(not group_exists(), f"Refusing to reuse existing {GROUP} group.")
 
         targets = [
-            INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            INSTALL_ROOT, ENV_DIR, STATE_DIR, BACKUP_STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_BRIDGE, CORE_BRIDGE_STAMP,
             CORE_HELPER_SOCKET_UNIT, CORE_HELPER_SOCKET_STAMP, CORE_HELPER_SERVICE_UNIT,
@@ -356,6 +357,13 @@ fi
 
         record = run(["getent", "passwd", ACCOUNT]).stdout.strip().split(":")
         uid, gid = int(record[2]), int(record[3])
+        if not self.partial_install:
+            self._mkdir(BACKUP_STATE_DIR, 0o700)
+            manager_archive = BACKUP_STATE_DIR / "manager-20261211T180000Z-012345abcdef.tar.gz"
+            self._write(manager_archive, b"fixture-private-manager-backup\n", 0o600)
+            os.chown(manager_archive, uid, gid)
+            os.chown(BACKUP_STATE_DIR, uid, gid)
+            os.chmod(BACKUP_STATE_DIR, 0o700)
         if self.partial_install:
             for name in (".bash_logout", ".bashrc", ".cloud-locale-test.skip", ".profile"):
                 skeleton = STATE_DIR / name
@@ -526,7 +534,7 @@ esac
             run(["groupdel", GROUP])
 
         for path in (
-            INSTALL_ROOT, ENV_DIR, STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
+            INSTALL_ROOT, ENV_DIR, STATE_DIR, BACKUP_STATE_DIR, SERVICE_FILE, Path(str(SERVICE_FILE) + ".d"),
             AGENT_SERVICE_FILE, Path(str(AGENT_SERVICE_FILE) + ".d"), AGENT_SERVICE_STAMP,
             BACKUP_ROOT, CORE_HELPER, CORE_HELPER_STAMP, CORE_BRIDGE, CORE_BRIDGE_STAMP,
             CORE_HELPER_SOCKET_UNIT, CORE_HELPER_SOCKET_STAMP, CORE_HELPER_SERVICE_UNIT,
@@ -697,6 +705,23 @@ def test_dry_run_rejects_unexpected_state_directory() -> None:
         fixture.assert_unmanaged_untouched()
 
 
+def test_remove_state_rejects_unexpected_private_backup_store_entries() -> None:
+    with HostFixture(with_core_runtime=False) as fixture:
+        unexpected = BACKUP_STATE_DIR / "operator-data.txt"
+        unexpected.write_text("must remain untouched\n", encoding="utf-8")
+        result = fixture.uninstall("--dry-run", "--remove-state")
+        require(result.returncode != 0,
+                "Uninstaller accepted an unrecognized file in the private Manager backup store.")
+        require("unrecognized file" in result.stderr,
+                f"Unexpected backup-store rejection reason: {result.stderr}")
+        require(unexpected.read_text(encoding="utf-8") == "must remain untouched\n",
+                "Rejected backup-store preflight changed operator data.")
+        require(INSTALL_ROOT.is_dir() and ENV_FILE.is_file() and STATE_DIR.is_dir()
+                and BACKUP_STATE_DIR.is_dir(),
+                "Rejected backup-store preflight changed Manager data.")
+        fixture.assert_unmanaged_untouched()
+
+
 def test_dry_run_rejects_other_systemd_unit_drift() -> None:
     with HostFixture(with_core_runtime=False) as fixture:
         unit = SERVICE_FILE.read_text(encoding="utf-8").replace(
@@ -719,8 +744,10 @@ def test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources() -> No
         require(result.returncode == 0, f"keep-state uninstall failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists(),
                 "Application directory or Manager unit remains after successful uninstall.")
-        require(ENV_FILE.is_file() and STATE_DIR.is_dir(),
-                "keep-state mode removed Manager settings or state.")
+        require(ENV_FILE.is_file() and STATE_DIR.is_dir()
+                and BACKUP_STATE_DIR.is_dir()
+                and (BACKUP_STATE_DIR / "manager-20261211T180000Z-012345abcdef.tar.gz").is_file(),
+                "keep-state mode removed Manager settings, state or private backup store.")
         require(account_exists() and group_exists(),
                 "keep-state mode removed the Manager service account or group.")
         archives = list(BACKUP_ROOT.glob("pre-uninstall-*.tar.gz"))
@@ -751,8 +778,8 @@ def test_apply_remove_state_deletes_only_manager_state_and_owned_helper() -> Non
                                    "--confirm-manager-only", "--confirm-remove-state")
         require(result.returncode == 0, f"remove-state uninstall failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
-                and not ENV_DIR.exists() and not STATE_DIR.exists(),
-                "remove-state mode left active Manager application/state paths.")
+                and not ENV_DIR.exists() and not STATE_DIR.exists() and not BACKUP_STATE_DIR.exists(),
+                "remove-state mode left active Manager application/state/backup paths.")
         require(not account_exists() and not group_exists(),
                 "remove-state mode left the dedicated Manager account or group.")
         require(not CORE_HELPER.exists() and not CORE_HELPER_STAMP.exists()
@@ -845,8 +872,8 @@ def test_full_uninstall_removes_only_verified_manager_owned_core() -> None:
         )
         require(result.returncode == 0, f"Full uninstall failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
-                and not ENV_DIR.exists() and not STATE_DIR.exists(),
-                "Full uninstall left active Manager application/state paths.")
+                and not ENV_DIR.exists() and not STATE_DIR.exists() and not BACKUP_STATE_DIR.exists(),
+                "Full uninstall left active Manager application/state/backup paths.")
         require(not account_exists() and not group_exists(),
                 "Full uninstall left the dedicated Manager account or group.")
         require(not CORE_RUNTIME_ROOT.exists() and not CORE_CONFIG_ROOT.exists()
@@ -928,7 +955,9 @@ def test_full_uninstall_can_purge_only_manager_archives_when_explicitly_confirme
                 and not SERVICE_FILE.exists() and not CORE_RUNTIME_UNIT.exists(),
                 "Confirmed full uninstall left Manager/Core application files.")
         require(not BACKUP_ROOT.exists(),
-                "Confirmed backup purge left the Manager backup directory.")
+                "Confirmed backup purge left the Manager uninstall archive directory.")
+        require(not BACKUP_STATE_DIR.exists(),
+                "Confirmed full uninstall left the private panel backup store.")
         fixture.assert_unmanaged_untouched()
 
 
@@ -1107,8 +1136,22 @@ def test_partial_install_recovery_fails_closed_on_unexpected_install_content() -
         fixture.assert_unmanaged_untouched()
 
 
+def test_uninstall_rollback_paths_are_process_unique() -> None:
+    script = UNINSTALL.read_text(encoding="utf-8")
+    require(
+        'STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-${BASHPID}"' in script,
+        "State rollback path is not unique to the uninstall process.",
+    )
+    require(
+        'BACKUP_STATE_ROLLBACK="/var/lib/.waterwall-manager-backups-uninstall-${BASHPID}"'
+        in script,
+        "Private backup-store rollback path is not unique to the uninstall process.",
+    )
+
+
 def main() -> None:
     tests = [
+        ("uninstall rollback paths are process-unique", test_uninstall_rollback_paths_are_process_unique),
         ("dry runs are read-only", test_dry_runs_are_read_only),
         ("dry run preserves optional Agent listener state",
          test_dry_run_preserves_optional_agent_listener_unit_and_state),
@@ -1120,6 +1163,8 @@ def main() -> None:
          test_uninstall_rejects_modified_agent_listener_unit_without_touching_it),
         ("supported legacy systemd unit remains uninstallable", test_dry_run_accepts_supported_legacy_installed_unit),
         ("unexpected StateDirectory fails closed", test_dry_run_rejects_unexpected_state_directory),
+        ("remove-state rejects unexpected private backup-store entries",
+         test_remove_state_rejects_unexpected_private_backup_store_entries),
         ("other systemd unit drift fails closed", test_dry_run_rejects_other_systemd_unit_drift),
         ("keep-state uninstall preserves Core runtime and unmanaged resources",
          test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources),

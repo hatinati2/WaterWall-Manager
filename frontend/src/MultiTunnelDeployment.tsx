@@ -100,6 +100,24 @@ type Resolution = {
 const STORAGE_KEY = "wwm-last-multi-tunnel-v2-deployment";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+function secureUuidV4(): string {
+  const cryptoApi = window.crypto;
+  if (!cryptoApi || typeof cryptoApi.getRandomValues !== "function") {
+    throw new Error("This browser does not provide a secure random generator. Open the Manager over HTTPS and retry.");
+  }
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
 function responseError(payload: unknown, fallback: string): string {
   if (!payload || typeof payload !== "object") return fallback;
   const detail = (payload as { detail?: unknown }).detail;
@@ -135,7 +153,6 @@ function isDeploymentRecord(value: unknown): value is DeploymentRecord {
 export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch }) {
   const [drafts, setDrafts] = useState<TunnelDraft[]>([]);
   const [profiles, setProfiles] = useState<PeerProfile[]>([]);
-  const [localRole, setLocalRole] = useState<"client" | "server">("client");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [peerProfileId, setPeerProfileId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -146,6 +163,17 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
   const [resolution, setResolution] = useState<Resolution | null>(null);
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
 
+  const selectedProfile = useMemo(
+    () => profiles.find((item) => item.profile_id === peerProfileId) ?? null,
+    [profiles, peerProfileId],
+  );
+  // The paired Manager advertises its own endpoint role. This Manager always
+  // takes the complementary role; no second manual role choice is required.
+  const localRole: "client" | "server" = selectedProfile
+    ? selectedProfile.remote_role === "server" ? "client" : "server"
+    : "client";
+  const matchingProfiles = profiles;
+
   const eligibleDrafts = useMemo(
     () => drafts.filter((item) => item.local_role === localRole),
     [drafts, localRole],
@@ -155,10 +183,6 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
       .map((id) => drafts.find((item) => item.tunnel_id === id))
       .filter((item): item is TunnelDraft => Boolean(item && item.local_role === localRole)),
     [drafts, localRole, selectedIds],
-  );
-  const matchingProfiles = useMemo(
-    () => profiles.filter((item) => item.remote_role === (localRole === "client" ? "server" : "client")),
-    [profiles, localRole],
   );
   const fingerprintsAreUnique = new Set(selectedDrafts.map((item) => item.design_sha256)).size === selectedDrafts.length;
   const selectedHaveFingerprints = selectedDrafts.every((item) => /^[0-9a-f]{64}$/.test(item.design_sha256 ?? ""));
@@ -196,16 +220,16 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
       setProfiles(nextProfiles);
       setSelectedIds((current) => current.filter((id) => nextDrafts.some((item) => item.tunnel_id === id)));
       setPeerProfileId((current) => (
-        nextProfiles.some((item) => item.profile_id === current && item.remote_role === (localRole === "client" ? "server" : "client"))
+        nextProfiles.some((item) => item.profile_id === current)
           ? current
-          : nextProfiles.find((item) => item.remote_role === (localRole === "client" ? "server" : "client"))?.profile_id ?? ""
+          : nextProfiles[0]?.profile_id ?? ""
       ));
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Multi-tunnel inputs are unavailable.");
     } finally {
       setLoading(false);
     }
-  }, [apiFetch, localRole]);
+  }, [apiFetch]);
 
   const refreshDeployment = useCallback(async (deploymentId: string) => {
     if (!UUID_PATTERN.test(deploymentId)) return;
@@ -256,10 +280,9 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     setMessage("");
   }
 
-  function changeLocalRole(nextRole: "client" | "server") {
-    setLocalRole(nextRole);
+  function changePeerProfile(nextProfileId: string) {
+    setPeerProfileId(nextProfileId);
     setSelectedIds([]);
-    setPeerProfileId("");
     setResolution(null);
     setActionError("");
     setMessage("");
@@ -324,7 +347,7 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     try {
       const resolved = await resolveSelection();
       setResolution(resolved);
-      deploymentId = window.crypto.randomUUID();
+      deploymentId = secureUuidV4();
       try {
         window.localStorage.setItem(STORAGE_KEY, deploymentId);
       } catch {
@@ -500,25 +523,30 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
       {loadError && <div className="multi-tunnel-alert error" role="alert"><XCircle size={16} />{loadError}</div>}
 
       <div className="multi-tunnel-setup">
-        <div className="multi-tunnel-step-heading"><span>1</span><div><h3>Choose endpoint and paired Manager</h3><p>The peer must be configured for the opposite local role.</p></div></div>
+        <div className="multi-tunnel-step-heading"><span>1</span><div><h3>Paired Manager and detected endpoint</h3><p>The opposite endpoint role is inferred from the secure pairing; it is no longer selected independently.</p></div></div>
         <div className="multi-tunnel-fields">
           <label>
-            This Manager's endpoint role
-            <select value={localRole} onChange={(event) => changeLocalRole(event.target.value as "client" | "server")} disabled={Boolean(busy)}>
-              <option value="client">Client</option>
-              <option value="server">Server</option>
-            </select>
+            Detected role on this Manager
+            <input value={selectedProfile ? localRole.toUpperCase() : "PAIR A MANAGER FIRST"} readOnly />
           </label>
           <label>
-            Opposite-role Manager connection
-            <select value={peerProfileId} onChange={(event) => setPeerProfileId(event.target.value)} disabled={loading || Boolean(busy) || matchingProfiles.length === 0}>
-              <option value="">Select an approved paired Manager</option>
-              {matchingProfiles.map((profile) => (
-                <option value={profile.profile_id} key={profile.profile_id}>
-                  {profile.host}:{profile.port} · {profile.remote_role.toUpperCase()} · {shortId(profile.remote_manager_id)}
-                </option>
-              ))}
-            </select>
+            Paired Manager
+            {matchingProfiles.length <= 1 ? (
+              <input
+                value={selectedProfile ? selectedProfile.remote_role.toUpperCase() + " endpoint · " + shortId(selectedProfile.remote_manager_id) : "No paired Manager"}
+                readOnly
+                disabled
+              />
+            ) : (
+              <select value={peerProfileId} onChange={(event) => changePeerProfile(event.target.value)} disabled={loading || Boolean(busy)}>
+                <option value="">Select a paired Manager</option>
+                {matchingProfiles.map((profile) => (
+                  <option value={profile.profile_id} key={profile.profile_id}>
+                    {profile.remote_role.toUpperCase()} · {shortId(profile.remote_manager_id)}
+                  </option>
+                ))}
+              </select>
+            )}
           </label>
         </div>
         {matchingProfiles.length === 0 && !loading && (

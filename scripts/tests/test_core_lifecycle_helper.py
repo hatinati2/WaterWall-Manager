@@ -95,6 +95,38 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             helper._extract_binary(make_archive({"Waterwall": make_elf(183)}), "amd64")
         self.assertEqual(raised.exception.code, "architecture_mismatch")
 
+    def test_core_unit_migration_skips_incomplete_core_but_preserves_integrity_errors(self) -> None:
+        marker = {"schema_version": 1, "install_id": "fixture"}
+        for code in ("managed_layout_unavailable", "managed_binary_unavailable"):
+            with (
+                self.subTest(code=code),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(
+                    helper,
+                    "_verify_layout",
+                    side_effect=helper.HelperError("incomplete fixture", 409, code),
+                ),
+            ):
+                self.assertEqual(
+                    helper._migrate_core_unit(),
+                    {
+                        "migrated": False,
+                        "reason": "incomplete_manager_owned_core_preserved",
+                    },
+                )
+
+        with (
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(
+                helper,
+                "_verify_layout",
+                side_effect=helper.HelperError("ownership conflict fixture", 409, "ownership_conflict"),
+            ),
+            self.assertRaises(helper.HelperError) as raised,
+        ):
+            helper._migrate_core_unit()
+        self.assertEqual(raised.exception.code, "ownership_conflict")
+
     def test_manager_preflight_refuses_preexisting_unowned_paths(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -209,6 +241,77 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertEqual(persisted["config_source"], "manager_topology_builder")
             self.assertEqual(result["config_id"], persisted["config_id"])
             self.assertEqual(result["node_count"], 2)
+
+    def test_register_config_preserves_verified_previous_history_when_current_config_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_root, runtime_root, logs_root = root / "etc", root / "runtime", root / "logs"
+            history_root = root / "history"
+            for directory in (config_root, runtime_root, logs_root, history_root):
+                directory.mkdir()
+            core_path = config_root / "core.json"
+            nodes_path = runtime_root / "nodes.json"
+            previous_core_path = history_root / "previous-core.json"
+            previous_nodes_path = history_root / "previous-nodes.json"
+            previous_core = b'{"configs":["nodes.json"]}\\n'
+            previous_nodes = b'{"name":"previous-manager-config","nodes":[]}\\n'
+            previous_core_path.write_bytes(previous_core)
+            previous_nodes_path.write_bytes(previous_nodes)
+            previous_descriptor = {
+                "config_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+                "config_role": "server",
+                "config_source": "manager_topology_builder",
+                "config_registered_at": 100,
+                "config_sha256": helper._sha256(previous_core),
+                "nodes_sha256": helper._sha256(previous_nodes),
+            }
+            marker = helper._new_installation_marker()
+            marker["previous_config"] = previous_descriptor
+            persisted: dict = {}
+
+            def fake_atomic_write(path: Path, payload: bytes, mode: int) -> None:
+                path.write_bytes(payload)
+                path.chmod(mode)
+
+            with (
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "HISTORY_ROOT", history_root),
+                patch.object(helper, "HISTORY_CORE_FILE", previous_core_path),
+                patch.object(helper, "HISTORY_NODES_FILE", previous_nodes_path),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_config_is_manager_owned", return_value=False),
+                patch.object(helper, "_history_available", return_value=True) as history_available,
+                patch.object(helper, "_check_listener_conflicts", return_value={"status": "clear", "conflicts": []}),
+                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
+                patch.object(helper, "_save_owner", side_effect=lambda value: persisted.update(value)),
+                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
+            ):
+                result = helper._register_config(
+                    {
+                        "name": "waterwall-topology-client",
+                        "author": "waterwall-manager",
+                        "config-version": 1,
+                        "core-minimum-version": 0,
+                        "nodes": [
+                            {"name": "local-entry", "type": "TcpListener", "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True}, "next": "remote-transport"},
+                            {"name": "remote-transport", "type": "TcpConnector", "settings": {"address": "127.0.0.1", "port": 443, "nodelay": True}},
+                        ],
+                    },
+                    "client",
+                )
+
+            self.assertTrue(history_available.called)
+            self.assertEqual(previous_core_path.read_bytes(), previous_core)
+            self.assertEqual(previous_nodes_path.read_bytes(), previous_nodes)
+            self.assertEqual(persisted["previous_config"], previous_descriptor)
+            self.assertEqual(persisted["config_role"], "client")
+            self.assertEqual(result["config_id"], persisted["config_id"])
+            self.assertTrue(core_path.exists())
+            self.assertTrue(nodes_path.exists())
 
     def test_register_config_refuses_running_service_without_writing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

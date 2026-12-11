@@ -150,6 +150,188 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
+test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const builder = page.locator(".modular-builder");
+  await expect(builder.getByRole("heading", { name: "Modular Tunnel Builder" })).toBeVisible();
+  await builder.locator(".modular-add-control select").selectOption("EncryptionClient");
+  await builder.getByRole("button", { name: "Add module" }).click();
+
+  const encryptionCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
+  const panels = encryptionCard.locator(".modular-peer-panel");
+  await expect(panels).toHaveCount(2);
+  const clientPassword = panels.nth(0).locator('input[type="password"]');
+  const serverPassword = panels.nth(1).locator('input[type="password"]');
+
+  await encryptionCard.getByRole("button", { name: "Generate shared password" }).click();
+  await expect(clientPassword).toHaveValue(/^[a-f0-9]{32}$/);
+  await expect(serverPassword).toHaveValue(await clientPassword.inputValue());
+});
+
+test("Modular Tunnel Builder saves the compiled pair as a role-scoped private draft", async ({ page }) => {
+  const moduleSchema = {
+    type: "object",
+    properties: {
+      settings: {
+        type: "object",
+        properties: {
+          password: { type: "string", minLength: 1 },
+          "packet-mode": { type: "boolean", default: false },
+          algorithm: { type: "string", enum: ["chacha20-poly1305"], "x-waterwall-defaults": { normal_lines: "chacha20-poly1305" } },
+          salt: { type: "string", default: "waterwall-encryption" },
+          "kdf-iterations": { type: "integer", default: 12000 },
+          "max-frame-size": { type: "integer", default: 16356 },
+        },
+        required: ["password"],
+      },
+    },
+  };
+  await page.route("**/api/builder/modules", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        catalog_documentation_version: 154,
+        catalog_node_count: 96,
+        module_pair_count: 32,
+        easy_module_count: 4,
+        advanced_stream_module_count: 2,
+        runtime_validation_required: true,
+        scope: "linear TCP streams",
+        items: [{
+          client_type: "EncryptionClient",
+          server_type: "EncryptionServer",
+          family: "Encryption",
+          description: "Authenticated encrypted stream.",
+          common_placement: "Between the listener and connector.",
+          documentation_url: "https://example.test/encryption",
+          client_schema: moduleSchema,
+          server_schema: moduleSchema,
+          client_schema_status: "reference-extracted",
+          server_schema_status: "reference-extracted",
+          runtime_support: "must-probe-installed-build",
+          composition: "easy-tcp-stream",
+          composition_message: "Paired stream nodes.",
+        }],
+      },
+    });
+  });
+  let compiledRequest: Record<string, unknown> | null = null;
+  await page.route("**/api/build/modular", async (route) => {
+    compiledRequest = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        built: true,
+        compiled: true,
+        modular: true,
+        message: "Both endpoint configs compiled.",
+        errors: [],
+        warnings: [],
+        pair_manifest: [{
+          client_node: "encrypt-client",
+          server_node: "encrypt-server",
+          client_type: "EncryptionClient",
+          server_type: "EncryptionServer",
+        }],
+        artifacts: {
+          client: {
+            file_name: "waterwall-client-edge-a.json",
+            config: {
+              name: "client-config",
+              author: "waterwall-manager",
+              "config-version": 1,
+              nodes: [{ name: "encrypt-client", type: "EncryptionClient", settings: { password: "same-secret" } }],
+            },
+          },
+          server: {
+            file_name: "waterwall-server-edge-b.json",
+            config: {
+              name: "server-config",
+              author: "waterwall-manager",
+              "config-version": 1,
+              nodes: [{ name: "encrypt-server", type: "EncryptionServer", settings: { password: "same-secret" } }],
+            },
+          },
+        },
+        topology: { client_flow: ["TcpListener", "EncryptionClient", "TcpConnector"], server_flow: ["TcpListener", "EncryptionServer", "TcpConnector"] },
+      },
+    });
+  });
+  const expectedFingerprint = "b".repeat(64);
+  let savedDraftBody: Record<string, unknown> | null = null;
+  await page.route("**/api/tunnels", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: {
+          items: savedDraftBody ? [{
+            tunnel_id: "00000000-0000-4000-8000-000000000123",
+            name: "telegram-proxy",
+            local_role: "client",
+            status: "draft",
+            design_sha256: expectedFingerprint,
+          }] : [],
+          total: savedDraftBody ? 1 : 0,
+        },
+      });
+      return;
+    }
+    expect(route.request().method()).toBe("POST");
+    savedDraftBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      json: {
+        saved: true,
+        tunnel: {
+          tunnel_id: "00000000-0000-4000-8000-000000000123",
+          name: "telegram-proxy",
+          local_role: "client",
+          status: "draft",
+        },
+        message: "Draft saved locally. No Core configuration or service was changed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  const builder = page.locator(".modular-builder");
+  await builder.getByRole("button", { name: "Add module" }).click();
+  const moduleCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
+  await moduleCard.getByRole("button", { name: "Generate shared password" }).click();
+  const password = await moduleCard.locator(".modular-peer-panel").nth(0).locator('input[type="password"]').inputValue();
+  await builder.getByLabel("Server public address").fill("91.107.144.214");
+  await builder.getByRole("button", { name: "Build and validate both configs" }).click();
+  await expect(builder.getByText("Both endpoint configs compiled", { exact: true })).toBeVisible();
+
+  const buildBody = compiledRequest as { modules?: Array<{ client_settings?: Record<string, unknown>; server_settings?: Record<string, unknown> }> } | null;
+  expect(buildBody?.modules?.[0]?.client_settings?.password).toBe(password);
+  expect(buildBody?.modules?.[0]?.server_settings?.password).toBe(password);
+
+  await expect(builder.getByRole("heading", { name: "Save this pair to the private tunnel library" })).toBeVisible();
+  await builder.getByRole("button", { name: "Save as private draft" }).click();
+  await expect(builder.getByRole("status")).toContainText(expectedFingerprint);
+
+  const draftBody = savedDraftBody as { name?: string; local_role?: string; design?: Record<string, unknown> } | null;
+  expect(draftBody?.name).toBe("telegram-proxy");
+  expect(draftBody?.local_role).toBe("client");
+  expect(draftBody?.design?.format).toBe("WWM-ADVANCED-GRAPH");
+  expect(draftBody?.design?.version).toBe(1);
+  expect(draftBody?.design?.pairs).toEqual([{ client_node: "encrypt-client", server_node: "encrypt-server" }]);
+  expect(draftBody?.design?.client_config).toEqual({
+    name: "client-config",
+    author: "waterwall-manager",
+    "config-version": 1,
+    nodes: [{ name: "encrypt-client", type: "EncryptionClient", settings: { password: "same-secret" } }],
+  });
+});
+
 test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
@@ -254,7 +436,7 @@ test("Tunnel Builder rejects invalid imports without replacing the current draft
   await expect(editor).toHaveValue(originalDraft);
 });
 
-test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ page }) => {
+test("Agent registry exposes quick one-time pairing and advanced recovery", async ({ page }) => {
   await signIn(page);
 
   await page.route("**/api/agents", async (route) => {
@@ -287,13 +469,26 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
     listener: { host: "198.51.100.10", port: 24786, server_name: "198.51.100.10" },
     endpoint_role: "server",
   };
-  const invitationRequest = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
-  );
+  await page.route("**/api/agents/pairing/connect", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      code: "WWM1.browser-smoke-one-time-code",
+      display_name: "joining-manager",
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "connected",
+        endpoint_role: "server",
+        remote_manager_id: "browser-smoke-manager",
+      }),
+    });
+  });
   await page.route("**/api/agents/pairing-invitations", async (route) => {
     const body = route.request().postDataJSON();
-    expect(body.ttl_seconds).toBe(600);
+    expect(body.ttl_seconds).toBeGreaterThanOrEqual(300);
+    expect(body.ttl_seconds).toBeLessThanOrEqual(600);
     expect(body.listener).toMatchObject({
       listen_host: "0.0.0.0",
       listen_port: 24786,
@@ -309,6 +504,7 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
         created_at: invitationBundle.created_at,
         expires_at: invitationBundle.expires_at,
         bundle: invitationBundle,
+        code: "WWM1.browser-smoke-one-time-code",
         listener: invitationBundle.listener,
         listener_active: true,
       }),
@@ -318,14 +514,44 @@ test("Agent registry exposes the two-panel copy/paste pairing wizard", async ({ 
   await navigate(page, "Servers");
   await expect(page.getByText("Browser Smoke Agent", { exact: true })).toBeVisible();
   await expect(page.locator(".agent-card .agent-status")).toHaveText("Pending approval");
-  await expect(page.locator(".agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
-  await expect(page.locator(".agent-transport-note")).toContainText("Agent private keys remain local");
 
+  await page.getByLabel("Public address the other Manager can reach").fill("198.51.100.10");
+  const quickCodeRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
+  );
+  await page.getByRole("button", { name: "Create one-time code" }).click();
+  const quickRequest = await quickCodeRequest;
+  expect(quickRequest.headers()["x-csrf-token"]).toBeTruthy();
+  await expect(page.getByText("Copy this code to the other Manager")).toBeVisible();
+  await expect(page.locator(".agent-quick-wizard .agent-bundle-output textarea")).toHaveValue("WWM1.browser-smoke-one-time-code");
+
+  await page.getByLabel("This server's display name").fill("joining-manager");
+  await page.getByLabel("One-time connection code").fill("WWM1.browser-smoke-one-time-code");
+  const connectRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing/connect"),
+  );
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  const connection = await connectRequest;
+  expect(connection.headers()["x-csrf-token"]).toBeTruthy();
+  await expect(page.getByRole("status")).toContainText("Secure connection established");
+  await expect(page.getByRole("status")).toContainText("Server role was detected automatically");
+
+  await page.locator("details.agent-manual-pairing > summary").click();
+  const protectedTransportNote = page.locator("div.agent-transport-note");
+  await expect(protectedTransportNote.getByText("Protected Agent transport.", { exact: true })).toBeVisible();
+  await expect(protectedTransportNote).toContainText("Agent private keys remain local");
+
+  const manualInvitationRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing-invitations"),
+  );
   await page.getByRole("button", { name: "Prepare listener and create invitation" }).click();
-  const request = await invitationRequest;
-  expect(request.headers()["x-csrf-token"]).toBeTruthy();
+  const manualRequest = await manualInvitationRequest;
+  expect(manualRequest.headers()["x-csrf-token"]).toBeTruthy();
   await expect(page.getByText("Copy this invitation bundle to the other Manager")).toBeVisible();
-  await expect(page.locator(".agent-bundle-output textarea").first()).toContainText("waterwall-manager-invitation");
+  await expect(page.locator("details.agent-manual-pairing .agent-bundle-output textarea")).toContainText("waterwall-manager-invitation");
 });
 
 test("WaterWall Core installs the latest Manager-owned binary with a simple flow", async ({ page }) => {
@@ -419,6 +645,81 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
   await page.getByRole("button", { name: "نمایش گزارش‌های Core" }).click();
   await expect(page.getByLabel("WaterWall Core service logs")).toContainText("credential=[REDACTED]");
   expect(logRequests).toBe(1);
+});
+
+test("WaterWall Core offers a bounded recovery action when its Manager-owned binary pointer is missing", async ({ page }) => {
+  allowExpectedHttpFailure(page, "/api/core/status", 409);
+  let installed = false;
+  let serviceActionRequests = 0;
+  const statusPayload = () => ({
+    installed: true,
+    ownership: "manager_owned",
+    architecture: "amd64",
+    version: "v1.6.2",
+    install_path: "/opt/waterwall-manager-core/current/Waterwall",
+    service: {
+      unit: "waterwall-manager-core.service",
+      load_state: "loaded",
+      active_state: "inactive",
+      sub_state: "dead",
+      enabled: true,
+      config_ready: false,
+      config_id: null,
+      config_role: null,
+      previous_config_available: false,
+      previous_config_role: null,
+      restart_required: false,
+      main_pid_available: false,
+    },
+  });
+  await page.route("**/api/core/status", async (route) => {
+    if (!installed) {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        json: { detail: "The Manager-owned Core binary pointer or unit is unavailable." },
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", json: statusPayload() });
+  });
+  await page.route("**/api/core/install", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    expect(await route.request().postDataJSON()).toEqual({ version: "latest" });
+    installed = true;
+    await route.fulfill({ status: 200, contentType: "application/json", json: statusPayload() });
+  });
+  await page.route("**/api/runtime/probe", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "ready",
+        platform: { system: "Linux", machine: "x86_64", python_platform: "linux" },
+        binary: { sha256: "a".repeat(64) },
+        probe: { status: "success", version: "1.46.96" },
+      },
+    });
+  });
+  await page.route("**/api/core/service/**", async (route) => {
+    serviceActionRequests += 1;
+    await route.fulfill({ status: 500, contentType: "application/json", json: { detail: "Unexpected service action." } });
+  });
+
+  await signIn(page);
+  await navigate(page, "WaterWall Core");
+  await expect(page.getByText("وضعیت نصب قابل بررسی نیست")).toBeVisible();
+  const repairButton = page.getByRole("button", { name: "بازیابی Core اختصاصی Manager" });
+  await expect(repairButton).toBeVisible();
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("The dedicated service will be enabled but will not be started.");
+    void dialog.accept();
+  });
+  await repairButton.click();
+  await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
+  await expect(page.locator(".core-runtime-config-gate")).toBeVisible();
+  expect(serviceActionRequests).toBe(0);
 });
 
 test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {

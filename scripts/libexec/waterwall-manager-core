@@ -4488,14 +4488,25 @@ def _register_config(document: Any, role: str) -> dict[str, Any]:
     nodes_payload, node_count = _validate_manager_generated_graph(document, role)
     existing = _path_exists(CONFIG_FILE) or _path_exists(NODES_FILE)
     was_owned = _config_is_manager_owned(marker)
+    history_root_preexisting = _path_exists(HISTORY_ROOT)
     if existing and not was_owned:
         raise HelperError("A reserved Core config path is occupied without a valid ownership record; it was not overwritten.", 409, "ownership_conflict")
-    if not was_owned and _path_exists(HISTORY_ROOT):
-        raise HelperError("The Manager config-history path exists without a matching ownership record; it was not reused.", 409, "ownership_conflict")
-    if was_owned:
-        if marker.get("previous_config") is None and _path_exists(HISTORY_ROOT):
+
+    # A previous Manager-owned generation may legitimately remain as the
+    # only verified config snapshot after the active config was cleared.
+    # Preserve that rollback source when its owner descriptor and file hashes
+    # still match; never infer ownership from root ownership or permissions.
+    recorded_previous = marker.get("previous_config")
+    if not was_owned:
+        if history_root_preexisting:
+            if not isinstance(recorded_previous, dict) or not _history_available(marker):
+                raise HelperError("The Manager config-history path exists without a matching ownership record; it was not reused.", 409, "ownership_conflict")
+        elif recorded_previous is not None:
+            raise HelperError("The previous Manager config generation is recorded but its history directory is unavailable.", 409, "history_unavailable")
+    else:
+        if recorded_previous is None and history_root_preexisting:
             raise HelperError("The Manager config-history directory exists without a matching previous-generation record.", 409, "ownership_conflict")
-        if marker.get("previous_config") is not None and not _history_available(marker):
+        if recorded_previous is not None and not _history_available(marker):
             raise HelperError("The previous Manager config generation failed its ownership/hash check; it was not overwritten.", 409, "history_unavailable")
     _assert_listener_ports_clear(document)
 
@@ -4506,14 +4517,15 @@ def _register_config(document: Any, role: str) -> dict[str, Any]:
         HISTORY_NODES_FILE: HISTORY_NODES_FILE.read_bytes() if _path_exists(HISTORY_NODES_FILE) else None,
     }
     old_marker = json.loads(json.dumps(marker))
-    history_root_preexisting = _path_exists(HISTORY_ROOT)
-    previous_descriptor = _config_descriptor(marker) if was_owned else None
+    previous_descriptor = _config_descriptor(marker) if was_owned else (
+        dict(recorded_previous) if isinstance(recorded_previous, dict) else None
+    )
     if was_owned:
         _ensure_owned_directory(HISTORY_ROOT, 0o700)
     core_payload = _core_config_payload()
     config_id = str(uuid.uuid4())
     try:
-        if previous_descriptor is not None:
+        if was_owned and previous_descriptor is not None:
             _atomic_write(HISTORY_CORE_FILE, old_files[CONFIG_FILE], 0o600)
             _atomic_write(HISTORY_NODES_FILE, old_files[NODES_FILE], 0o600)
         _atomic_write(NODES_FILE, nodes_payload, 0o600)
@@ -5299,7 +5311,17 @@ def _migrate_core_unit() -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         return {"migrated": False, "reason": "no_manager_owned_core"}
-    _verify_layout(marker)
+    try:
+        _verify_layout(marker)
+    except HelperError as error:
+        # Panel installation is independent from an optional Manager-owned
+        # Core installation. If stale ownership metadata remains but the
+        # Core layout/binary pointer is incomplete, leave every Core path and
+        # service untouched and allow the panel install to continue. Integrity
+        # or ownership conflicts remain fatal and must be reviewed manually.
+        if error.code in {"managed_layout_unavailable", "managed_binary_unavailable"}:
+            return {"migrated": False, "reason": "incomplete_manager_owned_core_preserved"}
+        raise
 
     legacy_hash = _sha256(LEGACY_UNIT_CONTENT.encode("utf-8"))
     current_hash = _sha256(UNIT_CONTENT.encode("utf-8"))

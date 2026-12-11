@@ -14,8 +14,10 @@ from waterwall_manager.agents.registry import (
     approve_agent,
     build_enrollment_proof_message,
     complete_pairing,
+    derive_pairing_noise_psk,
     generate_agent_keypair,
     get_or_create_manager_id,
+    get_pairing_noise_credentials,
     issue_pairing_invitation,
     list_agents,
     revoke_agent,
@@ -78,6 +80,28 @@ def test_pairing_invitation_stores_only_token_hash(tmp_path) -> None:
     assert stored[1] == invitation.manager_id
     assert stored[2] == NOW + 600
     assert stored[3] is None
+
+
+def test_pairing_noise_psk_is_derived_and_private_to_the_unexpired_invitation(tmp_path) -> None:
+    database = database_path(tmp_path)
+    invitation = issue_pairing_invitation(database, now_epoch=NOW)
+    manager_id, stored_psk = get_pairing_noise_credentials(
+        database,
+        hashlib.sha256(invitation.token.encode("ascii")).hexdigest(),
+        now_epoch=NOW + 1,
+    )
+
+    assert manager_id == invitation.manager_id
+    assert len(stored_psk) == 32
+    assert stored_psk == derive_pairing_noise_psk(invitation.token)
+    assert invitation.token.encode("ascii") not in stored_psk
+
+    with pytest.raises(AgentRegistryError, match="unavailable"):
+        get_pairing_noise_credentials(
+            database,
+            hashlib.sha256(invitation.token.encode("ascii")).hexdigest(),
+            now_epoch=invitation.expires_at,
+        )
 
 
 @pytest.mark.parametrize("ttl", [True, 0, 29, 601, "600"])

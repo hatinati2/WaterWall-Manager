@@ -25,6 +25,12 @@ from waterwall_manager.agents.dispatch import (
     dispatch_authenticated_agent_multi_tunnel_deployment_request,
     dispatch_authenticated_agent_request,
 )
+from waterwall_manager.agents.noise_pairing import (
+    NOISE_ID_BYTES,
+    NOISE_PREFACE,
+    NoisePairingError,
+    serve_noise_pairing_session,
+)
 from waterwall_manager.agents.protocol import (
     MAX_AGENT_MESSAGE_BYTES,
     PROTOCOL_VERSION,
@@ -44,6 +50,8 @@ _CONNECTION_READ_TIMEOUT_SECONDS = 5.0
 _OPERATION_TIMEOUT_SECONDS = 20.0
 _WRITE_TIMEOUT_SECONDS = 3.0
 _CLOSE_TIMEOUT_SECONDS = 2.0
+_TLS_RECORD_PREFIX = b"\x16\x03"
+_TLS_RECORD_VERSIONS = {1, 2, 3, 4}
 
 
 class AgentListenerError(ValueError):
@@ -73,6 +81,7 @@ def _validate_listener_options(
     listen_port: int,
     tls_context: ssl.SSLContext,
     max_connections: int,
+    allow_pairing_bootstrap: bool = False,
 ) -> None:
     try:
         ipaddress.ip_address(listen_host)
@@ -100,7 +109,9 @@ def _validate_listener_options(
         or tls_context.maximum_version != ssl.TLSVersion.TLSv1_3
         or tls_context.verify_mode != ssl.CERT_REQUIRED
     ):
-        raise AgentListenerError("Agent listener requires a TLS 1.3 mTLS server context.")
+        raise AgentListenerError(
+            "Agent listener requires TLS 1.3 mTLS or the explicitly enabled pairing-bootstrap policy."
+        )
 
 
 def _encode_frame(payload: dict[str, Any], *, max_bytes: int) -> bytes:
@@ -137,6 +148,7 @@ async def _handle_connection(
     writer: asyncio.StreamWriter,
     *,
     database_path: Path,
+    state_directory: Path,
     semaphore: asyncio.Semaphore,
 ) -> None:
     acquired = False
@@ -168,7 +180,6 @@ async def _handle_connection(
         if not peer_certificate_der:
             await _write_rejection(writer)
             return
-
         try:
             authenticated_deployment = await asyncio.to_thread(
                 authenticate_agent_deployment_request,
@@ -185,8 +196,6 @@ async def _handle_connection(
                     raw_message=raw_message,
                 )
             except DeploymentProtocolError:
-                # Read-only protocol v1 remains separate. Only a valid v1 or v2
-                # deployment envelope can reach a write-capable dispatcher.
                 authenticated = await asyncio.to_thread(
                     authenticate_agent_request,
                     database_path,
@@ -245,6 +254,96 @@ async def _handle_connection(
             pass
 
 
+async def _read_noise_frame(reader: asyncio.StreamReader) -> bytes:
+    header = await asyncio.wait_for(reader.readexactly(4), timeout=_CONNECTION_READ_TIMEOUT_SECONDS)
+    size = struct.unpack("!I", header)[0]
+    if not 1 <= size <= 64 * 1024:
+        raise NoisePairingError("The Noise frame length is invalid.")
+    return await asyncio.wait_for(
+        reader.readexactly(size),
+        timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+    )
+
+
+async def _write_noise_frame(writer: asyncio.StreamWriter, message: bytes) -> None:
+    if not message or len(message) > 64 * 1024:
+        raise NoisePairingError("The Noise frame exceeds its size limit.")
+    writer.write(struct.pack("!I", len(message)) + message)
+    await asyncio.wait_for(writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
+
+
+async def _proxy_tls_connection(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    initial_bytes: bytes,
+    backend_port: int,
+) -> None:
+    """Forward legacy mTLS connections to a loopback-only TLS backend."""
+    backend_reader, backend_writer = await asyncio.wait_for(
+        asyncio.open_connection("127.0.0.1", backend_port),
+        timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+    )
+    backend_writer.write(initial_bytes)
+    await asyncio.wait_for(backend_writer.drain(), timeout=_WRITE_TIMEOUT_SECONDS)
+
+    async def relay(source: asyncio.StreamReader, destination: asyncio.StreamWriter) -> None:
+        while True:
+            chunk = await source.read(64 * 1024)
+            if not chunk:
+                return
+            destination.write(chunk)
+            await destination.drain()
+
+    tasks = {
+        asyncio.create_task(relay(reader, backend_writer)),
+        asyncio.create_task(relay(backend_reader, writer)),
+    }
+    try:
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+    finally:
+        backend_writer.close()
+        try:
+            await asyncio.wait_for(backend_writer.wait_closed(), timeout=_CLOSE_TIMEOUT_SECONDS)
+        except (TimeoutError, OSError, ssl.SSLError):
+            pass
+
+
+class _AgentListenerServers:
+    """Expose one public front door while keeping the legacy TLS backend loopback-only."""
+
+    def __init__(self, front: asyncio.Server, tls_backend: asyncio.Server) -> None:
+        self._front = front
+        self._tls_backend = tls_backend
+
+    @property
+    def sockets(self):
+        return self._front.sockets
+
+    async def __aenter__(self):
+        await self._tls_backend.__aenter__()
+        await self._front.__aenter__()
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, traceback):
+        self.close()
+        await self.wait_closed()
+
+    def serve_forever(self):
+        return self._front.serve_forever()
+
+    def close(self) -> None:
+        self._front.close()
+        self._tls_backend.close()
+
+    async def wait_closed(self) -> None:
+        await asyncio.gather(self._front.wait_closed(), self._tls_backend.wait_closed())
+
+
 async def start_agent_listener(
     state_directory: str | Path,
     *,
@@ -252,18 +351,29 @@ async def start_agent_listener(
     listen_port: int,
     tls_context: ssl.SSLContext,
     max_connections: int = _MAX_CONCURRENT_CONNECTIONS,
-) -> asyncio.AbstractServer:
-    """Start an explicitly configured TLS 1.3 mTLS listener.
+    allow_pairing_bootstrap: bool = False,
+) -> _AgentListenerServers:
+    """Start one public TCP endpoint for Noise pairing and existing mTLS Agent traffic.
 
-    Port zero is permitted for isolated tests; production CLI usage requires an
-    explicit non-privileged port. The function never alters firewall settings.
+    The front door recognizes the fixed WWMN preface for one-time Noise-PSK
+    pairing. TLS records are forwarded byte-for-byte to a TLS backend bound only
+    to loopback, preserving all existing authenticated Agent operations on the
+    same public address and port. No additional public listener or firewall
+    operation is created.
     """
     state_path = _validated_state_directory(state_directory)
-    _validate_listener_options(listen_host, listen_port, tls_context, max_connections)
+    _validate_listener_options(
+        listen_host,
+        listen_port,
+        tls_context,
+        max_connections,
+        allow_pairing_bootstrap,
+    )
     database_path = state_path / "agents.sqlite3"
     semaphore = asyncio.Semaphore(max_connections)
+    frontdoor_semaphore = asyncio.Semaphore(max_connections)
 
-    async def client_connected(
+    async def tls_client_connected(
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
@@ -271,18 +381,91 @@ async def start_agent_listener(
             reader,
             writer,
             database_path=database_path,
+            state_directory=state_path,
             semaphore=semaphore,
         )
 
+    tls_backend = await asyncio.start_server(
+        tls_client_connected,
+        host="127.0.0.1",
+        port=0,
+        ssl=tls_context,
+        limit=MAX_AGENT_MESSAGE_BYTES + _HEADER_BYTES,
+        ssl_handshake_timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+        ssl_shutdown_timeout=_CLOSE_TIMEOUT_SECONDS,
+    )
+    backend_sockets = tls_backend.sockets or []
+    if not backend_sockets:
+        tls_backend.close()
+        await tls_backend.wait_closed()
+        raise AgentListenerError("The local Agent TLS backend could not bind.")
+
+    backend_port = int(backend_sockets[0].getsockname()[1])
+
+    async def frontdoor_connected(
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        acquired = False
+        frontdoor_acquired = False
+        try:
+            await asyncio.wait_for(frontdoor_semaphore.acquire(), timeout=0.1)
+            frontdoor_acquired = True
+            prefix = await asyncio.wait_for(
+                reader.readexactly(4),
+                timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+            )
+            if prefix == NOISE_PREFACE:
+                if not allow_pairing_bootstrap:
+                    return
+                invitation_id = await asyncio.wait_for(
+                    reader.readexactly(NOISE_ID_BYTES),
+                    timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
+                )
+                await asyncio.wait_for(semaphore.acquire(), timeout=0.1)
+                acquired = True
+                await serve_noise_pairing_session(
+                    state_path,
+                    invitation_id,
+                    receive_frame=lambda: _read_noise_frame(reader),
+                    send_frame=lambda message: _write_noise_frame(writer, message),
+                )
+                return
+            if len(prefix) == 4 and prefix[:2] == _TLS_RECORD_PREFIX and prefix[2] in _TLS_RECORD_VERSIONS:
+                await _proxy_tls_connection(reader, writer, prefix, backend_port)
+        except asyncio.CancelledError:
+            raise
+        except (
+            NoisePairingError,
+            TimeoutError,
+            asyncio.IncompleteReadError,
+            OSError,
+            ssl.SSLError,
+            ValueError,
+            RuntimeError,
+        ):
+            return
+        finally:
+            if acquired:
+                semaphore.release()
+            if frontdoor_acquired:
+                frontdoor_semaphore.release()
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), timeout=_CLOSE_TIMEOUT_SECONDS)
+            except (TimeoutError, OSError, ssl.SSLError):
+                pass
+
     try:
-        return await asyncio.start_server(
-            client_connected,
+        front = await asyncio.start_server(
+            frontdoor_connected,
             host=listen_host,
             port=listen_port,
-            ssl=tls_context,
             limit=MAX_AGENT_MESSAGE_BYTES + _HEADER_BYTES,
-            ssl_handshake_timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
-            ssl_shutdown_timeout=_CLOSE_TIMEOUT_SECONDS,
         )
     except (OSError, ssl.SSLError, ValueError):
+        tls_backend.close()
+        await tls_backend.wait_closed()
         raise AgentListenerError("Agent listener could not bind the requested address.") from None
+
+    return _AgentListenerServers(front, tls_backend)

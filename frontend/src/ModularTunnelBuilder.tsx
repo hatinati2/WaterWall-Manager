@@ -271,6 +271,17 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   const [buildError, setBuildError] = useState("");
   const [result, setResult] = useState<BuildResult | null>(null);
   const [profileError, setProfileError] = useState("");
+  const [draftName, setDraftName] = useState("telegram-proxy");
+  const [draftRole, setDraftRole] = useState<"client" | "server">("client");
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [draftMessage, setDraftMessage] = useState("");
+
+  function invalidateBuild() {
+    setResult(null);
+    setDraftError("");
+    setDraftMessage("");
+  }
 
   useEffect(() => {
     let active = true;
@@ -310,6 +321,22 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     [catalog, modules],
   );
 
+  function generateSharedEncryptionPassword(moduleId: string) {
+    if (!window.crypto || typeof window.crypto.getRandomValues !== "function") {
+      setBuildError("Secure random generation is unavailable in this browser. Open the Manager over HTTPS and retry.");
+      return;
+    }
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    const password = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+    setModules((current) => current.map((item) => item.id === moduleId ? {
+      ...item,
+      client_settings: { ...item.client_settings, password },
+      server_settings: { ...item.server_settings, password },
+    } : item));
+    invalidateBuild();
+    setBuildError("");
+  }
+
   function addModule() {
     const definition = options.find((item) => item.client_type === selectedType);
     if (!definition) return;
@@ -323,12 +350,12 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       client_settings: initialSettings(definition.client_schema),
       server_settings: initialSettings(definition.server_schema),
     }]);
-    setResult(null);
+    invalidateBuild();
     setBuildError("");
   }
   function removeModule(id: string) {
     setModules((current) => current.filter((item) => item.id !== id));
-    setResult(null);
+    invalidateBuild();
   }
   function moveModule(index: number, direction: -1 | 1) {
     setModules((current) => {
@@ -338,7 +365,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
-    setResult(null);
+    invalidateBuild();
   }
   function changeModuleSetting(id: string, side: "client" | "server", name: string, value: unknown) {
     setModules((current) => current.map((item) => item.id === id ? {
@@ -348,7 +375,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
         [name]: value,
       },
     } : item));
-    setResult(null);
+    invalidateBuild();
   }
   function buildRequest() {
     return {
@@ -365,7 +392,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   async function build() {
     setBuilding(true);
     setBuildError("");
-    setResult(null);
+    invalidateBuild();
     try {
       const response = await apiFetch("/api/build/modular", {
         method: "POST",
@@ -380,6 +407,81 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       setBuildError(error instanceof Error ? error.message : "Modular build failed.");
     } finally { setBuilding(false); }
   }
+  async function saveCompiledDraft() {
+    if (!result?.built || !result.artifacts || savingDraft) return;
+    const name = draftName.trim();
+    if (!name || name.length > 80) {
+      setDraftError("Enter a draft name between 1 and 80 characters.");
+      setDraftMessage("");
+      return;
+    }
+    const design = {
+      format: "WWM-ADVANCED-GRAPH",
+      version: 1,
+      endpoints: {
+        client: { id: clientEndpointId, label: clientEndpointLabel },
+        server: { id: serverEndpointId, label: serverEndpointLabel },
+      },
+      client_config: result.artifacts.client.config,
+      server_config: result.artifacts.server.config,
+      pairs: result.pair_manifest.map((pair) => ({
+        client_node: pair.client_node,
+        server_node: pair.server_node,
+      })),
+    };
+    setSavingDraft(true);
+    setDraftError("");
+    setDraftMessage("");
+    try {
+      const response = await apiFetch("/api/tunnels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, local_role: draftRole, design }),
+      });
+      const payload = await response.json() as {
+        saved?: boolean;
+        tunnel?: {
+          tunnel_id?: string;
+          name?: string;
+          local_role?: string;
+          status?: string;
+        };
+        detail?: string;
+      };
+      if (
+        !response.ok
+        || payload.saved !== true
+        || payload.tunnel?.status !== "draft"
+        || payload.tunnel.local_role !== draftRole
+        || !payload.tunnel.tunnel_id
+      ) {
+        throw new Error(payload.detail ?? "The compiled design could not be saved to this Manager's private draft library.");
+      }
+      let fingerprint = "";
+      try {
+        const listResponse = await apiFetch("/api/tunnels");
+        const listing = await listResponse.json() as {
+          items?: Array<{ tunnel_id?: string; design_sha256?: string }>;
+        };
+        const matchingDraft = listResponse.ok
+          ? listing.items?.find((item) => item.tunnel_id === payload.tunnel?.tunnel_id)
+          : undefined;
+        if (/^[0-9a-f]{64}$/.test(matchingDraft?.design_sha256 ?? "")) {
+          fingerprint = matchingDraft!.design_sha256!;
+        }
+      } catch {
+        // The draft is already saved; a later library refresh can show its fingerprint.
+      }
+      setDraftMessage(
+        `Draft saved for ${draftRole.toUpperCase()} role.${fingerprint ? ` Design fingerprint: ${fingerprint}.` : " Refresh the saved tunnel library to view its design fingerprint."} No Core configuration or service was changed.`
+      );
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : "The private tunnel draft could not be saved.");
+    } finally {
+      setSavingDraft(false);
+    }
+  }
+
   function saveProfile() {
     const profile = {
       format: "WWM-MODULAR-PROFILE", version: 1, mode,
@@ -413,6 +515,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       ));
       if (!valid) throw new Error("One or more module entries are invalid.");
       setMode(data.mode === "advanced" ? "advanced" : "easy");
+      invalidateBuild();
       const ce = data.client_endpoint as { id?: string; label?: string } | undefined;
       const se = data.server_endpoint as { id?: string; label?: string } | undefined;
       if (ce?.id) setClientEndpointId(ce.id);
@@ -464,23 +567,23 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           <div className="modular-card">
             <h3>Client endpoint</h3>
             <div className="modular-grid-fields">
-              <label className="modular-field"><span>Name / ID</span><input value={clientEndpointId} onChange={(event) => setClientEndpointId(event.target.value)} /></label>
-              <label className="modular-field"><span>Display label</span><input value={clientEndpointLabel} onChange={(event) => setClientEndpointLabel(event.target.value)} /></label>
-              <label className="modular-field"><span>Local listener address</span><input value={client.listen_address} onChange={(event) => setClient({ ...client, listen_address: event.target.value })} /></label>
-              <label className="modular-field"><span>Local listener port</span><input type="number" min="1" max="65535" value={client.listen_port} onChange={(event) => setClient({ ...client, listen_port: Number(event.target.value) })} /></label>
-              <label className="modular-field"><span>Server public address</span><input value={client.remote_address} onChange={(event) => setClient({ ...client, remote_address: event.target.value })} placeholder="Server IP or domain" /></label>
-              <label className="modular-field"><span>Server port</span><input type="number" min="1" max="65535" value={client.remote_port} onChange={(event) => setClient({ ...client, remote_port: Number(event.target.value) })} /></label>
+              <label className="modular-field"><span>Name / ID</span><input value={clientEndpointId} onChange={(event) => { setClientEndpointId(event.target.value); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Display label</span><input value={clientEndpointLabel} onChange={(event) => { setClientEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Local listener address</span><input value={client.listen_address} onChange={(event) => { setClient({ ...client, listen_address: event.target.value }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Local listener port</span><input type="number" min="1" max="65535" value={client.listen_port} onChange={(event) => { setClient({ ...client, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Server public address</span><input value={client.remote_address} onChange={(event) => { setClient({ ...client, remote_address: event.target.value }); invalidateBuild(); }} placeholder="Server IP or domain" /></label>
+              <label className="modular-field"><span>Server port</span><input type="number" min="1" max="65535" value={client.remote_port} onChange={(event) => { setClient({ ...client, remote_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
             </div>
           </div>
           <div className="modular-card">
             <h3>Server endpoint</h3>
             <div className="modular-grid-fields">
-              <label className="modular-field"><span>Name / ID</span><input value={serverEndpointId} onChange={(event) => setServerEndpointId(event.target.value)} /></label>
-              <label className="modular-field"><span>Display label</span><input value={serverEndpointLabel} onChange={(event) => setServerEndpointLabel(event.target.value)} /></label>
-              <label className="modular-field"><span>Listener bind address</span><input value={server.listen_address} onChange={(event) => setServer({ ...server, listen_address: event.target.value })} /></label>
-              <label className="modular-field"><span>Listener port</span><input type="number" min="1" max="65535" value={server.listen_port} onChange={(event) => setServer({ ...server, listen_port: Number(event.target.value) })} /></label>
-              <label className="modular-field"><span>Final local service address</span><input value={server.destination_address} onChange={(event) => setServer({ ...server, destination_address: event.target.value })} /></label>
-              <label className="modular-field"><span>Final local service port</span><input type="number" min="1" max="65535" value={server.destination_port} onChange={(event) => setServer({ ...server, destination_port: Number(event.target.value) })} /></label>
+              <label className="modular-field"><span>Name / ID</span><input value={serverEndpointId} onChange={(event) => { setServerEndpointId(event.target.value); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Display label</span><input value={serverEndpointLabel} onChange={(event) => { setServerEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Listener bind address</span><input value={server.listen_address} onChange={(event) => { setServer({ ...server, listen_address: event.target.value }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Listener port</span><input type="number" min="1" max="65535" value={server.listen_port} onChange={(event) => { setServer({ ...server, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Final local service address</span><input value={server.destination_address} onChange={(event) => { setServer({ ...server, destination_address: event.target.value }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Final local service port</span><input type="number" min="1" max="65535" value={server.destination_port} onChange={(event) => { setServer({ ...server, destination_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
             </div>
             <p className="modular-hint">The Client's Server port must equal the Server listener port. This composer does not change firewall rules or start either Core.</p>
           </div>
@@ -505,6 +608,16 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   <div className="modular-order">{index + 1}</div>
                   <div><strong>{selected.client_type}</strong><span>↔ {definition.server_type} · {definition.family}</span></div>
                   <div className="modular-module-actions">
+                    {selected.client_type === "EncryptionClient" && (
+                      <button
+                        type="button"
+                        className="modular-password-generate"
+                        onClick={() => generateSharedEncryptionPassword(selected.id)}
+                        title="Generate one strong random password and set it on both Encryption nodes"
+                      >
+                        Generate shared password
+                      </button>
+                    )}
                     <button type="button" aria-label="Move module up" disabled={index === 0} onClick={() => moveModule(index, -1)}><ArrowUp size={15} /></button>
                     <button type="button" aria-label="Move module down" disabled={index === modules.length - 1} onClick={() => moveModule(index, 1)}><ArrowDown size={15} /></button>
                     <button type="button" aria-label="Remove module" onClick={() => removeModule(selected.id)}><Trash2 size={15} /></button>
@@ -573,6 +686,30 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
             <h4>Important warnings</h4>
             {result.warnings.map((item, index) => <div key={item.path + "-" + index}><code>{item.path}</code><span>{item.message}</span></div>)}
           </div>}
+          {result.built && result.artifacts && <section className="modular-save-draft">
+            <h4>Save this pair to the private tunnel library</h4>
+            <p>Use the exact same draft name and generated design on both Managers. Choose CLIENT on the Iran Manager and SERVER on the Germany Manager. This stores a private draft only; it does not write Core configuration or start/stop any service.</p>
+            <div className="modular-grid-fields">
+              <label className="modular-field">
+                <span>Shared draft name</span>
+                <input value={draftName} maxLength={80} onChange={(event) => { setDraftName(event.target.value); setDraftError(""); setDraftMessage(""); }} />
+              </label>
+              <label className="modular-field">
+                <span>This Manager's local endpoint role</span>
+                <select value={draftRole} onChange={(event) => { setDraftRole(event.target.value as "client" | "server"); setDraftError(""); setDraftMessage(""); }}>
+                  <option value="client">CLIENT endpoint (Iran)</option>
+                  <option value="server">SERVER endpoint (Germany)</option>
+                </select>
+              </label>
+            </div>
+            <div className="modular-actions">
+              <button type="button" className="modular-primary" onClick={() => void saveCompiledDraft()} disabled={savingDraft || !draftName.trim()}>
+                {savingDraft ? "Saving private draft…" : "Save as private draft"}
+              </button>
+            </div>
+            {draftError && <div className="modular-error"><XCircle size={16} />{draftError}</div>}
+            {draftMessage && <div className="modular-message" role="status">{draftMessage}</div>}
+          </section>}
           {result.built && result.artifacts && <div className="modular-result-actions">
             <button type="button" className="modular-secondary" onClick={() => downloadText(result.artifacts!.client.file_name, safeJson(result.artifacts!.client.config))}><Download size={15} /> Download Client config</button>
             <button type="button" className="modular-secondary" onClick={() => downloadText(result.artifacts!.server.file_name, safeJson(result.artifacts!.server.config))}><Download size={15} /> Download Server config</button>

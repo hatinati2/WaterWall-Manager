@@ -1,17 +1,29 @@
-# Agent mTLS listener and coordinated two-host deployment
+# Agent listener and coordinated two-host deployment
 
 ## Scope
 
-The optional Agent listener systemd service accepts two separate authenticated operation families:
+The optional Agent listener systemd service has two strictly separated entry paths:
 
-1. Agent protocol v1: read-only host and Manager-owned Core inspection.
-2. Deployment protocol v1: role-scoped Prepare/Cancel plus owner-bound Commit, Verify, Activate, Health and Rollback.
+1. One-time pairing bootstrap: enabled only while a valid invitation exists. The public listener first distinguishes the fixed `WWMN` Noise preface from TLS records. Pairing uses `Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s` with an invitation-specific 32-byte PSK; the PSK never appears in the invitation or on the network. The invitation token selects the server-side verifier in the Manager-owned registry. Unknown IDs and invalid Noise authentication are closed silently.
+2. Normal Agent operations: existing read-only host/Manager-owned Core inspection and role-scoped deployment operations remain on TLS 1.3 mutual authentication, a certificate issued by the Manager CA, the exact approved Agent URI SAN and durable replay protection. TLS records are forwarded byte-for-byte to a TLS backend bound only to loopback, so existing Agent clients keep using the same public listener address and port.
 
-Both families require TLS 1.3 mutual authentication. The listener verifies the TLS client certificate against an approved Agent registry identity, checks the exact Agent URI SAN, and durably rejects replayed request IDs. Every deployment operation additionally requires a separately granted, revocable permission for the exact local endpoint role (client or server). Approval of an Agent alone never authorizes deployment.
+Every deployment operation additionally requires a separately granted, revocable permission for the exact local endpoint role (client or server). Approval through the one-time invitation grants only the role explicitly embedded in that invitation; it does not authorize the opposite role or arbitrary operations.
 
 The deployment receiver delegates Prepare to the same local Manager Core lifecycle boundary used by the panel. It validates the strict topology blueprint, rebuilds both endpoint graphs, validates the pair, checks only the selected local endpoint's listener ports, runs isolated startup validation, and stages only a short-lived candidate owned by this Manager. Subsequent Commit, Verify, Activate, Health and Rollback operations must present the exact deployment UUID, candidate UUID, local role and one-time Prepare token.
 
 The listener exposes no generic command, shell, arbitrary path, caller-selected service/PID, firewall operation or host-wide resource discovery. Commit and activation can reach only the Manager's fixed Core config paths and dedicated waterwall-manager-core.service unit through exact owner-bound candidate operations. It never imports or adopts tunnels that were not created and registered by this Manager.
+
+## One-time pairing bootstrap
+
+- The invitation is a five-minute-by-default `WWM1.` code containing the listener endpoint, the one-use invitation token, the endpoint role and the public Manager CA certificate.
+- The complete invitation payload is signed by the Manager Agent CA private key. The joining Manager verifies this signature using the public CA certificate before opening a network connection; changing the endpoint, role, expiry or CA invalidates the code.
+- The joining Manager proves possession of its locally-held Ed25519 key. The private key is never transmitted. The receiver consumes the token atomically, approves the Agent as explicit consent from the invitation creator, grants only the invited role and issues the public Agent certificate.
+- Both sides derive the same invitation-specific PSK using HKDF-SHA256. Noise mixes it into the first handshake flight, verifies possession on both ends, and derives directional ChaChaPoly transport keys. The Noise prologue binds the Manager ID and invitation ID.
+- The listener accepts only the exact one-time pairing operation after the Noise handshake; it never exposes the normal Agent or Core dispatchers to an unauthenticated peer.
+- The same signed invitation carries the existing panel's WebSocket endpoint as a fallback. The initiating Manager tries the direct TCP listener first, then automatically retries over the panel WebSocket route when the direct path fails. Both routes run the identical Noise exchange and accept only binary frames.
+- Only a retry of the identical signed exchange (same origin Manager, Agent identity, exchange ID, listener and role) can resume after the response is lost. No different identity or exchange can reuse the consumed token.
+- The invitation action may enable/restart only the fixed, ownership-verified Manager Agent listener unit so the new bootstrap mode becomes active. It never changes WaterWall Core, other services, firewall rules or provider networking.
+- The direct TCP endpoint must already be reachable for the preferred path. When it is not, the signed invitation's panel WebSocket fallback is tried automatically. This feature does not configure UFW, cloud security groups or provider firewalls.
 
 ## Protocol framing and resource limits
 
@@ -20,7 +32,7 @@ The listener exposes no generic command, shell, arbitrary path, caller-selected 
 - Agent v1 request bodies are limited to 64 KiB.
 - Deployment v1 request bodies are limited to 32 KiB.
 - Responses are limited to 256 KiB.
-- TLS is restricted to TLS 1.3; client certificates are mandatory.
+- Normal Agent traffic is restricted to TLS 1.3 and requires a client certificate. Pairing does not use a TLS exception: it is a separate Noise-PSK preface and encrypted message exchange on the same TCP endpoint.
 - The listener applies bounded connection concurrency and read/write/operation timeouts.
 - Duplicate JSON keys, unknown fields, invalid time windows, replayed IDs, unapproved/revoked peers, absent per-role deployment grants, malformed responses, and ownership failures fail closed.
 - Raw request payloads, credentials and one-time tokens are not logged.

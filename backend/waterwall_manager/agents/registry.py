@@ -22,11 +22,12 @@ from pathlib import Path
 from typing import Literal
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 DEFAULT_PAIRING_TTL_SECONDS = 600
 MIN_PAIRING_TTL_SECONDS = 30
@@ -53,7 +54,8 @@ CREATE TABLE IF NOT EXISTS pairing_tokens (
     manager_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
-    consumed_at INTEGER
+    consumed_at INTEGER,
+    noise_psk BLOB
 );
 CREATE INDEX IF NOT EXISTS pairing_tokens_expiry
     ON pairing_tokens(expires_at);
@@ -295,6 +297,11 @@ def _connection(path_value: str | os.PathLike[str]) -> Iterator[sqlite3.Connecti
         ):
             raise AgentRegistryError("Registry database changed while opening")
         connection.executescript(_SCHEMA)
+        pairing_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(pairing_tokens)")
+        }
+        if "noise_psk" not in pairing_columns:
+            connection.execute("ALTER TABLE pairing_tokens ADD COLUMN noise_psk BLOB")
         yield connection
     except sqlite3.Error:
         raise AgentRegistryError("Agent registry storage is unavailable") from None
@@ -338,13 +345,54 @@ def get_or_create_manager_id(
         return _manager_id(connection)
 
 
+def derive_pairing_noise_psk(token: str) -> bytes:
+    """Derive the invitation's 32-byte Noise PSK with an application-specific HKDF label."""
+    if not isinstance(token, str) or not PAIRING_TOKEN_PATTERN.fullmatch(token):
+        raise AgentRegistryError("Invalid pairing token")
+    token_hash = hashlib.sha256(token.encode("ascii")).digest()
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=token_hash,
+        info=b"waterwall-manager-agent-pairing-noise-psk-v1",
+    ).derive(token.encode("ascii"))
+
+
+def get_pairing_noise_credentials(
+    database_path: str | os.PathLike[str],
+    invitation_id: str,
+    *,
+    now_epoch: int | None = None,
+) -> tuple[str, bytes]:
+    """Resolve a public invitation ID to its unexpired, private Noise PSK."""
+    if not isinstance(invitation_id, str) or not re.fullmatch(r"[0-9a-f]{64}", invitation_id):
+        raise AgentRegistryError("Pairing invitation is unavailable")
+    now = _now(now_epoch)
+    with _connection(database_path) as connection:
+        row = connection.execute(
+            """
+            SELECT manager_id, expires_at, noise_psk
+            FROM pairing_tokens WHERE token_hash = ?
+            """,
+            (invitation_id,),
+        ).fetchone()
+        if (
+            row is None
+            or row["expires_at"] <= now
+            or not isinstance(row["noise_psk"], bytes)
+            or len(row["noise_psk"]) != 32
+        ):
+            raise AgentRegistryError("Pairing invitation is unavailable")
+        return _canonical_manager_id(row["manager_id"]), row["noise_psk"]
+
+
 def issue_pairing_invitation(
     database_path: str | os.PathLike[str],
     *,
     ttl_seconds: int = DEFAULT_PAIRING_TTL_SECONDS,
     now_epoch: int | None = None,
 ) -> PairingInvitation:
-    """Create a short-lived single-use invitation; only its SHA-256 verifier is stored."""
+    """Create a one-use invitation and retain its derived Noise PSK until expiry."""
     now = _now(now_epoch)
     if (
         isinstance(ttl_seconds, bool)
@@ -355,6 +403,7 @@ def issue_pairing_invitation(
 
     token = PAIRING_TOKEN_PREFIX + secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    noise_psk = derive_pairing_noise_psk(token)
     expires_at = now + ttl_seconds
     with _connection(database_path) as connection, _transaction(connection):
         manager_id = _manager_id(connection)
@@ -364,10 +413,12 @@ def issue_pairing_invitation(
         )
         connection.execute(
             """
-            INSERT INTO pairing_tokens(token_hash, manager_id, created_at, expires_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO pairing_tokens(
+                token_hash, manager_id, created_at, expires_at, noise_psk
+            )
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (token_hash, manager_id, now, expires_at),
+            (token_hash, manager_id, now, expires_at, noise_psk),
         )
     return PairingInvitation(
         token=token,

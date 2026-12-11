@@ -12,6 +12,8 @@ The first implementation is a schema-backed, two-endpoint composer for **linear 
 - Builds the matching Server graph with the paired Server modules in reverse order, between its TcpListener and the final local-service TcpConnector.
 - Runs the existing graph and Client/Server pair validators, then the existing in-memory config compiler.
 - Returns the two config documents for review/download only.
+- After a successful compile, the operator can save the complete pair as a draft in this Manager's private tunnel library, choosing whether this Manager owns the Client or Server endpoint. The exact same design and draft name can then be loaded and saved on the opposite Manager with its complementary local role, ready for the separate Multi-Tunnel Deployment prepare workflow.
+- Private draft saving stores the full paired design (including shared credentials) in the Manager-owned state database only. It does not write Core config files, register a tunnel, contact a peer Manager, start or stop Core, or change firewall rules.
 - Generates in-memory artifacts only. Manual runtime acceptance is deferred until after product implementation and the temporary/permanent product test phases.
 - Imports and exports a versioned design JSON file. A design file may contain credentials, so it must be handled as a secret.
 - Exports and imports the complete advanced Client/Server design as a copy/paste code. The transfer includes both graphs, endpoint IDs/labels and explicit node-pair mappings, then re-runs graph/schema/pair compilation on the receiving Manager before loading it into the editor.

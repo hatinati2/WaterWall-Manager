@@ -61,6 +61,8 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _validate_args(args: argparse.Namespace) -> None:
+    if not isinstance(getattr(args, "pairing_bootstrap", False), bool):
+        raise AgentListenerError("The Agent pairing-bootstrap setting must be boolean.")
     try:
         ipaddress.ip_address(args.listen_host)
     except (ValueError, TypeError):
@@ -100,12 +102,20 @@ def _validate_args(args: argparse.Namespace) -> None:
 
 
 def _config_document(args: argparse.Namespace) -> dict[str, Any]:
+    pairing_bootstrap = getattr(
+        args,
+        "pairing_bootstrap",
+        getattr(args, "allow_pairing_bootstrap", False),
+    )
+    if not isinstance(pairing_bootstrap, bool):
+        raise AgentListenerError("The Agent pairing-bootstrap setting must be boolean.")
     return {
         "version": 1,
         "listen_host": args.listen_host,
         "listen_port": args.listen_port,
         "dns_names": list(args.dns_name),
         "ip_addresses": list(args.ip_address),
+        "pairing_bootstrap": pairing_bootstrap,
     }
 
 
@@ -154,7 +164,8 @@ def _read_private_config(state_directory: Path) -> argparse.Namespace:
     except (UnicodeError, json.JSONDecodeError):
         raise AgentListenerError("The Agent listener config is not valid JSON.") from None
     expected = {"version", "listen_host", "listen_port", "dns_names", "ip_addresses"}
-    if not isinstance(payload, dict) or set(payload) != expected:
+    allowed = expected | {"pairing_bootstrap"}
+    if not isinstance(payload, dict) or set(payload) not in (expected, allowed):
         raise AgentListenerError("The Agent listener config has an unexpected shape.")
     if payload.get("version") != 1 or isinstance(payload.get("version"), bool):
         raise AgentListenerError("The Agent listener config version is unsupported.")
@@ -166,6 +177,7 @@ def _read_private_config(state_directory: Path) -> argparse.Namespace:
         or not isinstance(payload.get("ip_addresses"), list)
         or any(not isinstance(value, str) for value in payload["dns_names"])
         or any(not isinstance(value, str) for value in payload["ip_addresses"])
+        or not isinstance(payload.get("pairing_bootstrap", False), bool)
     ):
         raise AgentListenerError("The Agent listener config contains invalid field types.")
 
@@ -174,6 +186,7 @@ def _read_private_config(state_directory: Path) -> argparse.Namespace:
         listen_port=payload["listen_port"],
         dns_name=payload["dns_names"],
         ip_address=payload["ip_addresses"],
+        pairing_bootstrap=payload.get("pairing_bootstrap", False),
     )
     _validate_args(args)
     return args
@@ -283,8 +296,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-agent-server",
         description=(
-            "Configure or start the TLS 1.3 mutual-authenticated Agent listener "
-            "(read-only v1 plus owner-bound deployment operations). "
+            "Configure or start the Manager Agent listener. One-time pairing uses "
+            "Noise PSK; enrolled Agent operations retain TLS 1.3 mutual authentication. "
             "No firewall rules are changed."
         ),
     )
@@ -314,6 +327,11 @@ def _parser() -> argparse.ArgumentParser:
         help="explicit TCP port between 1024 and 65535",
     )
     parser.add_argument(
+        "--allow-pairing-bootstrap",
+        action="store_true",
+        help="allow only the bounded one-time enrollment operation without a client certificate",
+    )
+    parser.add_argument(
         "--dns-name",
         action="append",
         default=[],
@@ -340,6 +358,7 @@ async def _serve(args: argparse.Namespace, state_directory: Path) -> None:
         listen_host=args.listen_host,
         listen_port=args.listen_port,
         tls_context=identity.context,
+        allow_pairing_bootstrap=getattr(args, "pairing_bootstrap", False),
     )
     sockets = server.sockets or []
     actual_address = sockets[0].getsockname() if sockets else (args.listen_host, args.listen_port)

@@ -6,7 +6,7 @@ set -Eeuo pipefail
 set +x
 
 readonly REPOSITORY_URL="https://github.com/hatinati2/WaterWall-Manager.git"
-readonly REPOSITORY_BRANCH="main"
+readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_INSTALL_BRANCH:-main}"
 readonly INSTALL_ROOT="/opt/waterwall-manager"
 readonly SOURCE_DIR="${INSTALL_ROOT}/source"
 readonly VENV_DIR="${INSTALL_ROOT}/venv"
@@ -227,6 +227,8 @@ dpkg --compare-versions "${VERSION_ID:-0}" ge "24.04" || die "Ubuntu 24.04 or ne
 for command_name in apt-get dpkg systemctl git getent useradd userdel groupdel install mkdir rmdir id stat flock visudo chown chmod sha256sum cmp awk; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
+git check-ref-format --branch "$REPOSITORY_BRANCH" >/dev/null 2>&1 \
+  || die "WATERWALL_MANAGER_INSTALL_BRANCH is not a valid Git branch name."
 
 [[ ! -e "$INSTALL_ROOT" ]] || die "$INSTALL_ROOT already exists. The installer will not overwrite an existing installation."
 [[ ! -e "$SERVICE_FILE" ]] || die "$SERVICE_FILE already exists. The installer will not replace an existing service."
@@ -295,8 +297,8 @@ fi
 if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
   INSTALL_LIBEXEC_DIR_PREEXISTED=1
 fi
-for path in "$CORE_HELPER_PATH" "$CORE_HELPER_STAMP" "$CORE_BRIDGE_PATH" "$CORE_BRIDGE_STAMP" \
-  "$CORE_SOCKET_UNIT" "$CORE_SOCKET_STAMP" "$CORE_HELPER_SERVICE_UNIT" "$CORE_HELPER_SERVICE_STAMP"; do
+for path in "$CORE_HELPER_PATH" "$CORE_BRIDGE_PATH" \
+  "$CORE_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"; do
   if [[ -e "$path" || -L "$path" ]]; then
     INSTALL_CORE_ASSETS_PREEXISTED=1
   fi
@@ -306,8 +308,7 @@ if (( INSTALL_CORE_ASSETS_PREEXISTED == 1 )) \
   systemctl is-enabled --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ENABLED=1 || true
   systemctl is-active --quiet "$CORE_SOCKET_NAME" && INSTALL_CORE_SOCKET_WAS_ACTIVE=1 || true
 fi
-if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" \
-    || -e "$AGENT_SERVICE_STAMP" || -L "$AGENT_SERVICE_STAMP" ]]; then
+if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" ]]; then
   INSTALL_AGENT_UNIT_PREEXISTED=1
 fi
 
@@ -460,25 +461,9 @@ for _ in $(seq 1 15); do
 done
 (( healthy == 1 )) || die "The manager service did not become healthy. Check journalctl for details."
 
-log "Ensuring the official WaterWall Core is installed for this host."
-# Core remains stopped until a tunnel config created by this Manager is registered.
-# A Core download/verification failure must not leave the web panel half-installed;
-# the panel keeps its retry action and the warning is printed here.
-# shellcheck source=lib/ensure-core.sh
-source "$SOURCE_DIR/scripts/lib/ensure-core.sh"
-wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core" "WaterWall Manager installation" || true
+log "Skipping automatic WaterWall Core installation; install it later only through an explicit administrator action."
 
-# Open only the chosen Manager TCP port when UFW is already active. Never
-# enable UFW or alter any unrelated firewall rule.
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-  if ufw allow "$WM_PANEL_HTTP_PORT/tcp" comment 'WaterWall Manager HTTP panel' >/dev/null; then
-    log "Added the selected panel port to the already-active UFW firewall."
-  else
-    log "WARNING: UFW did not accept the panel rule. Add $WM_PANEL_HTTP_PORT/tcp manually if needed."
-  fi
-else
-  log "UFW is not active; no firewall settings were changed."
-fi
+log "No firewall rules were changed. The selected panel TCP port must already be reachable through a trusted network path."
 
 INSTALL_COMMITTED=1
 trap - EXIT
