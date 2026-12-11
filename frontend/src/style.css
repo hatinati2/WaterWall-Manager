@@ -1626,6 +1626,39 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .advanced-tunnel-tools-content { padding:12px; }
 
 
+/* First-run tunnel family chooser */
+.tunnel-family-picker {
+  margin:16px 0 18px;
+  padding:16px;
+  border:1px solid #2d4056;
+  border-radius:12px;
+  background:linear-gradient(145deg,rgba(20,33,49,.96),rgba(12,21,33,.98));
+}
+.tunnel-family-picker-heading { margin-bottom:12px; }
+.tunnel-family-step { color:#75d5bc; font-size:8px; font-weight:750; letter-spacing:1.2px; }
+.tunnel-family-picker-heading h3 { margin:5px 0 4px; color:#e4edf8; font-size:15px; }
+.tunnel-family-picker-heading p { margin:0; color:#8fa1b8; font-size:9px; line-height:1.55; }
+.tunnel-family-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:8px; }
+.tunnel-family-card {
+  display:grid; grid-template-columns:22px minmax(0,1fr); align-items:start; gap:8px;
+  min-width:0; padding:11px; text-align:left; color:#d5e0ec;
+  border:1px solid #30445c; border-radius:8px; background:#101c2b; cursor:pointer;
+  transition:border-color .15s ease,background .15s ease;
+}
+.tunnel-family-card:hover { border-color:#4b8279; background:#14262d; }
+.tunnel-family-card.selected { border-color:#62cbb2; background:#172e31; box-shadow:inset 0 0 0 1px rgba(98,203,178,.15); }
+.tunnel-family-card > svg { margin-top:1px; color:#85d8c3; }
+.tunnel-family-card > span { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.tunnel-family-card strong { color:#e0eaf5; font-size:9px; }
+.tunnel-family-card small { color:#91a3b8; font-size:8px; line-height:1.5; }
+.tunnel-family-card em { grid-column:2; justify-self:start; margin-top:1px; padding:3px 6px; border-radius:999px; color:#9bd9c9; background:#1b3435; font-size:7px; font-style:normal; font-weight:700; }
+.tunnel-family-selection { margin-top:11px; padding:9px 11px; border:1px solid #35534f; border-left:3px solid #67cdb4; border-radius:7px; color:#b6c8c8; background:#122522; font-size:9px; line-height:1.6; }
+.tunnel-family-selection strong { color:#c8eee3; }
+@media (max-width:640px) {
+  .tunnel-family-picker { padding:12px; }
+  .tunnel-family-grid { grid-template-columns:1fr; }
+}
+
 /* Modular Tunnel Builder */
 .modular-builder {
   margin: 18px 0 20px;
