@@ -134,9 +134,6 @@ def test_pairing_code_signature_prevents_endpoint_and_role_tampering(tmp_path, m
         endpoint_role="server",
     )
     code = encode_pairing_code(invitation, state)
-    import json
-    import base64
-
     raw = base64.urlsafe_b64decode(code[len("WWM1."): ] + "=" * (-len(code[len("WWM1."):]) % 4))
     payload = json.loads(raw)
     payload["invitation"]["endpoint_role"] = "client"
