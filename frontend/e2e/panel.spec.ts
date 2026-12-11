@@ -170,6 +170,150 @@ test("Modular Tunnel Builder generates one shared password for both Encryption n
   await expect(serverPassword).toHaveValue(await clientPassword.inputValue());
 });
 
+test("Modular Tunnel Builder saves the compiled pair as a role-scoped private draft", async ({ page }) => {
+  const moduleSchema = {
+    type: "object",
+    properties: {
+      settings: {
+        type: "object",
+        properties: {
+          password: { type: "string", minLength: 1 },
+          "packet-mode": { type: "boolean", default: false },
+          algorithm: { type: "string", enum: ["chacha20-poly1305"], "x-waterwall-defaults": { normal_lines: "chacha20-poly1305" } },
+          salt: { type: "string", default: "waterwall-encryption" },
+          "kdf-iterations": { type: "integer", default: 12000 },
+          "max-frame-size": { type: "integer", default: 16356 },
+        },
+        required: ["password"],
+      },
+    },
+  };
+  await page.route("**/api/builder/modules", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        catalog_documentation_version: 154,
+        catalog_node_count: 96,
+        module_pair_count: 32,
+        easy_module_count: 4,
+        advanced_stream_module_count: 2,
+        runtime_validation_required: true,
+        scope: "linear TCP streams",
+        items: [{
+          client_type: "EncryptionClient",
+          server_type: "EncryptionServer",
+          family: "Encryption",
+          description: "Authenticated encrypted stream.",
+          common_placement: "Between the listener and connector.",
+          documentation_url: "https://example.test/encryption",
+          client_schema: moduleSchema,
+          server_schema: moduleSchema,
+          client_schema_status: "reference-extracted",
+          server_schema_status: "reference-extracted",
+          runtime_support: "must-probe-installed-build",
+          composition: "easy-tcp-stream",
+          composition_message: "Paired stream nodes.",
+        }],
+      },
+    });
+  });
+  let compiledRequest: Record<string, unknown> | null = null;
+  await page.route("**/api/build/modular", async (route) => {
+    compiledRequest = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        built: true,
+        compiled: true,
+        modular: true,
+        message: "Both endpoint configs compiled.",
+        errors: [],
+        warnings: [],
+        pair_manifest: [{
+          client_node: "encrypt-client",
+          server_node: "encrypt-server",
+          client_type: "EncryptionClient",
+          server_type: "EncryptionServer",
+        }],
+        artifacts: {
+          client: {
+            file_name: "waterwall-client-edge-a.json",
+            config: {
+              name: "client-config",
+              author: "waterwall-manager",
+              "config-version": 1,
+              nodes: [{ name: "encrypt-client", type: "EncryptionClient", settings: { password: "same-secret" } }],
+            },
+          },
+          server: {
+            file_name: "waterwall-server-edge-b.json",
+            config: {
+              name: "server-config",
+              author: "waterwall-manager",
+              "config-version": 1,
+              nodes: [{ name: "encrypt-server", type: "EncryptionServer", settings: { password: "same-secret" } }],
+            },
+          },
+        },
+        topology: { client_flow: ["TcpListener", "EncryptionClient", "TcpConnector"], server_flow: ["TcpListener", "EncryptionServer", "TcpConnector"] },
+      },
+    });
+  });
+  const expectedFingerprint = "b".repeat(64);
+  let savedDraftBody: Record<string, unknown> | null = null;
+  await page.route("**/api/tunnels", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    savedDraftBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      json: {
+        tunnel: {
+          tunnel_id: "00000000-0000-4000-8000-000000000123",
+          name: "telegram-proxy",
+          local_role: "client",
+          status: "draft",
+          design_sha256: expectedFingerprint,
+        },
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  const builder = page.locator(".modular-builder");
+  await builder.getByRole("button", { name: "Add module" }).click();
+  const moduleCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
+  await moduleCard.getByRole("button", { name: "Generate shared password" }).click();
+  const password = await moduleCard.locator(".modular-peer-panel").nth(0).locator('input[type="password"]').inputValue();
+  await builder.getByLabel("Server public address").fill("91.107.144.214");
+  await builder.getByRole("button", { name: "Build and validate both configs" }).click();
+  await expect(builder.getByText("Both endpoint configs compiled")).toBeVisible();
+
+  const buildBody = compiledRequest as { modules?: Array<{ client_settings?: Record<string, unknown>; server_settings?: Record<string, unknown> }> } | null;
+  expect(buildBody?.modules?.[0]?.client_settings?.password).toBe(password);
+  expect(buildBody?.modules?.[0]?.server_settings?.password).toBe(password);
+
+  await expect(builder.getByRole("heading", { name: "Save this pair to the private tunnel library" })).toBeVisible();
+  await builder.getByRole("button", { name: "Save as private draft" }).click();
+  await expect(builder.getByRole("status")).toContainText(expectedFingerprint);
+
+  const draftBody = savedDraftBody as { name?: string; local_role?: string; design?: Record<string, unknown> } | null;
+  expect(draftBody?.name).toBe("telegram-proxy");
+  expect(draftBody?.local_role).toBe("client");
+  expect(draftBody?.design?.format).toBe("WWM-ADVANCED-GRAPH");
+  expect(draftBody?.design?.version).toBe(1);
+  expect(draftBody?.design?.pairs).toEqual([{ client_node: "encrypt-client", server_node: "encrypt-server" }]);
+  expect(draftBody?.design?.client_config).toEqual({
+    name: "client-config",
+    author: "waterwall-manager",
+    "config-version": 1,
+    nodes: [{ name: "encrypt-client", type: "EncryptionClient", settings: { password: "same-secret" } }],
+  });
+});
+
 test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
