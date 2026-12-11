@@ -134,7 +134,7 @@ async def transfer_saved_client_tunnel(
         )
     except AgentPeerConnectionError:
         raise AgentTunnelTransferError(
-            "The authenticated Agent connection failed or the remote transfer result is unknown. Check the receiving Manager before retrying."
+            "The authenticated Agent connection failed or the remote transfer result is unknown (transfer ID: " + transfer_id + "). Check the receiving Manager before retrying."
         ) from None
 
     expected_fields = {
@@ -172,7 +172,7 @@ async def transfer_saved_client_tunnel(
         or tunnel.get("role") != "client"
     ):
         raise AgentTunnelTransferError(
-            "The remote Manager did not return a matching safe registration receipt. Check its tunnel inventory before retrying."
+            "The remote Manager did not return a matching safe registration receipt (transfer ID: " + transfer_id + "). Check its tunnel inventory before retrying."
         )
 
     return {
