@@ -47,6 +47,11 @@ def _client_graph() -> dict:
     }
 
 
+def _patch_transfer_lock(monkeypatch) -> None:
+    monkeypatch.setattr(dispatch, "_acquire_client_tunnel_transfer_lock", lambda _path: 7)
+    monkeypatch.setattr(dispatch, "_release_client_tunnel_transfer_lock", lambda _descriptor: None)
+
+
 def _authenticated() -> AuthenticatedAgentTunnelTransferRequest:
     request = parse_transfer_client_tunnel_request(
         __import__("json").dumps({
@@ -78,6 +83,7 @@ def _authenticated() -> AuthenticatedAgentTunnelTransferRequest:
 
 
 def test_rejects_client_transfer_without_exact_local_role_grant(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: False)
     monkeypatch.setattr(
         dispatch,
@@ -103,6 +109,7 @@ def test_rejects_client_transfer_without_exact_local_role_grant(monkeypatch) -> 
 
 
 def test_registers_only_loopback_client_tunnel_and_returns_no_secret(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle, graph_validator
 
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *args: args[-1] == "client")
@@ -149,6 +156,7 @@ def test_registers_only_loopback_client_tunnel_and_returns_no_secret(monkeypatch
 
 
 def test_listener_port_conflict_prevents_tunnel_registration(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle, graph_validator
 
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: True)
@@ -177,6 +185,7 @@ def test_listener_port_conflict_prevents_tunnel_registration(monkeypatch) -> Non
 
 
 def test_transfer_id_cannot_replace_an_existing_local_tunnel(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle
 
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: True)
