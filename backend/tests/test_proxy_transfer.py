@@ -56,12 +56,6 @@ def make_pair(protocol: str = "vless", websocket: bool = False) -> dict:
         "port": "dest_context->port",
         "protocol": "dest_context->protocol",
         "dns-behaviour": {"resolve": False},
-    } if client_type != "VmessClient" else {
-        **client_auth,
-        "address": "dest_context->address",
-        "port": "dest_context->port",
-        "protocol": "dest_context->protocol",
-        "dns-behaviour": {"resolve": False},
     }
     client_nodes = [
         {

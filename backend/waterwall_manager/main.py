@@ -126,6 +126,7 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
+from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.proxy_transfer import (
     ProxyTransferError,
     create_proxy_transfer,
@@ -137,7 +138,6 @@ from waterwall_manager.proxy_transfer import (
     set_proxy_endpoint_listener,
     validate_proxy_endpoint_config,
 )
-from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.request_security import (
     InvalidHostHeader,
     InvalidOriginHeader,
@@ -1569,7 +1569,7 @@ def inspect_proxy_transfer_code(body: dict[str, Any]) -> dict[str, Any]:
     if set(body) != {"code"}:
         raise HTTPException(status_code=422, detail="Only the code field is accepted.")
     try:
-        code = decode_proxy_transfer_code(body.get("code"))
+        decode_proxy_transfer_code(body.get("code"))
         payload = fetch_proxy_transfer_payload(body.get("code"), consume=False)
     except ProxyTransferError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None

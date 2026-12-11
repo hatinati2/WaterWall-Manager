@@ -257,7 +257,7 @@ def validate_proxy_endpoint_config(config: object, role: object) -> dict[str, An
                 raise ProxyTransferError("The Client WebSocket Host, TLS SNI and ALPN must match the guided template.")
         connector = nodes[-1].get("settings", {})
         remote_address = _valid_host(connector.get("address"), "remote Server address")
-        remote_port = _valid_port(connector.get("port"), "remote Server port")
+        _valid_port(connector.get("port"), "remote Server port")
         if remote_address in {"0.0.0.0", "::", "dest_context->address"}:
             raise ProxyTransferError("The Client connector must identify the remote Server, not a local destination.")
         forbidden_fields = {"key-file", "private-key", "private_key"}
