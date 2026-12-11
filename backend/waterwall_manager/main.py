@@ -56,10 +56,6 @@ from waterwall_manager.agents.noise_pairing import (
     NoisePairingError,
     serve_noise_pairing_session,
 )
-from waterwall_manager.agents.tunnel_transfer import (
-    AgentTunnelTransferError,
-    transfer_saved_client_tunnel,
-)
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
     list_outbound_agent_peer_profiles,
@@ -73,6 +69,10 @@ from waterwall_manager.agents.registry import (
     list_agents,
     revoke_agent,
     set_agent_deployment_permission,
+)
+from waterwall_manager.agents.tunnel_transfer import (
+    AgentTunnelTransferError,
+    transfer_saved_client_tunnel,
 )
 from waterwall_manager.backup_cli import BackupError
 from waterwall_manager.backup_service import (
