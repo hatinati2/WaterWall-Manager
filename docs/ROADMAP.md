@@ -220,7 +220,9 @@ rollback gates.
 - [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
 - [x] Add a dedicated RTMP/RTMPS-over-TCP template with the documented Client/Server graph, matched app/stream names and verified TLS mode.
 - [x] Add static, schema-validated local-only proxy templates for SOCKS5 (TCP CONNECT + UDP ASSOCIATE) and HTTP proxy (HTTP + CONNECT), with loopback-only unauthenticated listeners and downloadable configs.
-- [ ] Add remote-exit application-proxy templates for VLESS, VMess, Trojan and HTTP/WebSocket, including paired endpoint transfer/import flows.
+- [x] Add a remote-exit VLESS-over-TLS template with loopback SOCKS5 TCP/UDP ingress, local UUID authentication, paired VLESS/TLS validation and separate Client/Server downloads.
+- [ ] Add VMess, Trojan and HTTP/WebSocket remote-exit templates.
+- [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
   - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.

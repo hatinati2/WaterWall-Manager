@@ -162,6 +162,106 @@ def packet_mode_pair_request() -> dict:
 VLESS_TEST_UUID = "5783a3e7-e373-51cd-8642-c83782b807c5"
 
 
+def vless_socks5_tls_pair_request(
+    *,
+    client_uuid: str = VLESS_TEST_UUID,
+    server_uuid: str | None = None,
+) -> dict:
+    if server_uuid is None:
+        server_uuid = client_uuid
+    return {
+        "client_config": {
+            "name": "vless-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True,
+                        "connect": True,
+                        "udp": True,
+                        "ipv4": "127.0.0.1",
+                    },
+                    "next": "vless-out",
+                },
+                {
+                    "name": "vless-out",
+                    "type": "VlessClient",
+                    "settings": {
+                        "uuid": client_uuid,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "tls-client",
+                },
+                {
+                    "name": "tls-client",
+                    "type": "TlsClient",
+                    "settings": {"sni": "tunnel.example.test", "verify": True},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vless-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "tls-server",
+                },
+                {
+                    "name": "tls-server",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                    },
+                    "next": "vless-in",
+                },
+                {
+                    "name": "vless-in",
+                    "type": "VlessServer",
+                    "settings": {
+                        "uuid": server_uuid,
+                        "connect": True,
+                        "udp": True,
+                    },
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "vless-out", "server_node": "vless-in"},
+            {"client_node": "tls-client", "server_node": "tls-server"},
+        ],
+    }
+
+
 def vless_pair_request(
     *,
     client_uuid: str = VLESS_TEST_UUID,
@@ -226,6 +326,55 @@ def vless_pair_request(
         },
         "pairs": [{"client_node": "vless-out", "server_node": "vless-in"}],
     }
+
+
+def test_guided_vless_over_tls_remote_socks5_pair_validates_both_protocol_layers() -> None:
+    request = vless_socks5_tls_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 2
+    assert [item["client_type"] for item in result["pair_checks"]] == ["VlessClient", "TlsClient"]
+    assert [item["server_type"] for item in result["pair_checks"]] == ["VlessServer", "TlsServer"]
+    assert any("UUID membership" in check for check in result["pair_checks"][0]["checks"])
+    assert any("command selection" in check for check in result["pair_checks"][0]["checks"])
+    assert any("SNI" in check for check in result["pair_checks"][1]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "VlessClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "VlessServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[2]["settings"]["uuid"] == server_nodes[2]["settings"]["uuid"]
+    assert server_nodes[2]["settings"] == {
+        "uuid": VLESS_TEST_UUID, "connect": True, "udp": True
+    }
+    assert client_nodes[3]["settings"]["verify"] is True
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[3]["settings"]
+
+
+def test_guided_vless_over_tls_remote_socks5_pair_rejects_mismatched_uuid() -> None:
+    private_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vless_socks5_tls_pair_request(client_uuid=private_uuid, server_uuid=VLESS_TEST_UUID)
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)
 
 
 def test_vless_pair_accepts_matching_dashed_client_and_compact_server_uuid() -> None:
