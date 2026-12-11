@@ -218,6 +218,7 @@ rollback gates.
 - [x] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection. The three-minute usability target remains unverified until timed first-time-operator testing.
 - [x] Keep the existing encrypted TCP code wizard as one fast preset within the TCP family, not the only tunnel type.
 - [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
+- [x] Add a dedicated RTMP/RTMPS-over-TCP template with the documented Client/Server graph, matched app/stream names and verified TLS mode.
 - [x] Add static, schema-validated local-only proxy templates for SOCKS5 (TCP CONNECT + UDP ASSOCIATE) and HTTP proxy (HTTP + CONNECT), with loopback-only unauthenticated listeners and downloadable configs.
 - [ ] Add remote-exit application-proxy templates for VLESS, VMess, Trojan and HTTP/WebSocket, including paired endpoint transfer/import flows.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
@@ -226,7 +227,6 @@ rollback gates.
   - [x] UDP-over-TCP with paired Client/Server configs, fixed-framing pair validation and separate endpoint downloads.
   - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
   - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
-  - [ ] RTMP.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.

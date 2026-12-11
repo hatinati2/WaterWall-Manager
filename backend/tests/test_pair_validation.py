@@ -5236,6 +5236,89 @@ def make_enet_pair_request(
     }
 
 
+def make_rtmp_pair_request(
+    *,
+    secure: bool = True,
+    client_app: str = "waterwall",
+    server_app: str = "waterwall",
+    client_stream: str = "tunnel",
+    server_stream: str = "tunnel",
+) -> dict:
+    client_nodes = [
+        {
+            "name": "app-in",
+            "type": "TcpListener",
+            "settings": {"address": "127.0.0.1", "port": 8080},
+            "next": "rtmp",
+        },
+        {
+            "name": "rtmp",
+            "type": "RtmpClient",
+            "settings": {
+                "tc-url": (
+                    "rtmps://tunnel.example.test:443/waterwall"
+                    if secure
+                    else "rtmp://tunnel.example.test:1935/waterwall"
+                ),
+                "app": client_app,
+                "stream": client_stream,
+            },
+            "next": "tls" if secure else "carrier",
+        },
+    ]
+    if secure:
+        client_nodes.append({
+            "name": "tls",
+            "type": "TlsClient",
+            "settings": {"sni": "tunnel.example.test", "verify": True, "alpns": []},
+            "next": "carrier",
+        })
+    client_nodes.append({
+        "name": "carrier",
+        "type": "TcpConnector",
+        "settings": {"address": "203.0.113.20", "port": 443 if secure else 1935},
+    })
+
+    server_nodes = [{
+        "name": "carrier",
+        "type": "TcpListener",
+        "settings": {"address": "0.0.0.0", "port": 443 if secure else 1935},
+        "next": "tls" if secure else "rtmp",
+    }]
+    if secure:
+        server_nodes.append({
+            "name": "tls",
+            "type": "TlsServer",
+            "settings": {
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/privkey.pem",
+                "select-alpns": [],
+            },
+            "next": "rtmp",
+        })
+    server_nodes.extend([
+        {
+            "name": "rtmp",
+            "type": "RtmpServer",
+            "settings": {"app": server_app, "stream": server_stream},
+            "next": "service",
+        },
+        {
+            "name": "service",
+            "type": "TcpConnector",
+            "settings": {"address": "127.0.0.1", "port": 8080},
+        },
+    ])
+    pairs = [{"client_node": "rtmp", "server_node": "rtmp"}]
+    if secure:
+        pairs.append({"client_node": "tls", "server_node": "tls"})
+    return {
+        "client_config": {"name": "rtmp-client-config", "config-version": 1, "nodes": client_nodes},
+        "server_config": {"name": "rtmp-server-config", "config-version": 1, "nodes": server_nodes},
+        "pairs": pairs,
+    }
+
+
 def make_gns_pair_request(
     *,
     client_settings: dict | None = None,
@@ -5496,6 +5579,37 @@ def test_gns_pair_keeps_endpoint_settings_independent() -> None:
     assert result["valid"] is True
     checks = result["pair_checks"][0]["checks"]
     assert any("does not negotiate WaterWall node settings" in check for check in checks)
+
+
+def test_guided_rtmp_over_tcp_template_validates_plain_and_rtmps_graphs() -> None:
+    plain = validate_config_pair(make_rtmp_pair_request(secure=False))
+    assert plain["valid"] is True, (plain["errors"], plain["warnings"])
+    assert plain["client_graph"]["valid"] is True
+    assert plain["server_graph"]["valid"] is True
+    assert plain["pair_checks"][0]["client_type"] == "RtmpClient"
+    assert plain["pair_checks"][0]["server_type"] == "RtmpServer"
+    assert plain["pair_count"] == 1
+
+    secure_request = make_rtmp_pair_request(secure=True)
+    secure = validate_config_pair(secure_request)
+    assert secure["valid"] is True, (secure["errors"], secure["warnings"])
+    assert secure["client_graph"]["valid"] is True
+    assert secure["server_graph"]["valid"] is True
+    assert [item["client_type"] for item in secure["pair_checks"]] == ["RtmpClient", "TlsClient"]
+    assert [item["server_type"] for item in secure["pair_checks"]] == ["RtmpServer", "TlsServer"]
+    client_tls = secure_request["client_config"]["nodes"][2]["settings"]
+    assert client_tls["verify"] is True
+    assert client_tls["alpns"] == []
+    server_tls = secure_request["server_config"]["nodes"][1]["settings"]
+    assert server_tls["select-alpns"] == []
+
+
+def test_rtmp_pair_rejects_mismatched_application_and_stream_names() -> None:
+    app_result = validate_config_pair(make_rtmp_pair_request(server_app="other-app"))
+    stream_result = validate_config_pair(make_rtmp_pair_request(server_stream="other-stream"))
+
+    assert any("same app name" in item["message"] for item in app_result["errors"])
+    assert any("same stream name" in item["message"] for item in stream_result["errors"])
 
 
 def test_guided_gns_over_udp_template_validates_both_endpoint_graphs() -> None:

@@ -3738,3 +3738,24 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .gns-security-note p { color:#d5bd9e; }
 .gns-security-note strong { color:#ffe0b0; }
 .gns-info-note { margin-top:-6px; }
+
+
+/* Dedicated RTMP / RTMPS-over-TCP beginner template */
+.rtmp-builder-toggle {
+  display:flex; width:100%; align-items:center; justify-content:space-between; gap:12px;
+  margin:12px 0; padding:11px 13px; text-align:left; color:#d5e0ec;
+  border:1px solid #30445c; border-radius:8px; background:#101c2b; cursor:pointer;
+}
+.rtmp-builder-toggle:hover { border-color:#4b8279; background:#14262d; }
+.rtmp-builder-toggle > span { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.rtmp-builder-toggle strong { color:#e4edf8; font-size:10px; }
+.rtmp-builder-toggle small { color:#91a3b8; font-size:8px; line-height:1.5; }
+.rtmp-builder-toggle svg { flex:0 0 auto; color:#85d8c3; transition:transform .15s ease; }
+.rtmp-builder-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.rtmp-plain-warning {
+  border-color:#66503a; border-left-color:#d6a25f;
+  color:#e7c89f; background:#2b2218;
+}
+.rtmp-plain-warning p { color:#d5bd9e; }
+.rtmp-plain-warning strong { color:#ffe0b0; }
+.rtmp-tls-note { border-left-color:#66cdb3; }

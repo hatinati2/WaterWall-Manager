@@ -3,6 +3,7 @@ import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
 import LocalProxyBuilder from "./LocalProxyBuilder";
 import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
+import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -3726,7 +3727,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 <div className="tunnel-family-grid">
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "tcp-stream" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "tcp-stream"} onClick={() => selectTunnelFamily("tcp-stream")}>
                     <Cable size={20} />
-                    <span><strong>TCP service forwarding</strong><small>Carry one local TCP service through a paired Client and Server.</small></span>
+                    <span><strong>TCP service forwarding</strong><small>Carry a local TCP service or build an RTMP / RTMPS transport between two Managers.</small></span>
                     <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
@@ -3736,7 +3737,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
                     <Activity size={20} />
-                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC, KCP, UDP-over-TCP and ENet templates. GNS and RTMP remain advanced for now.</small></span>
+                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC, KCP, UDP-over-TCP, ENet and GNS templates. RTMP / RTMPS uses TCP and is in the TCP family.</small></span>
                     <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
@@ -3752,7 +3753,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 </div>
                 {selectedTunnelFamily && (
                   <div className="tunnel-family-selection" role="status">
-                    {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer below, or use the separate quick encrypted TCP preset.</>}
+                    {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
                     {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 (TCP + UDP) or HTTP/CONNECT below. These templates bind to loopback and connect directly from this host; they do not create a remote exit tunnel.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
@@ -3765,6 +3766,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />
+                  <RtmpTunnelBuilder apiFetch={panelFetch} />
                   <div id="quick-encrypted-tcp" className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>

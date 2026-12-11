@@ -672,6 +672,141 @@ test("Datagram family provides a pair-validated GNS-over-UDP template", async ({
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-gns-server.json");
 });
 
+test("TCP family provides pair-validated RTMP and verified RTMPS templates", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as {
+      client_config: { nodes: Array<Record<string, unknown>> };
+      server_config: { nodes: Array<Record<string, unknown>> };
+      pairs: Array<Record<string, unknown>>;
+    };
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: body.pairs.length,
+        pair_checks: body.pairs.map((pair) => ({
+          client_node: pair.client_node,
+          server_node: pair.server_node,
+          checks: pair.client_node === "rtmp"
+            ? ["shared RTMP application name", "shared RTMP stream name"]
+            : ["TlsClient certificate verification enabled", "RTMPS TLS peer pair"],
+        })),
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the requested RTMP/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
+  await page.getByRole("button", { name: "Show RTMP / RTMPS setup" }).click();
+
+  const builder = page.locator(".rtmp-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "RTMP / RTMPS transport" })).toBeVisible();
+  await expect(builder.getByRole("button", { name: "RTMPS · verified TLS" })).toHaveAttribute("aria-pressed", "true");
+  await expect(builder.getByLabel("Server TCP carrier port")).toHaveValue("443");
+  await expect(builder.getByLabel("RTMP URL port")).toHaveValue("443");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8080");
+  await expect(builder.getByLabel("RTMP application name")).toHaveValue("waterwall");
+  await expect(builder.getByLabel("RTMP stream name")).toHaveValue("tunnel");
+
+  await builder.getByLabel("Server TCP carrier address").fill("203.0.113.20");
+  await builder.getByLabel("RTMP URL hostname").fill("tunnel.example.test");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both RTMPS endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("TlsClient certificate verification enabled");
+  await expect(builder).toContainText("rtmps://tunnel.example.test:443/waterwall");
+
+  const secureRequest = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(secureRequest.pairs).toEqual([
+    { client_node: "rtmp", server_node: "rtmp" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(secureRequest.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(secureRequest.client_config.nodes[1]).toMatchObject({
+    settings: {
+      "tc-url": "rtmps://tunnel.example.test:443/waterwall",
+      app: "waterwall",
+      stream: "tunnel",
+    },
+    next: "tls",
+  });
+  expect(secureRequest.client_config.nodes[2]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true, alpns: [] },
+    next: "carrier",
+  });
+  expect(secureRequest.client_config.nodes[3]).toMatchObject({
+    settings: { address: "203.0.113.20", port: 443 },
+  });
+  expect(secureRequest.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "RtmpServer", "TcpConnector",
+  ]);
+  expect(secureRequest.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443 },
+    next: "tls",
+  });
+  expect(secureRequest.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem",
+      "key-file": "/etc/waterwall/privkey.pem",
+      "select-alpns": [],
+    },
+    next: "rtmp",
+  });
+  expect(secureRequest.server_config.nodes[2]).toMatchObject({
+    settings: { app: "waterwall", stream: "tunnel" },
+    next: "application",
+  });
+  const secureClientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await secureClientDownload).suggestedFilename()).toBe("waterwall-rtmps-client.json");
+
+  await builder.getByRole("button", { name: "RTMP · plain TCP" }).click();
+  await expect(builder.getByLabel("Server TCP carrier port")).toHaveValue("1935");
+  await expect(builder.getByLabel("RTMP URL port")).toHaveValue("1935");
+  await expect(builder).toContainText("Plain RTMP is not encrypted");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both RTMP endpoint graphs are valid")).toBeVisible();
+
+  const plainRequest = submitted[1] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(plainRequest.pairs).toEqual([{ client_node: "rtmp", server_node: "rtmp" }]);
+  expect(plainRequest.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpClient", "TcpConnector",
+  ]);
+  expect(plainRequest.client_config.nodes[1]).toMatchObject({
+    settings: { "tc-url": "rtmp://tunnel.example.test:1935/waterwall", app: "waterwall", stream: "tunnel" },
+    next: "carrier",
+  });
+  expect(plainRequest.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "RtmpServer", "TcpConnector",
+  ]);
+  const plainServerDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await plainServerDownload).suggestedFilename()).toBe("waterwall-rtmp-server.json");
+});
+
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
