@@ -102,7 +102,11 @@ def _validate_args(args: argparse.Namespace) -> None:
 
 
 def _config_document(args: argparse.Namespace) -> dict[str, Any]:
-    pairing_bootstrap = getattr(args, "pairing_bootstrap", False)
+    pairing_bootstrap = getattr(
+        args,
+        "pairing_bootstrap",
+        getattr(args, "allow_pairing_bootstrap", False),
+    )
     if not isinstance(pairing_bootstrap, bool):
         raise AgentListenerError("The Agent pairing-bootstrap setting must be boolean.")
     return {
