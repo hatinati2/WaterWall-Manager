@@ -190,6 +190,7 @@ def test_transfer_id_cannot_replace_an_existing_local_tunnel(monkeypatch) -> Non
     from waterwall_manager import core_lifecycle
 
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: True)
+    monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
     monkeypatch.setattr(
         core_lifecycle,
         "list_core_tunnels",
