@@ -1434,7 +1434,7 @@ function AgentManagement() {
           <button className="primary-button" onClick={() => void connectWithQuickCode()} disabled={quickConnectionBusy !== "" || !quickConnectionCodeInput.trim() || !quickConnectionName.trim()}>
             <Network size={15} /> {quickConnectionBusy === "connect" ? "Connecting…" : "Connect securely"}
           </button>
-          <p className="agent-transport-note"><LockKeyhole size={15} /> The code is single-use and expires after five minutes. The endpoint roles are inferred from the invitation.</p>
+          <p className="agent-transport-note"><LockKeyhole size={15} /> The code is single-use and expires after five minutes. Endpoint roles are inferred automatically. No firewall rules are changed; the selected listener port must already be reachable.</p>
         </article>
       </div>
 
