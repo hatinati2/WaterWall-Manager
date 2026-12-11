@@ -33,7 +33,11 @@ from waterwall_manager.agent_enroll_cli import (
     _read_private_file,
     _write_new_private_file,
 )
-from waterwall_manager.agent_server_cli import _read_private_config, _write_private_config
+from waterwall_manager.agent_server_cli import (
+    AgentListenerError,
+    _read_private_config,
+    _write_private_config,
+)
 from waterwall_manager.agents.ca_store import (
     ManagerCAStoreError,
     ensure_manager_ca_trust_file,
