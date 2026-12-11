@@ -12,7 +12,7 @@ from waterwall_manager.agents.tunnel_transfer_protocol import (
 
 NOW = 1_800_000_000
 REQUEST_ID = "a41cc101-1c9a-4f66-9a42-3de33af5a0bc"
-TRANSFER_ID = "b41cc101-1c9a-4f66-9a42-3de33af5a0bc"
+TRANSFER_ID = REQUEST_ID
 
 
 def payload() -> dict[str, object]:
