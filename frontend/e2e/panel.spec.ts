@@ -264,6 +264,14 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
   const expectedFingerprint = "b".repeat(64);
   let savedDraftBody: Record<string, unknown> | null = null;
   await page.route("**/api/tunnels", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { items: [], total: 0 },
+      });
+      return;
+    }
     expect(route.request().method()).toBe("POST");
     savedDraftBody = route.request().postDataJSON() as Record<string, unknown>;
     await route.fulfill({
