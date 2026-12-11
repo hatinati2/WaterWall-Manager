@@ -111,7 +111,7 @@ async def transfer_saved_client_tunnel(
 
     now = int(time.time())
     request_id = str(uuid.uuid4())
-    transfer_id = str(uuid.uuid4())
+    transfer_id = request_id
     payload = {
         "tunnel_transfer_protocol_version": 1,
         "request_id": request_id,
