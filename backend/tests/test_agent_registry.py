@@ -17,6 +17,8 @@ from waterwall_manager.agents.registry import (
     generate_agent_keypair,
     get_or_create_manager_id,
     issue_pairing_invitation,
+    get_pairing_noise_credentials,
+    derive_pairing_noise_psk,
     list_agents,
     revoke_agent,
     sign_enrollment_proof,
@@ -81,6 +83,29 @@ def test_pairing_invitation_stores_only_token_hash(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("ttl", [True, 0, 29, 601, "600"])
+
+def test_pairing_noise_psk_is_derived_and_private_to_the_unexpired_invitation(tmp_path) -> None:
+    database = database_path(tmp_path)
+    invitation = issue_pairing_invitation(database, now_epoch=NOW)
+    manager_id, stored_psk = get_pairing_noise_credentials(
+        database,
+        hashlib.sha256(invitation.token.encode("ascii")).hexdigest(),
+        now_epoch=NOW + 1,
+    )
+
+    assert manager_id == invitation.manager_id
+    assert len(stored_psk) == 32
+    assert stored_psk == derive_pairing_noise_psk(invitation.token)
+    assert invitation.token.encode("ascii") not in stored_psk
+
+    with pytest.raises(AgentRegistryError, match="unavailable"):
+        get_pairing_noise_credentials(
+            database,
+            hashlib.sha256(invitation.token.encode("ascii")).hexdigest(),
+            now_epoch=invitation.expires_at,
+        )
+
+
 def test_pairing_invitation_rejects_unsafe_lifetime(tmp_path, ttl) -> None:
     with pytest.raises(AgentRegistryError):
         issue_pairing_invitation(database_path(tmp_path), ttl_seconds=ttl, now_epoch=NOW)
