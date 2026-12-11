@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from waterwall_manager.agent_pairing import (
+    create_invitation_bundle,
+    create_pairing_request,
+    import_connection_response_bundle,
+)
+from waterwall_manager.agent_pairing_exchange import (
+    AgentPairingExchangeError,
+    decode_pairing_code,
+    dispatch_pairing_bootstrap,
+    encode_pairing_code,
+)
+from waterwall_manager.agents.peer_profiles import list_outbound_agent_peer_profiles
+from waterwall_manager.agents.registry import has_agent_deployment_permission, list_agents
+
+
+def _private_state(path: Path) -> Path:
+    path.mkdir(mode=0o700)
+    path.chmod(0o700)
+    return path
+
+
+def test_single_code_pairing_connects_two_managers_and_resumes_exact_retry(tmp_path, monkeypatch):
+    inviter_state = _private_state(tmp_path / "inviter")
+    joining_state = _private_state(tmp_path / "joining")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+
+    invitation = create_invitation_bundle(
+        inviter_state,
+        ttl_seconds=300,
+        listen_host="0.0.0.0",
+        listen_port=24786,
+        advertised_host="192.0.2.90",
+        endpoint_role="server",
+    )
+    code = encode_pairing_code(invitation)
+    assert code.startswith("WWM1.")
+    decoded = decode_pairing_code(code)
+    assert decoded == invitation
+
+    request = create_pairing_request(
+        joining_state,
+        invitation_bundle_text=json.dumps(decoded),
+        display_name="manager-joining",
+    )
+    retry_request = create_pairing_request(
+        joining_state,
+        invitation_bundle_text=json.dumps(decoded),
+        display_name="manager-joining",
+    )
+    assert retry_request == request
+
+    envelope = json.dumps({
+        "protocol_version": 1,
+        "operation": "agent.pairing.bootstrap",
+        "request_bundle": request,
+    }).encode("utf-8")
+    first = dispatch_pairing_bootstrap(inviter_state, envelope)
+    assert first["status"] == "connected"
+
+    # A retry after the first response was lost must resume the same identity,
+    # not consume a new invitation or create a duplicate Agent.
+    second = dispatch_pairing_bootstrap(inviter_state, envelope)
+    assert second["status"] == "connected"
+    peers = list_agents(inviter_state / "agents.sqlite3")
+    assert len(peers) == 1
+    assert peers[0].status == "approved"
+    assert has_agent_deployment_permission(
+        inviter_state / "agents.sqlite3",
+        peers[0].agent_id,
+        "server",
+    )
+
+    connected = import_connection_response_bundle(
+        joining_state,
+        response_bundle_text=json.dumps(second["response_bundle"]),
+    )
+    assert connected["status"] == "connected"
+    profiles = list_outbound_agent_peer_profiles(joining_state)
+    assert len(profiles) == 1
+    assert profiles[0].local_role == "server"
+    assert not list((joining_state / "agent-pairing" / "outgoing-attempts").glob("*.json"))
+
+
+def test_pairing_code_rejects_bad_prefix_or_expired_code():
+    with pytest.raises(AgentPairingExchangeError):
+        decode_pairing_code("not-a-waterwall-code")
+
+    invitation = {
+        "format": "waterwall-manager-invitation",
+        "version": 1,
+        "manager_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+        "token": "wwm1." + "A" * 40,
+        "created_at": 100,
+        "expires_at": 200,
+        "listener": {"host": "192.0.2.1", "port": 24786, "server_name": "192.0.2.1"},
+        "endpoint_role": "server",
+        "manager_ca_pem": "not-a-certificate",
+    }
+    # Even a correctly prefixed payload cannot bypass the strict invitation checks.
+    import base64
+    raw = json.dumps(invitation).encode("utf-8")
+    code = "WWM1." + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    with pytest.raises(AgentPairingExchangeError):
+        decode_pairing_code(code, now_epoch=150)
+
+
+def test_pairing_bootstrap_accepts_only_the_exact_one_time_operation(tmp_path):
+    state = _private_state(tmp_path / "state")
+    payload = json.dumps({
+        "protocol_version": 1,
+        "operation": "shell.exec",
+        "request_bundle": {},
+    }).encode("utf-8")
+    with pytest.raises(AgentPairingExchangeError):
+        dispatch_pairing_bootstrap(state, payload)
+
+    duplicate_fields = (
+        b'{"protocol_version":1,"protocol_version":1,'
+        b'"operation":"agent.pairing.bootstrap","request_bundle":{}}'
+    )
+    with pytest.raises(AgentPairingExchangeError):
+        dispatch_pairing_bootstrap(state, duplicate_fields)
