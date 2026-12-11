@@ -357,8 +357,8 @@ test("Agent registry exposes quick one-time pairing and advanced recovery", asyn
   await expect(page.getByRole("status")).toContainText("Server role was detected automatically");
 
   await page.locator("details.agent-manual-pairing > summary").click();
-  await expect(page.locator("details.agent-manual-pairing .agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
-  await expect(page.locator("details.agent-manual-pairing .agent-transport-note")).toContainText("Agent private keys remain local");
+  await expect(page.locator(".agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
+  await expect(page.locator(".agent-transport-note")).toContainText("Agent private keys remain local");
 
   const manualInvitationRequest = page.waitForRequest(
     (request) =>
