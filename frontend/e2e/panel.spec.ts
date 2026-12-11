@@ -370,6 +370,124 @@ test("Remote VLESS over TLS builds a SOCKS5 TCP/UDP exit with paired Client and 
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-vless-server.json");
 });
 
+
+test("Remote VMess over TLS builds a SOCKS5 TCP/UDP exit with paired Client and Server configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 2,
+        pair_checks: [
+          { client_node: "vmess", server_node: "vmess", checks: [
+            "VMess client UUIDv5/UUID identity is present in local server credentials",
+            "VmessClient TCP/UDP command selection versus VmessServer connect/udp flags",
+            "VMess client body-security mode is allowed by the server",
+          ] },
+          { client_node: "tls", server_node: "tls", checks: [
+            "TlsServer accepts any Client SNI",
+            "TLS ALPN intersection includes http/1.1",
+          ] },
+        ],
+        errors: [],
+        warnings: [{ path: "pairs[0].client.next", message: "TLS preserves the VMess byte-stream carrier." }],
+        runtime_validation_required: true,
+        message: "Both config graphs and the VMess/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VMess / TLS setup" }).click();
+
+  const builder = page.locator(".vmess-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "VMess remote exit over TLS" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder).toContainText("AES-128-GCM");
+  await expect(builder).toContainText("clocks synchronized");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const uuidField = builder.getByLabel("Shared VMess UUID");
+  const generatedUuid = await uuidField.inputValue();
+  expect(generatedUuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  await builder.getByLabel("Remote VMess Server address").fill("198.51.100.20");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VMess endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("VMess client body-security mode is allowed by the server");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "vmess", server_node: "vmess" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "VmessClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 }, next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" }, next: "vmess",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      uuid: generatedUuid, address: "dest_context->address", port: "dest_context->port",
+      protocol: "dest_context->protocol", security: "aes-128-gcm",
+      "dns-behaviour": { resolve: false },
+    },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true }, next: "server",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { address: "198.51.100.20", port: 443 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "VmessServer", "TcpUdpConnector",
+  ]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 443 }, next: "tls",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem", "key-file": "/etc/waterwall/privkey.pem",
+    },
+    next: "vmess",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { uuid: generatedUuid, connect: true, udp: true }, next: "outbound",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("/etc/waterwall/privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-vmess-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-vmess-server.json");
+});
+
 test("Datagram family provides a pair-validated QUIC-over-UDP template", async ({ page }) => {
   const submitted: Array<Record<string, unknown>> = [];
   await page.route("**/api/validate/pair", async (route) => {

@@ -3,6 +3,7 @@ import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
 import LocalProxyBuilder from "./LocalProxyBuilder";
 import VlessTunnelBuilder from "./VlessTunnelBuilder";
+import VmessTunnelBuilder from "./VmessTunnelBuilder";
 import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
 import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
@@ -3733,7 +3734,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
                     <Globe size={20} />
-                    <span><strong>Application proxy</strong><small>Local SOCKS5 / HTTP or remote VLESS over verified TLS.</small></span>
+                    <span><strong>Application proxy</strong><small>Local SOCKS5 / HTTP or remote VLESS / VMess over verified TLS.</small></span>
                     <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
@@ -3755,14 +3756,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 {selectedTunnelFamily && (
                   <div className="tunnel-family-selection" role="status">
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
-                    {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/TLS exit. The remote template keeps its unauthenticated SOCKS5 input on loopback and authenticates outbound VLESS with a UUID.</>}
+                    {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/VMess TLS exit. Remote templates keep unauthenticated SOCKS5 input on loopback and use protocol-specific credentials.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
                 )}
               </section>
-              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /></>}
+              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>

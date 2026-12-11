@@ -221,7 +221,8 @@ rollback gates.
 - [x] Add a dedicated RTMP/RTMPS-over-TCP template with the documented Client/Server graph, matched app/stream names and verified TLS mode.
 - [x] Add static, schema-validated local-only proxy templates for SOCKS5 (TCP CONNECT + UDP ASSOCIATE) and HTTP proxy (HTTP + CONNECT), with loopback-only unauthenticated listeners and downloadable configs.
 - [x] Add a remote-exit VLESS-over-TLS template with loopback SOCKS5 TCP/UDP ingress, local UUID authentication, paired VLESS/TLS validation and separate Client/Server downloads.
-- [ ] Add VMess, Trojan and HTTP/WebSocket remote-exit templates.
+- [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
+- [ ] Add Trojan and HTTP/WebSocket remote-exit templates.
 - [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
