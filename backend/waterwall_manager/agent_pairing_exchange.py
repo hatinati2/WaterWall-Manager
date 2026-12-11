@@ -30,8 +30,8 @@ from noise.exceptions import (
     NoiseInvalidMessage,
     NoiseMaxNonceError,
     NoisePSKError,
-    NoiseValueError,
     NoiseValidationError,
+    NoiseValueError,
 )
 
 from waterwall_manager.agent_pairing import (

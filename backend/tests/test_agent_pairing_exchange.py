@@ -5,9 +5,8 @@ import base64
 import json
 from pathlib import Path
 
-import websockets
-
 import pytest
+import websockets
 
 from waterwall_manager.agent_pairing import (
     create_invitation_bundle,
@@ -22,12 +21,12 @@ from waterwall_manager.agent_pairing_exchange import (
     exchange_pairing_bootstrap,
 )
 from waterwall_manager.agents.listener import start_agent_listener
+from waterwall_manager.agents.manager_tls import build_manager_mtls_server_context
 from waterwall_manager.agents.noise_pairing import (
     NOISE_ID_BYTES,
     NOISE_PREFACE,
     serve_noise_pairing_session,
 )
-from waterwall_manager.agents.manager_tls import build_manager_mtls_server_context
 from waterwall_manager.agents.peer_profiles import list_outbound_agent_peer_profiles
 from waterwall_manager.agents.registry import has_agent_deployment_permission, list_agents
 
