@@ -95,6 +95,38 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             helper._extract_binary(make_archive({"Waterwall": make_elf(183)}), "amd64")
         self.assertEqual(raised.exception.code, "architecture_mismatch")
 
+    def test_core_unit_migration_skips_incomplete_core_but_preserves_integrity_errors(self) -> None:
+        marker = {"schema_version": 1, "install_id": "fixture"}
+        for code in ("managed_layout_unavailable", "managed_binary_unavailable"):
+            with (
+                self.subTest(code=code),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(
+                    helper,
+                    "_verify_layout",
+                    side_effect=helper.HelperError("incomplete fixture", 409, code),
+                ),
+            ):
+                self.assertEqual(
+                    helper._migrate_core_unit(),
+                    {
+                        "migrated": False,
+                        "reason": "incomplete_manager_owned_core_preserved",
+                    },
+                )
+
+        with (
+            patch.object(helper, "_load_owner", return_value=marker),
+            patch.object(
+                helper,
+                "_verify_layout",
+                side_effect=helper.HelperError("ownership conflict fixture", 409, "ownership_conflict"),
+            ),
+            self.assertRaises(helper.HelperError) as raised,
+        ):
+            helper._migrate_core_unit()
+        self.assertEqual(raised.exception.code, "ownership_conflict")
+
     def test_manager_preflight_refuses_preexisting_unowned_paths(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
