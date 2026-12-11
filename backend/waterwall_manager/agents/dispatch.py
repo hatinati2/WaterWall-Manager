@@ -30,11 +30,16 @@ from waterwall_manager.agents.protocol import (
     WaterwallServicePortsObserveRequest,
     WaterwallServicesDiscoverRequest,
 )
-from waterwall_manager.agents.registry import AgentRegistryError
+from waterwall_manager.agents.registry import (
+    AgentRegistryError,
+    get_or_create_manager_id,
+    has_agent_deployment_permission,
+)
 from waterwall_manager.agents.transport import (
     AuthenticatedAgentDeploymentRequest,
     AuthenticatedAgentMultiTunnelDeploymentRequest,
     AuthenticatedAgentRequest,
+    AuthenticatedAgentTunnelTransferRequest,
 )
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.host_metrics import collect_host_metrics
@@ -532,5 +537,93 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
     else:
         raise AgentDispatchError("The Agent multi-tunnel operation is not supported.")
 
+    _check_response_size(response)
+    return response
+
+
+def dispatch_authenticated_agent_tunnel_transfer_request(
+    authenticated: AuthenticatedAgentTunnelTransferRequest,
+    *,
+    database_path: str,
+) -> dict[str, Any]:
+    """Register only the received Client tunnel in this Manager's stopped Core generation."""
+    if not isinstance(authenticated, AuthenticatedAgentTunnelTransferRequest):
+        raise AgentDispatchError("An authenticated Agent tunnel-transfer request is required.")
+    peer = authenticated.peer
+    if peer.status != "approved":
+        raise AgentDispatchError("The Agent peer is not approved.")
+
+    request = authenticated.request
+    if request.local_role != "client":
+        raise AgentDispatchError("Only the Client endpoint transfer operation is supported.")
+    try:
+        if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
+            raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
+        from waterwall_manager.core_lifecycle import (
+            CoreLifecycleError,
+            check_core_config_ports,
+            register_core_tunnel,
+        )
+        from waterwall_manager.graph_validator import validate_config_graph
+        from waterwall_manager.tunnel_bundle import (
+            TunnelBundleError,
+            set_client_listener,
+            validate_client_endpoint_config,
+        )
+
+        validate_client_endpoint_config(request.client_config)
+        client_config = set_client_listener(
+            request.client_config,
+            request.listen_address,
+            request.listen_port,
+        )
+        graph = validate_config_graph(client_config)
+        if graph.get("valid") is not True:
+            raise AgentDispatchError("The received Client graph failed local schema and graph validation.")
+
+        port_report = check_core_config_ports(client_config, "client")
+        if not isinstance(port_report, dict) or port_report.get("status") != "clear":
+            raise AgentDispatchError("The selected local Client listener could not be confirmed conflict-free; no tunnel was registered.")
+
+        registration = register_core_tunnel(
+            request.transfer_id,
+            request.name,
+            client_config,
+            "client",
+        )
+    except AgentDispatchError:
+        raise
+    except (AgentRegistryError, CoreLifecycleError, TunnelBundleError, ValueError, OSError):
+        raise AgentDispatchError("The receiving Manager rejected the Client tunnel transfer; no unrelated tunnel was changed.") from None
+
+    tunnel = registration.get("tunnel") if isinstance(registration, dict) else None
+    if (
+        not isinstance(tunnel, dict)
+        or tunnel.get("tunnel_id") != request.transfer_id
+        or tunnel.get("name") != request.name
+        or tunnel.get("role") != "client"
+        or registration.get("saved") is not True
+        or registration.get("service_state") != "stopped"
+        or type(registration.get("active_tunnel_count")) is not int
+    ):
+        raise AgentDispatchError("The receiving Manager returned an incomplete tunnel-registration receipt.")
+
+    response = {
+        "tunnel_transfer_protocol_version": 1,
+        "manager_id": get_or_create_manager_id(database_path),
+        "request_id": request.request_id,
+        "transfer_id": request.transfer_id,
+        "operation": "waterwall.tunnel.client.transferred",
+        "local_role": "client",
+        "registered": True,
+        "service_state": "stopped",
+        "core_service_changed": False,
+        "active_tunnel_count": registration["active_tunnel_count"],
+        "tunnel": {
+            "tunnel_id": request.transfer_id,
+            "name": request.name,
+            "role": "client",
+        },
+    }
     _check_response_size(response)
     return response
