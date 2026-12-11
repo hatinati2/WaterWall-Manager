@@ -3755,7 +3755,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 {selectedTunnelFamily && (
                   <div className="tunnel-family-selection" role="status">
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
-                    {selectedTunnelFamily === "proxy" && <><strong>Application proxy selected.</strong> Choose a local SOCKS5 or HTTP proxy, or create a remote VLESS/TLS exit. The remote template keeps its unauthenticated SOCKS5 input on loopback and authenticates outbound VLESS with a UUID.</>}
+                    {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/TLS exit. The remote template keeps its unauthenticated SOCKS5 input on loopback and authenticates outbound VLESS with a UUID.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
