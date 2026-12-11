@@ -310,6 +310,22 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     [catalog, modules],
   );
 
+  function generateSharedEncryptionPassword(moduleId: string) {
+    if (!window.crypto || typeof window.crypto.getRandomValues !== "function") {
+      setBuildError("Secure random generation is unavailable in this browser. Open the Manager over HTTPS and retry.");
+      return;
+    }
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    const password = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+    setModules((current) => current.map((item) => item.id === moduleId ? {
+      ...item,
+      client_settings: { ...item.client_settings, password },
+      server_settings: { ...item.server_settings, password },
+    } : item));
+    setResult(null);
+    setBuildError("");
+  }
+
   function addModule() {
     const definition = options.find((item) => item.client_type === selectedType);
     if (!definition) return;
@@ -505,6 +521,16 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   <div className="modular-order">{index + 1}</div>
                   <div><strong>{selected.client_type}</strong><span>↔ {definition.server_type} · {definition.family}</span></div>
                   <div className="modular-module-actions">
+                    {selected.client_type === "EncryptionClient" && (
+                      <button
+                        type="button"
+                        className="modular-password-generate"
+                        onClick={() => generateSharedEncryptionPassword(selected.id)}
+                        title="Generate one strong random password and set it on both Encryption nodes"
+                      >
+                        Generate shared password
+                      </button>
+                    )}
                     <button type="button" aria-label="Move module up" disabled={index === 0} onClick={() => moveModule(index, -1)}><ArrowUp size={15} /></button>
                     <button type="button" aria-label="Move module down" disabled={index === modules.length - 1} onClick={() => moveModule(index, 1)}><ArrowDown size={15} /></button>
                     <button type="button" aria-label="Remove module" onClick={() => removeModule(selected.id)}><Trash2 size={15} /></button>
