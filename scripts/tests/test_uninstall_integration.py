@@ -1138,8 +1138,9 @@ def test_partial_install_recovery_fails_closed_on_unexpected_install_content() -
 
 def test_uninstall_rollback_paths_are_process_unique() -> None:
     script = UNINSTALL.read_text(encoding="utf-8")
+    process_id_marker = "$" * 2
     require(
-        'STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$"' in script,
+        f'STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-{process_id_marker}"' in script,
         "State rollback path is not unique to the uninstall process.",
     )
     require(
