@@ -231,7 +231,7 @@ def _validate_arguments(arguments: Any) -> list[str]:
         valid = len(arguments) == 2 and arguments[1] in {"start", "stop", "restart"}
     elif action == "agent-service":
         valid = len(arguments) == 2 and arguments[1] in {
-            "enable-start", "start", "stop", "disable-stop", "status"
+            "enable-start", "start", "stop", "restart", "disable-stop", "status"
         }
 
     if not valid:
@@ -356,6 +356,7 @@ def _run_agent_service(action: str) -> dict[str, Any]:
         "enable-start": ["enable", "--now", AGENT_SERVICE_NAME],
         "start": ["start", AGENT_SERVICE_NAME],
         "stop": ["stop", AGENT_SERVICE_NAME],
+        "restart": ["restart", AGENT_SERVICE_NAME],
         "disable-stop": ["disable", "--now", AGENT_SERVICE_NAME],
     }.get(action)
     if command is None:
