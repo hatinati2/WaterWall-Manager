@@ -63,7 +63,12 @@ install_verified_executable() {
     [[ "$(sha256sum "$destination" | awk '{print $1}')" == "$(cat "$stamp")" ]] \
       || die "The existing executable differs from its ownership stamp: $destination"
   elif [[ -e "$stamp" || -L "$stamp" ]]; then
-    die "An executable ownership stamp exists without its executable: $stamp"
+    [[ -f "$stamp" && ! -L "$stamp" ]] || die "An orphan executable ownership stamp is unsafe: $stamp"
+    [[ "$(stat -c '%u:%a' "$stamp")" == "0:644" ]] || die "An orphan executable ownership stamp has unexpected ownership or mode: $stamp"
+    source_hash="$(sha256sum "$source_file" | awk '{print $1}')"
+    recorded_hash="$(cat "$stamp")"
+    [[ "$recorded_hash" == "$source_hash" ]] \
+      || die "An orphan executable ownership stamp does not match the current source: $stamp"
   fi
 
   temporary="$(mktemp /usr/local/libexec/.waterwall-manager-helper.XXXXXX)"
@@ -96,7 +101,12 @@ install_verified_unit() {
       cmp -s "$source_file" "$destination" || die "The existing systemd unit has no trusted ownership stamp: $destination"
     fi
   elif [[ -e "$stamp" || -L "$stamp" ]]; then
-    die "A systemd unit ownership stamp exists without its unit: $stamp"
+    [[ -f "$stamp" && ! -L "$stamp" ]] || die "An orphan systemd unit ownership stamp is unsafe: $stamp"
+    [[ "$(stat -c '%u:%a' "$stamp")" == "0:644" ]] || die "An orphan systemd unit ownership stamp has unexpected ownership or mode: $stamp"
+    source_hash="$(sha256sum "$source_file" | awk '{print $1}')"
+    recorded_hash="$(cat "$stamp")"
+    [[ "$recorded_hash" == "$source_hash" ]] \
+      || die "An orphan systemd unit ownership stamp does not match the current source: $stamp"
   fi
 
   temporary="$(mktemp /etc/systemd/system/.waterwall-manager-core-helper.XXXXXX)"
