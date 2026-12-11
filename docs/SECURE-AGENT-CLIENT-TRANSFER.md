@@ -15,6 +15,17 @@ for every protocol family.
 
 ## Transfer flow
 
+From the Advanced Graph Editor's saved-tunnel library, select a saved design
+whose local role is Server. The transfer panel lists only fixed outbound peer
+profiles whose remote role is Client. Select the destination and enter a
+loopback listener address and unused port for that receiving Manager. The UI
+asks for confirmation before sending the selected Client endpoint.
+
+The backend route is `POST /api/core/tunnels/transfer-client`; it accepts only
+the saved draft ID, selected outbound peer profile ID and the receiving
+loopback listener address/port. It does not accept a caller-supplied raw graph,
+host destination or arbitrary command.
+
 1. The source Manager selects a saved design whose local role is Server.
 2. It loads a fixed outbound peer profile configured for the remote Manager's
    Client role.
