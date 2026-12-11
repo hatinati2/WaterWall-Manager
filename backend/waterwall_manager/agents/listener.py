@@ -18,12 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
+from waterwall_manager.agents.tunnel_transfer_protocol import TunnelTransferProtocolError
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
     AgentDispatchError,
     dispatch_authenticated_agent_deployment_request,
     dispatch_authenticated_agent_multi_tunnel_deployment_request,
     dispatch_authenticated_agent_request,
+    dispatch_authenticated_agent_tunnel_transfer_request,
 )
 from waterwall_manager.agents.noise_pairing import (
     NOISE_ID_BYTES,
@@ -40,6 +42,7 @@ from waterwall_manager.agents.transport import (
     authenticate_agent_deployment_request,
     authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
+    authenticate_agent_tunnel_transfer_request,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -196,16 +199,33 @@ async def _handle_connection(
                     raw_message=raw_message,
                 )
             except DeploymentProtocolError:
-                authenticated = await asyncio.to_thread(
-                    authenticate_agent_request,
-                    database_path,
-                    peer_certificate_der=peer_certificate_der,
-                    raw_message=raw_message,
-                )
-                response = await asyncio.wait_for(
-                    asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
-                    timeout=_OPERATION_TIMEOUT_SECONDS,
-                )
+                try:
+                    authenticated_tunnel_transfer = await asyncio.to_thread(
+                        authenticate_agent_tunnel_transfer_request,
+                        database_path,
+                        peer_certificate_der=peer_certificate_der,
+                        raw_message=raw_message,
+                    )
+                except TunnelTransferProtocolError:
+                    authenticated = await asyncio.to_thread(
+                        authenticate_agent_request,
+                        database_path,
+                        peer_certificate_der=peer_certificate_der,
+                        raw_message=raw_message,
+                    )
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(dispatch_authenticated_agent_request, authenticated),
+                        timeout=_OPERATION_TIMEOUT_SECONDS,
+                    )
+                else:
+                    response = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            dispatch_authenticated_agent_tunnel_transfer_request,
+                            authenticated_tunnel_transfer,
+                            database_path=str(database_path),
+                        ),
+                        timeout=_OPERATION_TIMEOUT_SECONDS,
+                    )
             else:
                 response = await asyncio.wait_for(
                     asyncio.to_thread(
