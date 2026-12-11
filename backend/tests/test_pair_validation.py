@@ -2599,6 +2599,10 @@ def test_udp_over_tcp_pair_accepts_fixed_length_prefix_framing() -> None:
     result = validate_config_pair(udp_over_tcp_pair_request())
 
     assert result["valid"] is True
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_checks"][0]["client_type"] == "UdpOverTcpClient"
+    assert result["pair_checks"][0]["server_type"] == "UdpOverTcpServer"
     assert any(
         "fixed 2-byte big-endian UDP datagram length framing" in check
         for check in result["pair_checks"][0]["checks"]

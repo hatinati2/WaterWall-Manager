@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
 import KcpTunnelBuilder from "./KcpTunnelBuilder";
+import UdpOverTcpTunnelBuilder from "./UdpOverTcpTunnelBuilder";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -312,7 +313,7 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
 
 
 export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
-  const [transport, setTransport] = useState<"quic" | "kcp">("quic");
+  const [transport, setTransport] = useState<"quic" | "kcp" | "udp-over-tcp">("quic");
 
   return (
     <>
@@ -325,10 +326,16 @@ export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch
           aria-pressed={transport === "kcp"} onClick={() => setTransport("kcp")}>
           KCP over UDP
         </button>
+        <button type="button" className={transport === "udp-over-tcp" ? "selected" : ""}
+          aria-pressed={transport === "udp-over-tcp"} onClick={() => setTransport("udp-over-tcp")}>
+          UDP-over-TCP
+        </button>
       </div>
       {transport === "quic"
         ? <QuicTunnelBuilder apiFetch={apiFetch} />
-        : <KcpTunnelBuilder apiFetch={apiFetch} />}
+        : transport === "kcp"
+          ? <KcpTunnelBuilder apiFetch={apiFetch} />
+          : <UdpOverTcpTunnelBuilder apiFetch={apiFetch} />}
     </>
   );
 }

@@ -3718,3 +3718,13 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .kcp-fec-toggle { justify-content:center; }
 .kcp-checkbox-row { display:flex; align-items:center; gap:8px; color:#d5e0ec; font-size:9px; font-weight:500; }
 .kcp-checkbox-row input { width:14px; height:14px; accent-color:#64cbb1; }
+
+
+/* UDP-over-TCP endpoint wizard notices */
+.udp-over-tcp-security-note {
+  border-color:#66503a; border-left-color:#d6a25f;
+  color:#e7c89f; background:#2b2218;
+}
+.udp-over-tcp-security-note p { color:#d5bd9e; }
+.udp-over-tcp-security-note strong { color:#ffe0b0; }
+.udp-over-tcp-framing-note { margin-top:-6px; }
