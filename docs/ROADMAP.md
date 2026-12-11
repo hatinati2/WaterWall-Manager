@@ -215,8 +215,8 @@ rollback gates.
 
 ## Phase 7 — beginner-first multi-protocol tunnel setup
 
-- [ ] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection and a three-minute usability target.
-- [ ] Keep the existing encrypted TCP code wizard as one fast preset, not the only tunnel type.
+- [x] Make the first-run Tunnel Builder a guided flow with plain-language tunnel-family selection. The three-minute usability target remains unverified until timed first-time-operator testing.
+- [x] Keep the existing encrypted TCP code wizard as one fast preset within the TCP family, not the only tunnel type.
 - [x] Expose every currently auto-composable linear stream pair in guided settings: Encryption, Header, Mux, Obfuscator, TLS and Reality.
 - [ ] Add reviewed beginner templates for application proxy protocols: SOCKS5, HTTP proxy, VLESS, VMess, Trojan and HTTP/WebSocket.
 - [ ] Add dedicated, topology-correct UDP/datagram templates: QUIC, KCP, UDP-over-TCP, ENet, GNS and RTMP.
