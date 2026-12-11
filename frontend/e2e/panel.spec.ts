@@ -157,23 +157,84 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
-test("Tunnel Builder starts with a plain-language family choice and routes proxy designs to Advanced tools", async ({ page }) => {
+test("Tunnel Builder starts with a plain-language family choice and opens the matching local proxy template", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
 
   await expect(page.getByRole("heading", { name: "What do you want to connect?" })).toBeVisible();
   await expect(page.locator(".modular-builder")).toHaveCount(0);
+  await expect(page.locator(".local-proxy-builder")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toHaveCount(0);
 
   await page.getByRole("button", { name: /Application proxy/ }).click();
-  await expect(page.locator(".tunnel-family-selection")).toContainText("Guided proxy templates are the next implementation step.");
-  await expect(page.locator("details.advanced-tunnel-tools")).toHaveAttribute("open", "");
-  await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
+  await expect(page.locator(".tunnel-family-selection")).toContainText("Local application proxy selected.");
+  await expect(page.locator(".local-proxy-builder")).toBeVisible();
+  await expect(page.locator(".advanced-tunnel-tools")).not.toHaveAttribute("open", "");
   await expect(page.locator(".modular-builder")).toHaveCount(0);
 
   await page.getByRole("button", { name: /TCP service forwarding/ }).click();
   await expect(page.locator(".modular-builder")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
+});
+
+test("Local proxy templates generate only schema-valid loopback SOCKS5 and HTTP graphs", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/config", async (route) => {
+    submitted.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        valid: true,
+        errors: [],
+        warnings: [],
+        schema_nodes_checked: 3,
+        runtime_validation_required: true,
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+
+  const proxy = page.locator(".local-proxy-builder");
+  await expect(proxy.getByLabel("Local proxy type")).toHaveValue("socks5");
+  await expect(proxy.getByLabel("Local proxy port")).toHaveValue("1080");
+  await proxy.getByRole("button", { name: "Validate and generate config" }).click();
+  await expect(proxy.getByText("Config graph is valid")).toBeVisible();
+  const socksDownload = page.waitForEvent("download");
+  await proxy.getByRole("button", { name: "Download SOCKS5 config" }).click();
+  expect((await socksDownload).suggestedFilename()).toBe("waterwall-local-socks5.json");
+
+  const socks = submitted[0] as { nodes?: Array<Record<string, unknown>> };
+  expect(socks.nodes?.map((node) => node.type)).toEqual(["TcpUdpListener", "Socks5Server", "TcpUdpConnector"]);
+  expect(socks.nodes?.[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 },
+    next: "socks5-server",
+  });
+  expect(socks.nodes?.[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" },
+    next: "direct-out",
+  });
+  expect(socks.nodes?.[2]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
+
+  await proxy.getByLabel("Local proxy type").selectOption("http");
+  await expect(proxy.getByLabel("Local proxy port")).toHaveValue("8080");
+  await proxy.getByRole("button", { name: "Validate and generate config" }).click();
+  await expect(proxy.getByText("Config graph is valid")).toBeVisible();
+  const http = submitted[1] as { nodes?: Array<Record<string, unknown>> };
+  expect(http.nodes?.map((node) => node.type)).toEqual(["TcpListener", "HttpProxyServer", "TcpConnector"]);
+  expect(http.nodes?.[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8080 },
+    next: "http-proxy-server",
+  });
+  expect(http.nodes?.[1]).toMatchObject({ settings: { "no-auth": true }, next: "direct-out" });
+  expect(http.nodes?.[2]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port" },
+  });
 });
 
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
