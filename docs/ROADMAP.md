@@ -224,7 +224,8 @@ rollback gates.
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
   - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
   - [x] UDP-over-TCP with paired Client/Server configs, fixed-framing pair validation and separate endpoint downloads.
-  - [ ] ENet, GNS and RTMP.
+  - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
+  - [ ] GNS and RTMP.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.

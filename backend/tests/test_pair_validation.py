@@ -5440,6 +5440,19 @@ def test_ping_pair_documents_shared_frame_without_comparing_independent_icmp_con
     assert not any("icmp-type" in item["path"] for item in result["errors"])
 
 
+def test_guided_enet_over_udp_template_validates_both_endpoint_graphs() -> None:
+    result = validate_config_pair(make_enet_pair_request())
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_checks"][0]["client_type"] == "EnetClient"
+    assert result["pair_checks"][0]["server_type"] == "EnetServer"
+    checks = result["pair_checks"][0]["checks"]
+    assert any("reliable ordered channel-0 protocol" in check for check in checks)
+    assert any("one ENet connection over a datagram-preserving carrier" in check for check in checks)
+
+
 def test_enet_pair_keeps_endpoint_settings_independent() -> None:
     result = validate_config_pair(
         make_enet_pair_request(

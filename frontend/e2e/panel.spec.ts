@@ -491,6 +491,89 @@ test("Datagram family provides a pair-validated UDP-over-TCP template", async ({
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-udp-over-tcp-server.json");
 });
 
+test("Datagram family provides a pair-validated ENet-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "enet",
+          server_node: "enet",
+          checks: [
+            "EnetClient/EnetServer use the native ENet 1.3.18 reliable ordered channel-0 protocol",
+            "each application stream uses one ENet connection over a datagram-preserving carrier",
+          ],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "ENet over UDP" }).click();
+
+  const builder = page.locator(".enet-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "ENet over UDP" })).toBeVisible();
+  await expect(builder).toContainText("does not encrypt or authenticate peers");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("9000");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8080");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side TCP destination port").fill("8443");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both ENet endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("reliable ordered channel-0");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "enet", server_node: "enet" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "EnetClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8080 },
+    next: "enet",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({ settings: {}, next: "carrier" });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 9000 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "EnetServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 9000 },
+    next: "enet",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({ settings: {}, next: "application" });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-enet-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-enet-server.json");
+});
+
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

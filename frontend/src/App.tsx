@@ -3736,7 +3736,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
                     <Activity size={20} />
-                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC, KCP and UDP-over-TCP templates. Other datagram transports remain advanced until reviewed templates are ready.</small></span>
+                    <span><strong>UDP / datagram traffic</strong><small>Guided QUIC, KCP, UDP-over-TCP and ENet templates. GNS and RTMP remain advanced for now.</small></span>
                     <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
@@ -3754,7 +3754,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   <div className="tunnel-family-selection" role="status">
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer below, or use the separate quick encrypted TCP preset.</>}
                     {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 (TCP + UDP) or HTTP/CONNECT below. These templates bind to loopback and connect directly from this host; they do not create a remote exit tunnel.</>}
-                    {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP or UDP-over-TCP below to generate and validate a matching Client and Server pair.</>}
+                    {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP or ENet below to generate and validate a matching Client and Server pair.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
