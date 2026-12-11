@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
+import LocalProxyBuilder from "./LocalProxyBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -1693,7 +1694,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
   function selectTunnelFamily(family: TunnelFamilyChoice) {
     setSelectedTunnelFamily(family);
-    if (family === "tcp-stream") {
+    if (family === "tcp-stream" || family === "proxy") {
       if (advancedTunnelToolsRef.current) advancedTunnelToolsRef.current.open = false;
       return;
     }
@@ -3730,7 +3731,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
                     <Globe size={20} />
                     <span><strong>Application proxy</strong><small>SOCKS5, HTTP proxy, VLESS, VMess, Trojan or HTTP/WebSocket.</small></span>
-                    <em>Advanced for now</em>
+                    <em>Guided setup</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
                     <Activity size={20} />
@@ -3751,13 +3752,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                 {selectedTunnelFamily && (
                   <div className="tunnel-family-selection" role="status">
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer below, or use the separate quick encrypted TCP preset.</>}
-                    {selectedTunnelFamily === "proxy" && <><strong>Guided proxy templates are the next implementation step.</strong> For now, the advanced graph editor is open. Do not use the TCP stream composer as a substitute for a proxy topology.</>}
+                    {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 (TCP + UDP) or HTTP/CONNECT below. These templates bind to loopback and connect directly from this host; they do not create a remote exit tunnel.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Datagram templates need dedicated carrier layouts.</strong> The advanced graph editor is open; these designs are not forced into a TCP stream chain.</>}
                     {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
                 )}
               </section>
+              {selectedTunnelFamily === "proxy" && <LocalProxyBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />
