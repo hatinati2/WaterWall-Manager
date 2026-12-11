@@ -25,15 +25,15 @@ from waterwall_manager.agents.deployment_protocol import (
     parse_prepare_deployment_request,
 )
 from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
-from waterwall_manager.agents.tunnel_transfer_protocol import (
-    TransferClientTunnelRequest,
-    parse_transfer_client_tunnel_request,
-)
 from waterwall_manager.agents.registry import (
     AgentPeer,
     AgentRegistryError,
     accept_agent_request_id,
     get_approved_agent_by_fingerprint,
+)
+from waterwall_manager.agents.tunnel_transfer_protocol import (
+    TransferClientTunnelRequest,
+    parse_transfer_client_tunnel_request,
 )
 
 
