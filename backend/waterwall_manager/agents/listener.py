@@ -73,7 +73,7 @@ def _validate_listener_options(
     listen_port: int,
     tls_context: ssl.SSLContext,
     max_connections: int,
-    allow_pairing_bootstrap: bool,
+    allow_pairing_bootstrap: bool = False,
 ) -> None:
     try:
         ipaddress.ip_address(listen_host)
