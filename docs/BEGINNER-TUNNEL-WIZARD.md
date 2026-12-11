@@ -35,9 +35,11 @@ The list is a coverage plan, not a claim that every example can be safely compos
 
 ## Current implementation boundary
 
-- The existing WWM1 two-panel wizard is a fast, copy/paste path for one encrypted TCP topology. Keep it as a quick option, not as the only model.
+- The first-run Tunnel Builder now asks the operator to choose a family in plain language: TCP service forwarding, application proxy, UDP/datagram, network/reverse, or custom graph. Only TCP currently opens a reviewed guided composer; proxy, datagram and network selections route to Advanced tools with an explicit notice that their beginner templates are not ready yet.
+- The existing WWM1 two-panel wizard is a fast, copy/paste preset for one encrypted TCP topology within the TCP family. It is not presented as the only tunnel model.
 - The guided linear composer currently supports the schema-backed stream pairs that can be safely inserted into one linear TCP chain: Encryption, Header, Mux, Obfuscator, TLS and Reality. In Guided settings it shows only required protocol fields and keeps optional tuning on schema defaults; Expert settings exposes the full schema. Shared passwords for Encryption and Reality can be generated automatically.
 - The full catalogue, pair validator and Advanced Graph Editor retain the other documented protocol pairs and graph primitives. They are not yet all exposed as one-click beginner templates.
+- The three-minute completion target has not yet been usability-tested with first-time operators.
 - The 96-node schema inventory is documentation-derived. A schema or successful graph compilation is not proof that the exact Core binary installed on both hosts supports the design.
 
 ## Safety and release requirements
