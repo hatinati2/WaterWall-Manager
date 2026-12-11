@@ -98,15 +98,17 @@ def test_failed_core_download_is_nonzero_but_does_not_run_other_actions() -> Non
     assert "retry from waterwall core" in result.stderr.lower()
 
 
-def test_panel_install_skips_core_bootstrap_but_upgrade_retains_its_guard() -> None:
+def test_panel_install_and_manager_upgrade_do_not_bootstrap_core() -> None:
     install_script = INSTALL_SCRIPT.read_text(encoding="utf-8")
     upgrade_script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
 
     assert 'source "$SOURCE_DIR/scripts/lib/ensure-core.sh"' not in install_script
     assert "wm_ensure_manager_owned_core" not in install_script
     assert "Skipping automatic WaterWall Core installation" in install_script
-    assert 'source "$SOURCE_DIR/scripts/lib/ensure-core.sh"' in upgrade_script
-    assert 'wm_ensure_manager_owned_core "/usr/local/libexec/waterwall-manager-core"' in upgrade_script
+    assert 'source "$SOURCE_DIR/scripts/lib/ensure-core.sh"' not in upgrade_script
+    assert "wm_ensure_manager_owned_core" not in upgrade_script
+    assert 'bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"' in upgrade_script
+    assert "No tunnel engine or unrelated service was installed, upgraded, or restarted." in upgrade_script
 
 
 def main() -> None:
@@ -114,7 +116,7 @@ def main() -> None:
     test_existing_manager_owned_core_is_not_updated_or_restarted()
     test_invalid_status_fails_closed_without_installing()
     test_failed_core_download_is_nonzero_but_does_not_run_other_actions()
-    test_panel_install_skips_core_bootstrap_but_upgrade_retains_its_guard()
+    test_panel_install_and_manager_upgrade_do_not_bootstrap_core()
     print("Core bootstrap helper and setup-boundary tests passed.")
 
 
