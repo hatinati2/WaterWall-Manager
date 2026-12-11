@@ -1082,6 +1082,10 @@ function AgentManagement() {
   const [deploymentPermissions, setDeploymentPermissions] = useState<Record<string, AgentDeploymentPermission>>({});
   const [deploymentPermissionError, setDeploymentPermissionError] = useState("");
   const [permissionChangingAgent, setPermissionChangingAgent] = useState<string | null>(null);
+  const [quickConnectionCode, setQuickConnectionCode] = useState("");
+  const [quickConnectionCodeInput, setQuickConnectionCodeInput] = useState("");
+  const [quickConnectionName, setQuickConnectionName] = useState("this-server");
+  const [quickConnectionBusy, setQuickConnectionBusy] = useState("");
 
   async function refreshAgents() {
     setRefreshing(true);
@@ -1147,6 +1151,70 @@ function AgentManagement() {
       setCopyFeedback(label + " copied. Paste it into the other Manager panel.");
     } catch {
       setCopyFeedback("Clipboard access is unavailable here. Select the text in the box and copy it manually.");
+    }
+  }
+
+  async function createQuickConnectionCode() {
+    setQuickConnectionBusy("create");
+    setActionError("");
+    setPairingFeedback("");
+    setQuickConnectionCode("");
+    try {
+      const response = await panelFetch("/api/agents/pairing-invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ttl_seconds: 300,
+          listener: {
+            listen_host: listenHost.trim(),
+            listen_port: Number(listenPort),
+            advertised_host: advertisedHost.trim(),
+            endpoint_role: endpointRole,
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => null) as
+        | { code?: string; detail?: string } | null;
+      if (!response.ok || !payload?.code) {
+        throw new Error(payload?.detail ?? "Could not create a one-time connection code.");
+      }
+      setQuickConnectionCode(payload.code);
+      setPairingFeedback("Connection code created. It expires in five minutes; share it privately.");
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Connection code creation failed.");
+    } finally {
+      setQuickConnectionBusy("");
+    }
+  }
+
+  async function connectWithQuickCode() {
+    setQuickConnectionBusy("connect");
+    setActionError("");
+    setPairingFeedback("");
+    try {
+      const response = await panelFetch("/api/agents/pairing/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: quickConnectionCodeInput.trim(),
+          display_name: quickConnectionName.trim(),
+        }),
+      });
+      const payload = await response.json().catch(() => null) as
+        | { status?: string; endpoint_role?: string; detail?: string } | null;
+      if (!response.ok || payload?.status !== "connected") {
+        throw new Error(payload?.detail ?? "The secure Manager connection could not be completed.");
+      }
+      setQuickConnectionCodeInput("");
+      setPairingFeedback(
+        "Secure connection established. The other Manager's " +
+        (payload.endpoint_role === "server" ? "Server" : "Client") +
+        " role was detected automatically. No Core configuration was deployed."
+      );
+    } catch (requestError) {
+      setActionError(requestError instanceof Error ? requestError.message : "Manager connection failed.");
+    } finally {
+      setQuickConnectionBusy("");
     }
   }
 
@@ -1331,12 +1399,49 @@ function AgentManagement() {
       <div className="agent-security-note">
         <ShieldCheck size={18} />
         <div>
-          <strong>Easy two-panel connection</strong>
-          <p>Prepare an invitation on one Manager, paste it into the other, then exchange one response package. Private keys never leave their own server.</p>
+          <strong>One-time connection code</strong>
+          <p>Create a five-minute code on one Manager and enter it on the other. The panels establish their existing TLS 1.3 Agent trust automatically; private keys stay on their own servers.</p>
         </div>
       </div>
 
-      <div className="agent-wizard-grid">
+      <div className="agent-wizard-grid agent-quick-wizard">
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>1 · CREATE A CODE</span><i /></div>
+          <h2>Allow another Manager to connect</h2>
+          <p>This Manager's current Agent listener is used. Its existing address and port are preserved when already configured.</p>
+          <label>Public address the other Manager can reach<input value={advertisedHost} onChange={(event) => setAdvertisedHost(event.target.value)} placeholder="Public IP or DNS name" /></label>
+          <div className="agent-wizard-inline">
+            <label>Listener TCP port<input value={listenPort} onChange={(event) => setListenPort(event.target.value)} inputMode="numeric" /></label>
+            <label>This Manager's role<select value={endpointRole} onChange={(event) => setEndpointRole(event.target.value as "server" | "client")}><option value="server">Server</option><option value="client">Client</option></select></label>
+          </div>
+          <button className="primary-button" onClick={() => void createQuickConnectionCode()} disabled={quickConnectionBusy !== "" || !advertisedHost.trim() || !listenPort.trim()}>
+            <KeyRound size={15} /> {quickConnectionBusy === "create" ? "Creating code…" : "Create one-time code"}
+          </button>
+          {quickConnectionCode && (
+            <div className="agent-bundle-output">
+              <strong>Copy this code to the other Manager</strong>
+              <textarea value={quickConnectionCode} readOnly rows={3} onFocus={(event) => event.currentTarget.select()} />
+              <button className="secondary-button" onClick={() => void copyBundle(quickConnectionCode, "Connection code")}><Copy size={13} /> Copy code</button>
+            </div>
+          )}
+        </article>
+
+        <article className="agent-wizard-card">
+          <div className="section-title"><span>2 · ENTER THE CODE</span><i /></div>
+          <h2>Connect this Manager</h2>
+          <label>This server's display name<input value={quickConnectionName} onChange={(event) => setQuickConnectionName(event.target.value)} maxLength={64} /></label>
+          <label>One-time connection code<textarea value={quickConnectionCodeInput} onChange={(event) => setQuickConnectionCodeInput(event.target.value)} rows={4} placeholder="Paste the WWM1 connection code here" /></label>
+          <button className="primary-button" onClick={() => void connectWithQuickCode()} disabled={quickConnectionBusy !== "" || !quickConnectionCodeInput.trim() || !quickConnectionName.trim()}>
+            <Network size={15} /> {quickConnectionBusy === "connect" ? "Connecting…" : "Connect securely"}
+          </button>
+          <p className="agent-transport-note"><LockKeyhole size={15} /> The code is single-use and expires after five minutes. The endpoint roles are inferred from the invitation.</p>
+        </article>
+      </div>
+
+      <details className="agent-manual-pairing">
+        <summary>Manual pairing and recovery (advanced)</summary>
+        <p>Use this older copy/paste workflow only for compatibility or troubleshooting.</p>
+        <div className="agent-wizard-grid">
         <article className="agent-wizard-card">
           <div className="section-title"><span>1 · RECEIVE A CONNECTION</span><i /></div>
           <h2>Prepare this Manager as the receiving server</h2>
@@ -1396,7 +1501,8 @@ function AgentManagement() {
             <Network size={15} /> {pairingBusy === "import" ? "Importing…" : "Save secure connection"}
           </button>
         </article>
-      </div>
+        </div>
+      </details>
 
       {copyFeedback && <p className="agent-copy-feedback">{copyFeedback}</p>}
       {pairingFeedback && <div className="agent-success" role="status">{pairingFeedback}</div>}
