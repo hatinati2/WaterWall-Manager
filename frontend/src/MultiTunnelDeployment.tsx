@@ -527,7 +527,7 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
         <div className="multi-tunnel-fields">
           <label>
             Detected role on this Manager
-            <input value={localRole.toUpperCase()} readOnly />
+            <input value={selectedProfile ? localRole.toUpperCase() : "PAIR A MANAGER FIRST"} readOnly />
           </label>
           <label>
             Paired Manager
