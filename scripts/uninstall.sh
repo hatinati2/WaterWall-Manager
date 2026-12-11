@@ -532,7 +532,7 @@ BACKUP_NAME="pre-uninstall-$INSTALLED_COMMIT-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
 BACKUP_FILE="$BACKUP_ROOT/$BACKUP_NAME"
 INSTALL_ROLLBACK="/opt/.waterwall-manager-uninstall-$$"
 STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$"
-BACKUP_STATE_ROLLBACK="/var/lib/.waterwall-manager-backups-uninstall-$"
+BACKUP_STATE_ROLLBACK="/var/lib/.waterwall-manager-backups-uninstall-${BASHPID}"
 ENV_ROLLBACK="/etc/.waterwall-manager-uninstall-$$"
 ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-uninstall.XXXXXX)"
 
