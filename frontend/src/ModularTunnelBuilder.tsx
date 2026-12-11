@@ -190,9 +190,10 @@ function ModuleSettings({
 
   const { fields } = settingsSchema(definition);
   const required = conditionalRequired(definition, settings);
+  const visibleFields = Object.entries(fields).filter(([name]) => expert || required.includes(name));
   return (
     <div className="modular-schema-fields">
-      {Object.entries(fields).map(([name, field]) => {
+      {visibleFields.map(([name, field]) => {
         const value = settings[name] ?? schemaDefault(field);
         const options = enumValues(field);
         const kind = fieldKind(field);
@@ -249,7 +250,7 @@ function ModuleSettings({
           </label>
         );
       })}
-      <p className="modular-required-note">* Required by the node schema or the selected mode. Values are checked again by the server.</p>
+      <p className="modular-required-note">{expert ? "* Required fields are marked. Optional schema fields are available here for expert tuning." : "* Only required protocol fields are shown. Optional tuning keeps its validated defaults; switch to Expert settings to change it."}</p>
     </div>
   );
 }
@@ -549,7 +550,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
       <div className="modular-scope-note">
         <ShieldCheck size={18} />
-        <p><strong>More than one tunnel type.</strong> Guided settings include all stream pairs that this composer can safely assemble. UDP/datagram, WireGuard/TUN, proxy-protocol and branch/multipath layouts remain available in the full graph editor under Advanced tools; they are never forced into a TCP chain. Every selected design is still checked against the exact installed Core build before live use.</p>
+        <p><strong>More than one tunnel type.</strong> Guided settings include all stream pairs that this composer can safely assemble. UDP/datagram, WireGuard/TUN, proxy-protocol and branch/multipath layouts remain available in the full graph editor under Advanced tools; they are never forced into a TCP chain. Before live deployment, each endpoint must pass the applicable checks for its own installed Core build; schema validation alone is not proof of runtime support.</p>
       </div>
 
       {loadingCatalog && <div className="modular-empty">Loading WaterWall module schemas…</div>}
@@ -608,12 +609,12 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   <div className="modular-order">{index + 1}</div>
                   <div><strong>{selected.client_type}</strong><span>↔ {definition.server_type} · {definition.family}</span></div>
                   <div className="modular-module-actions">
-                    {selected.client_type === "EncryptionClient" && (
+                    {(selected.client_type === "EncryptionClient" || selected.client_type === "RealityClient") && (
                       <button
                         type="button"
                         className="modular-password-generate"
                         onClick={() => generateSharedEncryptionPassword(selected.id)}
-                        title="Generate one strong random password and set it on both Encryption nodes"
+                        title="Generate one strong random password and set it on both matching protocol nodes"
                       >
                         Generate shared password
                       </button>

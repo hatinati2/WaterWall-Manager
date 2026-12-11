@@ -36,7 +36,7 @@ The list is a coverage plan, not a claim that every example can be safely compos
 ## Current implementation boundary
 
 - The existing WWM1 two-panel wizard is a fast, copy/paste path for one encrypted TCP topology. Keep it as a quick option, not as the only model.
-- The guided linear composer currently supports the schema-backed stream pairs that can be safely inserted into one linear TCP chain: Encryption, Header, Mux, Obfuscator, TLS and Reality.
+- The guided linear composer currently supports the schema-backed stream pairs that can be safely inserted into one linear TCP chain: Encryption, Header, Mux, Obfuscator, TLS and Reality. In Guided settings it shows only required protocol fields and keeps optional tuning on schema defaults; Expert settings exposes the full schema. Shared passwords for Encryption and Reality can be generated automatically.
 - The full catalogue, pair validator and Advanced Graph Editor retain the other documented protocol pairs and graph primitives. They are not yet all exposed as one-click beginner templates.
 - The 96-node schema inventory is documentation-derived. A schema or successful graph compilation is not proof that the exact Core binary installed on both hosts supports the design.
 
