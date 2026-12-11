@@ -67,7 +67,14 @@ if [[ -e "$UNIT_PATH" || -L "$UNIT_PATH" ]]; then
     || die "The installed Agent listener unit differs from its ownership stamp."
   UNIT_PRESENT=1
 elif [[ -e "$UNIT_STAMP" || -L "$UNIT_STAMP" ]]; then
-  die "An Agent listener ownership stamp exists without its unit."
+  [[ -f "$UNIT_STAMP" && ! -L "$UNIT_STAMP" ]] \
+    || die "An orphan Agent listener ownership stamp is unsafe."
+  [[ "$(stat -c '%u:%a' "$UNIT_STAMP")" == "0:644" ]] \
+    || die "An orphan Agent listener ownership stamp has unexpected ownership or mode."
+  expected_hash="$(sha256sum "$UNIT_SOURCE" | awk '{print $1}')"
+  IFS= read -r recorded_hash < "$UNIT_STAMP" || recorded_hash=""
+  [[ "$recorded_hash" == "$expected_hash" ]] \
+    || die "The orphan Agent listener ownership stamp does not match the current source."
 fi
 
 if [[ "$MODE" == "--check" ]]; then
