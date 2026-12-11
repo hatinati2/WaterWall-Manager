@@ -203,7 +203,11 @@ def test_bridge_accepts_only_fixed_agent_listener_service_actions() -> None:
     assert arguments == ["agent-service", "status"]
     assert input_text is None
 
-    for action in ("enable", "restart", "reload", "../../etc/passwd"):
+    arguments, input_text = bridge._validate_request(request(["agent-service", "restart"]))
+    assert arguments == ["agent-service", "restart"]
+    assert input_text is None
+
+    for action in ("enable", "reload", "../../etc/passwd"):
         try:
             bridge._validate_request(request(["agent-service", action]))
         except bridge.BridgeError:
