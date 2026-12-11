@@ -398,6 +398,13 @@ def create_invitation_bundle(
     }
 
 
+def _pairing_attempt_path(state_directory: Path, token_hash: str) -> Path:
+    if not isinstance(token_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", token_hash):
+        raise AgentPairingError("The pairing attempt identity is invalid.")
+    root = _ensure_private_directory(state_directory / "agent-pairing" / "outgoing-attempts")
+    return root / f"{token_hash}.json"
+
+
 def create_pairing_request(
     state_directory: Path,
     *,
@@ -429,6 +436,42 @@ def create_pairing_request(
     if not isinstance(display_name, str) or not 1 <= len(display_name.strip()) <= 64:
         raise AgentPairingError("Enter a server name between 1 and 64 characters.")
 
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    attempt_path = _pairing_attempt_path(state_directory, token_hash)
+    if os.path.lexists(attempt_path):
+        saved = _read_private_json(attempt_path)
+        if set(saved) != {"token_sha256", "manager_id", "display_name", "expires_at", "bundle"}:
+            raise AgentPairingError("The saved pairing attempt is invalid. Create a fresh invitation.")
+        saved_bundle = saved.get("bundle")
+        if (
+            saved.get("token_sha256") != token_hash
+            or saved.get("manager_id") != manager_id
+            or saved.get("display_name") != display_name.strip()
+            or saved.get("expires_at") != expires_at
+            or not isinstance(saved_bundle, dict)
+        ):
+            raise AgentPairingError("A different pairing attempt is already stored for this invitation.")
+        _verify_pairing_bundle_signature(bundle=saved_bundle, request=saved_bundle.get("request", {}))
+        saved_request = saved_bundle.get("request", {})
+        if (
+            saved_request.get("token") != token
+            or saved_request.get("manager_id") != manager_id
+            or saved_request.get("display_name") != display_name.strip()
+            or saved_bundle.get("listener") != endpoint
+            or saved_bundle.get("endpoint_role") != role
+        ):
+            raise AgentPairingError("The saved pairing attempt does not match this invitation.")
+        exchange_id = _canonical_manager_id(saved_bundle.get("exchange_id"))
+        outgoing_path = _outgoing_exchange_path(state_directory, exchange_id)
+        outgoing = _read_private_json(outgoing_path)
+        if (
+            outgoing.get("exchange_id") != exchange_id
+            or outgoing.get("remote_manager_id") != manager_id
+            or outgoing.get("token_sha256") != token_hash
+        ):
+            raise AgentPairingError("The saved pairing attempt metadata is inconsistent.")
+        return saved_bundle
+
     private_key, public_key = _identity(state_directory)
     local_manager_id = get_or_create_manager_id(state_directory / "agents.sqlite3")
     try:
@@ -453,6 +496,7 @@ def create_pairing_request(
             "endpoint_role": role,
             "server_ca_sha256": hashlib.sha256(manager_ca_pem.encode("ascii")).hexdigest(),
             "local_agent_fingerprint": "sha256:" + hashlib.sha256(local_public_key_raw).hexdigest(),
+            "token_sha256": token_hash,
         },
     )
     request = {
@@ -482,6 +526,23 @@ def create_pairing_request(
     bundle["bundle_signature"] = base64.urlsafe_b64encode(
         private_key.sign(signed_payload)
     ).decode("ascii").rstrip("=")
+    try:
+        _write_private_json(
+            attempt_path,
+            {
+                "token_sha256": token_hash,
+                "manager_id": manager_id,
+                "display_name": display_name.strip(),
+                "expires_at": expires_at,
+                "bundle": bundle,
+            },
+        )
+    except (AgentEnrollmentCLIError, AgentPairingError):
+        try:
+            outgoing_path.unlink()
+        except OSError:
+            pass
+        raise AgentPairingError("The signed pairing attempt could not be saved for a safe retry.") from None
     return bundle
 
 
@@ -509,6 +570,8 @@ def accept_pairing_request(
     if _canonical_manager_id(request.get("manager_id")) != expected_manager_id:
         raise AgentPairingError("This invitation was created by a different Manager.")
     _verify_pairing_bundle_signature(bundle=bundle, request=request)
+
+    replayed = False
     try:
         peer = complete_pairing(
             state_directory / "agents.sqlite3",
@@ -518,34 +581,66 @@ def accept_pairing_request(
             proof_signature=request["proof_signature"],
         )
     except (AgentRegistryError, KeyError, TypeError):
-        raise AgentPairingError("The pairing request was rejected. The invitation may have expired or already been used.") from None
+        # A TCP disconnect can occur after the one-use token is consumed but
+        # before the response reaches the initiating Manager. Permit only the
+        # exact same signed exchange to resume; never accept a new exchange ID.
+        try:
+            public_key_raw = base64.urlsafe_b64decode(
+                request["public_key"] + "=" * (-len(request["public_key"]) % 4)
+            )
+            expected_fingerprint = "sha256:" + hashlib.sha256(public_key_raw).hexdigest()
+            existing = next(
+                (item for item in list_agents(state_directory / "agents.sqlite3")
+                 if item.fingerprint == expected_fingerprint),
+                None,
+            )
+            metadata = incoming_pairing_metadata(state_directory, existing.agent_id) if existing else None
+        except (AgentPairingError, AgentRegistryError, KeyError, TypeError, ValueError):
+            existing = None
+            metadata = None
+        if (
+            existing is None
+            or existing.status not in {"pending_approval", "approved"}
+            or metadata is None
+            or metadata.get("origin_manager_id") != origin_manager_id
+            or metadata.get("exchange_id") != exchange_id
+            or metadata.get("listener") != endpoint
+            or metadata.get("endpoint_role") != role
+            or existing.display_name != request.get("display_name")
+        ):
+            raise AgentPairingError(
+                "The pairing request was rejected. The invitation may have expired or already been used."
+            ) from None
+        peer = existing
+        replayed = True
 
-    incoming_root = _ensure_private_directory(state_directory / "agent-pairing" / "incoming")
-    metadata_path = incoming_root / f"{peer.agent_id}.json"
-    try:
-        _write_private_json(
-            metadata_path,
-            {
-                "origin_manager_id": origin_manager_id,
-                "exchange_id": exchange_id,
-                "agent_id": peer.agent_id,
-                "listener": endpoint,
-                "endpoint_role": role,
-            },
-        )
-    except (AgentEnrollmentCLIError, AgentPairingError):
-        # The identity was safely enrolled. Leave it pending for explicit
-        # review; do not pretend that the import fully completed.
-        raise AgentPairingError(
-            "The Agent was registered as pending, but its connection metadata could not be saved. Re-import is not possible; review this peer and configure it manually."
-        ) from None
+    if not replayed:
+        incoming_root = _ensure_private_directory(state_directory / "agent-pairing" / "incoming")
+        metadata_path = incoming_root / f"{peer.agent_id}.json"
+        try:
+            _write_private_json(
+                metadata_path,
+                {
+                    "origin_manager_id": origin_manager_id,
+                    "exchange_id": exchange_id,
+                    "agent_id": peer.agent_id,
+                    "listener": endpoint,
+                    "endpoint_role": role,
+                },
+            )
+        except (AgentEnrollmentCLIError, AgentPairingError):
+            # Leave the identity pending; never claim pairing completed without
+            # its exact exchange metadata.
+            raise AgentPairingError(
+                "The Agent was registered as pending, but its connection metadata could not be saved. Review this peer and configure it manually."
+            ) from None
     return {
         "agent_id": peer.agent_id,
         "manager_id": peer.manager_id,
         "display_name": peer.display_name,
         "fingerprint": peer.fingerprint,
         "status": peer.status,
-        "administrator_approval_required": True,
+        "administrator_approval_required": peer.status == "pending_approval",
         "endpoint_role": role,
     }
 
@@ -680,6 +775,12 @@ def import_connection_response_bundle(
         outgoing_path.unlink()
     except OSError:
         pass
+    token_hash = outgoing.get("token_sha256")
+    if isinstance(token_hash, str) and re.fullmatch(r"[0-9a-f]{64}", token_hash):
+        try:
+            _pairing_attempt_path(state_directory, token_hash).unlink()
+        except OSError:
+            pass
     return {
         "status": "connected",
         "profile": public_outbound_agent_peer_profile(profile),
