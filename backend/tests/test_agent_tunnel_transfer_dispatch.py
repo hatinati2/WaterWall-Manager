@@ -162,6 +162,7 @@ def test_listener_port_conflict_prevents_tunnel_registration(monkeypatch) -> Non
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: True)
     monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
     monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
     monkeypatch.setattr(
         core_lifecycle,
         "check_core_config_ports",
