@@ -137,7 +137,7 @@ export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch
 
   async function validateAndGenerate() {
     clearValidation();
-    if (!serverAddress.trim() || /\\s|:\/\//.test(serverAddress.trim())) {
+    if (!serverAddress.trim() || serverAddress.trim().includes("://") || /\s/.test(serverAddress.trim())) {
       setError("Enter the Server hostname or IP address without a URL scheme.");
       return;
     }
