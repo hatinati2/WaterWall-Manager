@@ -17,7 +17,6 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from waterwall_manager.agent_pairing_exchange import dispatch_pairing_bootstrap
 from waterwall_manager.agents.deployment_protocol import DeploymentProtocolError
 from waterwall_manager.agents.dispatch import (
     MAX_AGENT_RESPONSE_BYTES,
@@ -178,6 +177,8 @@ async def _handle_connection(
             # This unauthenticated TLS path is intentionally limited to the
             # signed, one-use enrollment envelope; it cannot reach normal
             # Agent dispatch or any Core lifecycle operation.
+            from waterwall_manager.agent_pairing_exchange import dispatch_pairing_bootstrap
+
             response = await asyncio.wait_for(
                 asyncio.to_thread(dispatch_pairing_bootstrap, state_directory, raw_message),
                 timeout=_OPERATION_TIMEOUT_SECONDS,
