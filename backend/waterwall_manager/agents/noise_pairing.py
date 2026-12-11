@@ -9,10 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Awaitable, Callable
 
 from noise.connection import NoiseConnection
+from noise.exceptions import (
+    NoiseHandshakeError,
+    NoiseInvalidMessage,
+    NoiseMaxNonceError,
+)
 
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
@@ -88,7 +93,10 @@ async def serve_noise_pairing_session(
     first_message = await receive_frame()
     if not first_message or len(first_message) > MAX_NOISE_MESSAGE_BYTES:
         raise NoisePairingError("The Noise handshake message is invalid.")
-    payload = noise.read_message(first_message)
+    try:
+        payload = noise.read_message(first_message)
+    except (NoiseHandshakeError, NoiseInvalidMessage, NoiseMaxNonceError, ValueError):
+        raise NoisePairingError("The Noise invitation proof was rejected.") from None
     if bytes(payload):
         raise NoisePairingError("The Noise handshake payload is not supported.")
     if not noise.handshake_finished:
@@ -104,7 +112,7 @@ async def serve_noise_pairing_session(
         raise NoisePairingError("The encrypted pairing request is invalid.")
     try:
         request_message = noise.decrypt(encrypted_request)
-    except Exception:
+    except (NoiseInvalidMessage, NoiseMaxNonceError, NoiseHandshakeError, ValueError):
         raise NoisePairingError("The encrypted pairing request could not be authenticated.") from None
     if not request_message or len(request_message) > MAX_NOISE_PAYLOAD_BYTES:
         raise NoisePairingError("The pairing request exceeds its size limit.")

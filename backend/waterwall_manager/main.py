@@ -31,12 +31,6 @@ from waterwall_manager.agent_pairing_exchange import (
     encode_pairing_code,
     exchange_pairing_bootstrap,
 )
-from waterwall_manager.agents.noise_pairing import (
-    NOISE_ID_BYTES,
-    NOISE_PREFACE,
-    NoisePairingError,
-    serve_noise_pairing_session,
-)
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
     cancel_multi_tunnel_two_host_deployment,
@@ -54,6 +48,12 @@ from waterwall_manager.agents.deployment_coordinator import (
 from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
     topology_blueprint_sha256,
+)
+from waterwall_manager.agents.noise_pairing import (
+    NOISE_ID_BYTES,
+    NOISE_PREFACE,
+    NoisePairingError,
+    serve_noise_pairing_session,
 )
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,

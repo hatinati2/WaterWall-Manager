@@ -25,6 +25,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+from noise.exceptions import (
+    NoiseHandshakeError,
+    NoiseInvalidMessage,
+    NoiseMaxNonceError,
+    NoisePSKError,
+    NoiseValueError,
+    NoiseValidationError,
+)
 
 from waterwall_manager.agent_pairing import (
     BUNDLE_VERSION,
@@ -43,10 +51,10 @@ from waterwall_manager.agents.noise_pairing import (
     NOISE_PREFACE,
     build_noise_connection,
 )
-from waterwall_manager.agents.registry import derive_pairing_noise_psk
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
+    derive_pairing_noise_psk,
 )
 
 PAIRING_CODE_PREFIX = "WWM1."
@@ -328,7 +336,12 @@ def _noise_client_exchange(
         raise AgentPairingExchangeError("The other Manager returned an invalid encrypted response.")
     try:
         raw_response = noise.decrypt(encrypted_response)
-    except Exception:
+    except (
+        NoiseInvalidMessage,
+        NoiseMaxNonceError,
+        NoiseHandshakeError,
+        ValueError,
+    ):
         raise AgentPairingExchangeError("The other Manager's response could not be authenticated.") from None
     response = _decode_json(raw_response)
     if (
@@ -392,6 +405,7 @@ def _exchange_over_websocket(
 ) -> dict[str, Any]:
     websocket_endpoint = _validate_websocket_endpoint(invitation["websocket"])
     try:
+        from websockets.exceptions import WebSocketException
         from websockets.sync.client import connect
     except ImportError:
         raise AgentPairingExchangeError("The panel fallback transport is unavailable.") from None
@@ -426,7 +440,7 @@ def _exchange_over_websocket(
             )
     except AgentPairingExchangeError:
         raise
-    except Exception:
+    except (OSError, TimeoutError, WebSocketException, ValueError, NoiseHandshakeError, NoiseInvalidMessage):
         raise AgentPairingExchangeError("The panel fallback could not complete the Noise pairing exchange.") from None
 
 
@@ -438,7 +452,7 @@ def exchange_pairing_bootstrap(
 ) -> dict[str, Any]:
     """Pair over invitation-bound Noise PSK, preferring TCP then the panel WebSocket route."""
     try:
-        endpoint = _endpoint(invitation.get("listener"))
+        _endpoint(invitation.get("listener"))
         token = invitation.get("token")
         if not isinstance(token, str):
             raise AgentPairingExchangeError("The pairing invitation token is invalid.")
@@ -462,7 +476,19 @@ def exchange_pairing_bootstrap(
                 psk,
                 timeout_seconds=timeout_seconds,
             )
-        except Exception:
+        except (
+            AgentPairingExchangeError,
+            OSError,
+            TimeoutError,
+            ValueError,
+            TypeError,
+            NoiseHandshakeError,
+            NoiseInvalidMessage,
+            NoiseMaxNonceError,
+            NoisePSKError,
+            NoiseValueError,
+            NoiseValidationError,
+        ):
             if "websocket" not in invitation:
                 raise AgentPairingExchangeError(
                     "The direct TCP pairing exchange could not be completed."

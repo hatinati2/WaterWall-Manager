@@ -25,15 +25,15 @@ from waterwall_manager.agents.dispatch import (
     dispatch_authenticated_agent_multi_tunnel_deployment_request,
     dispatch_authenticated_agent_request,
 )
-from waterwall_manager.agents.protocol import (
-    MAX_AGENT_MESSAGE_BYTES,
-    PROTOCOL_VERSION,
-)
 from waterwall_manager.agents.noise_pairing import (
     NOISE_ID_BYTES,
     NOISE_PREFACE,
     NoisePairingError,
     serve_noise_pairing_session,
+)
+from waterwall_manager.agents.protocol import (
+    MAX_AGENT_MESSAGE_BYTES,
+    PROTOCOL_VERSION,
 )
 from waterwall_manager.agents.transport import (
     AgentTransportError,
@@ -371,6 +371,7 @@ async def start_agent_listener(
     )
     database_path = state_path / "agents.sqlite3"
     semaphore = asyncio.Semaphore(max_connections)
+    frontdoor_semaphore = asyncio.Semaphore(max_connections)
 
     async def tls_client_connected(
         reader: asyncio.StreamReader,
@@ -406,7 +407,10 @@ async def start_agent_listener(
         writer: asyncio.StreamWriter,
     ) -> None:
         acquired = False
+        frontdoor_acquired = False
         try:
+            await asyncio.wait_for(frontdoor_semaphore.acquire(), timeout=0.1)
+            frontdoor_acquired = True
             prefix = await asyncio.wait_for(
                 reader.readexactly(4),
                 timeout=_CONNECTION_READ_TIMEOUT_SECONDS,
@@ -431,11 +435,21 @@ async def start_agent_listener(
                 await _proxy_tls_connection(reader, writer, prefix, backend_port)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except (
+            NoisePairingError,
+            TimeoutError,
+            asyncio.IncompleteReadError,
+            OSError,
+            ssl.SSLError,
+            ValueError,
+            RuntimeError,
+        ):
             return
         finally:
             if acquired:
                 semaphore.release()
+            if frontdoor_acquired:
+                frontdoor_semaphore.release()
             writer.close()
             try:
                 await asyncio.wait_for(writer.wait_closed(), timeout=_CLOSE_TIMEOUT_SECONDS)

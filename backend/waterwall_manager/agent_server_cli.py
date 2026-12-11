@@ -6,7 +6,6 @@ import asyncio
 import ipaddress
 import json
 import os
-import ssl
 import stat
 import sys
 import tempfile
