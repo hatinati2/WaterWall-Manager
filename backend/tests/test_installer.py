@@ -16,7 +16,8 @@ def test_installer_and_helpers_have_valid_bash_syntax():
 def test_one_line_installer_wires_port_admin_and_generated_path():
     script = INSTALLER.read_text(encoding="utf-8")
     assert "https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/install.sh" in script
-    assert 'REPOSITORY_BRANCH="main"' in script
+    assert 'WATERWALL_MANAGER_INSTALL_BRANCH:-main' in script
+    assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in script
     assert "wm_prompt_panel_install_settings" in script
     assert "wm_write_admin_environment" in script
     assert "systemctl enable --now" in script
@@ -29,8 +30,9 @@ def test_installer_does_not_replace_existing_waterwall_or_http_services():
     script = INSTALLER.read_text(encoding="utf-8")
     assert "systemctl restart waterwall" not in script
     assert "systemctl stop waterwall" not in script
-    assert "ufw enable" not in script
-    assert "ufw allow" in script
+    assert "ufw" not in script.lower()
+    assert "wm_ensure_manager_owned_core" not in script
+    assert "ensure-core.sh" not in script
     assert "80/tcp" not in script
     assert "443/tcp" not in script
 
