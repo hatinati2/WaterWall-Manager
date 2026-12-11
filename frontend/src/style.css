@@ -1659,6 +1659,45 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .tunnel-family-grid { grid-template-columns:1fr; }
 }
 
+/* Guided local application proxy templates */
+.local-proxy-builder {
+  margin:16px 0 20px; padding:16px;
+  border:1px solid #2d4056; border-radius:11px;
+  background:linear-gradient(150deg,rgba(20,33,49,.97),rgba(12,21,33,.98));
+}
+.local-proxy-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.local-proxy-eyebrow { color:#78d5bf; font-size:8px; font-weight:750; letter-spacing:1.2px; }
+.local-proxy-heading h3 { margin:5px 0; color:#e4edf8; font-size:14px; }
+.local-proxy-heading p { max-width:620px; margin:0; color:#91a2b8; font-size:9px; line-height:1.55; }
+.local-proxy-local-badge { flex:0 0 auto; padding:4px 7px; border:1px solid #38645a; border-radius:999px; color:#a5e5d3; background:#142923; font-size:7px; font-weight:750; letter-spacing:.6px; }
+.local-proxy-safety { display:flex; align-items:flex-start; gap:9px; margin:13px 0; padding:10px 11px; border:1px solid #35584f; border-left:3px solid #66cdb3; border-radius:7px; color:#a9dfd0; background:#122522; }
+.local-proxy-safety svg { flex:0 0 auto; margin-top:1px; }
+.local-proxy-safety p { margin:0; color:#9cbab1; font-size:8px; line-height:1.6; }
+.local-proxy-safety strong { color:#c8eee3; }
+.local-proxy-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.local-proxy-field { display:flex; min-width:0; flex-direction:column; gap:5px; color:#b5c5d6; font-size:9px; }
+.local-proxy-field > span { color:#d5e0ec; font-weight:650; }
+.local-proxy-field input,.local-proxy-field select,.local-proxy-preview textarea {
+  width:100%; min-width:0; padding:8px 9px; color:#e0e9f4; background:#0c1623;
+  border:1px solid #34465d; border-radius:6px; outline:none; font:inherit; font-size:10px;
+}
+.local-proxy-field input:focus,.local-proxy-field select:focus,.local-proxy-preview textarea:focus { border-color:#64cbb1; }
+.local-proxy-field small { color:#8395ab; font-size:8px; line-height:1.5; }
+.local-proxy-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:13px; }
+.local-proxy-result { margin-top:13px; padding:12px; border:1px solid #30435a; border-radius:8px; background:#101b29; }
+.local-proxy-result-state { display:flex; align-items:center; gap:7px; font-size:10px; }
+.local-proxy-result-state.success { color:#83dbbf; }
+.local-proxy-result-state.failed { color:#edb3a5; }
+.local-proxy-result > p { margin:7px 0 10px; color:#a3b2c5; font-size:8px; line-height:1.55; }
+.local-proxy-preview { display:grid; gap:6px; margin-top:10px; color:#adbdcf; font-size:9px; }
+.local-proxy-preview > span { font-weight:650; }
+.local-proxy-preview textarea { min-height:220px; resize:vertical; font:8px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
+@media (max-width:640px) {
+  .local-proxy-builder { padding:12px; }
+  .local-proxy-heading { flex-direction:column; }
+  .local-proxy-fields { grid-template-columns:1fr; }
+}
+
 /* Modular Tunnel Builder */
 .modular-builder {
   margin: 18px 0 20px;
