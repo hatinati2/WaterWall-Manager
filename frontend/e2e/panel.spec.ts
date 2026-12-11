@@ -287,6 +287,22 @@ test("Agent registry exposes quick one-time pairing and advanced recovery", asyn
     listener: { host: "198.51.100.10", port: 24786, server_name: "198.51.100.10" },
     endpoint_role: "server",
   };
+  await page.route("**/api/agents/pairing/connect", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      code: "WWM1.browser-smoke-one-time-code",
+      display_name: "joining-manager",
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "connected",
+        endpoint_role: "server",
+        remote_manager_id: "browser-smoke-manager",
+      }),
+    });
+  });
   await page.route("**/api/agents/pairing-invitations", async (route) => {
     const body = route.request().postDataJSON();
     expect(body.ttl_seconds).toBeGreaterThanOrEqual(300);
@@ -327,6 +343,18 @@ test("Agent registry exposes quick one-time pairing and advanced recovery", asyn
   expect(quickRequest.headers()["x-csrf-token"]).toBeTruthy();
   await expect(page.getByText("Copy this code to the other Manager")).toBeVisible();
   await expect(page.locator(".agent-quick-wizard .agent-bundle-output textarea")).toHaveValue("WWM1.browser-smoke-one-time-code");
+
+  await page.getByLabel("This server's display name").fill("joining-manager");
+  await page.getByLabel("One-time connection code").fill("WWM1.browser-smoke-one-time-code");
+  const connectRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/agents/pairing/connect"),
+  );
+  await page.getByRole("button", { name: "Connect securely" }).click();
+  const connection = await connectRequest;
+  expect(connection.headers()["x-csrf-token"]).toBeTruthy();
+  await expect(page.getByRole("status")).toContainText("Secure connection established");
+  await expect(page.getByRole("status")).toContainText("Server role was detected automatically");
 
   await page.locator("details.agent-manual-pairing > summary").click();
   await expect(page.locator("details.agent-manual-pairing .agent-transport-note").getByText("Protected Agent transport.", { exact: true })).toBeVisible();
