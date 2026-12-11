@@ -225,6 +225,20 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
     return invitation
 
 
+def _read_exact(sock: socket.socket, count: int) -> bytes:
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise AgentPairingExchangeError("The pairing frame length is invalid.")
+    chunks: list[bytes] = []
+    remaining = count
+    while remaining:
+        chunk = sock.recv(remaining)
+        if not chunk:
+            raise AgentPairingExchangeError("The other Manager closed the pairing connection.")
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
 def exchange_pairing_bootstrap(
     invitation: dict[str, Any],
     request_bundle: dict[str, Any],
