@@ -4,7 +4,6 @@ import asyncio
 
 from waterwall_manager.agents import tunnel_transfer
 
-
 LOCAL_MANAGER_ID = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
 REMOTE_MANAGER_ID = "3b76c608-d00a-4a2d-b1ab-aecb00000001"
 REMOTE_AGENT_ID = "6e92cc72-8398-4f29-80ad-0b448f3dc244"
