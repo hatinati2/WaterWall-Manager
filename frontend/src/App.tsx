@@ -1408,7 +1408,8 @@ function AgentManagement() {
         <article className="agent-wizard-card">
           <div className="section-title"><span>1 · CREATE A CODE</span><i /></div>
           <h2>Allow another Manager to connect</h2>
-          <p>This Manager's current Agent listener is used. Its existing address and port are preserved when already configured.</p>
+          <p>This Manager's current Agent listener is used. Reuse its saved bind address, public address and port when already configured.</p>
+          <label>Bind address<input value={listenHost} onChange={(event) => setListenHost(event.target.value)} placeholder="0.0.0.0 or a private interface address" /></label>
           <label>Public address the other Manager can reach<input value={advertisedHost} onChange={(event) => setAdvertisedHost(event.target.value)} placeholder="Public IP or DNS name" /></label>
           <div className="agent-wizard-inline">
             <label>Listener TCP port<input value={listenPort} onChange={(event) => setListenPort(event.target.value)} inputMode="numeric" /></label>
