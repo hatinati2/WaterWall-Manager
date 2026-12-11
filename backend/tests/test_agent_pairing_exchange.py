@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import ssl
+import websockets
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,11 @@ from waterwall_manager.agent_pairing_exchange import (
     exchange_pairing_bootstrap,
 )
 from waterwall_manager.agents.listener import start_agent_listener
+from waterwall_manager.agents.noise_pairing import (
+    NOISE_ID_BYTES,
+    NOISE_PREFACE,
+    serve_noise_pairing_session,
+)
 from waterwall_manager.agents.manager_tls import build_manager_mtls_server_context
 from waterwall_manager.agents.peer_profiles import list_outbound_agent_peer_profiles
 from waterwall_manager.agents.registry import has_agent_deployment_permission, list_agents
@@ -163,9 +168,9 @@ def test_pairing_bootstrap_accepts_only_the_exact_one_time_operation(tmp_path):
 
 
 
-def test_direct_tls_bootstrap_connects_without_an_agent_client_certificate(tmp_path, monkeypatch):
-    inviter_state = _private_state(tmp_path / "tls-inviter")
-    joining_state = _private_state(tmp_path / "tls-joining")
+def test_direct_noise_psk_bootstrap_connects_on_the_existing_agent_port(tmp_path, monkeypatch):
+    inviter_state = _private_state(tmp_path / "noise-inviter")
+    joining_state = _private_state(tmp_path / "noise-joining")
     monkeypatch.setattr(
         "waterwall_manager.agent_pairing._invoke",
         lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
@@ -186,7 +191,6 @@ def test_direct_tls_bootstrap_connects_without_an_agent_client_certificate(tmp_p
             ip_addresses=("127.0.0.1",),
             certificate_mode="private_ca",
         )
-        identity.context.verify_mode = ssl.CERT_OPTIONAL
         server = await start_agent_listener(
             inviter_state,
             listen_host="127.0.0.1",
@@ -205,7 +209,7 @@ def test_direct_tls_bootstrap_connects_without_an_agent_client_certificate(tmp_p
             request = create_pairing_request(
                 joining_state,
                 invitation_bundle_text=json.dumps(network_invitation),
-                display_name="tls-joining",
+                display_name="noise-joining",
             )
             response = await asyncio.to_thread(
                 exchange_pairing_bootstrap,
@@ -220,5 +224,77 @@ def test_direct_tls_bootstrap_connects_without_an_agent_client_certificate(tmp_p
         finally:
             server.close()
             await server.wait_closed()
+
+    asyncio.run(run_exchange())
+
+
+def test_noise_pairing_uses_panel_websocket_when_direct_tcp_is_unavailable(tmp_path, monkeypatch):
+    inviter_state = _private_state(tmp_path / "ws-inviter")
+    joining_state = _private_state(tmp_path / "ws-joining")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+    invitation = create_invitation_bundle(
+        inviter_state,
+        ttl_seconds=300,
+        listen_host="127.0.0.1",
+        listen_port=24786,
+        advertised_host="127.0.0.1",
+        endpoint_role="server",
+    )
+
+    async def run_exchange():
+        async def handler(websocket):
+            preface = await websocket.recv()
+            assert isinstance(preface, bytes)
+            assert len(preface) == len(NOISE_PREFACE) + NOISE_ID_BYTES
+            assert preface.startswith(NOISE_PREFACE)
+            await serve_noise_pairing_session(
+                inviter_state,
+                preface[len(NOISE_PREFACE):],
+                receive_frame=websocket.recv,
+                send_frame=websocket.send,
+            )
+
+        async with websockets.serve(
+            handler,
+            "127.0.0.1",
+            0,
+            subprotocols=["wwm-noise-v1"],
+        ) as server:
+            websocket_port = server.sockets[0].getsockname()[1]
+            network_invitation = dict(invitation)
+            # Force the preferred direct TCP attempt to fail, proving that the
+            # same signed invitation transparently falls back to this panel path.
+            network_invitation["listener"] = {
+                "host": "127.0.0.1",
+                "port": 1,
+                "server_name": "127.0.0.1",
+            }
+            network_invitation["websocket"] = {
+                "url": (
+                    f"ws://127.0.0.1:{websocket_port}/"
+                    f"{'a' * 32}/api/agents/pairing/transport"
+                )
+            }
+            code = encode_pairing_code(network_invitation, inviter_state)
+            decoded = decode_pairing_code(code)
+            request = create_pairing_request(
+                joining_state,
+                invitation_bundle_text=json.dumps(decoded),
+                display_name="ws-joining",
+            )
+            response = await asyncio.to_thread(
+                exchange_pairing_bootstrap,
+                decoded,
+                request,
+                timeout_seconds=5,
+            )
+            imported = import_connection_response_bundle(
+                joining_state,
+                response_bundle_text=json.dumps(response),
+            )
+            assert imported["status"] == "connected"
 
     asyncio.run(run_exchange())
