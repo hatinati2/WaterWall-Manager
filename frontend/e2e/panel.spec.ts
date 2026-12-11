@@ -150,6 +150,26 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
+test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  const builder = page.locator(".modular-builder");
+  await expect(builder.getByRole("heading", { name: "Modular Tunnel Builder" })).toBeVisible();
+  await builder.locator(".modular-add-control select").selectOption("EncryptionClient");
+  await builder.getByRole("button", { name: "Add module" }).click();
+
+  const encryptionCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
+  const panels = encryptionCard.locator(".modular-peer-panel");
+  await expect(panels).toHaveCount(2);
+  const clientPassword = panels.nth(0).locator('input[type="password"]');
+  const serverPassword = panels.nth(1).locator('input[type="password"]');
+
+  await encryptionCard.getByRole("button", { name: "Generate shared password" }).click();
+  await expect(clientPassword).toHaveValue(/^[a-f0-9]{32}$/);
+  await expect(serverPassword).toHaveValue(await clientPassword.inputValue());
+});
+
 test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
