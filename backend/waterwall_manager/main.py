@@ -50,6 +50,7 @@ from waterwall_manager.agents.deployment_protocol import (
     topology_blueprint_sha256,
 )
 from waterwall_manager.agents.noise_pairing import (
+    MAX_NOISE_MESSAGE_BYTES,
     NOISE_ID_BYTES,
     NOISE_PREFACE,
     NoisePairingError,
@@ -317,12 +318,16 @@ async def pairing_noise_websocket(websocket: WebSocket, base_path: str) -> None:
         accepted = True
 
         async def receive_binary() -> bytes:
-            message = await websocket.receive()
+            message = await asyncio.wait_for(websocket.receive(), timeout=15.0)
             if message.get("type") == "websocket.disconnect":
                 raise WebSocketDisconnect(message.get("code", 1000))
             payload = message.get("bytes")
-            if not isinstance(payload, bytes):
-                raise NoisePairingError("Only binary Noise frames are accepted.")
+            if (
+                not isinstance(payload, bytes)
+                or not payload
+                or len(payload) > MAX_NOISE_MESSAGE_BYTES
+            ):
+                raise NoisePairingError("The panel fallback frame is invalid or too large.")
             return payload
 
         async def send_binary(payload: bytes) -> None:
