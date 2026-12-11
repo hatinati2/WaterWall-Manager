@@ -43,6 +43,12 @@ def main() -> int:
     assert "orphan Agent listener ownership stamp does not match the current source" in agent_installer, (
         "Agent listener installer must validate orphan unit stamps against the exact current source before recovery."
     )
+    assert 'if [[ -e "$AGENT_SERVICE_FILE" || -L "$AGENT_SERVICE_FILE" ]]; then\n  INSTALL_AGENT_UNIT_PREEXISTED=1\nfi' in source, (
+        "An orphan Agent stamp must not make a newly created listener unit look pre-existing during rollback."
+    )
+    assert 'for path in "$CORE_HELPER_PATH" "$CORE_BRIDGE_PATH" \\\n  "$CORE_SOCKET_UNIT" "$CORE_HELPER_SERVICE_UNIT"; do' in source, (
+        "Orphan Core ownership stamps must not mark missing helper assets as pre-existing."
+    )
 
     print("Installer safety regression checks passed.")
     return 0
