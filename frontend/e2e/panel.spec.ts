@@ -71,11 +71,15 @@ async function navigate(page: Page, label: string): Promise<void> {
   await page.locator("nav").getByRole("button", { name: label, exact: true }).click();
 }
 
+async function openTcpTunnelFamily(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await expect(page.locator(".modular-builder")).toBeVisible();
+}
+
 async function openAdvancedTunnelTools(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /Custom graph/ }).click();
   const section = page.locator("details.advanced-tunnel-tools");
-  if (!(await section.evaluate((element) => (element as HTMLDetailsElement).open))) {
-    await section.locator(":scope > summary").click();
-  }
+  await expect(section).toHaveAttribute("open", "");
 }
 
 async function signIn(page: Page): Promise<void> {
@@ -153,9 +157,29 @@ test("production SPA loads below a panel path, searches catalog, validates confi
   }
 });
 
+test("Tunnel Builder starts with a plain-language family choice and routes proxy designs to Advanced tools", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+
+  await expect(page.getByRole("heading", { name: "What do you want to connect?" })).toBeVisible();
+  await expect(page.locator(".modular-builder")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await expect(page.locator(".tunnel-family-selection")).toContainText("Guided proxy templates are the next implementation step.");
+  await expect(page.locator("details.advanced-tunnel-tools")).toHaveAttribute("open", "");
+  await expect(page.getByRole("heading", { name: "Advanced Graph Editor" })).toBeVisible();
+  await expect(page.locator(".modular-builder")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
+  await expect(page.locator(".modular-builder")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
+});
+
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
 
   const builder = page.locator(".modular-builder");
   await expect(builder.getByRole("heading", { name: "Guided tunnel builder" })).toBeVisible();
@@ -305,6 +329,7 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
   const builder = page.locator(".modular-builder");
   await builder.getByRole("button", { name: "Add module" }).click();
   const moduleCard = builder.locator(".modular-module-card").filter({ hasText: "EncryptionClient" });
@@ -341,6 +366,8 @@ test("Dashboard CTA opens the implemented Tunnel Builder", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Open Tunnel Builder" })).toBeVisible();
   await expect(page.locator(".module-card .planned")).toHaveCount(0);
   await page.getByRole("button", { name: "Open Tunnel Builder" }).click();
+  await expect(page.getByRole("heading", { name: "What do you want to connect?" })).toBeVisible();
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
   await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
   const advancedTools = page.locator("details.advanced-tunnel-tools");
   await expect(advancedTools).toBeVisible();
@@ -925,6 +952,7 @@ test("Two-panel tunnel wizard exports a Server code and imports it on the indepe
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
+  await openTcpTunnelFamily(page);
 
   await expect(page.getByRole("heading", { name: "Quick encrypted TCP tunnel" })).toBeVisible();
   await page.getByLabel("Public IP address or domain of this Server").fill("203.0.113.20");
@@ -1074,6 +1102,7 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
   await page.getByLabel("Add node").selectOption("TcpConnector");
   await page.getByRole("button", { name: "Add to Server" }).click();
   await expect(page.locator(".advanced-graph-node-card").first()).toContainText("TcpConnector");
+  await page.getByRole("button", { name: /TCP service forwarding/ }).click();
   await page.locator(".modular-builder").getByRole("button", { name: "Expert settings" }).click();
   await expect(page.locator(".modular-runtime-deferred")).toContainText("archived procedures are available at the runtime-validation archive");
   const runtimeNotes = page.locator(".modular-runtime-deferred");
