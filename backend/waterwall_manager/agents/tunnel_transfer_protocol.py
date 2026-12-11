@@ -76,8 +76,8 @@ class TransferClientTunnelRequest(_StrictModel):
             address = ipaddress.ip_address(self.listen_address)
         except ValueError:
             raise ValueError("Client listen address must be a loopback IP literal") from None
-        if not address.is_loopback:
-            raise ValueError("Client listen address must be loopback-only")
+        if not address.is_loopback or address.compressed != self.listen_address:
+            raise ValueError("Client listen address must be a canonical loopback IP literal")
         return self
 
 
