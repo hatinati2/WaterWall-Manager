@@ -36,6 +36,8 @@ if [[ -e "$CORE_RUNTIME_ROOT" || -L "$CORE_RUNTIME_ROOT" || -e "$CORE_RUNTIME_UN
   CORE_RUNTIME_PRESENT=1
 fi
 readonly STATE_DIR="/var/lib/waterwall-manager"
+readonly BACKUP_STATE_DIR="/var/lib/waterwall-manager-backups"
+BACKUP_STATE_PRESENT=0
 readonly SERVICE_NAME="waterwall-manager.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
 readonly AGENT_SERVICE_NAME="waterwall-manager-agent.service"
@@ -68,6 +70,9 @@ Remove the application and service, preserving Manager state and account:
 
 Remove all active Manager data and the Core runtime whose Manager ownership verifies:
   sudo bash scripts/uninstall.sh --apply --remove-all --confirm-manager-only --confirm-remove-all
+
+The private panel backup store at /var/lib/waterwall-manager-backups is removed
+by --remove-state and --remove-all, and preserved by --keep-state.
 
 To permanently delete all Manager backup archives too, add:
   --purge-backups --confirm-purge-backups
@@ -256,6 +261,31 @@ else
   [[ "$state_dir_identity" == "$wm_uid:$wm_gid:700" ]] \
     || die "The Manager state directory ownership or permissions are unexpected."
 fi
+
+# This separate systemd StateDirectory holds user-created panel backups.
+# It is removed only after validating the dedicated owner, private modes and
+# every entry. Unknown files or symlinks stop the uninstall without deletion.
+if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
+  if [[ -e "$BACKUP_STATE_DIR" || -L "$BACKUP_STATE_DIR" ]]; then
+    [[ -d "$BACKUP_STATE_DIR" && ! -L "$BACKUP_STATE_DIR" ]] \
+      || die "The Manager private backup-store path is not a real directory; nothing was removed."
+    [[ "$(stat -c '%u:%g:%a' "$BACKUP_STATE_DIR")" == "$wm_uid:$wm_gid:700" ]] \
+      || die "The Manager private backup-store ownership or permissions are unexpected."
+    shopt -s nullglob dotglob
+    for archive in "$BACKUP_STATE_DIR"/*; do
+      [[ -f "$archive" && ! -L "$archive" ]] \
+        || die "The Manager private backup store contains an unexpected entry; nothing was removed."
+      archive_name="$(basename "$archive")"
+      [[ "$archive_name" =~ ^manager-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}\.tar\.gz$ ]] \
+        || die "The Manager private backup store contains an unrecognized file; nothing was removed."
+      [[ "$(stat -c '%u:%g:%a:%h' "$archive")" == "$wm_uid:$wm_gid:600:1" && -s "$archive" ]] \
+        || die "A Manager private backup has unexpected ownership, permissions or link count; nothing was removed."
+    done
+    shopt -u nullglob dotglob
+    BACKUP_STATE_PRESENT=1
+  fi
+fi
+
 env_dir_identity="$(stat -c '%u:%g:%a' "$ENV_DIR")"
 if (( PARTIAL_INSTALL == 1 )); then
   [[ "$env_dir_identity" == "0:0:700" || "$env_dir_identity" == "0:$wm_gid:750" ]] \
@@ -467,11 +497,11 @@ else
   log "  Agent listener: no Manager-owned systemd unit is installed"
 fi
 if [[ "$MODE" == "keep" ]]; then
-  log "  State action: preserve $ENV_DIR, $STATE_DIR, and the service account."
+  log "  State action: preserve $ENV_DIR, $STATE_DIR, $BACKUP_STATE_DIR, and the service account."
 elif [[ "$MODE" == "remove" ]]; then
-  log "  State action: remove $ENV_DIR, $STATE_DIR, and the service account."
+  log "  State action: remove $ENV_DIR, $STATE_DIR, $BACKUP_STATE_DIR, and the service account."
 elif [[ "$MODE" == "full" ]]; then
-  log "  State action: remove active Manager settings, state, account and group."
+  log "  State action: remove active Manager settings, state, private backup store, account and group."
   log "  Core action: remove only the runtime with a valid Manager ownership record."
 else
   log "  State action: none (read-only dry run; no state mode selected)."
@@ -501,7 +531,8 @@ INSTALLED_COMMIT="$(git -C "$SOURCE_DIR" rev-parse --short=12 HEAD)"
 BACKUP_NAME="pre-uninstall-$INSTALLED_COMMIT-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
 BACKUP_FILE="$BACKUP_ROOT/$BACKUP_NAME"
 INSTALL_ROLLBACK="/opt/.waterwall-manager-uninstall-$$"
-STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$$"
+STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$"
+BACKUP_STATE_ROLLBACK="/var/lib/.waterwall-manager-backups-uninstall-$"
 ENV_ROLLBACK="/etc/.waterwall-manager-uninstall-$$"
 ROLLBACK_DIR="$(mktemp -d /run/waterwall-manager-uninstall.XXXXXX)"
 
@@ -557,6 +588,9 @@ restore_uninstall() {
   if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
     if [[ -d "$STATE_ROLLBACK" && ! -e "$STATE_DIR" ]]; then
       mv "$STATE_ROLLBACK" "$STATE_DIR" || failed=1
+    fi
+    if (( BACKUP_STATE_PRESENT == 1 )) && [[ -d "$BACKUP_STATE_ROLLBACK" && ! -e "$BACKUP_STATE_DIR" ]]; then
+      mv "$BACKUP_STATE_ROLLBACK" "$BACKUP_STATE_DIR" || failed=1
     fi
     if [[ -d "$ENV_ROLLBACK" && ! -e "$ENV_DIR" ]]; then
       mv "$ENV_ROLLBACK" "$ENV_DIR" || failed=1
@@ -650,7 +684,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[[ ! -e "$INSTALL_ROLLBACK" && ! -L "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" && ! -L "$ENV_ROLLBACK" ]] \
+[[ ! -e "$INSTALL_ROLLBACK" && ! -L "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" && ! -e "$BACKUP_STATE_ROLLBACK" && ! -L "$BACKUP_STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" && ! -L "$ENV_ROLLBACK" ]] \
   || die "A previous uninstall rollback path exists; inspect it before continuing."
 [[ ! -L "$BACKUP_ROOT" ]] || die "The Manager backup directory must not be a symlink."
 if [[ ! -e "$BACKUP_ROOT" ]]; then
@@ -796,6 +830,9 @@ fi
 mv "$INSTALL_ROOT" "$INSTALL_ROLLBACK"
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   mv "$STATE_DIR" "$STATE_ROLLBACK"
+  if (( BACKUP_STATE_PRESENT == 1 )); then
+    mv "$BACKUP_STATE_DIR" "$BACKUP_STATE_ROLLBACK"
+  fi
   mv "$ENV_DIR" "$ENV_ROLLBACK"
 fi
 rm -f -- "$SERVICE_FILE"
@@ -825,6 +862,9 @@ fi
 rm -rf -- "$INSTALL_ROLLBACK"
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
+  if (( BACKUP_STATE_PRESENT == 1 )); then
+    rm -rf -- "$BACKUP_STATE_ROLLBACK"
+  fi
 fi
 CHANGES_STARTED=0
 
@@ -864,11 +904,11 @@ else
   log "Backup archives are not encrypted and may contain secrets/private keys."
 fi
 if [[ "$MODE" == "keep" ]]; then
-  log "Manager environment, state, account and group were preserved for later recovery/reinstallation."
+  log "Manager environment, state, private backup store, account and group were preserved for later recovery/reinstallation."
 elif [[ "$MODE" == "remove" ]]; then
-  log "Active Manager state, settings, account and group were removed; a Manager-owned Core runtime was preserved."
+  log "Active Manager state, settings, private backup store, account and group were removed; a Manager-owned Core runtime was preserved."
 else
-  log "The Manager application, active Manager data/account, and verified Manager-owned Core runtime were removed."
+  log "The Manager application, active Manager data/private backup store/account, and verified Manager-owned Core runtime were removed."
 fi
 log "The optional Manager-owned Agent listener service/unit was removed; kept state remains available in --keep-state mode."
 log "No unmanaged WaterWall service/configuration, unrelated systemd unit, UFW rule, shared package or other host component was modified."
