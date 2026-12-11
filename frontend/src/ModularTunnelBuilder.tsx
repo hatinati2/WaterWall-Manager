@@ -439,25 +439,41 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
         body: JSON.stringify({ name, local_role: draftRole, design }),
       });
       const payload = await response.json() as {
+        saved?: boolean;
         tunnel?: {
           tunnel_id?: string;
           name?: string;
           local_role?: string;
           status?: string;
-          design_sha256?: string;
         };
         detail?: string;
       };
       if (
         !response.ok
+        || payload.saved !== true
         || payload.tunnel?.status !== "draft"
         || payload.tunnel.local_role !== draftRole
-        || !/^[0-9a-f]{64}$/.test(payload.tunnel.design_sha256 ?? "")
+        || !payload.tunnel.tunnel_id
       ) {
         throw new Error(payload.detail ?? "The compiled design could not be saved to this Manager's private draft library.");
       }
+      let fingerprint = "";
+      try {
+        const listResponse = await apiFetch("/api/tunnels");
+        const listing = await listResponse.json() as {
+          items?: Array<{ tunnel_id?: string; design_sha256?: string }>;
+        };
+        const matchingDraft = listResponse.ok
+          ? listing.items?.find((item) => item.tunnel_id === payload.tunnel?.tunnel_id)
+          : undefined;
+        if (/^[0-9a-f]{64}$/.test(matchingDraft?.design_sha256 ?? "")) {
+          fingerprint = matchingDraft!.design_sha256!;
+        }
+      } catch {
+        // The draft is already saved; a later library refresh can show its fingerprint.
+      }
       setDraftMessage(
-        `Draft saved for ${draftRole.toUpperCase()} role. Design fingerprint: ${payload.tunnel.design_sha256}. No Core configuration or service was changed.`
+        `Draft saved for ${draftRole.toUpperCase()} role.${fingerprint ? ` Design fingerprint: ${fingerprint}.` : " Refresh the saved tunnel library to view its design fingerprint."} No Core configuration or service was changed.`
       );
     } catch (error) {
       setDraftError(error instanceof Error ? error.message : "The private tunnel draft could not be saved.");
