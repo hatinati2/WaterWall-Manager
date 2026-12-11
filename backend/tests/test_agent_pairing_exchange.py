@@ -268,9 +268,9 @@ def test_noise_pairing_uses_panel_websocket_when_direct_tcp_is_unavailable(tmp_p
             # Force the preferred direct TCP attempt to fail, proving that the
             # same signed invitation transparently falls back to this panel path.
             network_invitation["listener"] = {
-                "host": "127.0.0.1",
-                "port": 1,
-                "server_name": "127.0.0.1",
+                "host": "pairing-tcp-unavailable.invalid",
+                "port": 24786,
+                "server_name": "pairing-tcp-unavailable.invalid",
             }
             network_invitation["websocket"] = {
                 "url": (

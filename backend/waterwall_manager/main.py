@@ -380,21 +380,21 @@ def create_agent_invitation(request: Request, body: dict[str, Any]) -> dict[str,
         panel_host = request.url.hostname
         panel_scheme = "wss" if request.url.scheme == "https" else "ws"
         panel_port = request.url.port or (443 if panel_scheme == "wss" else 80)
-        if not base_path or not panel_host or not 1 <= panel_port <= 65535:
-            raise HTTPException(status_code=503, detail="The panel fallback endpoint is unavailable.")
-        panel_host_display = f"[{panel_host}]" if ":" in panel_host else panel_host
-        default_panel_port = 443 if panel_scheme == "wss" else 80
-        panel_authority = (
-            panel_host_display
-            if panel_port == default_panel_port
-            else f"{panel_host_display}:{panel_port}"
-        )
-        websocket_endpoint = {
-            "url": (
-                f"{panel_scheme}://{panel_authority}"
-                f"{base_path}/api/agents/pairing/transport"
+        websocket_endpoint = None
+        if base_path and panel_host and 1 <= panel_port <= 65535:
+            panel_host_display = f"[{panel_host}]" if ":" in panel_host else panel_host
+            default_panel_port = 443 if panel_scheme == "wss" else 80
+            panel_authority = (
+                panel_host_display
+                if panel_port == default_panel_port
+                else f"{panel_host_display}:{panel_port}"
             )
-        }
+            websocket_endpoint = {
+                "url": (
+                    f"{panel_scheme}://{panel_authority}"
+                    f"{base_path}/api/agents/pairing/transport"
+                )
+            }
         try:
             bundle = create_invitation_bundle(
                 _manager_state_directory(),

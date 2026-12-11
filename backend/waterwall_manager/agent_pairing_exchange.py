@@ -462,8 +462,6 @@ def exchange_pairing_bootstrap(
                 psk,
                 timeout_seconds=timeout_seconds,
             )
-        except AgentPairingExchangeError:
-            raise
         except Exception:
             if "websocket" not in invitation:
                 raise AgentPairingExchangeError(
