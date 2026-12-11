@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
-
 from waterwall_manager.agents import tunnel_transfer
 
 
@@ -10,6 +8,14 @@ LOCAL_MANAGER_ID = "2a16d0ae-1a73-4c68-ae0c-570a9f3c4f30"
 REMOTE_MANAGER_ID = "3b76c608-d00a-4a2d-b1ab-aecb00000001"
 REMOTE_AGENT_ID = "6e92cc72-8398-4f29-80ad-0b448f3dc244"
 DRAFT_ID = "b73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+
+
+class _PeerProfile:
+    def __init__(self, *, profile_id: str, remote_manager_id: str, remote_agent_id: str, local_role: str) -> None:
+        self.profile_id = profile_id
+        self.remote_manager_id = remote_manager_id
+        self.remote_agent_id = remote_agent_id
+        self.local_role = local_role
 
 
 def _draft() -> dict:
@@ -75,7 +81,7 @@ def _client_graph() -> dict:
 
 
 def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch) -> None:
-    profile = SimpleNamespace(
+    profile = _PeerProfile(
         profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
         remote_manager_id=REMOTE_MANAGER_ID,
         remote_agent_id=REMOTE_AGENT_ID,
