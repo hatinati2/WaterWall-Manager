@@ -24,6 +24,7 @@ jobs:
         run: |
           python3 scripts/tests/test_install_prompts.py
           python3 scripts/tests/test_install_node_runtime.py
+          python3 scripts/tests/test_install_safety.py
           python3 scripts/tests/test_access_recovery.py
           python3 scripts/tests/test_upgrade.py
           python3 scripts/tests/test_core_lifecycle_helper.py
