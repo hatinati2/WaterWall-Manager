@@ -1136,8 +1136,22 @@ def test_partial_install_recovery_fails_closed_on_unexpected_install_content() -
         fixture.assert_unmanaged_untouched()
 
 
+def test_uninstall_rollback_paths_are_process_unique() -> None:
+    script = UNINSTALL.read_text(encoding="utf-8")
+    require(
+        'STATE_ROLLBACK="/var/lib/.waterwall-manager-uninstall-$"' in script,
+        "State rollback path is not unique to the uninstall process.",
+    )
+    require(
+        'BACKUP_STATE_ROLLBACK="/var/lib/.waterwall-manager-backups-uninstall-${BASHPID}"'
+        in script,
+        "Private backup-store rollback path is not unique to the uninstall process.",
+    )
+
+
 def main() -> None:
     tests = [
+        ("uninstall rollback paths are process-unique", test_uninstall_rollback_paths_are_process_unique),
         ("dry runs are read-only", test_dry_runs_are_read_only),
         ("dry run preserves optional Agent listener state",
          test_dry_run_preserves_optional_agent_listener_unit_and_state),
