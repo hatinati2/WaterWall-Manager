@@ -3690,11 +3690,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
             <section className="core-editor graph-editor">
               <div className="core-editor-heading">
                 <div>
-                  <h2>WaterWall node graph</h2>
-                  <p>Full config-file JSON with nodes[], named next links and Router branch targets.</p>
+                  <h2>Create a WaterWall tunnel</h2>
+                  <p>Choose a tunnel type and enter only the connection details. Full graph editing and multi-host controls are grouped under Advanced tools below.</p>
                 </div>
                 <a href="https://github.com/hatinati2/WaterWall-Manager/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">
-                  Graph and deployment rules <ArrowRight size={13} />
+                  Architecture and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
               <ModularTunnelBuilder apiFetch={panelFetch} />

@@ -305,14 +305,10 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     return () => { active = false; };
   }, [apiFetch]);
 
-  const options = useMemo(() => {
-    if (!catalog) return [];
-    return catalog.items.filter((item) => (
-      mode === "easy"
-        ? item.composition !== "advanced-graph-only"
-        : item.composition !== "advanced-graph-only"
-    ));
-  }, [catalog, mode]);
+  const options = useMemo(
+    () => catalog?.items.filter((item) => item.composition !== "advanced-graph-only") ?? [],
+    [catalog],
+  );
 
   const selectedDefinitions = useMemo(
     () => modules.map((item) => ({
@@ -568,25 +564,34 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           <div className="modular-card">
             <h3>Client endpoint</h3>
             <div className="modular-grid-fields">
-              <label className="modular-field"><span>Name / ID</span><input value={clientEndpointId} onChange={(event) => { setClientEndpointId(event.target.value); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Display label</span><input value={clientEndpointLabel} onChange={(event) => { setClientEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Local listener address</span><input value={client.listen_address} onChange={(event) => { setClient({ ...client, listen_address: event.target.value }); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Local listener port</span><input type="number" min="1" max="65535" value={client.listen_port} onChange={(event) => { setClient({ ...client, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              {mode === "advanced" && <>
+                <label className="modular-field"><span>Name / ID</span><input value={clientEndpointId} onChange={(event) => { setClientEndpointId(event.target.value); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Display label</span><input value={clientEndpointLabel} onChange={(event) => { setClientEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Local listener address</span><input value={client.listen_address} onChange={(event) => { setClient({ ...client, listen_address: event.target.value }); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Local listener port</span><input type="number" min="1" max="65535" value={client.listen_port} onChange={(event) => { setClient({ ...client, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              </>}
               <label className="modular-field"><span>Server public address</span><input value={client.remote_address} onChange={(event) => { setClient({ ...client, remote_address: event.target.value }); invalidateBuild(); }} placeholder="Server IP or domain" /></label>
-              <label className="modular-field"><span>Server port</span><input type="number" min="1" max="65535" value={client.remote_port} onChange={(event) => { setClient({ ...client, remote_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Server port</span><input type="number" min="1" max="65535" value={client.remote_port} onChange={(event) => {
+                const port = Number(event.target.value);
+                setClient({ ...client, remote_port: port });
+                if (mode === "easy") setServer((current) => ({ ...current, listen_port: port }));
+                invalidateBuild();
+              }} /></label>
             </div>
           </div>
           <div className="modular-card">
             <h3>Server endpoint</h3>
             <div className="modular-grid-fields">
-              <label className="modular-field"><span>Name / ID</span><input value={serverEndpointId} onChange={(event) => { setServerEndpointId(event.target.value); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Display label</span><input value={serverEndpointLabel} onChange={(event) => { setServerEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Listener bind address</span><input value={server.listen_address} onChange={(event) => { setServer({ ...server, listen_address: event.target.value }); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Listener port</span><input type="number" min="1" max="65535" value={server.listen_port} onChange={(event) => { setServer({ ...server, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Final local service address</span><input value={server.destination_address} onChange={(event) => { setServer({ ...server, destination_address: event.target.value }); invalidateBuild(); }} /></label>
-              <label className="modular-field"><span>Final local service port</span><input type="number" min="1" max="65535" value={server.destination_port} onChange={(event) => { setServer({ ...server, destination_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              {mode === "advanced" && <>
+                <label className="modular-field"><span>Name / ID</span><input value={serverEndpointId} onChange={(event) => { setServerEndpointId(event.target.value); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Display label</span><input value={serverEndpointLabel} onChange={(event) => { setServerEndpointLabel(event.target.value); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Listener bind address</span><input value={server.listen_address} onChange={(event) => { setServer({ ...server, listen_address: event.target.value }); invalidateBuild(); }} /></label>
+                <label className="modular-field"><span>Listener port</span><input type="number" min="1" max="65535" value={server.listen_port} onChange={(event) => { setServer({ ...server, listen_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
+              </>}
+              <label className="modular-field"><span>Local service address on this Server</span><input value={server.destination_address} onChange={(event) => { setServer({ ...server, destination_address: event.target.value }); invalidateBuild(); }} /></label>
+              <label className="modular-field"><span>Local service port</span><input type="number" min="1" max="65535" value={server.destination_port} onChange={(event) => { setServer({ ...server, destination_port: Number(event.target.value) }); invalidateBuild(); }} /></label>
             </div>
-            <p className="modular-hint">The Client's Server port must equal the Server listener port. This composer does not change firewall rules or start either Core.</p>
+            <p className="modular-hint">{mode === "easy" ? "The Server listener uses the same port selected above. The default local bind is 127.0.0.1:1080 on the Client and 0.0.0.0 on the Server." : "The Client's Server port must equal the Server listener port. This composer does not change firewall rules or start either Core."}</p>
           </div>
         </div>
 
