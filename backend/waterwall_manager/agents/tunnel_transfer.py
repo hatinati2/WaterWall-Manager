@@ -27,6 +27,7 @@ from waterwall_manager.tunnel_store import (
     TunnelDesignNotFound,
     TunnelStoreUnavailable,
     get_tunnel_design,
+    validate_tunnel_design,
 )
 
 
@@ -78,6 +79,10 @@ async def transfer_saved_client_tunnel(
     design = draft.get("design")
     if not isinstance(design, dict):
         raise AgentTunnelTransferError("The selected saved tunnel design is invalid.")
+    try:
+        design = validate_tunnel_design(design)
+    except TunnelDesignInvalid:
+        raise AgentTunnelTransferError("The selected saved tunnel design failed local validation.") from None
 
     try:
         compilation = compile_config_pair({
