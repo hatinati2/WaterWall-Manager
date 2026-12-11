@@ -25,6 +25,10 @@ from waterwall_manager.agents.deployment_protocol import (
     parse_prepare_deployment_request,
 )
 from waterwall_manager.agents.protocol import AgentRequest, parse_agent_request
+from waterwall_manager.agents.tunnel_transfer_protocol import (
+    TransferClientTunnelRequest,
+    parse_transfer_client_tunnel_request,
+)
 from waterwall_manager.agents.registry import (
     AgentPeer,
     AgentRegistryError,
@@ -59,6 +63,14 @@ class AuthenticatedAgentMultiTunnelDeploymentRequest:
 
     peer: AgentPeer
     request: MultiTunnelDeploymentRequest
+
+
+@dataclass(frozen=True)
+class AuthenticatedAgentTunnelTransferRequest:
+    """A Client endpoint transfer from an authenticated, replay-checked mTLS peer."""
+
+    peer: AgentPeer
+    request: TransferClientTunnelRequest
 
 
 def _secure_tls_file(path_value: str | os.PathLike[str], *, private: bool) -> str:
@@ -316,3 +328,27 @@ def authenticate_agent_multi_tunnel_deployment_request(
     except AgentRegistryError:
         raise AgentTransportError("Agent multi-tunnel request was rejected by identity or replay protection") from None
     return AuthenticatedAgentMultiTunnelDeploymentRequest(peer=peer, request=request)
+
+
+def authenticate_agent_tunnel_transfer_request(
+    database_path: str | os.PathLike[str],
+    *,
+    peer_certificate_der: bytes,
+    raw_message: bytes | bytearray,
+    now_epoch: int | None = None,
+) -> AuthenticatedAgentTunnelTransferRequest:
+    """Authenticate and durably replay-check one narrow Client transfer request."""
+    peer = authenticate_agent_certificate(database_path, peer_certificate_der)
+    request = parse_transfer_client_tunnel_request(raw_message, now_epoch=now_epoch)
+    try:
+        accept_agent_request_id(
+            database_path,
+            agent_id=peer.agent_id,
+            request_id=request.request_id,
+            issued_at=request.issued_at,
+            expires_at=request.expires_at,
+            now_epoch=now_epoch,
+        )
+    except AgentRegistryError:
+        raise AgentTransportError("Agent tunnel transfer was rejected by identity or replay protection") from None
+    return AuthenticatedAgentTunnelTransferRequest(peer=peer, request=request)
