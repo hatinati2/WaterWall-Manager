@@ -108,6 +108,7 @@ def test_registers_only_loopback_client_tunnel_and_returns_no_secret(monkeypatch
     monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *args: args[-1] == "client")
     monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
     monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
     monkeypatch.setattr(
         core_lifecycle,
         "check_core_config_ports",
@@ -173,3 +174,34 @@ def test_listener_port_conflict_prevents_tunnel_registration(monkeypatch) -> Non
         assert "conflict-free" in str(exc)
     else:
         raise AssertionError("A listener conflict must prevent registration")
+
+
+def test_transfer_id_cannot_replace_an_existing_local_tunnel(monkeypatch) -> None:
+    from waterwall_manager import core_lifecycle
+
+    monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *_: True)
+    monkeypatch.setattr(
+        core_lifecycle,
+        "list_core_tunnels",
+        lambda: {
+            "mode": "multi",
+            "items": [{"tunnel_id": TRANSFER_ID, "name": "existing", "role": "client"}],
+            "total": 1,
+            "generation_id": "existing-generation",
+        },
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "register_core_tunnel",
+        lambda *_: (_ for _ in ()).throw(AssertionError("Existing tunnel must not be replaced")),
+    )
+
+    try:
+        dispatch.dispatch_authenticated_agent_tunnel_transfer_request(
+            _authenticated(),
+            database_path="/unused/agents.sqlite3",
+        )
+    except dispatch.AgentDispatchError as exc:
+        assert "already belongs" in str(exc)
+    else:
+        raise AssertionError("A transfer must not overwrite an existing local tunnel")
