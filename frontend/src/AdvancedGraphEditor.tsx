@@ -117,6 +117,26 @@ type SavedTunnelSummary = {
   created_at: number;
   updated_at: number;
 };
+type OutboundPeerProfile = {
+  profile_id: string;
+  remote_manager_id: string;
+  remote_agent_id: string;
+  remote_role: "client" | "server";
+  host: string;
+  port: number;
+  server_hostname: string;
+};
+type ClientTransferResult = {
+  transferred: boolean;
+  transfer_id: string;
+  remote_manager_id: string;
+  name: string;
+  local_role: "server";
+  remote_role: "client";
+  service_state: "stopped";
+  started: false;
+  message: string;
+};
 type SavedTunnelRecord = SavedTunnelSummary & { design: {
   format: "WWM-ADVANCED-GRAPH";
   version: 1;
@@ -1459,6 +1479,15 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [savingTunnelDraft, setSavingTunnelDraft] = useState(false);
   const [tunnelLibraryError, setTunnelLibraryError] = useState("");
   const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
+  const [outboundPeerProfiles, setOutboundPeerProfiles] = useState<OutboundPeerProfile[]>([]);
+  const [outboundPeerProfilesLoading, setOutboundPeerProfilesLoading] = useState(false);
+  const [outboundPeerProfilesError, setOutboundPeerProfilesError] = useState("");
+  const [clientTransferProfileId, setClientTransferProfileId] = useState("");
+  const [clientTransferListenAddress, setClientTransferListenAddress] = useState("127.0.0.1");
+  const [clientTransferListenPort, setClientTransferListenPort] = useState("");
+  const [clientTransferBusy, setClientTransferBusy] = useState(false);
+  const [clientTransferError, setClientTransferError] = useState("");
+  const [clientTransferMessage, setClientTransferMessage] = useState("");
   const [registeredCoreTunnels, setRegisteredCoreTunnels] = useState<RegisteredCoreTunnel[]>([]);
   const [coreTunnelMode, setCoreTunnelMode] = useState<"empty" | "single" | "multi">("empty");
   const [corePreviousGenerationAvailable, setCorePreviousGenerationAvailable] = useState(false);
@@ -1510,6 +1539,31 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (active) setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
       })
       .finally(() => { if (active) setLoadingTunnelLibrary(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  useEffect(() => {
+    let active = true;
+    setOutboundPeerProfilesLoading(true);
+    apiFetch("/api/agents/outbound-peers")
+      .then(async (response) => {
+        const payload = await response.json() as { profiles?: OutboundPeerProfile[]; detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "Paired Manager profiles could not be loaded.");
+        if (active) {
+          const profiles = Array.isArray(payload.profiles) ? payload.profiles : [];
+          setOutboundPeerProfiles(profiles);
+          setClientTransferProfileId((current) =>
+            profiles.some((profile) => profile.profile_id === current && profile.remote_role === "client")
+              ? current
+              : profiles.find((profile) => profile.remote_role === "client")?.profile_id ?? ""
+          );
+          setOutboundPeerProfilesError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setOutboundPeerProfilesError(error instanceof Error ? error.message : "Paired Manager profiles are unavailable.");
+      })
+      .finally(() => { if (active) setOutboundPeerProfilesLoading(false); });
     return () => { active = false; };
   }, [apiFetch]);
 
@@ -2016,6 +2070,82 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     }
   }
 
+  async function refreshOutboundPeerProfiles() {
+    setOutboundPeerProfilesLoading(true);
+    setOutboundPeerProfilesError("");
+    try {
+      const response = await apiFetch("/api/agents/outbound-peers");
+      const payload = await response.json() as { profiles?: OutboundPeerProfile[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Paired Manager profiles could not be refreshed.");
+      const profiles = Array.isArray(payload.profiles) ? payload.profiles : [];
+      setOutboundPeerProfiles(profiles);
+      setClientTransferProfileId((current) =>
+        profiles.some((profile) => profile.profile_id === current && profile.remote_role === "client")
+          ? current
+          : profiles.find((profile) => profile.remote_role === "client")?.profile_id ?? ""
+      );
+    } catch (error) {
+      setOutboundPeerProfilesError(error instanceof Error ? error.message : "Paired Manager profiles are unavailable.");
+    } finally {
+      setOutboundPeerProfilesLoading(false);
+    }
+  }
+
+  async function transferSavedClientEndpoint() {
+    const savedDraft = savedTunnels.find((item) => item.tunnel_id === savedTunnelId);
+    const port = Number(clientTransferListenPort);
+    if (!savedDraft || savedDraft.local_role !== "server") {
+      setClientTransferError("Select a saved design whose local role is Server.");
+      return;
+    }
+    if (!clientTransferProfileId) {
+      setClientTransferError("Select a paired Manager with the Client role.");
+      return;
+    }
+    if (!clientTransferListenAddress.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
+      setClientTransferError("Enter a loopback listener address and a port from 1 to 65535.");
+      return;
+    }
+    const selectedProfile = outboundPeerProfiles.find((profile) =>
+      profile.profile_id === clientTransferProfileId && profile.remote_role === "client"
+    );
+    if (!selectedProfile) {
+      setClientTransferError("The selected outbound profile is not assigned the remote Client role.");
+      return;
+    }
+    const confirmed = window.confirm(
+      "Transfer only this saved design's Client graph to the selected paired Manager? Its shared tunnel credential will be sent inside the authenticated Agent channel. The Server graph and its local final-service destination will not be sent. The remote Core must already be stopped; this action registers the Client endpoint but does not start or stop either Core."
+    );
+    if (!confirmed) return;
+
+    setClientTransferBusy(true);
+    setClientTransferError("");
+    setClientTransferMessage("");
+    try {
+      const response = await apiFetch("/api/core/tunnels/transfer-client", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          draft_id: savedDraft.tunnel_id,
+          remote_profile_id: selectedProfile.profile_id,
+          listen_address: clientTransferListenAddress.trim(),
+          listen_port: port,
+        }),
+      });
+      const payload = await response.json() as ClientTransferResult & { detail?: string };
+      if (!response.ok || payload.transferred !== true || payload.remote_role !== "client" || payload.started !== false) {
+        throw new Error(payload.detail ?? "The paired Manager did not confirm Client endpoint registration.");
+      }
+      setClientTransferMessage(
+        payload.name + " Client endpoint registered on " + selectedProfile.host + ":" + selectedProfile.port + ". Remote Core remains stopped; no service was started."
+      );
+    } catch (error) {
+      setClientTransferError(error instanceof Error ? error.message : "Client endpoint transfer failed.");
+    } finally {
+      setClientTransferBusy(false);
+    }
+  }
+
   async function refreshCoreTunnels() {
     setLoadingCoreTunnels(true);
     setCoreTunnelError("");
@@ -2369,6 +2499,85 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
             </div>
             {tunnelLibraryError && <div className="advanced-graph-error"><XCircle size={15} />{tunnelLibraryError}</div>}
             {tunnelLibraryMessage && <div className="advanced-graph-message" role="status">{tunnelLibraryMessage}</div>}
+            {savedTunnels.find((item) => item.tunnel_id === savedTunnelId)?.local_role === "server" && (
+              <section className="advanced-graph-peer-transfer" aria-label="Secure paired Client endpoint transfer">
+                <div className="advanced-graph-section-title">
+                  <div>
+                    <h3>Transfer Client endpoint to a paired Manager</h3>
+                    <p>Send only the generated TCP Client graph over the existing authenticated Agent connection. The Server's local destination stays on this Manager.</p>
+                  </div>
+                </div>
+                <div className="advanced-graph-peer-transfer-fields">
+                  <label>Paired Manager with Client role
+                    <select
+                      value={clientTransferProfileId}
+                      onChange={(event) => {
+                        setClientTransferProfileId(event.target.value);
+                        setClientTransferError("");
+                        setClientTransferMessage("");
+                      }}
+                      disabled={clientTransferBusy || outboundPeerProfilesLoading}
+                    >
+                      <option value="">Select a paired Manager</option>
+                      {outboundPeerProfiles
+                        .filter((profile) => profile.remote_role === "client")
+                        .map((profile) => (
+                          <option key={profile.profile_id} value={profile.profile_id}>
+                            {profile.host + ":" + profile.port + " · " + profile.profile_id.slice(0, 8)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>Receiving Client listener address
+                    <input
+                      value={clientTransferListenAddress}
+                      onChange={(event) => setClientTransferListenAddress(event.target.value)}
+                      placeholder="127.0.0.1"
+                      disabled={clientTransferBusy}
+                    />
+                    <small>Loopback only: 127.0.0.1 or ::1.</small>
+                  </label>
+                  <label>Receiving Client listener port
+                    <input
+                      type="number"
+                      min="1"
+                      max="65535"
+                      value={clientTransferListenPort}
+                      onChange={(event) => setClientTransferListenPort(event.target.value)}
+                      placeholder="Enter an unused local port"
+                      disabled={clientTransferBusy}
+                    />
+                    <small>The receiving Manager checks the port before registering.</small>
+                  </label>
+                </div>
+                <div className="advanced-graph-actions">
+                  <button
+                    type="button"
+                    className="advanced-graph-secondary"
+                    onClick={() => void refreshOutboundPeerProfiles()}
+                    disabled={outboundPeerProfilesLoading || clientTransferBusy}
+                  >
+                    <RefreshCw size={13} className={outboundPeerProfilesLoading ? "spin" : ""} />
+                    {outboundPeerProfilesLoading ? "Loading paired Managers…" : "Refresh paired Managers"}
+                  </button>
+                  <button
+                    type="button"
+                    className="advanced-graph-primary"
+                    onClick={() => void transferSavedClientEndpoint()}
+                    disabled={!clientTransferProfileId || !clientTransferListenPort || clientTransferBusy || outboundPeerProfilesLoading}
+                  >
+                    <Cable size={14} /> {clientTransferBusy ? "Transferring Client endpoint…" : "Transfer Client endpoint"}
+                  </button>
+                </div>
+                {outboundPeerProfilesError && <div className="advanced-graph-error"><XCircle size={15} />{outboundPeerProfilesError}</div>}
+                {clientTransferError && <div className="advanced-graph-error" role="alert"><XCircle size={15} />{clientTransferError}</div>}
+                {clientTransferMessage && <div className="advanced-graph-message" role="status">{clientTransferMessage}</div>}
+                {!outboundPeerProfilesLoading && outboundPeerProfiles.filter((profile) => profile.remote_role === "client").length === 0 && (
+                  <div className="advanced-graph-library-empty">No outbound paired Manager profile with the Client role is configured. Pair and approve the Agent, then provision its fixed outbound peer profile and the exact local Client permission on the receiving Manager.</div>
+                )}
+                <p className="advanced-graph-security-note">This first transfer path supports only the generated TCP Client template. The remote Core must already be stopped. The operation registers one Client tunnel only; it does not start or stop either Core, change firewall rules or modify other tunnels.</p>
+              </section>
+            )}
             <div className="advanced-graph-core">
               <div className="advanced-graph-section-title">
                 <div>
