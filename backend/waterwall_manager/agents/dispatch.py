@@ -559,6 +559,7 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
     from waterwall_manager.core_lifecycle import (
         CoreLifecycleError,
         check_core_config_ports,
+        list_core_tunnels,
         register_core_tunnel,
     )
     from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
@@ -571,6 +572,16 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
     try:
         if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
             raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
+        inventory = list_core_tunnels()
+        existing_items = inventory.get("items") if isinstance(inventory, dict) else None
+        if not isinstance(existing_items, list):
+            raise AgentDispatchError("The receiving Manager tunnel inventory is unavailable; no tunnel was registered.")
+        if any(
+            isinstance(item, dict) and item.get("tunnel_id") == request.transfer_id
+            for item in existing_items
+        ):
+            raise AgentDispatchError("The transfer ID already belongs to a registered local tunnel; no existing tunnel was replaced.")
+
         validate_client_endpoint_config(request.client_config)
         client_config = set_client_listener(
             request.client_config,
