@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import CoreRuntimePanel from "./CoreRuntimePanel";
 import ModularTunnelBuilder from "./ModularTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
@@ -8,6 +8,8 @@ import {
   FileDown, FileSearch, FileUp, Fingerprint, GitBranch, Globe, KeyRound, LockKeyhole, Network, RefreshCw, Server, ShieldCheck,
   TerminalSquare, XCircle, SlidersHorizontal, LogOut
 } from "lucide-react";
+
+type TunnelFamilyChoice = "tcp-stream" | "proxy" | "datagram" | "network" | "custom";
 
 type Health = {
   status: string;
@@ -1684,8 +1686,24 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [backupNotice, setBackupNotice] = useState("");
   const [restoreGuideBackup, setRestoreGuideBackup] = useState<ManagerBackup | null>(null);
   const [activePage, setActivePage] = useState("Dashboard");
+  const [selectedTunnelFamily, setSelectedTunnelFamily] = useState<TunnelFamilyChoice | null>(null);
+  const advancedTunnelToolsRef = useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
+
+  function selectTunnelFamily(family: TunnelFamilyChoice) {
+    setSelectedTunnelFamily(family);
+    if (family === "tcp-stream") {
+      if (advancedTunnelToolsRef.current) advancedTunnelToolsRef.current.open = false;
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const tools = advancedTunnelToolsRef.current;
+      if (!tools) return;
+      tools.open = true;
+      tools.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   useEffect(() => {
     panelFetch("/api/health")
@@ -3697,8 +3715,53 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   Architecture and deployment rules <ArrowRight size={13} />
                 </a>
               </div>
-              <ModularTunnelBuilder apiFetch={panelFetch} />
-              <div className="topology-builder-block tunnel-share-wizard">
+              <section className="tunnel-family-picker" aria-labelledby="tunnel-family-heading">
+                <div className="tunnel-family-picker-heading">
+                  <span className="tunnel-family-step">STEP 1 · CHOOSE A TUNNEL FAMILY</span>
+                  <h3 id="tunnel-family-heading">What do you want to connect?</h3>
+                  <p>Start with the type of traffic or network. The panel only opens a guided setup where a reviewed template exists.</p>
+                </div>
+                <div className="tunnel-family-grid">
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "tcp-stream" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "tcp-stream"} onClick={() => selectTunnelFamily("tcp-stream")}>
+                    <Cable size={20} />
+                    <span><strong>TCP service forwarding</strong><small>Carry one local TCP service through a paired Client and Server.</small></span>
+                    <em>Guided setup</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "proxy" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "proxy"} onClick={() => selectTunnelFamily("proxy")}>
+                    <Globe size={20} />
+                    <span><strong>Application proxy</strong><small>SOCKS5, HTTP proxy, VLESS, VMess, Trojan or HTTP/WebSocket.</small></span>
+                    <em>Advanced for now</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "datagram" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "datagram"} onClick={() => selectTunnelFamily("datagram")}>
+                    <Activity size={20} />
+                    <span><strong>UDP / datagram traffic</strong><small>QUIC, KCP, UDP-over-TCP, ENet, GNS or RTMP.</small></span>
+                    <em>Advanced for now</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
+                    <Network size={20} />
+                    <span><strong>Connect networks</strong><small>WireGuard, TUN, reverse paths and multi-path designs.</small></span>
+                    <em>Advanced for now</em>
+                  </button>
+                  <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "custom" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "custom"} onClick={() => selectTunnelFamily("custom")}>
+                    <Blocks size={20} />
+                    <span><strong>Custom graph</strong><small>Build a specialist WaterWall graph from the full node catalogue.</small></span>
+                    <em>Advanced editor</em>
+                  </button>
+                </div>
+                {selectedTunnelFamily && (
+                  <div className="tunnel-family-selection" role="status">
+                    {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer below, or use the separate quick encrypted TCP preset.</>}
+                    {selectedTunnelFamily === "proxy" && <><strong>Guided proxy templates are the next implementation step.</strong> For now, the advanced graph editor is open. Do not use the TCP stream composer as a substitute for a proxy topology.</>}
+                    {selectedTunnelFamily === "datagram" && <><strong>Datagram templates need dedicated carrier layouts.</strong> The advanced graph editor is open; these designs are not forced into a TCP stream chain.</>}
+                    {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
+                    {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
+                  </div>
+                )}
+              </section>
+              {selectedTunnelFamily === "tcp-stream" && (
+                <>
+                  <ModularTunnelBuilder apiFetch={panelFetch} />
+                  <div id="quick-encrypted-tcp" className="topology-builder-block tunnel-share-wizard">
                 <div className="core-editor-heading">
                   <div>
                     <h2>Quick encrypted TCP tunnel</h2>
@@ -3893,9 +3956,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     </aside>
                   </div>
                 )}
-              </div>
+                  </div>
+                </>
+              )}
 
-              <details className="advanced-tunnel-tools">
+              <details ref={advancedTunnelToolsRef} className="advanced-tunnel-tools">
                 <summary>Advanced tools: all graph layouts, multi-tunnel deployment, topology editor and diagnostics</summary>
                 <div className="advanced-tunnel-tools-content">
               <div id="advanced-graph-tools">
