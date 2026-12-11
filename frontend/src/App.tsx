@@ -3764,7 +3764,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </div>
                 )}
               </section>
-              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /></>
+              {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
