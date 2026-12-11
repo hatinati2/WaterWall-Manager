@@ -6,7 +6,11 @@ request replay protection before invoking the dispatcher.
 """
 from __future__ import annotations
 
+import fcntl
 import json
+import os
+import stat
+from pathlib import Path
 from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import (
@@ -541,6 +545,57 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
     return response
 
 
+def _acquire_client_tunnel_transfer_lock(database_path: str) -> int:
+    """Serialize Client transfers and reject a busy or unsafe lock file."""
+    database = Path(database_path)
+    state_root = database.parent
+    lock_path = state_root / ".agent-client-tunnel-transfer.lock"
+    try:
+        root_info = state_root.stat(follow_symlinks=False)
+        if (
+            not database.is_absolute()
+            or state_root.resolve(strict=True) != state_root
+            or not stat.S_ISDIR(root_info.st_mode)
+            or root_info.st_uid != os.geteuid()
+            or root_info.st_mode & 0o077
+        ):
+            raise AgentDispatchError("The receiving Manager transfer lock directory is unsafe.")
+        descriptor = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+            or lock_path.resolve(strict=True) != lock_path
+        ):
+            os.close(descriptor)
+            raise AgentDispatchError("The receiving Manager transfer lock file is unsafe.")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(descriptor)
+            raise AgentDispatchError("Another Client tunnel transfer is currently being processed.") from None
+        return descriptor
+    except AgentDispatchError:
+        raise
+    except (OSError, RuntimeError):
+        raise AgentDispatchError("The receiving Manager transfer lock is unavailable.") from None
+
+
+def _release_client_tunnel_transfer_lock(descriptor: int) -> None:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
 def dispatch_authenticated_agent_tunnel_transfer_request(
     authenticated: AuthenticatedAgentTunnelTransferRequest,
     *,
@@ -569,9 +624,11 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
         validate_client_endpoint_config,
     )
 
+    lock_descriptor = _acquire_client_tunnel_transfer_lock(database_path)
     try:
         if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
             raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
+        manager_id = get_or_create_manager_id(database_path)
         inventory = list_core_tunnels()
         existing_items = inventory.get("items") if isinstance(inventory, dict) else None
         if not isinstance(existing_items, list):
@@ -606,6 +663,8 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
         raise
     except (AgentRegistryError, CoreLifecycleError, TunnelBundleError, GraphValidationError, ValueError, OSError):
         raise AgentDispatchError("The receiving Manager rejected the Client tunnel transfer; no unrelated tunnel was changed.") from None
+    finally:
+        _release_client_tunnel_transfer_lock(lock_descriptor)
 
     tunnel = registration.get("tunnel") if isinstance(registration, dict) else None
     if (
@@ -621,7 +680,7 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
 
     response = {
         "tunnel_transfer_protocol_version": 1,
-        "manager_id": get_or_create_manager_id(database_path),
+        "manager_id": manager_id,
         "request_id": request.request_id,
         "transfer_id": request.transfer_id,
         "operation": "waterwall.tunnel.client.transferred",
