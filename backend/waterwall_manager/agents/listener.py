@@ -431,15 +431,7 @@ async def start_agent_listener(
                 await _proxy_tls_connection(reader, writer, prefix, backend_port)
         except asyncio.CancelledError:
             raise
-        except (
-            NoisePairingError,
-            TimeoutError,
-            asyncio.IncompleteReadError,
-            OSError,
-            ssl.SSLError,
-            ValueError,
-            RuntimeError,
-        ):
+        except Exception:
             return
         finally:
             if acquired:

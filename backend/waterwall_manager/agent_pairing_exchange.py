@@ -427,7 +427,7 @@ def _exchange_over_websocket(
             )
     except AgentPairingExchangeError:
         raise
-    except (OSError, TimeoutError, WebSocketException, ValueError):
+    except Exception:
         raise AgentPairingExchangeError("The panel fallback could not complete the Noise pairing exchange.") from None
 
 
@@ -465,9 +465,11 @@ def exchange_pairing_bootstrap(
             )
         except AgentPairingExchangeError:
             raise
-        except (OSError, ValueError, TypeError, TimeoutError):
+        except Exception:
             if "websocket" not in invitation:
-                raise
+                raise AgentPairingExchangeError(
+                    "The direct TCP pairing exchange could not be completed."
+                ) from None
         return _exchange_over_websocket(
             invitation,
             payload,

@@ -392,7 +392,7 @@ def issue_pairing_invitation(
     ttl_seconds: int = DEFAULT_PAIRING_TTL_SECONDS,
     now_epoch: int | None = None,
 ) -> PairingInvitation:
-    """Create a short-lived single-use invitation; only its SHA-256 verifier is stored."""
+    """Create a one-use invitation and retain its derived Noise PSK until expiry."""
     now = _now(now_epoch)
     if (
         isinstance(ttl_seconds, bool)

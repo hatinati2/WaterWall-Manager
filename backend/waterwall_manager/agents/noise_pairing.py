@@ -7,6 +7,7 @@ request and response.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -111,7 +112,7 @@ async def serve_noise_pairing_session(
     # Imported lazily to keep the transport independent from the pairing workflow.
     from waterwall_manager.agent_pairing_exchange import dispatch_pairing_bootstrap
 
-    response = dispatch_pairing_bootstrap(state_directory, request_message)
+    response = await asyncio.to_thread(dispatch_pairing_bootstrap, state_directory, request_message)
     encoded_response = json.dumps(
         response,
         ensure_ascii=True,
