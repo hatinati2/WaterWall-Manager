@@ -3408,3 +3408,137 @@ test("Multi-Tunnel v2 lets the operator cancel prepared candidates without a liv
   await expect(panel).toContainText("cancelled");
   await expect(panel.getByRole("button", { name: "Confirm live Deploy" })).toHaveCount(0);
 });
+
+test("Remote VMess over WebSocket and TLS builds a SOCKS5 TCP/UDP exit with paired configs", async ({ page }) => {
+  const submitted: Array<{
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 3,
+        pair_checks: [
+          { client_node: "vmess", server_node: "vmess", checks: [
+            "VMess client UUIDv5/UUID identity is present in local server credentials",
+            "VmessClient TCP/UDP command selection versus VmessServer connect/udp flags",
+            "VMess client body-security mode is allowed by the server",
+          ] },
+          { client_node: "websocket", server_node: "websocket", checks: [
+            "HTTP wire-version capability intersection",
+            "HTTP Host/authority match",
+            "HTTP request path match",
+            "WebSocket mode and handshake expectations",
+            "HTTP request/response transport pairing",
+          ] },
+          { client_node: "tls", server_node: "tls", checks: [
+            "TlsServer accepts any Client SNI",
+            "TLS ALPN intersection includes http/1.1",
+          ] },
+        ],
+        errors: [],
+        warnings: [{
+          path: "pairs[0].client.next",
+          message: "VmessClient next is not a direct TCP connector; verify the complete byte-stream path through HttpClient.",
+        }],
+        runtime_validation_required: true,
+        message: "Both config graphs and the VMess/WebSocket/TLS peer relationships passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VMess over WebSocket / TLS setup" }).click();
+
+  const builder = page.locator(".websocket-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "VMess over WebSocket and TLS remote exit" })).toBeVisible();
+  await expect(builder.getByLabel("Server TCP/TLS port")).toHaveValue("443");
+  await expect(builder.getByLabel("Local SOCKS5 port")).toHaveValue("1080");
+  await expect(builder.getByLabel("WebSocket request path")).toHaveValue("/vmess");
+  await expect(builder).toContainText("HTTP/1.1 WebSocket");
+  await expect(builder).toContainText("fixed to 127.0.0.1");
+
+  const uuidField = builder.getByLabel("Shared VMess UUID");
+  const generatedUuid = await uuidField.inputValue();
+  expect(generatedUuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  await builder.getByLabel("Remote WebSocket Server address").fill("198.51.100.20");
+  await builder.getByLabel("WebSocket Host / TLS SNI").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VMess WebSocket endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("TLS ALPN intersection includes http/1.1");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "vmess", server_node: "vmess" },
+    { client_node: "websocket", server_node: "websocket" },
+    { client_node: "tls", server_node: "tls" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "TcpUdpListener", "Socks5Server", "VmessClient", "HttpClient", "TlsClient", "TcpConnector",
+  ]);
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "TlsServer", "HttpServer", "VmessServer", "TcpUdpConnector",
+  ]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 1080 }, next: "socks",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "no-auth": true, connect: true, udp: true, ipv4: "127.0.0.1" }, next: "vmess",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: {
+      uuid: generatedUuid, address: "dest_context->address", port: "dest_context->port",
+      protocol: "dest_context->protocol", security: "aes-128-gcm",
+      "dns-behaviour": { resolve: false },
+    },
+    next: "websocket",
+  });
+  expect(request.client_config.nodes[3]).toMatchObject({
+    settings: { "http-version": 1, websocket: true, host: "tunnel.example.test", path: "/vmess" },
+    next: "tls",
+  });
+  expect(request.client_config.nodes[4]).toMatchObject({
+    settings: { sni: "tunnel.example.test", verify: true, alpns: ["http/1.1"] },
+    next: "server",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: {
+      "cert-file": "/etc/waterwall/fullchain.pem",
+      "key-file": "/etc/waterwall/privkey.pem",
+      "select-alpns": ["http/1.1"],
+    },
+    next: "websocket",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { "http-version": 1, websocket: true, host: "tunnel.example.test", path: "/vmess" },
+    next: "vmess",
+  });
+  expect(request.server_config.nodes[3]).toMatchObject({
+    settings: { uuid: generatedUuid, connect: true, udp: true },
+    next: "outbound",
+  });
+  expect(request.server_config.nodes[4]).toMatchObject({
+    settings: { address: "dest_context->address", port: "dest_context->port", nodelay: true },
+  });
+  expect(JSON.stringify(request.client_config)).not.toContain("privkey.pem");
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-vmess-websocket-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-vmess-websocket-server.json");
+});

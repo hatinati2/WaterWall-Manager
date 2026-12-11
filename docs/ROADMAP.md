@@ -125,7 +125,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add WireGuard static-peer public-key/PSK matching and connection-mode AuthenticationClient reference checks; document the inaccessible dynamic account-table boundary.
 - Additional checks for newly introduced or changed upstream protocol pairs and installed-build version gates.
 - [x] Add lossless full-config JSON import/export in the Tunnel Builder, preserving the original UTF-8 text and rejecting malformed imports without replacing the current draft; cover exact browser round-trips and import failures. See [Lossless JSON import/export](LOSSLESS-JSON-IMPORT-EXPORT.md).
-- Presets still planned: TCP+Mux, HTTP/WebSocket, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
+- Presets still planned: TCP+Mux, TLS, Reality, SOCKS5, HTTP Proxy, VLESS, VMess, Trojan, QUIC, KCP, UDP-over-TCP, reverse tunnel, TUN, WireGuard and packet bridges. The initial TCP-forward and TCP+AEAD variants are available through the topology blueprint.
 
 ## Phase 4 — visual tunnel builder
 - [x] Add JSON-based full-config editor and graph validation report to the Tunnel Builder.
@@ -223,7 +223,7 @@ rollback gates.
 - [x] Add a remote-exit VLESS-over-TLS template with loopback SOCKS5 TCP/UDP ingress, local UUID authentication, paired VLESS/TLS validation and separate Client/Server downloads.
 - [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add a Trojan-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, a generated high-entropy shared raw password, verified TLS, paired Client/Server validation and separate endpoint downloads.
-- [ ] Add HTTP/WebSocket remote-exit templates.
+- [x] Add an HTTP/1.1 WebSocket + TLS remote-exit template using the official VMess-over-WebSocket example, loopback SOCKS5 TCP/UDP ingress, matching Host/path/ALPN, shared UUID and separate Client/Server configs.
 - [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.

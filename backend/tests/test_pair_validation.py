@@ -6144,3 +6144,191 @@ def test_wireguard_connection_pair_rejects_static_psk_and_invalid_auth_reference
         "must reference an AuthenticationClient node" in item["message"]
         for item in result["errors"]
     )
+
+VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID = "11111111-2222-4333-8444-555555555555"
+
+
+def vmess_websocket_socks5_pair_request(
+    *,
+    client_uuid: str = VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID,
+    server_uuid: str = VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID,
+    host: str = "tunnel.example.test",
+    path: str = "/vmess",
+) -> dict:
+    return {
+        "client_config": {
+            "name": "vmess-websocket-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessClient",
+                    "settings": {
+                        "uuid": client_uuid,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "security": "aes-128-gcm",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "websocket",
+                },
+                {
+                    "name": "websocket",
+                    "type": "HttpClient",
+                    "settings": {
+                        "http-version": 1, "websocket": True, "host": host, "path": path
+                    },
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsClient",
+                    "settings": {"sni": host, "verify": True, "alpns": ["http/1.1"]},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443, "nodelay": True},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vmess-websocket-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443, "nodelay": True},
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                        "select-alpns": ["http/1.1"],
+                    },
+                    "next": "websocket",
+                },
+                {
+                    "name": "websocket",
+                    "type": "HttpServer",
+                    "settings": {
+                        "http-version": 1, "websocket": True, "host": host, "path": path
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessServer",
+                    "settings": {"uuid": server_uuid, "connect": True, "udp": True},
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "nodelay": True,
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "vmess", "server_node": "vmess"},
+            {"client_node": "websocket", "server_node": "websocket"},
+            {"client_node": "tls", "server_node": "tls"},
+        ],
+    }
+
+
+def test_guided_vmess_over_websocket_tls_remote_socks5_pair_validates_all_layers() -> None:
+    request = vmess_websocket_socks5_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 3
+    assert [item["client_type"] for item in result["pair_checks"]] == [
+        "VmessClient", "HttpClient", "TlsClient"
+    ]
+    assert [item["server_type"] for item in result["pair_checks"]] == [
+        "VmessServer", "HttpServer", "TlsServer"
+    ]
+    assert any("UUIDv5/UUID identity is present" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TCP/UDP command selection" in check for check in result["pair_checks"][0]["checks"])
+    assert any("HTTP Host/authority match" in check for check in result["pair_checks"][1]["checks"])
+    assert any("HTTP request path match" in check for check in result["pair_checks"][1]["checks"])
+    assert any("WebSocket mode and handshake expectations" in check for check in result["pair_checks"][1]["checks"])
+    assert any("TLS ALPN intersection includes http/1.1" in check for check in result["pair_checks"][2]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "VmessClient", "HttpClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "HttpServer", "VmessServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["uuid"] == server_nodes[3]["settings"]["uuid"]
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["security"] == "aes-128-gcm"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[3]["settings"] == {
+        "http-version": 1, "websocket": True, "host": "tunnel.example.test", "path": "/vmess"
+    }
+    assert server_nodes[2]["settings"] == {
+        "http-version": 1, "websocket": True, "host": "tunnel.example.test", "path": "/vmess"
+    }
+    assert client_nodes[4]["settings"] == {
+        "sni": "tunnel.example.test", "verify": True, "alpns": ["http/1.1"]
+    }
+    assert server_nodes[1]["settings"]["select-alpns"] == ["http/1.1"]
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[4]["settings"]
+
+
+def test_guided_vmess_over_websocket_pair_rejects_mismatched_http_path() -> None:
+    request = vmess_websocket_socks5_pair_request()
+    request["server_config"]["nodes"][2]["settings"]["path"] = "/wrong-path"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("HTTP request path must match" in item["message"] for item in result["errors"])
+
+
+def test_guided_vmess_over_websocket_pair_rejects_mismatched_uuid_without_echoing_it() -> None:
+    private_uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vmess_websocket_socks5_pair_request(client_uuid=private_uuid)
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)
