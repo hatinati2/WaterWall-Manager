@@ -319,13 +319,20 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
             )
         except AgentPairingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
+        try:
+            connection_code = encode_pairing_code(bundle, _manager_state_directory())
+        except AgentPairingExchangeError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="The Manager could not authenticate the one-time connection code.",
+            ) from exc
         return {
             "token": bundle["token"],
             "manager_id": bundle["manager_id"],
             "created_at": bundle["created_at"],
             "expires_at": bundle["expires_at"],
             "bundle": bundle,
-            "code": encode_pairing_code(bundle, _manager_state_directory()),
+            "code": connection_code,
             "listener": bundle["listener"],
             "listener_active": True,
         }
@@ -364,18 +371,25 @@ def connect_agent_pairing(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Provide a connection code and this server's display name.")
     try:
         invitation = decode_pairing_code(body["code"])
+    except AgentPairingExchangeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    try:
         request_bundle = create_pairing_request(
             _manager_state_directory(),
             invitation_bundle_text=json.dumps(invitation, ensure_ascii=True, separators=(",", ":")),
             display_name=body["display_name"],
         )
+    except AgentPairingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    try:
         response_bundle = exchange_pairing_bootstrap(invitation, request_bundle)
+    except AgentPairingExchangeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    try:
         result = import_connection_response_bundle(
             _manager_state_directory(),
             response_bundle_text=json.dumps(response_bundle, ensure_ascii=True, separators=(",", ":")),
         )
-    except AgentPairingExchangeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
     except AgentPairingError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     return result
