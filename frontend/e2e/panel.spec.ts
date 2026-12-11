@@ -647,6 +647,80 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
   expect(logRequests).toBe(1);
 });
 
+test("WaterWall Core offers a bounded recovery action when its Manager-owned binary pointer is missing", async ({ page }) => {
+  let installed = false;
+  let serviceActionRequests = 0;
+  const statusPayload = () => ({
+    installed: true,
+    ownership: "manager_owned",
+    architecture: "amd64",
+    version: "v1.6.2",
+    install_path: "/opt/waterwall-manager-core/current/Waterwall",
+    service: {
+      unit: "waterwall-manager-core.service",
+      load_state: "loaded",
+      active_state: "inactive",
+      sub_state: "dead",
+      enabled: true,
+      config_ready: false,
+      config_id: null,
+      config_role: null,
+      previous_config_available: false,
+      previous_config_role: null,
+      restart_required: false,
+      main_pid_available: false,
+    },
+  });
+  await page.route("**/api/core/status", async (route) => {
+    if (!installed) {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        json: { detail: "The Manager-owned Core binary pointer or unit is unavailable." },
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", json: statusPayload() });
+  });
+  await page.route("**/api/core/install", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    expect(await route.request().postDataJSON()).toEqual({ version: "latest" });
+    installed = true;
+    await route.fulfill({ status: 200, contentType: "application/json", json: statusPayload() });
+  });
+  await page.route("**/api/runtime/probe", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "ready",
+        platform: { system: "Linux", machine: "x86_64", python_platform: "linux" },
+        binary: { sha256: "a".repeat(64) },
+        probe: { status: "success", version: "1.46.96" },
+      },
+    });
+  });
+  await page.route("**/api/core/service/**", async (route) => {
+    serviceActionRequests += 1;
+    await route.fulfill({ status: 500, contentType: "application/json", json: { detail: "Unexpected service action." } });
+  });
+
+  await signIn(page);
+  await navigate(page, "WaterWall Core");
+  await expect(page.getByText("وضعیت نصب قابل بررسی نیست")).toBeVisible();
+  const repairButton = page.getByRole("button", { name: "بازیابی Core اختصاصی Manager" });
+  await expect(repairButton).toBeVisible();
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("The dedicated service will be enabled but will not be started.");
+    void dialog.accept();
+  });
+  await repairButton.click();
+  await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
+  await expect(page.locator(".core-runtime-config-gate")).toBeVisible();
+  expect(serviceActionRequests).toBe(0);
+});
+
 test("invalid installer credentials show a recoverable sign-in error", async ({ page }) => {
   allowExpectedHttpFailure(page, "/api/auth/login", 401);
   await page.getByLabel("Username").fill(ADMIN_USERNAME);
