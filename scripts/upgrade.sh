@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upgrade only WaterWall Manager; preserve all tunnel engines and unrelated services.
 # Never update or operate an already-installed Core or any unmanaged WaterWall.
-# Usage: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/upgrade.sh | sudo bash
+# Staging: curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
 
 set -Eeuo pipefail
 set +x
@@ -30,8 +30,8 @@ Upgrade WaterWall Manager from the selected branch (main by default).
 
 Usage:
   sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
-  sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing \\
-    bash /opt/waterwall-manager/source/scripts/upgrade.sh
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh \\
+    | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
 
 The command validates the selected Git branch, creates and verifies a private
 Manager-state backup, then replaces only the Manager source and Python
