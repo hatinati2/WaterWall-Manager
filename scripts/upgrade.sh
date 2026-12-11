@@ -42,7 +42,7 @@ Only waterwall-manager.service and the optional waterwall-manager-agent.service
 are stopped/restarted when they were active before the upgrade. The optional
 Agent unit is refreshed while preserving its prior enabled/active state.
 No WaterWall Core, tunnel, Hiddify, HAProxy, unrelated service, provider
-networking, port or firewall configuration is installed or changed. The panel remains HTTP-only and single-admin.
+networking, port or firewall configuration is installed or changed.
 
 The backup archive is not encrypted. It contains Manager credentials and
 private keys; keep /var/backups/waterwall-manager protected.

@@ -218,6 +218,15 @@ def test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back() -> No
     assert "systemctl daemon-reload" in script
 
 
+def test_upgrade_allows_validated_staging_branch_and_never_installs_tunnel_engines() -> None:
+    script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
+    assert 'readonly REPOSITORY_BRANCH="${WATERWALL_MANAGER_UPGRADE_BRANCH:-main}"' in script
+    assert 'git check-ref-format --branch "$REPOSITORY_BRANCH"' in script
+    assert 'git clone --depth 1 --branch "$REPOSITORY_BRANCH"' in script
+    assert 'bash "$SOURCE_DIR/scripts/lib/install-core-helper.sh"' in script
+    assert "wm_ensure_manager_owned_core" not in script
+    assert "No tunnel engine or unrelated service was installed, upgraded, or restarted." in script
+
 def test_upgrade_runs_backup_cli_from_staged_source_before_install_swap() -> None:
     script = UPGRADE_SCRIPT.read_text(encoding="utf-8")
     runner = """run_staged_backup_cli() {
@@ -240,6 +249,7 @@ if __name__ == "__main__":
     test_upgrade_clone_restores_runtime_read_and_traverse_permissions()
     test_upgrade_virtualenv_is_readable_after_private_outer_umask()
     test_frontend_assets_are_normalized_for_the_manager_service_user()
+    test_upgrade_allows_validated_staging_branch_and_never_installs_tunnel_engines()
     test_upgrade_runs_backup_cli_from_staged_source_before_install_swap()
     test_upgrade_refreshes_only_the_exact_manager_unit_and_rolls_it_back()
     print("Upgrade regression tests passed.")
