@@ -126,6 +126,7 @@ from waterwall_manager.node_schema_service import (
     validate_node_config,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
+from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.proxy_transfer import (
     ProxyTransferError,
     create_proxy_transfer,
@@ -137,7 +138,6 @@ from waterwall_manager.proxy_transfer import (
     set_proxy_endpoint_listener,
     validate_proxy_endpoint_config,
 )
-from waterwall_manager.port_observer import observe_listener_ports
 from waterwall_manager.request_security import (
     InvalidHostHeader,
     InvalidOriginHeader,
