@@ -3790,3 +3790,65 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .vless-uuid-controls, .vmess-uuid-controls, .trojan-password-controls { grid-template-columns:1fr; }
   .vless-uuid-controls button, .vmess-uuid-controls button, .trojan-password-controls button { justify-self:start; }
 }
+
+
+/* Short-lived paired proxy endpoint transfer */
+.proxy-transfer-card,.proxy-transfer-import {
+  display:flex; flex-direction:column; gap:10px; margin-top:14px; padding:12px;
+  border:1px solid #31516a; border-radius:9px; background:#0e1b29;
+}
+.proxy-transfer-heading,.proxy-transfer-import-heading {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
+}
+.proxy-transfer-heading > div,.proxy-transfer-import-heading > div { min-width:0; }
+.proxy-transfer-heading strong,.proxy-transfer-import-heading h3 {
+  margin:0; color:#e4edf8; font-size:11px; font-weight:700;
+}
+.proxy-transfer-heading p,.proxy-transfer-import-heading p {
+  margin:5px 0 0; color:#91a5ba; font-size:8px; line-height:1.55;
+}
+.proxy-transfer-heading > span {
+  display:flex; flex:0 0 auto; align-items:center; gap:5px; color:#9bdac6; font-size:8px;
+}
+.proxy-transfer-result,.proxy-transfer-preview {
+  display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid #34584f;
+  border-radius:8px; background:#10231f;
+}
+.proxy-transfer-result-title {
+  display:flex; align-items:center; flex-wrap:wrap; gap:7px; color:#9fe0c8; font-size:9px;
+}
+.proxy-transfer-result-title strong { color:#c8eee3; }
+.proxy-transfer-result-title span {
+  margin-left:auto; padding:3px 6px; border:1px solid #3c5a62; border-radius:5px;
+  color:#aec6d6; font-size:8px;
+}
+.proxy-transfer-result p,.proxy-transfer-safe-note {
+  margin:0; color:#9db1c3; font-size:8px; line-height:1.55;
+}
+.proxy-transfer-result textarea,.proxy-transfer-import textarea {
+  width:100%; min-height:58px; resize:vertical; border:1px solid #344d63; border-radius:6px;
+  padding:8px; color:#d5e0ec; background:#0b1521; font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-size:8px; line-height:1.5;
+}
+.proxy-transfer-warning {
+  display:flex; align-items:flex-start; gap:7px; padding:8px; border:1px solid #66503a;
+  border-left:3px solid #d6a25f; border-radius:6px; color:#e7c89f; background:#2b2218;
+  font-size:8px; line-height:1.5;
+}
+.proxy-transfer-warning svg { flex:0 0 auto; }
+.proxy-transfer-meta {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+  padding:8px; border:1px solid #30445a; border-radius:6px; color:#9db1c3; font-size:8px;
+}
+.proxy-transfer-meta strong { color:#e5edf6; }
+.proxy-transfer-import-success {
+  display:flex; align-items:flex-start; gap:8px; padding:10px; border:1px solid #34584f;
+  border-radius:7px; color:#a0e0ca; background:#10231f;
+}
+.proxy-transfer-import-success svg { flex:0 0 auto; margin-top:1px; }
+.proxy-transfer-import-success strong { color:#c8eee3; font-size:9px; }
+.proxy-transfer-import-success p { margin:5px 0 0; color:#9db6ad; font-size:8px; line-height:1.5; }
+@media (max-width:640px) {
+  .proxy-transfer-heading,.proxy-transfer-import-heading { flex-direction:column; }
+  .proxy-transfer-heading > span { margin-top:2px; }
+}

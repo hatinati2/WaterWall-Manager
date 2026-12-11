@@ -224,7 +224,7 @@ rollback gates.
 - [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add a Trojan-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, a generated high-entropy shared raw password, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add an HTTP/1.1 WebSocket + TLS remote-exit template using the official VMess-over-WebSocket example, loopback SOCKS5 TCP/UDP ingress, matching Host/path/ALPN, shared UUID and separate Client/Server configs.
-- [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
+- [x] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
   - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
@@ -232,7 +232,7 @@ rollback gates.
   - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
   - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
-- [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
+- [x] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
 - [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
 - [ ] Keep advanced graph editing and the preserved runtime-validation procedures available for uncommon designs and engineering acceptance.

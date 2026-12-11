@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ProxyEndpointTransferControls from "./ProxyEndpointTransferControls";
 import {
   CheckCircle2,
   ChevronDown,
@@ -413,6 +414,7 @@ export default function VmessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
                   <Download size={15} /> Download Server config
                 </button>
               </div>
+              {report.valid && <ProxyEndpointTransferControls apiFetch={apiFetch} clientConfig={generated.client} serverConfig={generated.server} pairs={generated.pairs} />}
             </div>
           )}
         </section>
