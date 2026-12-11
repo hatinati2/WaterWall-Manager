@@ -436,7 +436,8 @@ def create_invitation_bundle(
 def _pairing_attempt_path(state_directory: Path, token_hash: str) -> Path:
     if not isinstance(token_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", token_hash):
         raise AgentPairingError("The pairing attempt identity is invalid.")
-    root = _ensure_private_directory(state_directory / "agent-pairing" / "outgoing-attempts")
+    pairing_root = _ensure_private_directory(state_directory / "agent-pairing")
+    root = _ensure_private_directory(pairing_root / "outgoing-attempts")
     return root / f"{token_hash}.json"
 
 
