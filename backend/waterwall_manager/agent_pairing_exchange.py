@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
+import re
 import socket
-import ssl
 import struct
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -35,6 +37,13 @@ from waterwall_manager.agent_pairing import (
     create_connection_response_bundle,
 )
 from waterwall_manager.agents.ca_store import _load_or_create_manager_ca_material
+from waterwall_manager.agents.noise_pairing import (
+    MAX_NOISE_MESSAGE_BYTES,
+    MAX_NOISE_PAYLOAD_BYTES,
+    NOISE_PREFACE,
+    build_noise_connection,
+)
+from waterwall_manager.agents.registry import derive_pairing_noise_psk
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
@@ -43,7 +52,10 @@ from waterwall_manager.agents.registry import (
 PAIRING_CODE_PREFIX = "WWM1."
 _MAX_CODE_BYTES = 96 * 1024
 _MAX_FRAME_BYTES = 64 * 1024
-_MAX_CONNECTION_SECONDS = 10.0
+_MAX_CONNECTION_SECONDS = 15.0
+_WEBSOCKET_PATH_PATTERN = re.compile(
+    r"^/[A-Za-z0-9_-]{32,100}/api/agents/pairing/transport$"
+)
 
 
 class AgentPairingExchangeError(ValueError):
@@ -81,6 +93,40 @@ def _canonical_invitation(invitation: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def _validate_websocket_endpoint(value: object) -> str:
+    if not isinstance(value, dict) or set(value) != {"url"}:
+        raise AgentPairingExchangeError("The panel fallback endpoint is invalid.")
+    raw_url = value.get("url")
+    if not isinstance(raw_url, str) or not 1 <= len(raw_url) <= 2048:
+        raise AgentPairingExchangeError("The panel fallback endpoint is invalid.")
+    try:
+        parsed = urlsplit(raw_url)
+        if (
+            parsed.scheme not in {"ws", "wss"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or not _WEBSOCKET_PATH_PATTERN.fullmatch(parsed.path)
+        ):
+            raise ValueError
+        host = parsed.hostname.encode("idna").decode("ascii").lower()
+        port = parsed.port or (443 if parsed.scheme == "wss" else 80)
+        if not host or not 1 <= port <= 65535:
+            raise ValueError
+        # Reject non-canonical or ambiguous URLs before using the signed fallback.
+        host_display = f"[{host}]" if ":" in host else host
+        default_port = 443 if parsed.scheme == "wss" else 80
+        authority = host_display if port == default_port else f"{host_display}:{port}"
+        canonical = f"{parsed.scheme}://{authority}{parsed.path}"
+        if canonical != raw_url:
+            raise ValueError
+        return canonical
+    except (UnicodeError, ValueError, TypeError):
+        raise AgentPairingExchangeError("The panel fallback endpoint is invalid.") from None
+
+
 def encode_pairing_code(
     invitation: dict[str, Any],
     state_directory: str | Path,
@@ -90,8 +136,13 @@ def encode_pairing_code(
         "format", "version", "manager_id", "token", "created_at", "expires_at",
         "listener", "endpoint_role", "manager_ca_pem",
     }
-    if not isinstance(invitation, dict) or set(invitation) != required:
+    if not isinstance(invitation, dict) or set(invitation) not in (
+        required,
+        required | {"websocket"},
+    ):
         raise AgentPairingExchangeError("The Manager invitation has an unsupported structure.")
+    if "websocket" in invitation:
+        _validate_websocket_endpoint(invitation["websocket"])
     if invitation.get("format") != INVITATION_FORMAT or invitation.get("version") != BUNDLE_VERSION:
         raise AgentPairingExchangeError("The Manager invitation version is unsupported.")
     try:
@@ -164,7 +215,10 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
         "format", "version", "manager_id", "token", "created_at", "expires_at",
         "listener", "endpoint_role", "manager_ca_pem",
     }
-    if not isinstance(invitation, dict) or set(invitation) != required:
+    if not isinstance(invitation, dict) or set(invitation) not in (
+        required,
+        required | {"websocket"},
+    ):
         raise AgentPairingExchangeError("The connection code has missing or unsupported fields.")
     if invitation.get("format") != INVITATION_FORMAT or invitation.get("version") != BUNDLE_VERSION:
         raise AgentPairingExchangeError("The connection code version is unsupported.")
@@ -220,6 +274,8 @@ def decode_pairing_code(code: object, *, now_epoch: int | None = None) -> dict[s
     try:
         _endpoint(invitation.get("listener"))
         _endpoint_role(invitation.get("endpoint_role"))
+        if "websocket" in invitation:
+            _validate_websocket_endpoint(invitation["websocket"])
     except AgentPairingError:
         raise AgentPairingExchangeError("The connection code endpoint data is invalid.") from None
     return invitation
@@ -239,23 +295,156 @@ def _read_exact(sock: socket.socket, count: int) -> bytes:
     return b"".join(chunks)
 
 
+def _noise_client_exchange(
+    invitation: dict[str, Any],
+    request_payload: bytes,
+    invitation_id: bytes,
+    psk: bytes,
+    send_frame,
+    receive_frame,
+) -> dict[str, Any]:
+    noise = build_noise_connection(
+        initiator=True,
+        psk=psk,
+        manager_id=invitation["manager_id"],
+        invitation_id=invitation_id,
+    )
+    first_message = bytes(noise.write_message())
+    if not first_message or len(first_message) > MAX_NOISE_MESSAGE_BYTES:
+        raise AgentPairingExchangeError("The Noise handshake message is invalid.")
+    send_frame(first_message)
+    second_message = receive_frame()
+    if not second_message or len(second_message) > MAX_NOISE_MESSAGE_BYTES:
+        raise AgentPairingExchangeError("The other Manager returned an invalid Noise handshake.")
+    payload = noise.read_message(second_message)
+    if bytes(payload) or not noise.handshake_finished:
+        raise AgentPairingExchangeError("The other Manager could not authenticate the invitation.")
+
+    if not request_payload or len(request_payload) > MAX_NOISE_PAYLOAD_BYTES:
+        raise AgentPairingExchangeError("The signed pairing request is too large.")
+    send_frame(noise.encrypt(request_payload))
+    encrypted_response = receive_frame()
+    if not encrypted_response or len(encrypted_response) > MAX_NOISE_MESSAGE_BYTES:
+        raise AgentPairingExchangeError("The other Manager returned an invalid encrypted response.")
+    try:
+        raw_response = noise.decrypt(encrypted_response)
+    except Exception:
+        raise AgentPairingExchangeError("The other Manager's response could not be authenticated.") from None
+    response = _decode_json(raw_response)
+    if (
+        set(response) != {"protocol_version", "status", "response_bundle"}
+        or response.get("protocol_version") != 1
+        or response.get("status") != "connected"
+        or not isinstance(response.get("response_bundle"), dict)
+    ):
+        raise AgentPairingExchangeError(
+            "The other Manager rejected the pairing request. Create a fresh code and retry."
+        )
+    return response["response_bundle"]
+
+
+def _send_tcp_frame(sock: socket.socket, message: bytes) -> None:
+    if not message or len(message) > MAX_NOISE_MESSAGE_BYTES:
+        raise AgentPairingExchangeError("The Noise message exceeds its size limit.")
+    sock.sendall(struct.pack("!I", len(message)) + message)
+
+
+def _receive_tcp_frame(sock: socket.socket) -> bytes:
+    header = _read_exact(sock, 4)
+    size = struct.unpack("!I", header)[0]
+    if not 1 <= size <= MAX_NOISE_MESSAGE_BYTES:
+        raise AgentPairingExchangeError("The other Manager returned an invalid Noise frame.")
+    return _read_exact(sock, size)
+
+
+def _exchange_over_tcp(
+    invitation: dict[str, Any],
+    request_payload: bytes,
+    invitation_id: bytes,
+    psk: bytes,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    endpoint = _endpoint(invitation.get("listener"))
+    with socket.create_connection(
+        (endpoint["host"], endpoint["port"]),
+        timeout=timeout_seconds,
+    ) as sock:
+        sock.settimeout(timeout_seconds)
+        sock.sendall(NOISE_PREFACE + invitation_id)
+        return _noise_client_exchange(
+            invitation,
+            request_payload,
+            invitation_id,
+            psk,
+            lambda message: _send_tcp_frame(sock, message),
+            lambda: _receive_tcp_frame(sock),
+        )
+
+
+def _exchange_over_websocket(
+    invitation: dict[str, Any],
+    request_payload: bytes,
+    invitation_id: bytes,
+    psk: bytes,
+    *,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    websocket_endpoint = _validate_websocket_endpoint(invitation["websocket"])
+    try:
+        from websockets.sync.client import connect
+        from websockets.exceptions import WebSocketException
+    except ImportError:
+        raise AgentPairingExchangeError("The panel fallback transport is unavailable.") from None
+
+    try:
+        with connect(
+            websocket_endpoint,
+            subprotocols=["wwm-noise-v1"],
+            open_timeout=timeout_seconds,
+            close_timeout=2,
+            max_size=MAX_NOISE_MESSAGE_BYTES,
+            ping_interval=20,
+            ping_timeout=timeout_seconds,
+        ) as websocket:
+            websocket.send(NOISE_PREFACE + invitation_id)
+            def send_message(message: bytes) -> None:
+                websocket.send(message)
+
+            def receive_message() -> bytes:
+                message = websocket.recv(timeout=timeout_seconds)
+                if not isinstance(message, bytes):
+                    raise AgentPairingExchangeError("The panel fallback returned a non-binary frame.")
+                return message
+
+            return _noise_client_exchange(
+                invitation,
+                request_payload,
+                invitation_id,
+                psk,
+                send_message,
+                receive_message,
+            )
+    except AgentPairingExchangeError:
+        raise
+    except (OSError, TimeoutError, WebSocketException, ValueError):
+        raise AgentPairingExchangeError("The panel fallback could not complete the Noise pairing exchange.") from None
+
+
 def exchange_pairing_bootstrap(
     invitation: dict[str, Any],
     request_bundle: dict[str, Any],
     *,
     timeout_seconds: float = _MAX_CONNECTION_SECONDS,
 ) -> dict[str, Any]:
-    """Send one signed request over server-authenticated TLS 1.3 and get its certificate."""
+    """Pair over invitation-bound Noise PSK, preferring TCP then the panel WebSocket route."""
     try:
         endpoint = _endpoint(invitation.get("listener"))
-        ca_pem = invitation["manager_ca_pem"]
-        _validate_server_ca(ca_pem.encode("ascii"))
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.minimum_version = ssl.TLSVersion.TLSv1_3
-        context.maximum_version = ssl.TLSVersion.TLSv1_3
-        context.verify_mode = ssl.CERT_REQUIRED
-        context.check_hostname = True
-        context.load_verify_locations(cadata=ca_pem)
+        token = invitation.get("token")
+        if not isinstance(token, str):
+            raise AgentPairingExchangeError("The pairing invitation token is invalid.")
+        invitation_id = hashlib.sha256(token.encode("ascii")).digest()
+        psk = derive_pairing_noise_psk(token)
         payload = json.dumps(
             {
                 "protocol_version": 1,
@@ -266,39 +455,31 @@ def exchange_pairing_bootstrap(
             separators=(",", ":"),
             allow_nan=False,
         ).encode("utf-8")
-        if not payload or len(payload) > _MAX_FRAME_BYTES:
-            raise AgentPairingExchangeError("The signed pairing request is too large.")
-        frame = struct.pack("!I", len(payload)) + payload
-        with (
-            socket.create_connection(
-                (endpoint["host"], endpoint["port"]),
-                timeout=timeout_seconds,
-            ) as raw_socket,
-            context.wrap_socket(
-                raw_socket,
-                server_hostname=endpoint["server_name"],
-            ) as tls_socket,
-        ):
-            tls_socket.settimeout(timeout_seconds)
-            tls_socket.sendall(frame)
-            header = _read_exact(tls_socket, 4)
-            response_size = struct.unpack("!I", header)[0]
-            if not 1 <= response_size <= _MAX_FRAME_BYTES:
-                raise AgentPairingExchangeError("The other Manager returned an invalid pairing response.")
-            response = _decode_json(_read_exact(tls_socket, response_size))
-        if (
-            set(response) != {"protocol_version", "status", "response_bundle"}
-            or response.get("protocol_version") != 1
-            or response.get("status") != "connected"
-            or not isinstance(response.get("response_bundle"), dict)
-        ):
-            raise AgentPairingExchangeError("The other Manager rejected the pairing request. Create a fresh code and retry.")
-        return response["response_bundle"]
+        try:
+            return _exchange_over_tcp(
+                invitation,
+                payload,
+                invitation_id,
+                psk,
+                timeout_seconds=timeout_seconds,
+            )
+        except AgentPairingExchangeError:
+            raise
+        except (OSError, ValueError, TypeError, TimeoutError):
+            if "websocket" not in invitation:
+                raise
+        return _exchange_over_websocket(
+            invitation,
+            payload,
+            invitation_id,
+            psk,
+            timeout_seconds=timeout_seconds,
+        )
     except AgentPairingExchangeError:
         raise
-    except (OSError, ssl.SSLError, ValueError, KeyError, TypeError, TimeoutError):
+    except (OSError, ValueError, KeyError, TypeError, TimeoutError):
         raise AgentPairingExchangeError(
-            "Could not connect to the other Manager. Check the code, listener address and permitted TCP access."
+            "Could not connect to the other Manager over the available pairing transports."
         ) from None
 
 
