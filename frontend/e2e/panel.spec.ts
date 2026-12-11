@@ -268,7 +268,16 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        json: { items: [], total: 0 },
+        json: {
+          items: savedDraftBody ? [{
+            tunnel_id: "00000000-0000-4000-8000-000000000123",
+            name: "telegram-proxy",
+            local_role: "client",
+            status: "draft",
+            design_sha256: expectedFingerprint,
+          }] : [],
+          total: savedDraftBody ? 1 : 0,
+        },
       });
       return;
     }
@@ -278,13 +287,14 @@ test("Modular Tunnel Builder saves the compiled pair as a role-scoped private dr
       status: 201,
       contentType: "application/json",
       json: {
+        saved: true,
         tunnel: {
           tunnel_id: "00000000-0000-4000-8000-000000000123",
           name: "telegram-proxy",
           local_role: "client",
           status: "draft",
-          design_sha256: expectedFingerprint,
         },
+        message: "Draft saved locally. No Core configuration or service was changed.",
       },
     });
   });
