@@ -25,14 +25,7 @@ Default branch:
 sudo bash /opt/waterwall-manager/source/scripts/upgrade.sh
 ```
 
-Tested staging branch:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/feature/one-time-agent-pairing/scripts/upgrade.sh \
-  | sudo env WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing bash
-```
-
-The command targets the latest commit on `main` by default. The branch override is validated before fetching. Review the repository changes and CI results before running it on a host.
+The command targets the latest commit on `main` by default. No staging-branch override is needed after the pairing changes were merged. Review the repository changes and CI results before running it on a host.
 
 ## What the command does
 
