@@ -27,6 +27,8 @@ function makeGnsConfigs(
   clientLocalTcpPort: number,
   destinationAddress: string,
   destinationTcpPort: number,
+  clientSendMtu: number,
+  serverSendMtu: number,
   clientSendRate: number,
   serverSendRate: number,
 ): GeneratedConfigs {
@@ -44,7 +46,7 @@ function makeGnsConfigs(
         {
           name: "gns",
           type: "GnsClient",
-          settings: { "send-rate": clientSendRate },
+          settings: { "send-mtu": clientSendMtu, "send-rate": clientSendRate },
           next: "carrier",
         },
         {
@@ -67,7 +69,7 @@ function makeGnsConfigs(
         {
           name: "gns",
           type: "GnsServer",
-          settings: { "send-rate": serverSendRate },
+          settings: { "send-mtu": serverSendMtu, "send-rate": serverSendRate },
           next: "application",
         },
         {
@@ -105,6 +107,10 @@ function validPort(value: number, allowPrivileged = false): boolean {
     && value <= 65535;
 }
 
+function validSendMtu(value: number): boolean {
+  return Number.isInteger(value) && value >= 228 && value <= 65535;
+}
+
 function validSendRate(value: number): boolean {
   return Number.isInteger(value) && value >= 1024 && value <= 104857600;
 }
@@ -115,6 +121,8 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
   const [clientLocalTcpPort, setClientLocalTcpPort] = useState(8081);
   const [destinationAddress, setDestinationAddress] = useState("127.0.0.1");
   const [destinationTcpPort, setDestinationTcpPort] = useState(8081);
+  const [clientSendMtu, setClientSendMtu] = useState(1400);
+  const [serverSendMtu, setServerSendMtu] = useState(1400);
   const [clientSendRate, setClientSendRate] = useState(262144);
   const [serverSendRate, setServerSendRate] = useState(262144);
   const [busy, setBusy] = useState(false);
@@ -142,6 +150,10 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
       setError("Use ports 1024–65535 for the Server UDP listener and Client local TCP listener, and 1–65535 for the destination service.");
       return;
     }
+    if (!validSendMtu(clientSendMtu) || !validSendMtu(serverSendMtu)) {
+      setError("Each GNS send MTU must be an integer from 228 to 65,535 bytes.");
+      return;
+    }
     if (!validSendRate(clientSendRate) || !validSendRate(serverSendRate)) {
       setError("Each GNS send rate must be an integer from 1,024 to 104,857,600 bytes per second.");
       return;
@@ -153,6 +165,8 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
       clientLocalTcpPort,
       destinationAddress,
       destinationTcpPort,
+      clientSendMtu,
+      serverSendMtu,
       clientSendRate,
       serverSendRate,
     );
@@ -194,11 +208,15 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
 
       <div className="datagram-builder-note gns-security-note" role="note">
         <ShieldAlert size={17} />
-        <p><strong>GNS encrypts traffic but does not authenticate peer identity.</strong> Data packets use AES-256-GCM, but the Server accepts any peer that completes the GNS handshake. Add a separate security/authentication layer on the stream side when peer identity must be verified. GNS also has no congestion control; keep each send rate within the actual path capacity. The Manager does not open firewall rules, write Core configuration, check live ports or start services.</p>
+        <p><strong>GNS encrypts traffic but does not authenticate peer identity.</strong> Data packets use AES-256-GCM, but the Server accepts any peer that completes the GNS handshake. Add a separate security/authentication layer on the stream side when peer identity must be verified. GNS has no congestion control and does not reduce its rate when packets are lost; keep each send rate at or below actual path capacity. The Manager does not open firewall rules, write Core configuration, check live ports or start services.</p>
       </div>
       <div className="datagram-builder-note gns-info-note" role="note">
         <ShieldCheck size={17} />
-        <p>Each application stream gets a separate GNS connection. The default send rate is 262,144 bytes/s (about 2 Mbit/s) per connection and direction. Client and Server send rates are independent; WaterWall does not negotiate them between peers.</p>
+        <p>Each application stream gets a separate GNS connection. Client and Server send MTU and send rate are independent per side and are not negotiated. Both MTU fields start at 1,400 bytes, matching the official WaterWall example; the default send rate is 262,144 bytes/s (about 2 Mbit/s) per connection and direction.</p>
+      </div>
+      <div className="datagram-builder-note gns-path-note" role="note">
+        <ShieldAlert size={17} />
+        <p>The first GNS handshake packet is 512 bytes and mostly zero-filled; some networks drop it. If the connection cannot establish on such a path, the official advanced example places an Obfuscator pair around the UDP carrier. Obfuscator changes packet bytes but is not encryption or peer authentication; it is not inserted automatically by this beginner template.</p>
       </div>
 
       <div className="datagram-builder-fields">
@@ -230,6 +248,18 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
           <span>Server-side TCP destination port</span>
           <input type="number" min={1} max={65535} value={destinationTcpPort}
             onChange={(event) => { setDestinationTcpPort(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+        </label>
+        <label className="datagram-builder-field">
+          <span>Client send MTU (bytes)</span>
+          <input type="number" min={228} max={65535} step={1} value={clientSendMtu}
+            onChange={(event) => { setClientSendMtu(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+          <small>Client-side IPv4 packet budget for outgoing GNS data datagrams. Initial value: 1,400 bytes.</small>
+        </label>
+        <label className="datagram-builder-field">
+          <span>Server send MTU (bytes)</span>
+          <input type="number" min={228} max={65535} step={1} value={serverSendMtu}
+            onChange={(event) => { setServerSendMtu(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+          <small>Server-side IPv4 packet budget for outgoing GNS data datagrams. It is independent of the Client MTU.</small>
         </label>
         <label className="datagram-builder-field">
           <span>Client send rate (bytes/s)</span>

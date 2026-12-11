@@ -5500,8 +5500,8 @@ def test_gns_pair_keeps_endpoint_settings_independent() -> None:
 
 def test_guided_gns_over_udp_template_validates_both_endpoint_graphs() -> None:
     request = make_gns_pair_request(
-        client_settings={"send-rate": 1048576},
-        server_settings={"send-rate": 4194304},
+        client_settings={"send-mtu": 1360, "send-rate": 1048576},
+        server_settings={"send-mtu": 1400, "send-rate": 4194304},
     )
     result = validate_config_pair(request)
 
@@ -5510,8 +5510,8 @@ def test_guided_gns_over_udp_template_validates_both_endpoint_graphs() -> None:
     assert result["server_graph"]["valid"] is True
     assert result["pair_checks"][0]["client_type"] == "GnsClient"
     assert result["pair_checks"][0]["server_type"] == "GnsServer"
-    assert request["client_config"]["nodes"][1]["settings"] == {"send-rate": 1048576}
-    assert request["server_config"]["nodes"][1]["settings"] == {"send-rate": 4194304}
+    assert request["client_config"]["nodes"][1]["settings"] == {"send-mtu": 1360, "send-rate": 1048576}
+    assert request["server_config"]["nodes"][1]["settings"] == {"send-mtu": 1400, "send-rate": 4194304}
     checks = result["pair_checks"][0]["checks"]
     assert any("each application stream uses one GNS connection" in check for check in checks)
     assert any("does not negotiate WaterWall node settings" in check for check in checks)

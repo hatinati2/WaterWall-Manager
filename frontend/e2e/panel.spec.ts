@@ -618,11 +618,15 @@ test("Datagram family provides a pair-validated GNS-over-UDP template", async ({
   await expect(builder).toContainText("encrypts traffic but does not authenticate peer identity");
   await expect(builder.getByLabel("Server UDP port")).toHaveValue("9001");
   await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8081");
+  await expect(builder.getByLabel("Client send MTU (bytes)")).toHaveValue("1400");
+  await expect(builder.getByLabel("Server send MTU (bytes)")).toHaveValue("1400");
   await expect(builder.getByLabel("Client send rate (bytes/s)")).toHaveValue("262144");
   await expect(builder.getByLabel("Server send rate (bytes/s)")).toHaveValue("262144");
 
   await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
   await builder.getByLabel("Server-side TCP destination port").fill("8443");
+  await builder.getByLabel("Client send MTU (bytes)").fill("1360");
+  await builder.getByLabel("Server send MTU (bytes)").fill("1400");
   await builder.getByLabel("Client send rate (bytes/s)").fill("1048576");
   await builder.getByLabel("Server send rate (bytes/s)").fill("4194304");
   await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
@@ -641,7 +645,7 @@ test("Datagram family provides a pair-validated GNS-over-UDP template", async ({
     next: "gns",
   });
   expect(request.client_config.nodes[1]).toMatchObject({
-    settings: { "send-rate": 1048576 },
+    settings: { "send-mtu": 1360, "send-rate": 1048576 },
     next: "carrier",
   });
   expect(request.client_config.nodes[2]).toMatchObject({
@@ -653,7 +657,7 @@ test("Datagram family provides a pair-validated GNS-over-UDP template", async ({
     next: "gns",
   });
   expect(request.server_config.nodes[1]).toMatchObject({
-    settings: { "send-rate": 4194304 },
+    settings: { "send-mtu": 1400, "send-rate": 4194304 },
     next: "application",
   });
   expect(request.server_config.nodes[2]).toMatchObject({
