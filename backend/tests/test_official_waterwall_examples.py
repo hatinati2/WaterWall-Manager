@@ -10,6 +10,8 @@ from waterwall_manager.pair_validator import validate_config_pair
 EXAMPLES_DIR = Path(__file__).resolve().parent / "fixtures" / "waterwall_examples"
 
 OFFICIAL_EXAMPLES = (
+    "local-socks5",
+    "local-http-proxy",
     "wireguard-client",
     "wireguard-packet-server",
     "wireguard-connection-server",
