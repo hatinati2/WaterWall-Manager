@@ -5299,7 +5299,17 @@ def _migrate_core_unit() -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
         return {"migrated": False, "reason": "no_manager_owned_core"}
-    _verify_layout(marker)
+    try:
+        _verify_layout(marker)
+    except HelperError as error:
+        # Panel installation is independent from an optional Manager-owned
+        # Core installation. If stale ownership metadata remains but the
+        # Core layout/binary pointer is incomplete, leave every Core path and
+        # service untouched and allow the panel install to continue. Integrity
+        # or ownership conflicts remain fatal and must be reviewed manually.
+        if error.code in {"managed_layout_unavailable", "managed_binary_unavailable"}:
+            return {"migrated": False, "reason": "incomplete_manager_owned_core_preserved"}
+        raise
 
     legacy_hash = _sha256(LEGACY_UNIT_CONTENT.encode("utf-8"))
     current_hash = _sha256(UNIT_CONTENT.encode("utf-8"))
