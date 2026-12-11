@@ -28,6 +28,22 @@ def main() -> int:
         "Panel installation must leave Core installation for an explicit later action."
     )
 
+    core_helper_installer = (ROOT / "scripts" / "lib" / "install-core-helper.sh").read_text(
+        encoding="utf-8"
+    )
+    agent_installer = (ROOT / "scripts" / "lib" / "install-agent-listener-service.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "orphan systemd unit ownership stamp does not match the current source" in core_helper_installer, (
+        "Core helper installer must validate orphan unit stamps against the exact current source before recovery."
+    )
+    assert "orphan executable ownership stamp does not match the current source" in core_helper_installer, (
+        "Core helper installer must validate orphan executable stamps before recovery."
+    )
+    assert "orphan Agent listener ownership stamp does not match the current source" in agent_installer, (
+        "Agent listener installer must validate orphan unit stamps against the exact current source before recovery."
+    )
+
     print("Installer safety regression checks passed.")
     return 0
 
