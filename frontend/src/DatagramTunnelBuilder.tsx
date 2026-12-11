@@ -3,6 +3,7 @@ import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
 import KcpTunnelBuilder from "./KcpTunnelBuilder";
 import UdpOverTcpTunnelBuilder from "./UdpOverTcpTunnelBuilder";
 import EnetTunnelBuilder from "./EnetTunnelBuilder";
+import GnsTunnelBuilder from "./GnsTunnelBuilder";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -314,7 +315,7 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
 
 
 export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
-  const [transport, setTransport] = useState<"quic" | "kcp" | "udp-over-tcp" | "enet">("quic");
+  const [transport, setTransport] = useState<"quic" | "kcp" | "udp-over-tcp" | "enet" | "gns">("quic");
 
   return (
     <>
@@ -335,6 +336,10 @@ export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch
           aria-pressed={transport === "enet"} onClick={() => setTransport("enet")}>
           ENet over UDP
         </button>
+        <button type="button" className={transport === "gns" ? "selected" : ""}
+          aria-pressed={transport === "gns"} onClick={() => setTransport("gns")}>
+          GNS over UDP
+        </button>
       </div>
       {transport === "quic"
         ? <QuicTunnelBuilder apiFetch={apiFetch} />
@@ -342,7 +347,9 @@ export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch
           ? <KcpTunnelBuilder apiFetch={apiFetch} />
           : transport === "udp-over-tcp"
             ? <UdpOverTcpTunnelBuilder apiFetch={apiFetch} />
-            : <EnetTunnelBuilder apiFetch={apiFetch} />}
+            : transport === "enet"
+            ? <EnetTunnelBuilder apiFetch={apiFetch} />
+            : <GnsTunnelBuilder apiFetch={apiFetch} />}
     </>
   );
 }

@@ -3728,3 +3728,13 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 .udp-over-tcp-security-note p { color:#d5bd9e; }
 .udp-over-tcp-security-note strong { color:#ffe0b0; }
 .udp-over-tcp-framing-note { margin-top:-6px; }
+
+
+/* GNS endpoint wizard: encrypted transport without peer identity authentication */
+.gns-security-note {
+  border-color:#66503a; border-left-color:#d6a25f;
+  color:#e7c89f; background:#2b2218;
+}
+.gns-security-note p { color:#d5bd9e; }
+.gns-security-note strong { color:#ffe0b0; }
+.gns-info-note { margin-top:-6px; }

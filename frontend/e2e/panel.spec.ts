@@ -574,6 +574,100 @@ test("Datagram family provides a pair-validated ENet-over-UDP template", async (
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-enet-server.json");
 });
 
+test("Datagram family provides a pair-validated GNS-over-UDP template", async ({ page }) => {
+  const submitted: Array<Record<string, unknown>> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    submitted.push(body);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 1,
+        pair_checks: [{
+          client_node: "gns",
+          server_node: "gns",
+          checks: [
+            "GnsClient/GnsServer use the native GameNetworkingSockets reliable-message protocol",
+            "each application stream uses one GNS connection over a datagram-preserving carrier",
+            "GameNetworkingSockets does not negotiate WaterWall node settings between peers",
+          ],
+        }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both config graphs and the implemented node-pair checks passed.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /UDP \/ datagram traffic/ }).click();
+
+  const selector = page.getByRole("group", { name: "Choose UDP transport" });
+  await expect(selector).toBeVisible();
+  await selector.getByRole("button", { name: "GNS over UDP" }).click();
+
+  const builder = page.locator(".gns-builder");
+  await expect(builder).toBeVisible();
+  await expect(builder.getByRole("heading", { name: "GNS over UDP" })).toBeVisible();
+  await expect(builder).toContainText("encrypts traffic but does not authenticate peer identity");
+  await expect(builder.getByLabel("Server UDP port")).toHaveValue("9001");
+  await expect(builder.getByLabel("Client local TCP port")).toHaveValue("8081");
+  await expect(builder.getByLabel("Client send rate (bytes/s)")).toHaveValue("262144");
+  await expect(builder.getByLabel("Server send rate (bytes/s)")).toHaveValue("262144");
+
+  await builder.getByLabel("Server hostname or IP").fill("edge.example.test");
+  await builder.getByLabel("Server-side TCP destination port").fill("8443");
+  await builder.getByLabel("Client send rate (bytes/s)").fill("1048576");
+  await builder.getByLabel("Server send rate (bytes/s)").fill("4194304");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both GNS endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("does not negotiate WaterWall node settings");
+
+  const request = submitted[0] as {
+    client_config: { nodes: Array<Record<string, unknown>> };
+    server_config: { nodes: Array<Record<string, unknown>> };
+    pairs: Array<Record<string, unknown>>;
+  };
+  expect(request.pairs).toEqual([{ client_node: "gns", server_node: "gns" }]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "GnsClient", "UdpConnector"]);
+  expect(request.client_config.nodes[0]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8081 },
+    next: "gns",
+  });
+  expect(request.client_config.nodes[1]).toMatchObject({
+    settings: { "send-rate": 1048576 },
+    next: "carrier",
+  });
+  expect(request.client_config.nodes[2]).toMatchObject({
+    settings: { address: "edge.example.test", port: 9001 },
+  });
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["UdpListener", "GnsServer", "TcpConnector"]);
+  expect(request.server_config.nodes[0]).toMatchObject({
+    settings: { address: "0.0.0.0", port: 9001 },
+    next: "gns",
+  });
+  expect(request.server_config.nodes[1]).toMatchObject({
+    settings: { "send-rate": 4194304 },
+    next: "application",
+  });
+  expect(request.server_config.nodes[2]).toMatchObject({
+    settings: { address: "127.0.0.1", port: 8443 },
+  });
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-gns-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-gns-server.json");
+});
+
 test("Modular Tunnel Builder generates one shared password for both Encryption nodes", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
