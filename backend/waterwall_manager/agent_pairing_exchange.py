@@ -28,11 +28,11 @@ from waterwall_manager.agent_pairing import (
     BUNDLE_VERSION,
     INVITATION_FORMAT,
     AgentPairingError,
-    accept_pairing_request,
-    create_connection_response_bundle,
     _endpoint,
     _endpoint_role,
     _validate_server_ca,
+    accept_pairing_request,
+    create_connection_response_bundle,
 )
 from waterwall_manager.agents.ca_store import _load_or_create_manager_ca_material
 from waterwall_manager.agents.registry import (
@@ -269,18 +269,23 @@ def exchange_pairing_bootstrap(
         if not payload or len(payload) > _MAX_FRAME_BYTES:
             raise AgentPairingExchangeError("The signed pairing request is too large.")
         frame = struct.pack("!I", len(payload)) + payload
-        with socket.create_connection(
-            (endpoint["host"], endpoint["port"]),
-            timeout=timeout_seconds,
-        ) as raw_socket:
-            with context.wrap_socket(raw_socket, server_hostname=endpoint["server_name"]) as tls_socket:
-                tls_socket.settimeout(timeout_seconds)
-                tls_socket.sendall(frame)
-                header = _read_exact(tls_socket, 4)
-                response_size = struct.unpack("!I", header)[0]
-                if not 1 <= response_size <= _MAX_FRAME_BYTES:
-                    raise AgentPairingExchangeError("The other Manager returned an invalid pairing response.")
-                response = _decode_json(_read_exact(tls_socket, response_size))
+        with (
+            socket.create_connection(
+                (endpoint["host"], endpoint["port"]),
+                timeout=timeout_seconds,
+            ) as raw_socket,
+            context.wrap_socket(
+                raw_socket,
+                server_hostname=endpoint["server_name"],
+            ) as tls_socket,
+        ):
+            tls_socket.settimeout(timeout_seconds)
+            tls_socket.sendall(frame)
+            header = _read_exact(tls_socket, 4)
+            response_size = struct.unpack("!I", header)[0]
+            if not 1 <= response_size <= _MAX_FRAME_BYTES:
+                raise AgentPairingExchangeError("The other Manager returned an invalid pairing response.")
+            response = _decode_json(_read_exact(tls_socket, response_size))
         if (
             set(response) != {"protocol_version", "status", "response_bundle"}
             or response.get("protocol_version") != 1
