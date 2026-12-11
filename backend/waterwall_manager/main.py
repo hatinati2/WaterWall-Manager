@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import stat
@@ -5,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from waterwall_manager import __version__
@@ -29,6 +30,12 @@ from waterwall_manager.agent_pairing_exchange import (
     decode_pairing_code,
     encode_pairing_code,
     exchange_pairing_bootstrap,
+)
+from waterwall_manager.agents.noise_pairing import (
+    NOISE_ID_BYTES,
+    NOISE_PREFACE,
+    NoisePairingError,
+    serve_noise_pairing_session,
 )
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
@@ -282,6 +289,67 @@ def _agent_peer_payload(peer) -> dict[str, Any]:
     }
 
 
+_pairing_websocket_slots = asyncio.Semaphore(8)
+
+
+@app.websocket("/{base_path}/api/agents/pairing/transport")
+async def pairing_noise_websocket(websocket: WebSocket, base_path: str) -> None:
+    """Noise-PSK fallback on this Manager's existing panel WebSocket route."""
+    expected_path = admin_auth.get_base_path()
+    if expected_path is None or expected_path != f"/{base_path}":
+        await websocket.close(code=1008)
+        return
+    if websocket.headers.get("origin") is not None:
+        await websocket.close(code=1008)
+        return
+    if "wwm-noise-v1" not in websocket.scope.get("subprotocols", []):
+        await websocket.close(code=1002)
+        return
+    try:
+        await asyncio.wait_for(_pairing_websocket_slots.acquire(), timeout=0.25)
+    except TimeoutError:
+        await websocket.close(code=1013)
+        return
+
+    accepted = False
+    try:
+        await websocket.accept(subprotocol="wwm-noise-v1")
+        accepted = True
+
+        async def receive_binary() -> bytes:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            payload = message.get("bytes")
+            if not isinstance(payload, bytes):
+                raise NoisePairingError("Only binary Noise frames are accepted.")
+            return payload
+
+        async def send_binary(payload: bytes) -> None:
+            await websocket.send_bytes(payload)
+
+        preface = await asyncio.wait_for(receive_binary(), timeout=5.0)
+        if (
+            len(preface) != len(NOISE_PREFACE) + NOISE_ID_BYTES
+            or not preface.startswith(NOISE_PREFACE)
+        ):
+            raise NoisePairingError("The Noise pairing preface is invalid.")
+        await serve_noise_pairing_session(
+            _manager_state_directory(),
+            preface[len(NOISE_PREFACE):],
+            receive_frame=receive_binary,
+            send_frame=send_binary,
+        )
+    except (NoisePairingError, WebSocketDisconnect, TimeoutError, OSError, ValueError):
+        if accepted:
+            try:
+                await websocket.close(code=1008)
+            except RuntimeError:
+                pass
+    finally:
+        _pairing_websocket_slots.release()
+
+
 @app.get("/api/agents", tags=["agents"])
 def agents_list(status: str | None = Query(default=None, max_length=32)) -> dict[str, Any]:
     """List enrolled Agent metadata; private keys and public-key bytes are never returned."""
@@ -295,7 +363,7 @@ def agents_list(status: str | None = Query(default=None, max_length=32)) -> dict
 
 
 @app.post("/api/agents/pairing-invitations", tags=["agents"])
-def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
+def create_agent_invitation(request: Request, body: dict[str, Any]) -> dict[str, Any]:
     """Issue a one-use invitation and optionally prepare this Manager as its listener."""
     if set(body) - {"ttl_seconds", "listener"}:
         raise HTTPException(status_code=422, detail="The invitation contains unsupported fields.")
@@ -308,6 +376,25 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
             "listen_host", "listen_port", "advertised_host", "endpoint_role"
         }:
             raise HTTPException(status_code=422, detail="The listener settings are incomplete.")
+        base_path = admin_auth.get_base_path()
+        panel_host = request.url.hostname
+        panel_scheme = "wss" if request.url.scheme == "https" else "ws"
+        panel_port = request.url.port or (443 if panel_scheme == "wss" else 80)
+        if not base_path or not panel_host or not 1 <= panel_port <= 65535:
+            raise HTTPException(status_code=503, detail="The panel fallback endpoint is unavailable.")
+        panel_host_display = f"[{panel_host}]" if ":" in panel_host else panel_host
+        default_panel_port = 443 if panel_scheme == "wss" else 80
+        panel_authority = (
+            panel_host_display
+            if panel_port == default_panel_port
+            else f"{panel_host_display}:{panel_port}"
+        )
+        websocket_endpoint = {
+            "url": (
+                f"{panel_scheme}://{panel_authority}"
+                f"{base_path}/api/agents/pairing/transport"
+            )
+        }
         try:
             bundle = create_invitation_bundle(
                 _manager_state_directory(),
@@ -316,6 +403,7 @@ def create_agent_invitation(body: dict[str, Any]) -> dict[str, Any]:
                 listen_port=listener["listen_port"],
                 advertised_host=listener["advertised_host"],
                 endpoint_role=listener["endpoint_role"],
+                websocket_endpoint=websocket_endpoint,
             )
         except AgentPairingError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None

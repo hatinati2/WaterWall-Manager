@@ -297,8 +297,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waterwall-manager-agent-server",
         description=(
-            "Configure or start the TLS 1.3 mutual-authenticated Agent listener "
-            "(read-only v1 plus owner-bound deployment operations). "
+            "Configure or start the Manager Agent listener. One-time pairing uses "
+            "Noise PSK; enrolled Agent operations retain TLS 1.3 mutual authentication. "
             "No firewall rules are changed."
         ),
     )
@@ -354,8 +354,6 @@ async def _serve(args: argparse.Namespace, state_directory: Path) -> None:
         ip_addresses=tuple(args.ip_address),
         certificate_mode="private_ca",
     )
-    if getattr(args, "pairing_bootstrap", False):
-        identity.context.verify_mode = ssl.CERT_OPTIONAL
     server = await start_agent_listener(
         state_directory,
         listen_host=args.listen_host,
