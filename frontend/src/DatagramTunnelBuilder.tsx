@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
+import KcpTunnelBuilder from "./KcpTunnelBuilder";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -114,7 +115,7 @@ function validPort(value: number, allowPrivileged = false): boolean {
     && value <= 65535;
 }
 
-export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
+function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
   const [serverAddress, setServerAddress] = useState("");
   const [serverPort, setServerPort] = useState(4433);
   const [clientLocalPort, setClientLocalPort] = useState(1080);
@@ -306,5 +307,28 @@ export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch
         </div>
       )}
     </section>
+  );
+}
+
+
+export default function DatagramTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
+  const [transport, setTransport] = useState<"quic" | "kcp">("quic");
+
+  return (
+    <>
+      <div className="datagram-protocol-switch" role="group" aria-label="Choose UDP transport">
+        <button type="button" className={transport === "quic" ? "selected" : ""}
+          aria-pressed={transport === "quic"} onClick={() => setTransport("quic")}>
+          QUIC over UDP
+        </button>
+        <button type="button" className={transport === "kcp" ? "selected" : ""}
+          aria-pressed={transport === "kcp"} onClick={() => setTransport("kcp")}>
+          KCP over UDP
+        </button>
+      </div>
+      {transport === "quic"
+        ? <QuicTunnelBuilder apiFetch={apiFetch} />
+        : <KcpTunnelBuilder apiFetch={apiFetch} />}
+    </>
   );
 }

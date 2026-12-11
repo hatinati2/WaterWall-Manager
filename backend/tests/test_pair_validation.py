@@ -2666,6 +2666,35 @@ def kcp_pair_request(
     }
 
 
+def test_guided_kcp_over_udp_template_validates_both_graphs_and_matching_fec() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={
+                "fec": True,
+                "fec-data-shards": 10,
+                "fec-parity-shards": 3,
+            },
+            server_settings={
+                "fec": True,
+                "fec-data-shards": 10,
+                "fec-parity-shards": 3,
+            },
+        )
+    )
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert any(
+        "shared KCP FEC data/parity shard counts match" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+    assert any(
+        "smaller close-drain interval (30000 ms)" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+
+
 def test_kcp_pair_accepts_defaults_with_fec_disabled() -> None:
     result = validate_config_pair(kcp_pair_request())
 

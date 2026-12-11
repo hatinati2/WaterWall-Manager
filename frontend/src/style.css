@@ -3698,3 +3698,23 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .datagram-builder { padding:12px; }
   .datagram-builder-fields,.datagram-builder-previews { grid-template-columns:1fr; }
 }
+
+
+/* Datagram protocol choice and KCP template warning */
+.datagram-protocol-switch {
+  display:flex; flex-wrap:wrap; gap:7px; margin:14px 0 10px;
+}
+.datagram-protocol-switch button {
+  padding:8px 11px; color:#aabbd0; background:#101c2b;
+  border:1px solid #30445c; border-radius:7px; font-size:9px; font-weight:650; cursor:pointer;
+}
+.datagram-protocol-switch button:hover { border-color:#4b8279; }
+.datagram-protocol-switch button.selected {
+  color:#c8eee3; border-color:#62cbb2; background:#172e31;
+}
+.kcp-security-note { border-color:#66503a; border-left-color:#d6a25f; color:#e7c89f; background:#2b2218; }
+.kcp-security-note p { color:#d5bd9e; }
+.kcp-security-note strong { color:#ffe0b0; }
+.kcp-fec-toggle { justify-content:center; }
+.kcp-checkbox-row { display:flex; align-items:center; gap:8px; color:#d5e0ec; font-size:9px; font-weight:500; }
+.kcp-checkbox-row input { width:14px; height:14px; accent-color:#64cbb1; }

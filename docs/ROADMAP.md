@@ -222,7 +222,8 @@ rollback gates.
 - [ ] Add remote-exit application-proxy templates for VLESS, VMess, Trojan and HTTP/WebSocket, including paired endpoint transfer/import flows.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
-  - [ ] KCP, UDP-over-TCP, ENet, GNS and RTMP.
+  - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
+  - [ ] Additional datagram transports and RTMP.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
