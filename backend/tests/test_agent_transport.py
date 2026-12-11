@@ -1057,6 +1057,7 @@ def test_mtls_listener_dispatches_scoped_client_tunnel_transfer(tmp_path, monkey
         server_ca_path=paths["ca"],
     )
     monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
     monkeypatch.setattr(
         core_lifecycle,
         "check_core_config_ports",
@@ -1124,7 +1125,7 @@ def test_mtls_listener_dispatches_scoped_client_tunnel_transfer(tmp_path, monkey
             payload = {
                 "tunnel_transfer_protocol_version": 1,
                 "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
-                "transfer_id": "b41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+                "transfer_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
                 "issued_at": now,
                 "expires_at": now + 30,
                 "operation": "waterwall.tunnel.client.transfer",
