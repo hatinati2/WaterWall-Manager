@@ -161,7 +161,7 @@ def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch
 
 
 def test_transfer_rejects_profile_without_remote_client_role(monkeypatch) -> None:
-    profile = SimpleNamespace(
+    profile = _PeerProfile(
         profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
         remote_manager_id=REMOTE_MANAGER_ID,
         remote_agent_id=REMOTE_AGENT_ID,
