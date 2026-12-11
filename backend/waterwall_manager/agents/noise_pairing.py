@@ -21,7 +21,7 @@ from waterwall_manager.agents.registry import (
 
 NOISE_PREFACE = b"WWMN"
 NOISE_PROTOCOL = b"Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s"
-NOISE_PROLOGUE = b"WaterWall-Manager-Agent-Pairing-v1\\x00"
+NOISE_PROLOGUE = b"WaterWall-Manager-Agent-Pairing-v1\x00"
 NOISE_ID_BYTES = 32
 MAX_NOISE_MESSAGE_BYTES = 64 * 1024
 MAX_NOISE_PAYLOAD_BYTES = 48 * 1024
@@ -48,7 +48,7 @@ def build_noise_connection(
     prologue = (
         NOISE_PROLOGUE
         + manager_id.encode("ascii")
-        + b"\\x00"
+        + b"\x00"
         + invitation_id
     )
     connection.set_prologue(prologue)

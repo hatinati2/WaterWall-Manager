@@ -393,7 +393,6 @@ def _exchange_over_websocket(
     websocket_endpoint = _validate_websocket_endpoint(invitation["websocket"])
     try:
         from websockets.sync.client import connect
-        from websockets.exceptions import WebSocketException
     except ImportError:
         raise AgentPairingExchangeError("The panel fallback transport is unavailable.") from None
 
