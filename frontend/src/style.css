@@ -3762,31 +3762,31 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
 
 
 /* Remote VLESS exit wizard using a loopback-only SOCKS5 ingress */
-.remote-vless-panel, .remote-vmess-panel { margin:12px 0 20px; }
-.vless-builder-toggle, .vmess-builder-toggle {
+.remote-vless-panel, .remote-vmess-panel, .remote-trojan-panel { margin:12px 0 20px; }
+.vless-builder-toggle, .vmess-builder-toggle, .trojan-builder-toggle {
   display:flex; width:100%; align-items:center; justify-content:space-between; gap:12px;
   padding:11px 13px; text-align:left; color:#d5e0ec;
   border:1px solid #30445c; border-radius:8px; background:#101c2b; cursor:pointer;
 }
-.vless-builder-toggle:hover, .vmess-builder-toggle:hover { border-color:#4b8279; background:#14262d; }
-.vless-builder-toggle > span, .vmess-builder-toggle > span { display:flex; min-width:0; flex-direction:column; gap:4px; }
-.vless-builder-toggle strong, .vmess-builder-toggle strong { color:#e4edf8; font-size:10px; }
-.vless-builder-toggle small, .vmess-builder-toggle small { color:#91a3b8; font-size:8px; line-height:1.5; }
-.vless-builder-toggle svg, .vmess-builder-toggle svg { flex:0 0 auto; color:#85d8c3; transition:transform .15s ease; }
-.vless-builder-toggle[aria-expanded="true"] svg, .vmess-builder-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
-.vless-security-note, .vmess-security-note {
+.vless-builder-toggle:hover, .vmess-builder-toggle:hover, .trojan-builder-toggle:hover { border-color:#4b8279; background:#14262d; }
+.vless-builder-toggle > span, .vmess-builder-toggle > span, .trojan-builder-toggle > span { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.vless-builder-toggle strong, .vmess-builder-toggle strong, .trojan-builder-toggle strong { color:#e4edf8; font-size:10px; }
+.vless-builder-toggle small, .vmess-builder-toggle small, .trojan-builder-toggle small { color:#91a3b8; font-size:8px; line-height:1.5; }
+.vless-builder-toggle svg, .vmess-builder-toggle svg, .trojan-builder-toggle svg { flex:0 0 auto; color:#85d8c3; transition:transform .15s ease; }
+.vless-builder-toggle[aria-expanded="true"] svg, .vmess-builder-toggle[aria-expanded="true"] svg, .trojan-builder-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.vless-security-note, .vmess-security-note, .trojan-security-note {
   border-color:#66503a; border-left-color:#d6a25f;
   color:#e7c89f; background:#2b2218;
 }
-.vless-security-note p, .vmess-security-note p { color:#d5bd9e; }
-.vless-security-note strong, .vmess-security-note strong { color:#ffe0b0; }
-.vless-info-note, .vmess-info-note { margin-top:-6px; }
-.vless-uuid-controls, .vmess-uuid-controls {
+.vless-security-note p, .vmess-security-note p, .trojan-security-note p { color:#d5bd9e; }
+.vless-security-note strong, .vmess-security-note strong, .trojan-security-note strong { color:#ffe0b0; }
+.vless-info-note, .vmess-info-note, .trojan-info-note { margin-top:-6px; }
+.vless-uuid-controls, .vmess-uuid-controls, .trojan-password-controls {
   display:grid; grid-template-columns:minmax(0,1fr) auto;
   align-items:center; gap:8px;
 }
-.vless-uuid-controls button, .vmess-uuid-controls button { white-space:nowrap; }
+.vless-uuid-controls button, .vmess-uuid-controls button, .trojan-password-controls button { white-space:nowrap; }
 @media (max-width:640px) {
-  .vless-uuid-controls, .vmess-uuid-controls { grid-template-columns:1fr; }
-  .vless-uuid-controls button, .vmess-uuid-controls button { justify-self:start; }
+  .vless-uuid-controls, .vmess-uuid-controls, .trojan-password-controls { grid-template-columns:1fr; }
+  .vless-uuid-controls button, .vmess-uuid-controls button, .trojan-password-controls button { justify-self:start; }
 }
