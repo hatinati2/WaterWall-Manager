@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
+import ssl
 from pathlib import Path
 
 import pytest
@@ -15,7 +18,10 @@ from waterwall_manager.agent_pairing_exchange import (
     decode_pairing_code,
     dispatch_pairing_bootstrap,
     encode_pairing_code,
+    exchange_pairing_bootstrap,
 )
+from waterwall_manager.agents.listener import start_agent_listener
+from waterwall_manager.agents.manager_tls import build_manager_mtls_server_context
 from waterwall_manager.agents.peer_profiles import list_outbound_agent_peer_profiles
 from waterwall_manager.agents.registry import has_agent_deployment_permission, list_agents
 
@@ -99,19 +105,18 @@ def test_pairing_code_rejects_bad_prefix_or_expired_code():
         "format": "waterwall-manager-invitation",
         "version": 1,
         "manager_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
-        "token": "wwm1." + "A" * 40,
+        "token": "wwm1." + "A" * 43,
         "created_at": 100,
         "expires_at": 200,
         "listener": {"host": "192.0.2.1", "port": 24786, "server_name": "192.0.2.1"},
         "endpoint_role": "server",
         "manager_ca_pem": "not-a-certificate",
     }
-    # Even a correctly prefixed payload cannot bypass the strict invitation checks.
-    import base64
+    # Even a correctly prefixed payload cannot bypass the expiry check.
     raw = json.dumps(invitation).encode("utf-8")
     code = "WWM1." + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    with pytest.raises(AgentPairingExchangeError):
-        decode_pairing_code(code, now_epoch=150)
+    with pytest.raises(AgentPairingExchangeError, match="expired"):
+        decode_pairing_code(code, now_epoch=250)
 
 
 def test_pairing_bootstrap_accepts_only_the_exact_one_time_operation(tmp_path):
@@ -130,3 +135,65 @@ def test_pairing_bootstrap_accepts_only_the_exact_one_time_operation(tmp_path):
     )
     with pytest.raises(AgentPairingExchangeError):
         dispatch_pairing_bootstrap(state, duplicate_fields)
+
+
+
+def test_direct_tls_bootstrap_connects_without_an_agent_client_certificate(tmp_path, monkeypatch):
+    inviter_state = _private_state(tmp_path / "tls-inviter")
+    joining_state = _private_state(tmp_path / "tls-joining")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+    invitation = create_invitation_bundle(
+        inviter_state,
+        ttl_seconds=300,
+        listen_host="127.0.0.1",
+        listen_port=24786,
+        advertised_host="127.0.0.1",
+        endpoint_role="server",
+    )
+
+    async def run_exchange():
+        identity = build_manager_mtls_server_context(
+            inviter_state,
+            dns_names=(),
+            ip_addresses=("127.0.0.1",),
+            certificate_mode="private_ca",
+        )
+        identity.context.verify_mode = ssl.CERT_OPTIONAL
+        server = await start_agent_listener(
+            inviter_state,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=identity.context,
+            allow_pairing_bootstrap=True,
+        )
+        try:
+            actual_port = server.sockets[0].getsockname()[1]
+            network_invitation = dict(invitation)
+            network_invitation["listener"] = {
+                "host": "127.0.0.1",
+                "port": actual_port,
+                "server_name": "127.0.0.1",
+            }
+            request = create_pairing_request(
+                joining_state,
+                invitation_bundle_text=json.dumps(network_invitation),
+                display_name="tls-joining",
+            )
+            response = await asyncio.to_thread(
+                exchange_pairing_bootstrap,
+                network_invitation,
+                request,
+            )
+            imported = import_connection_response_bundle(
+                joining_state,
+                response_bundle_text=json.dumps(response),
+            )
+            assert imported["status"] == "connected"
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(run_exchange())
