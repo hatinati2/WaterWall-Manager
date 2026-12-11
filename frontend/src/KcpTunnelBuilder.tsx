@@ -31,7 +31,7 @@ function makeKcpConfigs(
   fecDataShards: number,
   fecParityShards: number,
 ): GeneratedConfigs {
-  const kcpSettings = fec
+  const kcpSettings: Record<string, string | number | boolean> = fec
     ? { fec: true, "fec-data-shards": fecDataShards, "fec-parity-shards": fecParityShards }
     : { fec: false };
 
