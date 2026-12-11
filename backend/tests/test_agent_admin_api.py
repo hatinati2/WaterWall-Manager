@@ -96,6 +96,70 @@ def test_agent_admin_api_approves_and_revokes_peer(tmp_path, monkeypatch):
 
 
 
+def test_panel_one_time_code_api_connects_two_managers_automatically(tmp_path, monkeypatch):
+    from waterwall_manager.agent_pairing_exchange import dispatch_pairing_bootstrap
+
+    receiving_state = private_state_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.app.state, "_test_auth_bypass", True, raising=False)
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+
+    invitation = client.post(
+        "/api/agents/pairing-invitations",
+        json={
+            "ttl_seconds": 300,
+            "listener": {
+                "listen_host": "127.0.0.1",
+                "listen_port": 24786,
+                "advertised_host": "192.0.2.93",
+                "endpoint_role": "server",
+            },
+        },
+    )
+    assert invitation.status_code == 200
+    code = invitation.json()["code"]
+    assert code.startswith("WWM1.")
+    assert invitation.json()["listener_active"] is True
+
+    joining_state = tmp_path / "joining"
+    joining_state.mkdir(mode=0o700)
+    os.chmod(joining_state, 0o700)
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(joining_state))
+
+    def direct_test_transport(invitation_payload, request_bundle):
+        envelope = json.dumps({
+            "protocol_version": 1,
+            "operation": "agent.pairing.bootstrap",
+            "request_bundle": request_bundle,
+        }).encode("utf-8")
+        return dispatch_pairing_bootstrap(receiving_state, envelope)["response_bundle"]
+
+    monkeypatch.setattr(main, "exchange_pairing_bootstrap", direct_test_transport)
+    connected = client.post(
+        "/api/agents/pairing/connect",
+        json={"code": code, "display_name": "manager-joining"},
+    )
+    assert connected.status_code == 200
+    assert connected.json()["status"] == "connected"
+    assert connected.json()["endpoint_role"] == "server"
+
+    profile_list = client.get("/api/agents/outbound-peers")
+    assert profile_list.status_code == 200
+    assert len(profile_list.json()["profiles"]) == 1
+    assert profile_list.json()["profiles"][0]["remote_role"] == "server"
+
+    monkeypatch.setenv("WATERWALL_MANAGER_STATE_DIR", str(receiving_state))
+    approved = client.get("/api/agents?status=approved")
+    assert approved.status_code == 200
+    assert len(approved.json()["agents"]) == 1
+    agent_id = approved.json()["agents"][0]["agent_id"]
+    permission = client.get(f"/api/agents/{agent_id}/deployment-permission")
+    assert permission.status_code == 200
+    assert permission.json()["server_role_authorized"] is True
+
+
 def test_panel_copy_paste_pairing_api_round_trip(tmp_path, monkeypatch):
     receiving_state = private_state_dir(tmp_path, monkeypatch)
     monkeypatch.setattr(main.app.state, "_test_auth_bypass", True, raising=False)
