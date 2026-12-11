@@ -297,7 +297,7 @@ def _configure_listener(
             saved = _read_private_json(metadata_path)
             if saved != {"listen_host": bind_address, "endpoint": endpoint}:
                 raise AgentPairingError(
-                    "A different Agent listener is already configured. Reconfigure it from the panel before pairing."
+                    "A different Agent listener is already configured. Reuse its saved address and port for pairing."
                 )
             if os.path.lexists(config_path) is False:
                 raise AgentPairingError("The saved Agent listener configuration is missing.")
@@ -309,13 +309,43 @@ def _configure_listener(
                 or sorted(actual.ip_address) != sorted(ip_addresses)
             ):
                 raise AgentPairingError("The saved Agent listener settings do not match their endpoint record.")
-            # Reuse and verify the existing TLS identity. Never rotate it implicitly.
+            # Upgrade only this Manager-owned Agent listener on an explicit
+            # invitation action. Preserve its bind address, port and SANs.
             build_manager_mtls_server_context(
                 state_directory,
                 dns_names=tuple(dns_names),
                 ip_addresses=tuple(ip_addresses),
                 certificate_mode="private_ca",
             )
+            if not getattr(actual, "pairing_bootstrap", False):
+                previous = Namespace(
+                    listen_host=actual.listen_host,
+                    listen_port=actual.listen_port,
+                    dns_name=list(actual.dns_name),
+                    ip_address=list(actual.ip_address),
+                    pairing_bootstrap=False,
+                )
+                updated = Namespace(
+                    listen_host=actual.listen_host,
+                    listen_port=actual.listen_port,
+                    dns_name=list(actual.dns_name),
+                    ip_address=list(actual.ip_address),
+                    pairing_bootstrap=True,
+                )
+                _write_private_config(state_directory, updated, replace=True)
+                try:
+                    _invoke(["agent-service", "restart"], timeout=25)
+                except CoreLifecycleError:
+                    # Restore the previous strict-mTLS config if the opt-in
+                    # listener restart failed; do not leave a half-updated unit.
+                    try:
+                        _write_private_config(state_directory, previous, replace=True)
+                        _invoke(["agent-service", "restart"], timeout=25)
+                    except (CoreLifecycleError, AgentListenerError):
+                        pass
+                    raise AgentPairingError(
+                        "The Manager could not safely enable one-time pairing on its Agent listener."
+                    ) from None
         elif os.path.lexists(config_path):
             raise AgentPairingError("A manually configured Agent listener already exists; it was preserved.")
         else:
@@ -334,6 +364,7 @@ def _configure_listener(
                     listen_port=listen_port,
                     dns_name=dns_names,
                     ip_address=ip_addresses,
+                    pairing_bootstrap=True,
                 ),
                 replace=False,
             )
