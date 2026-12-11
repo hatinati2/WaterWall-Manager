@@ -117,14 +117,17 @@ def parse_transfer_client_tunnel_request(
     if not isinstance(payload, dict):
         raise TunnelTransferProtocolError("Transfer request must be a JSON object")
 
+    now = int(time.time()) if now_epoch is None else now_epoch
+    if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+        raise TunnelTransferProtocolError("Transfer protocol clock value is invalid")
+    expires_at = payload.get("expires_at")
+    if isinstance(expires_at, int) and not isinstance(expires_at, bool) and expires_at <= now:
+        raise TunnelTransferProtocolError("Transfer request has expired")
+
     try:
         request = _TRANSFER_REQUEST_ADAPTER.validate_python(payload, strict=True)
     except ValidationError:
         raise TunnelTransferProtocolError("Transfer request does not match the strict Client transfer contract") from None
-
-    now = int(time.time()) if now_epoch is None else now_epoch
-    if isinstance(now, bool) or not isinstance(now, int) or now < 0:
-        raise TunnelTransferProtocolError("Transfer protocol clock value is invalid")
     if request.issued_at > now + MAX_TUNNEL_TRANSFER_CLOCK_SKEW_SECONDS:
         raise TunnelTransferProtocolError("Transfer request issue time is too far in the future")
     if request.expires_at <= now:
