@@ -204,9 +204,9 @@ export default function RtmpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
       setError("Enter the hostname or IP announced in the RTMP application URL.");
       return;
     }
-    if (!validPort(serverTcpPort) || !validPort(clientLocalTcpPort) || !validPort(destinationTcpPort, true) ||
-        !validPort(rtmpUrlPort, true)) {
-      setError("Use ports 1024–65535 for the TCP carrier and Client local listener, and 1–65535 for the RTMP URL and destination service.");
+    if (!validPort(serverTcpPort, true) || !validPort(clientLocalTcpPort) ||
+        !validPort(destinationTcpPort, true) || !validPort(rtmpUrlPort, true)) {
+      setError("Use ports 1–65535 for the TCP carrier, RTMP URL and destination service, and 1024–65535 for the Client local listener.");
       return;
     }
     if (!app.trim() || utf8Bytes(app.trim()) > 127) {
@@ -347,7 +347,7 @@ export default function RtmpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
             </label>
             <label className="datagram-builder-field">
               <span>Server TCP carrier port</span>
-              <input type="number" min={1024} max={65535} value={serverTcpPort}
+              <input type="number" min={1} max={65535} value={serverTcpPort}
                 onChange={(event) => { setServerTcpPort(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
               <small>Also used by the Server TcpListener. Standard examples: 443 for RTMPS, 1935 for RTMP.</small>
             </label>
