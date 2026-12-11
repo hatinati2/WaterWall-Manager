@@ -249,14 +249,17 @@ def dispatch_pairing_bootstrap(
             ),
         )
         agent_id = accepted["agent_id"]
-        approved = approve_agent(state_path / "agents.sqlite3", agent_id)
+        if accepted["status"] == "pending_approval":
+            approve_agent(state_path / "agents.sqlite3", agent_id)
+        elif accepted["status"] != "approved":
+            raise AgentPairingExchangeError("The Agent identity is not eligible for pairing.")
         # Invitation creation on this Manager is the explicit authorization for
         # only the endpoint role signed into that invitation.
         from waterwall_manager.agent_pairing import grant_incoming_pairing_role
         granted_role = grant_incoming_pairing_role(state_path, agent_id=agent_id)
         if granted_role not in {"client", "server"}:
             raise AgentPairingExchangeError("The invitation has no valid endpoint-role grant.")
-        response_bundle = create_connection_response_bundle(state_path, agent_id=approved.agent_id)
+        response_bundle = create_connection_response_bundle(state_path, agent_id=agent_id)
     except AgentPairingExchangeError:
         raise
     except (AgentPairingError, AgentRegistryError, KeyError, TypeError, OSError):
