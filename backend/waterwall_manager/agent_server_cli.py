@@ -61,6 +61,8 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _validate_args(args: argparse.Namespace) -> None:
+    if not isinstance(getattr(args, "pairing_bootstrap", False), bool):
+        raise AgentListenerError("The Agent pairing-bootstrap setting must be boolean.")
     try:
         ipaddress.ip_address(args.listen_host)
     except (ValueError, TypeError):
