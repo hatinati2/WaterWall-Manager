@@ -3790,3 +3790,41 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
   .vless-uuid-controls, .vmess-uuid-controls, .trojan-password-controls { grid-template-columns:1fr; }
   .vless-uuid-controls button, .vmess-uuid-controls button, .trojan-password-controls button { justify-self:start; }
 }
+
+
+.advanced-graph-peer-transfer {
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--border, #d9e0e8);
+  border-radius: 12px;
+  background: var(--surface-muted, #f8fafc);
+}
+.advanced-graph-peer-transfer-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.advanced-graph-peer-transfer-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.advanced-graph-peer-transfer-fields input,
+.advanced-graph-peer-transfer-fields select {
+  width: 100%;
+  min-width: 0;
+}
+.advanced-graph-peer-transfer-fields small {
+  color: var(--muted, #64748b);
+  font-size: 11px;
+  font-weight: 400;
+}
+@media (max-width: 850px) {
+  .advanced-graph-peer-transfer-fields {
+    grid-template-columns: 1fr;
+  }
+}
