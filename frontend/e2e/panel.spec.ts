@@ -505,7 +505,7 @@ test("Tunnel Builder imports and exports WaterWall JSON without rewriting its te
     buffer: Buffer.from(original, "utf8"),
   });
   await expect(editor).toHaveValue(original);
-  await expect(page.getByRole("status")).toContainText(
+  await expect(page.locator(".graph-io-status")).toContainText(
     "JSON formatting and key order were preserved.",
   );
 });
