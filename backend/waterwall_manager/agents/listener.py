@@ -103,7 +103,9 @@ def _validate_listener_options(
             ssl.CERT_OPTIONAL if allow_pairing_bootstrap else ssl.CERT_REQUIRED
         )
     ):
-        raise AgentListenerError("Agent listener TLS client-certificate policy is invalid.")
+        raise AgentListenerError(
+            "Agent listener requires TLS 1.3 mTLS or the explicitly enabled pairing-bootstrap policy."
+        )
 
 
 def _encode_frame(payload: dict[str, Any], *, max_bytes: int) -> bytes:
