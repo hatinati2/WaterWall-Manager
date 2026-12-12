@@ -107,7 +107,7 @@ def test_remote_probe_compares_both_fixed_managers_and_returns_only_safe_fingerp
         "version_match": True,
         "binary_sha256_match": True,
         "platform_match": True,
-        "build_identity_match": True,
+        "exact_build_identity_match": True,
         "node_support": "unknown",
     }
     assert payload["local_core"]["node_support"] == "unknown"
@@ -130,14 +130,14 @@ def test_remote_probe_compares_both_fixed_managers_and_returns_only_safe_fingerp
 
 
 @pytest.mark.parametrize(
-    ("remote_result", "expected_status"),
+    ("remote_result", "expected_status", "expected_binary_match"),
     [
-        (_probe_result(version="1.46.97"), "version_mismatch"),
-        (_probe_result(digest="b" * 64), "binary_fingerprint_mismatch"),
+        (_probe_result(version="1.46.97"), "version_mismatch", False),
+        (_probe_result(digest="b" * 64), "version_match", False),
     ],
 )
-def test_remote_probe_reports_version_and_binary_identity_mismatches(
-    monkeypatch, remote_result, expected_status,
+def test_remote_probe_reports_version_and_per_host_binary_identity(
+    monkeypatch, remote_result, expected_status, expected_binary_match,
 ):
     _setup(monkeypatch, remote_result=remote_result)
 
@@ -145,7 +145,9 @@ def test_remote_probe_reports_version_and_binary_identity_mismatches(
 
     assert response.status_code == 200
     assert response.json()["comparison"]["status"] == expected_status
-    assert response.json()["comparison"]["build_identity_match"] is False
+    assert response.json()["comparison"]["version_match"] is (expected_status == "version_match")
+    assert response.json()["comparison"]["binary_sha256_match"] is expected_binary_match
+    assert response.json()["comparison"]["exact_build_identity_match"] is False
     assert response.json()["comparison"]["node_support"] == "unknown"
 
 
