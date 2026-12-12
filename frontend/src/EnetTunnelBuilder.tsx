@@ -295,8 +295,8 @@ export default function EnetTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
           {draftError && <p className="datagram-builder-result-state failed" role="alert">{draftError}</p>}
           {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
         </div>
-          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"ENet over UDP"} generated={generated} valid={report?.valid ?? false} />
       )}
+      <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"ENet over UDP"} generated={generated} valid={report?.valid ?? false} />
     </section>
   );
 }
