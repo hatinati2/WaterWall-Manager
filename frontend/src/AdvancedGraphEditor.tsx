@@ -2095,6 +2095,157 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     }
   }
 
+  async function generateClientEndpointTemplateCode() {
+    const savedDraft = savedTunnels.find((item) => item.tunnel_id === savedTunnelId);
+    if (!savedDraft || savedDraft.local_role !== "server") {
+      setTemplateEndpointError("Select a saved design whose local role is Server before exporting its Client endpoint.");
+      setTemplateEndpointMessage("");
+      return;
+    }
+    setTemplateEndpointBusy(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    setTemplateEndpointCode("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/template/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft_id: savedDraft.tunnel_id }),
+      });
+      const payload = await response.json() as { code?: string; expires_in_seconds?: number; detail?: string; message?: string; security_note?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The short-lived Client endpoint code could not be generated.");
+      if (typeof payload.code !== "string" || !payload.code.startsWith("WWM-TEMPLATE1:")) {
+        throw new Error("The Manager returned an invalid Client endpoint code.");
+      }
+      setTemplateEndpointCode(payload.code);
+      setTemplateEndpointMessage(
+        (payload.message ?? "Client endpoint code generated.") +
+        " Expires in " + String(payload.expires_in_seconds ?? 300) + " seconds. " +
+        (payload.security_note ?? "Treat this code as a secret.")
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The Client endpoint code could not be generated.");
+    } finally {
+      setTemplateEndpointBusy(false);
+    }
+  }
+
+  async function refreshImportedEndpointDrafts() {
+    setLoadingImportedEndpoints(true);
+    setTemplateEndpointError("");
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints");
+      const payload = await response.json() as { items?: ImportedEndpointDraftSummary[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Imported Client endpoint drafts could not be be refreshed.");
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      setImportedEndpointDrafts(items);
+      setSelectedImportedEndpointId((current) =>
+        items.some((item) => item.endpoint_id === current) ? current : items[0]?.endpoint_id ?? ""
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "Imported endpoint drafts are unavailable.");
+    } finally {
+      setLoadingImportedEndpoints(false);
+    }
+  }
+
+  async function importClientEndpointTemplateCode() {
+    if (!templateEndpointImportCode.trim()) {
+      setTemplateEndpointError("Paste a WWM-TEMPLATE1 code first.");
+      setTemplateEndpointMessage("");
+      return;
+    }
+    setTemplateEndpointBusy(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/template/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: templateEndpointImportCode }),
+      });
+      const payload = await response.json() as {
+        imported?: boolean;
+        endpoint_draft?: ImportedEndpointDraftSummary;
+        detail?: string;
+        message?: string;
+        security_note?: string;
+      };
+      if (!response.ok || payload.imported !== true || !payload.endpoint_draft?.endpoint_id) {
+        throw new Error(payload.detail ?? "The Client endpoint code could not be imported.");
+      }
+      setTemplateEndpointImportCode("");
+      setTemplateEndpointMessage(
+        (payload.message ?? "Only the Client endpoint was saved locally.") +
+        " " + (payload.security_note ?? "")
+      );
+      await refreshImportedEndpointDrafts();
+      setSelectedImportedEndpointId(payload.endpoint_draft.endpoint_id);
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The Client endpoint code could not be imported.");
+    } finally {
+      setTemplateEndpointBusy(false);
+    }
+  }
+
+  async function loadImportedClientEndpointDraft(endpointId: string) {
+    if (!endpointId) return;
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    setLoadingImportedEndpoints(true);
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints/" + encodeURIComponent(endpointId));
+      const payload = await response.json() as ImportedEndpointDraftRecord & { detail?: string };
+      if (!response.ok || payload.local_role !== "client" || !validGraphConfig(payload.config)) {
+        throw new Error(payload.detail ?? "The selected local Client endpoint draft is invalid.");
+      }
+      setClientGraph(payload.config);
+      setSide("client");
+      setPairs([]);
+      setSelectedNames((current) => ({ ...current, client: payload.config.nodes[0]?.name ?? "" }));
+      setClientEndpointId("imported-client");
+      setClientEndpointLabel(payload.name);
+      setSavedTunnelId("");
+      setSavedTunnelName("");
+      setSavedLocalRole("client");
+      setCompileResult(null);
+      setRuntimeValidation(null);
+      setRuntimeValidationError("");
+      setCompileError("");
+      for (const node of payload.config.nodes) {
+        if (typeof node.type === "string") void ensureSchema(node.type);
+      }
+      setTemplateEndpointMessage(
+        "Only the imported Client graph was loaded into the Client editor. The existing Server graph was not replaced or imported, and no Core configuration or service was changed."
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The imported Client endpoint could not be loaded.");
+    } finally {
+      setLoadingImportedEndpoints(false);
+    }
+  }
+
+  async function deleteImportedClientEndpointDraft(endpointId: string) {
+    if (!endpointId) return;
+    const selected = importedEndpointDrafts.find((item) => item.endpoint_id === endpointId);
+    if (!selected) return;
+    if (!window.confirm("Delete only this imported Client endpoint draft from this Manager's private library? This does not change Core configuration or service state.")) return;
+    setLoadingImportedEndpoints(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints/" + encodeURIComponent(endpointId), { method: "DELETE" });
+      const payload = await response.json() as { deleted?: boolean; detail?: string };
+      if (!response.ok || payload.deleted !== true) throw new Error(payload.detail ?? "The imported endpoint draft could not be deleted.");
+      setTemplateEndpointMessage("Only the selected local endpoint draft was deleted. Core configuration and service state were not changed.");
+      await refreshImportedEndpointDrafts();
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The imported endpoint draft could not be deleted.");
+    } finally {
+      setLoadingImportedEndpoints(false);
+    }
+  }
+
   async function refreshSavedTunnelLibrary() {
     setLoadingTunnelLibrary(true);
     setTunnelLibraryError("");
