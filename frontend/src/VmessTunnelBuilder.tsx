@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
 import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -402,6 +403,7 @@ export default function VmessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
 
           {report && generated && (
             <div className="datagram-builder-result">
+              <InstalledCoreCapabilityNotice validation={report} />
               <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
                 {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
                 <strong>{report.valid ? "Both VMess endpoint graphs are valid" : "VMess pair needs correction"}</strong>
