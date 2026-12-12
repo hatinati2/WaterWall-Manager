@@ -478,7 +478,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
             <label className="datagram-builder-field">
               <span>Peer carrier protection</span>
               <select value={peerCarrierMode} onChange={(event) => {
-                setPeerCarrierMode(event.target.value as "tls" | "plain");
+                setPeerCarrierMode(event.target.value as "tls" | "reality" | "plain");
                 clearValidation();
               }}>
                 <option value="tls">TLS with Server certificate verification (recommended)</option>
