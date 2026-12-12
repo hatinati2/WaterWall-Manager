@@ -392,6 +392,14 @@ test("guided VLESS template creates and imports a Client-only code without Core 
     }
   });
   await page.route("**/api/tunnels", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { items: [], total: 0 },
+      });
+      return;
+    }
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
     const body = route.request().postDataJSON() as Record<string, unknown>;
