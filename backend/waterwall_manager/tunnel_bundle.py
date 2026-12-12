@@ -186,6 +186,185 @@ _REMOTE_EXIT_CLIENT_CHAINS: dict[str, tuple[str, ...]] = {
 }
 
 
+
+
+_DATAGRAM_CLIENT_LAYOUTS: dict[str, tuple[tuple[str, ...], tuple[str, ...], str, str]] = {
+    "quic-udp": (
+        ("TcpListener", "QuicClient", "UdpConnector"),
+        ("application", "quic", "carrier"),
+        "TcpListener",
+        "UdpConnector",
+    ),
+    "kcp-udp": (
+        ("TcpListener", "KcpClient", "UdpConnector"),
+        ("application", "kcp", "carrier"),
+        "TcpListener",
+        "UdpConnector",
+    ),
+    "udp-over-tcp": (
+        ("UdpListener", "UdpOverTcpClient", "TcpConnector"),
+        ("udp-application", "udp-over-tcp", "tcp-carrier"),
+        "UdpListener",
+        "TcpConnector",
+    ),
+    "enet-udp": (
+        ("TcpListener", "EnetClient", "UdpConnector"),
+        ("application", "enet", "carrier"),
+        "TcpListener",
+        "UdpConnector",
+    ),
+    "gns-udp": (
+        ("TcpListener", "GnsClient", "UdpConnector"),
+        ("application", "gns", "carrier"),
+        "TcpListener",
+        "UdpConnector",
+    ),
+}
+
+
+def _validate_datagram_client_endpoint_config(
+    config: dict[str, Any],
+    template: str,
+) -> dict[str, Any]:
+    """Validate one exact Client graph produced by the five UDP/datagram builders."""
+    node_types, expected_names, listener_type, connector_type = _DATAGRAM_CLIENT_LAYOUTS[template]
+    if set(config) - {"name", "author", "config-version", "core-minimum-version", "nodes"}:
+        raise TunnelBundleError("The datagram Client config contains unsupported top-level fields.")
+    config_name = config.get("name")
+    if (
+        not isinstance(config_name, str)
+        or not config_name
+        or config_name != config_name.strip()
+        or len(config_name) > 128
+        or any(ord(character) < 32 or ord(character) == 127 for character in config_name)
+    ):
+        raise TunnelBundleError("The datagram Client config name is invalid.")
+    if "author" in config and config["author"] != "waterwall-manager":
+        raise TunnelBundleError("The datagram Client config author is unsupported.")
+    if "config-version" in config and (
+        isinstance(config["config-version"], bool) or config["config-version"] != 1
+    ):
+        raise TunnelBundleError("The datagram Client config version is unsupported.")
+    if "core-minimum-version" in config and (
+        isinstance(config["core-minimum-version"], bool)
+        or not isinstance(config["core-minimum-version"], int)
+        or config["core-minimum-version"] < 0
+    ):
+        raise TunnelBundleError("The datagram Client Core minimum version is invalid.")
+
+    nodes = config.get("nodes")
+    if not isinstance(nodes, list) or len(nodes) != 3 or any(not isinstance(node, dict) for node in nodes):
+        raise TunnelBundleError("The datagram Client graph must contain exactly three generated nodes.")
+    names = tuple(node.get("name") for node in nodes)
+    if names != expected_names or tuple(node.get("type") for node in nodes) != node_types:
+        raise TunnelBundleError("The datagram Client graph does not match a supported generated topology.")
+
+    for index, node in enumerate(nodes):
+        expected_keys = {"name", "type"}
+        if index < 2:
+            expected_keys.add("next")
+        # UdpOverTcpClient has no settings in the generated builder; the schema
+        # explicitly allows settings to be omitted or empty for that node.
+        if index == 1 and template == "udp-over-tcp":
+            if set(node) not in (expected_keys, expected_keys | {"settings"}):
+                raise TunnelBundleError("The UDP-over-TCP Client node contains unsupported fields.")
+            if "settings" in node and node["settings"] != {}:
+                raise TunnelBundleError("The UDP-over-TCP Client node settings must be empty.")
+        else:
+            expected_keys.add("settings")
+            if set(node) != expected_keys or not isinstance(node.get("settings"), dict):
+                raise TunnelBundleError("The datagram Client graph contains unsupported node fields.")
+        if index < 2 and node.get("next") != names[index + 1]:
+            raise TunnelBundleError("The datagram Client graph must be one correctly linked linear chain.")
+        if index == 2 and "next" in node:
+            raise TunnelBundleError("The datagram Client connector must be the final node.")
+
+    listener = nodes[0]
+    listener_settings = listener["settings"]
+    if set(listener_settings) != {"address", "port"}:
+        raise TunnelBundleError("The datagram Client listener has unsupported settings.")
+    address_text = _validate_address(listener_settings.get("address"), "Client listen address")
+    try:
+        listener_address = ipaddress.ip_address(address_text)
+    except ValueError:
+        raise TunnelBundleError("The datagram Client listener must use a loopback IP literal.") from None
+    if not listener_address.is_loopback or listener_address.compressed != address_text:
+        raise TunnelBundleError("The datagram Client listener must use a canonical loopback IP literal.")
+    listen_port = _validate_port(listener_settings.get("port"), "Client listen port")
+
+    transport = nodes[1]
+    settings = transport.get("settings", {})
+    if not isinstance(settings, dict):
+        raise TunnelBundleError("The datagram Client transport settings are invalid.")
+    if template == "quic-udp":
+        sni = settings.get("sni")
+        labels = sni.split(".") if isinstance(sni, str) else []
+        if (
+            set(settings) != {"sni", "verify", "ca-file", "protocol"}
+            or not labels
+            or len(sni) > 253
+            or any(
+                not label
+                or len(label) > 63
+                or label.startswith("-")
+                or label.endswith("-")
+                or re.fullmatch(r"[A-Za-z0-9-]+", label) is None
+                for label in labels
+            )
+            or settings.get("verify") is not True
+            or settings.get("protocol") != "h3"
+            or not isinstance(settings.get("ca-file"), str)
+            or not settings["ca-file"]
+            or settings["ca-file"] != settings["ca-file"].strip()
+            or len(settings["ca-file"].encode("utf-8")) > 4096
+            or any(ord(character) < 32 or ord(character) == 127 for character in settings["ca-file"])
+        ):
+            raise TunnelBundleError("The QUIC Client must use the generated h3 TLS configuration with verification enabled.")
+    elif template == "kcp-udp":
+        if settings == {"fec": False}:
+            pass
+        elif (
+            set(settings) == {"fec", "fec-data-shards", "fec-parity-shards"}
+            and settings.get("fec") is True
+            and type(settings.get("fec-data-shards")) is int
+            and type(settings.get("fec-parity-shards")) is int
+            and 1 <= settings["fec-data-shards"] <= 255
+            and 1 <= settings["fec-parity-shards"] <= 255
+            and settings["fec-data-shards"] + settings["fec-parity-shards"] <= 255
+        ):
+            pass
+        else:
+            raise TunnelBundleError("The KCP Client FEC settings are invalid or outside the generated template.")
+    elif template == "enet-udp":
+        if settings:
+            raise TunnelBundleError("The ENet Client template must use its generated default settings.")
+    elif template == "gns-udp":
+        if (
+            set(settings) != {"send-mtu", "send-rate"}
+            or type(settings.get("send-mtu")) is not int
+            or not 228 <= settings["send-mtu"] <= 65535
+            or type(settings.get("send-rate")) is not int
+            or not 1024 <= settings["send-rate"] <= 104857600
+        ):
+            raise TunnelBundleError("The GNS Client MTU or send-rate is outside the generated template limits.")
+
+    connector = nodes[2]
+    connector_settings = connector["settings"]
+    if set(connector_settings) != {"address", "port"}:
+        raise TunnelBundleError("The datagram Client carrier connector has unsupported settings.")
+    server_address = _validate_connector_address(connector_settings.get("address"), "Server address")
+    server_port = _validate_port(connector_settings.get("port"), "Server port")
+
+    return {
+        "config": config,
+        "server": {"address": server_address, "port": server_port},
+        "encrypted": template == "quic-udp",
+        "template": template,
+        "listen_port": listen_port,
+        "listener_type": listener_type,
+        "connector_type": connector_type,
+    }
+
 def validate_transferable_client_endpoint_config(config: object) -> dict[str, Any]:
     """Accept only the existing TCP preset or exact generated remote-exit Client templates."""
     if not isinstance(config, dict):
@@ -209,6 +388,13 @@ def validate_transferable_client_endpoint_config(config: object) -> dict[str, An
         (name for name, chain in _REMOTE_EXIT_CLIENT_CHAINS.items() if node_types == chain),
         None,
     )
+    datagram_template = next(
+        (name for name, layout in _DATAGRAM_CLIENT_LAYOUTS.items() if node_types == layout[0]),
+        None,
+    )
+    if datagram_template is not None:
+        return _validate_datagram_client_endpoint_config(config, datagram_template)
+
     if template is None:
         raise TunnelBundleError(
             "Secure paired transfer supports only the generated TCP forward, VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS Client layouts."
@@ -386,7 +572,7 @@ def set_transferable_client_listener(
     updated = copy.deepcopy(validated["config"])
     listener = next(
         node for node in updated["nodes"]
-        if node.get("type") in {"TcpListener", "TcpUdpListener"}
+        if node.get("type") in {"TcpListener", "TcpUdpListener", "UdpListener"}
     )
     listener["settings"]["address"] = parsed_address.compressed
     listener["settings"]["port"] = listen_port
