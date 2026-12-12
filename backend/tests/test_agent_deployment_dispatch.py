@@ -681,40 +681,6 @@ def test_multi_tunnel_v2_direct_commit_and_activation_are_blocked_while_node_sup
     assert called == []
 
 
-@pytest.mark.parametrize(
-    "operation",
-    ["waterwall.multi_tunnel.commit", "waterwall.multi_tunnel.activate"],
-)
-def test_multi_tunnel_v2_direct_commit_and_activation_are_blocked_while_node_support_is_unknown(
-    monkeypatch, tmp_path, operation,
-):
-    from waterwall_manager import core_lifecycle
-    from waterwall_manager.agents import registry
-
-    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
-    request = _multi_authenticated(operation=operation)
-    called = []
-
-    for function_name in (
-        "commit_prepared_core_multi_tunnel_candidate",
-        "activate_core_multi_tunnel_deployment",
-    ):
-        monkeypatch.setattr(
-            core_lifecycle,
-            function_name,
-            lambda *_args, _function_name=function_name: called.append(_function_name)
-            or (_ for _ in ()).throw(AssertionError("blocked lifecycle operation must not execute")),
-        )
-
-    with pytest.raises(AgentDispatchError, match="Node-level WaterWall support is unknown"):
-        dispatch_authenticated_agent_multi_tunnel_deployment_request(
-            request,
-            database_path=str(tmp_path / "agents.sqlite3"),
-        )
-
-    assert called == []
-
-
 def test_multi_tunnel_v2_apply_dispatch_rejects_receipt_for_different_generation(monkeypatch, tmp_path):
     from waterwall_manager import core_lifecycle
     from waterwall_manager.agents import registry
