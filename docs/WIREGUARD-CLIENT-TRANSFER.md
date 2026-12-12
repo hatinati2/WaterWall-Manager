@@ -32,7 +32,7 @@ The imported graph is not written to localStorage, sessionStorage, the Manager d
 
 - Prefix: `WWM-WGCLIENT1:`; envelope version: `1`.
 - The payload is Base64URL-encoded JSON. Base64URL is encoding, not encryption. Anyone holding the code can decode and read the Client private key and optional PSK.
-- There is no digital signature, MAC, sender authentication, recipient binding, expiry, nonce ledger, or replay protection. A holder can edit the configuration and produce a different valid code. Review the endpoint, AllowedIPs, keys and topology before downloading or using the file.
+- There is no checksum, digital signature, MAC, sender authentication, recipient binding, expiry, nonce ledger, or replay protection. A holder can edit the configuration and produce a different valid code. Review the endpoint, AllowedIPs, keys and topology before downloading or using the file.
 - The code is not an invitation and does not replace Agent enrollment or TLS 1.3 mTLS.
 - The Manager panel remains HTTP-only. HTTP does not encrypt the page or the code displayed in it; a random URL path is not encryption. Use the panel only over a trusted private network path. Transfer the code out-of-band using a trusted channel, and do not paste it into public chat, tickets, screenshots or logs.
 - Protect the downloaded Client JSON as a secret. The Server private key is not included, but the Client private key and optional PSK are.
