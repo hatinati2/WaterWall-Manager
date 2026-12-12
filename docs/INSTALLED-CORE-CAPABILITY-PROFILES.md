@@ -13,28 +13,31 @@ This document records the source audit behind the exact-build capability gate. A
 - Linux preset blob: `f5fb22e5b7ac845d4a46c45cb798c97c68713d40`
 - Base preset blob: `571e27baeabfefe5dcb25c3b5a29407c63107d78`
 - Release CI workflow blob: `2ffe82561c80fbeeddd68a7f75da03edddd09772`
-- Canonical build-recipe manifest SHA-256: `e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f`
+- Canonical build-recipe manifest SHA-256: `469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf`
 
 The profile lookup key is the tuple `(version, architecture, release asset name, published release-archive SHA-256)`. The helper separately recalculates the installed binary SHA-256 and compares it with this Manager installation's root-owned ownership record on every probe. The public release digest identifies the exact archive from which the installed executable was extracted; it is not represented as a digital signature.
 
-## Exact Manager-selected Linux artifacts
+## Exact Manager-selectable Linux artifacts (v1.6.3)
 
 | Manager architecture | Release asset | Official archive SHA-256 | Release configure preset | Release packaging |
 |---|---|---|---|---|
 | `amd64` | `Waterwall-linux-clang-x64.zip` | `e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7` | `linux-clang-x64` | `WW_PACK_RUNTIME=ON` |
+| `amd64` | `Waterwall-linux-gcc-x64.zip` | `013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d` | `linux-gcc-x64` | `WW_PACK_RUNTIME=ON` |
+| `amd64` | `Waterwall-linux-gcc-x64-old-cpu.zip` | `62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d` | `linux-gcc-x64-old-cpu` | `WW_PACK_RUNTIME=ON` |
 | `arm64` | `Waterwall-linux-gcc-arm64.zip` | `d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1` | `linux-gcc-arm64` | `WW_PACK_RUNTIME=OFF` |
+| `arm64` | `Waterwall-linux-gcc-arm64-old-cpu.zip` | `c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31` | `linux-gcc-arm64-old-cpu` | `WW_PACK_RUNTIME=OFF` |
 
-These are the first matching assets in the Manager's current architecture preference order for the v1.6.3 release. Other assets, compiler variants, CPU-tuned variants, platforms, future releases and fallback asset choices do not inherit these profiles.
+These five exact Linux assets cover every v1.6.3 artifact the Manager's current selector can choose: the two preferred generic assets, the generic amd64 GCC fallback, and the old-CPU x64/arm64 fallback assets. The AVX-512 x64 artifact is intentionally excluded by the Manager selector. Other compiler variants, architectures, platforms, future releases and any asset with a different published digest remain unknown until separately audited. The complete canonical input manifest is [CORE-BUILD-PROFILE-MANIFEST-v1.6.3.json](CORE-BUILD-PROFILE-MANIFEST-v1.6.3.json).
 
 ## Build evidence
 
-The official v1.6.3 release workflow builds Linux artifacts from the tagged source tree and packages the resulting job artifacts. Its Linux release matrix uses the two configure presets above. The release configure command adds `WW_PACK_RUNTIME`, `BUILD_TESTING=ON`, and `WATERWALL_ENABLE_TUN_TCP_SPEEDTEST=OFF`; it does not override any per-node `INCLUDE_*` CMake option.
+The official v1.6.3 release workflow builds Linux artifacts from the tagged source tree and packages the resulting job artifacts. Its Linux matrix includes the five configure presets listed above (plus an AVX-512 x64 preset that the Manager deliberately does not select). The release configure command adds `WW_PACK_RUNTIME`, `BUILD_TESTING=ON`, and `WATERWALL_ENABLE_TUN_TCP_SPEEDTEST=OFF` for the published release artifact; it does not override any per-node `INCLUDE_*` CMake option.
 
-The two Linux presets inherit the shared `default` preset and do not supply a custom node-inclusion list. The v1.6.3 CMake source defaults each of the 93 listed current inventory nodes below to included. On Linux, its platform guards also set `TUNDEVICE_SUPPORTED=TRUE` and `RAWSOCKET_SUPPORTED=TRUE`, so `TunDevice` and `RawSocket` are included. Dependencies that are automatically forced by CMake remain part of the audited configuration, including `StreamFragmenter` for `TlsClient` and `DomainResolver` for the default connector/client/router set.
+All five audited presets inherit the shared `default` preset and do not supply a custom node-inclusion list. The old-CPU presets change CPU baseline/instruction flags only; they do not change node inclusion. The v1.6.3 CMake source defaults each of the 93 listed current inventory nodes below to included. On Linux, its platform guards also set `TUNDEVICE_SUPPORTED=TRUE` and `RAWSOCKET_SUPPORTED=TRUE`, so `TunDevice` and `RawSocket` are included. Dependencies that are automatically forced by CMake remain part of the audited configuration, including `StreamFragmenter` for `TlsClient` and `DomainResolver` for the default connector/client/router set.
 
-## Node types included by these two exact Linux artifacts
+## Node types included by these five exact Linux artifacts
 
-The profile marks the following 93 current catalog node types as **compiled into the audited release build**:
+Each of the five exact profiles marks the following 93 current catalog node types as **compiled into the audited release build**:
 
 ```text
 APIServer, AuthenticationClient, AuthenticationServer, Bgp4Client, Bgp4Server,
