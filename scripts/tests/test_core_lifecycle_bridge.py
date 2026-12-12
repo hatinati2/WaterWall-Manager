@@ -367,9 +367,7 @@ def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
 
 
 def test_bridge_accepts_only_bounded_read_only_capability_reports() -> None:
-    payload = json.dumps({
-        "graphs": [{"nodes": [{"type": "TcpListener"}, {"type": "TcpConnector"}]}],
-    }, separators=(",", ":"))
+    payload = json.dumps({"node_types": ["TcpListener", "TcpConnector"]}, separators=(",", ":"))
     arguments, input_text = bridge._validate_request(request(["capabilities"], payload))
     assert arguments == ["capabilities"]
     assert input_text == payload
@@ -377,7 +375,8 @@ def test_bridge_accepts_only_bounded_read_only_capability_reports() -> None:
     invalid = [
         request(["capabilities"]),
         request(["capabilities", "--path", "/etc/passwd"], payload),
-        request(["capabilities"], "{\"graphs\":[] ,\"command\":\"id\"}"),
+        request(["capabilities"], "{\"node_types\":[\"TcpListener\"],\"command\":\"id\"}"),
+        request(["capabilities"], "{\"graphs\":[{\"nodes\":[{\"type\":\"TcpListener\"}]}]}"),
         request(["capabilities"], "x" * (bridge.MAX_MULTI_TUNNEL_INPUT_BYTES + 1)),
     ]
     for raw in invalid:
