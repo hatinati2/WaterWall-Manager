@@ -46,6 +46,9 @@ EXPLICIT_HEADS = {
     "ConnectionFisherClient",
     "PacketGenerator",
     "StreamToPackets",
+    # WaterWall documents Bridge as a standalone branch head which may also
+    # terminate a branch when it is paired with another Bridge.
+    "Bridge",
 }
 
 EXPLICIT_ENDS = {
@@ -64,6 +67,7 @@ EXPLICIT_ENDS = {
     "PacketCounter",
     "IpOverrider",
     "JunkDatagramSender",
+    "Bridge",
     "TunDevice",
     "RawSocket",
     "PingClient",
