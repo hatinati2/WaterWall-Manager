@@ -43,11 +43,12 @@ already-running host.
 
 No `--validate` or dry-run CLI mode is assumed by this implementation.
 The version probe itself never runs a user config and does not provide a
-validation-only result. Separately, the Manager implements `POST
-/api/runtime/validate-pair`, which runs two supplied endpoint graphs in disposable,
-networkless bubblewrap namespaces. That check is a bounded startup-window test,
-not a WaterWall CLI dry-run and not an end-to-end connectivity test. See
-[Isolated runtime validation](ISOLATED-RUNTIME-VALIDATION.md).
+validation-only result.
+
+The historical `POST /api/runtime/validate-pair` route is disabled and returns
+HTTP 410. It does not launch WaterWall, Bubblewrap, a namespace, or a disposable
+Core process. The former implementation and procedure are preserved only in
+the [deferred archive](../archive/deferred-runtime-validation/README.md).
 
 ## API
 
@@ -57,25 +58,29 @@ returns only the fixed Manager-owned unit and never calls list-units or
 list-unit-files. Config inspection, service metrics and listener-port
 observation are similarly restricted to that one owned unit.
 
-The endpoint is available only below the installer-generated secret panel path
-and is protected by the single-admin session middleware. Because it uses POST,
-it also requires the session's CSRF token in x-csrf-token. The same protection
-applies to /api/runtime/validate-pair and all lifecycle POST endpoints.
+The version and build-identity probe is available only below the
+installer-generated secret panel path and is protected by the single-admin
+session middleware plus CSRF protection. It is read-only and targets only this
+Manager's ownership-verified Core binary.
 
-The isolated pair validator returns on-demand, version-bound evidence for the
-sanitized node type labels present in each submitted graph. An endpoint is
-marked as observed only when its combined graph reaches the startup marker and
-passes the observation window. This is not a per-node isolation test and does
-not infer support for node types absent from the submitted graphs.
+The root lifecycle helper now reports the installed build identity separately
+from its node-capability status. It binds the exact version, architecture,
+official asset name, published archive SHA-256 and verified installed-binary
+SHA-256 to an audited capability profile. Until a matching source/build profile
+exists, node support remains `unknown`; Start, Restart and new activation fail
+closed before systemd is called. An already-running Core is not stopped or
+modified by a status probe or this gate.
 
 ## Not implemented yet
 
+- Audited exact-build node-capability profiles for each supported official
+  release artifact and architecture.
 - Exhaustive per-node and cipher capability inventory for custom builds.
-- Detection of the current service unit and its actual `ExecStart`/working directory.
-- Config-root generation/registration for Manager-owned tunnel deployment.
-- A staging acceptance run against the exact installed WaterWall binary and kernel namespace configuration.
-- Remote probing through authenticated Agents.
+- End-to-end traffic and application-level operational acceptance on separate
+  non-production hosts; this is a later release gate, not a sandbox procedure.
+- Remote build identity/capability reporting through authenticated Agents.
 
 A successful version probe confirms only that the selected executable responded
-to `--version`. It does **not** prove that any particular config,
-node, encryption algorithm or runtime setting is supported.
+to `--version`. A successful binary fingerprint verifies the bytes against
+this Manager's ownership record. Neither alone proves that any particular
+config, node, encryption algorithm or runtime setting is supported.
