@@ -42,6 +42,16 @@ function validHost(value: string): boolean {
   return /^[A-Za-z0-9.-]+$/.test(host);
 }
 
+function validTlsName(value: string): boolean {
+  const host = value.trim();
+  const labels = host.split(".");
+  return host.length <= 255
+    && labels.every((label) => label.length > 0
+      && label.length <= 63
+      && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label))
+    && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+}
+
 function socketAddress(value: string): string {
   const host = value.trim();
   return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
@@ -79,6 +89,10 @@ function makeReverseConfigs(
   activationMinSize: number,
   activationMaxSize: number,
   reverseSecret: string,
+  peerCarrierMode: "tls" | "plain",
+  peerSni: string,
+  serverCertFile: string,
+  serverKeyFile: string,
 ): GeneratedConfigs {
   const reverseSettings = {
     "reverse-secret-length": 640,
@@ -114,8 +128,18 @@ function makeReverseConfigs(
           name: "reverse-client",
           type: "ReverseClient",
           settings: reverseSettings,
-          next: "peer-carrier",
+          next: peerCarrierMode === "tls" ? "tls-peer-client" : "peer-carrier",
         },
+        ...(peerCarrierMode === "tls" ? [{
+          name: "tls-peer-client",
+          type: "TlsClient",
+          settings: {
+            sni: peerSni,
+            verify: true,
+            alpns: ["http/1.1"],
+          },
+          next: "peer-carrier",
+        }] : []),
         {
           name: "peer-carrier",
           type: "TcpConnector",
@@ -151,6 +175,17 @@ function makeReverseConfigs(
           type: "Bridge",
           settings: { pair: "bridge-users" },
         },
+        ...(peerCarrierMode === "tls" ? [{
+          name: "tls-peer-server",
+          type: "TlsServer",
+          settings: {
+            "cert-file": serverCertFile,
+            "key-file": serverKeyFile,
+            sni: peerSni,
+            "select-alpns": ["http/1.1"],
+          },
+          next: "reverse-server",
+        }] : []),
         {
           name: "reverse-server",
           type: "ReverseServer",
@@ -170,13 +205,17 @@ function makeReverseConfigs(
             nodelay: true,
             whitelist: [peerWhitelist],
           },
-          next: "reverse-server",
+          next: peerCarrierMode === "tls" ? "tls-peer-server" : "reverse-server",
         },
       ],
     },
     pairs: [
       { client_node: "reverse-client", server_node: "reverse-server" },
       { client_node: "peer-carrier", server_node: "reverse-peer-inbound" },
+      ...(peerCarrierMode === "tls" ? [{
+        client_node: "tls-peer-client",
+        server_node: "tls-peer-server",
+      }] : []),
     ],
   };
 }
@@ -206,6 +245,10 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   const [localServicePort, setLocalServicePort] = useState(3000);
   const [activationMinSize, setActivationMinSize] = useState(64);
   const [activationMaxSize, setActivationMaxSize] = useState(1024);
+  const [peerCarrierMode, setPeerCarrierMode] = useState<"tls" | "plain">("tls");
+  const [peerSni, setPeerSni] = useState("");
+  const [serverCertFile, setServerCertFile] = useState("");
+  const [serverKeyFile, setServerKeyFile] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [generated, setGenerated] = useState<GeneratedConfigs | null>(null);
@@ -241,6 +284,16 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       setError("Enter the Client-side local service address as a hostname or IP address, without a scheme or port.");
       return;
     }
+    if (peerCarrierMode === "tls") {
+      if (!validTlsName(peerSni)) {
+        setError("Enter a TLS DNS name (not an IP address) that is covered by the Server certificate.");
+        return;
+      }
+      if (!serverCertFile.trim() || !serverKeyFile.trim()) {
+        setError("Enter the Server-side PEM certificate-chain path and private-key path. The files remain on the Server host.");
+        return;
+      }
+    }
     if (
       !Number.isInteger(activationMinSize)
       || !Number.isInteger(activationMaxSize)
@@ -272,6 +325,10 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       activationMinSize,
       activationMaxSize,
       reverseSecret,
+      peerCarrierMode,
+      peerSni.trim(),
+      serverCertFile.trim(),
+      serverKeyFile.trim(),
     );
     setBusy(true);
     try {
@@ -326,7 +383,13 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
           <div className="datagram-builder-note rtmp-tls-note" role="note">
             <ShieldAlert size={17} />
-            <p><strong>Security boundary:</strong> this first guided template uses a plain TCP peer carrier. The reverse secret only transforms the reverse-link handshake; it does not encrypt application traffic or authenticate the peer like TLS. The Server peer listener is restricted by the IPv4 whitelist below. Use a protected transport and suitable host/network access controls before using this template across an untrusted network. The Manager does not change firewall rules.</p>
+            <p>
+              <strong>{peerCarrierMode === "tls" ? "TLS peer carrier:" : "Plain TCP security boundary:"}</strong>{" "}
+              {peerCarrierMode === "tls"
+                ? "The peer link uses TlsClient/TlsServer. TlsClient certificate verification is enabled, so the Client verifies the Server against the WaterWall build's CA bundle and the configured SNI. This authenticates the Server to the Client, not the Client to the Server; keep the IPv4 allowlist and reverse handshake. The Manager only writes the Server certificate/key file paths into its config, never the private-key contents. Certificate validity and SAN coverage still need exact-Core testing."
+                : "Plain TCP does not encrypt peer traffic. The reverse secret only transforms the reverse-link handshake; it is not encryption or cryptographic peer authentication. Use this mode only on a trusted/private network with suitable host/network controls."}
+              {" "}The Manager does not change firewall rules.
+            </p>
           </div>
 
           <div className="datagram-builder-note" role="note">
@@ -347,6 +410,37 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                 onChange={(event) => { setPeerPort(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
               <small>Used by the Client TcpConnector and Server TcpListener bound to 0.0.0.0.</small>
             </label>
+            <label className="datagram-builder-field">
+              <span>Peer carrier protection</span>
+              <select value={peerCarrierMode} onChange={(event) => {
+                setPeerCarrierMode(event.target.value as "tls" | "plain");
+                clearValidation();
+              }}>
+                <option value="tls">TLS with Server certificate verification (recommended)</option>
+                <option value="plain">Plain TCP · trusted/private network only</option>
+              </select>
+              <small>TLS keeps the required Bridge/Reverse adjacency intact: it is placed after ReverseClient and before ReverseServer.</small>
+            </label>
+            {peerCarrierMode === "tls" && <>
+              <label className="datagram-builder-field">
+                <span>Server TLS name (SNI)</span>
+                <input value={peerSni} onChange={(event) => { setPeerSni(event.target.value); clearValidation(); }}
+                  placeholder="gateway.example.net" autoComplete="off" />
+                <small>DNS name covered by the Server certificate SAN. The Client uses it for SNI and certificate verification.</small>
+              </label>
+              <label className="datagram-builder-field">
+                <span>Server certificate-chain PEM path</span>
+                <input value={serverCertFile} onChange={(event) => { setServerCertFile(event.target.value); clearValidation(); }}
+                  placeholder="/etc/waterwall/fullchain.pem" autoComplete="off" />
+                <small>Path on the Server host. The certificate file itself is not uploaded or copied.</small>
+              </label>
+              <label className="datagram-builder-field">
+                <span>Server private-key PEM path</span>
+                <input value={serverKeyFile} onChange={(event) => { setServerKeyFile(event.target.value); clearValidation(); }}
+                  placeholder="/etc/waterwall/privkey.pem" autoComplete="off" />
+                <small>Path on the Server host. Only this path enters the downloaded config; the private-key file stays on that host.</small>
+              </label>
+            </>}
             <label className="datagram-builder-field">
               <span>Client public IPv4 / CIDR allowlist</span>
               <input value={peerWhitelistInput} onChange={(event) => { setPeerWhitelistInput(event.target.value); clearValidation(); }}
@@ -404,8 +498,8 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
           <div className="datagram-builder-checks">
             <strong>Generated topology</strong>
-            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → TcpConnector</span>
-            <span>Server: peer TcpListener → ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
+            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → {peerCarrierMode === "tls" ? "TlsClient → " : ""}TcpConnector</span>
+            <span>Server: peer TcpListener → {peerCarrierMode === "tls" ? "TlsServer → " : ""}ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
             <span>ReverseClient and ReverseServer share the 640-byte reverse handshake setting. The optional ReverseClient minimum-unused setting is omitted so WaterWall uses its worker-derived default.</span>
           </div>
 
@@ -445,7 +539,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   <Download size={15} /> Download Server config
                 </button>
               </div>
-              <p className="datagram-builder-security-footnote">These files contain the shared reverse handshake value. Store them privately and do not paste either config into public chats or issue trackers. The value is included in each file so the two ends can match.</p>
+              <p className="datagram-builder-security-footnote">These files contain the shared reverse handshake value. Store them privately and do not paste either config into public chats or issue trackers. {peerCarrierMode === "tls" ? "TLS verifies the Server to the Client when its certificate chain and SNI validate; it does not configure client-certificate authentication." : "Plain TCP provides no peer-link encryption."}</p>
             </div>
           )}
         </section>
