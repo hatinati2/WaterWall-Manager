@@ -798,13 +798,17 @@ def _check_listener_conflicts(
     if not isinstance(nodes, list):
         return {"status": "inconclusive", "conflicts": [], "message": "The selected graph has no readable nodes array."}
 
-    listener_transports = {"TcpListener": "tcp", "UdpListener": "udp"}
+    listener_transports = {
+        "TcpListener": ("tcp",),
+        "UdpListener": ("udp",),
+        "TcpUdpListener": ("tcp", "udp"),
+    }
     requested: list[dict[str, Any]] = []
     for index, node in enumerate(nodes):
         if not isinstance(node, dict):
             continue
-        transport = listener_transports.get(node.get("type"))
-        if transport is None:
+        transports = listener_transports.get(node.get("type"))
+        if transports is None:
             continue
         settings = node.get("settings")
         if not isinstance(settings, dict):
@@ -812,7 +816,7 @@ def _check_listener_conflicts(
         address_value = settings.get("address")
         port = settings.get("port")
         if type(port) is not int or not 1 <= port <= 65535:
-            return {"status": "inconclusive", "conflicts": [], "message": f"A Manager-generated {transport.upper()} listener has an invalid port."}
+            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated TCP/UDP listener has an invalid port."}
         if not isinstance(address_value, str):
             return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener bind address is not an IP literal."}
         try:
@@ -825,12 +829,13 @@ def _check_listener_conflicts(
                 "conflicts": [],
                 "message": "A listener bind address must be an IPv4 or IPv6 literal for a safe port preflight; hostnames are not resolved.",
             }
-        requested.append({
-            "node_index": index,
-            "address": address,
-            "port": port,
-            "transport": transport,
-        })
+        for transport in transports:
+            requested.append({
+                "node_index": index,
+                "address": address,
+                "port": port,
+                "transport": transport,
+            })
 
     if not requested:
         return {"status": "inconclusive", "conflicts": [], "message": "The selected Manager-generated graph has no TCP or UDP listeners to preflight."}
