@@ -109,19 +109,14 @@ def compare_runtime_fingerprints(
     )
     platform_match = local_fingerprint["platform"] == remote_fingerprint["platform"]
     exact_match = version_match and binary_match and platform_match
-    if not version_match:
-        status = "version_mismatch"
-    elif not binary_match:
-        status = "binary_fingerprint_mismatch"
-    elif not platform_match:
-        status = "platform_mismatch"
-    else:
-        status = "identical_build_identity"
     return {
-        "status": status,
+        # Different architectures may have different official binaries. Only
+        # the declared WaterWall version is compared as a pair-level gate;
+        # exact digests and platforms remain separately visible evidence.
+        "status": "version_match" if version_match else "version_mismatch",
         "version_match": version_match,
         "binary_sha256_match": binary_match,
         "platform_match": platform_match,
-        "build_identity_match": exact_match,
+        "exact_build_identity_match": exact_match,
         "node_support": "unknown",
     }
