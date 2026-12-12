@@ -3815,3 +3815,123 @@ test("guided TCP Reverse generates each documented Mux parent rotation mode", as
     expect(mux?.settings).toMatchObject({ mode: item.mode, [item.key]: item.value });
   }
 });
+
+
+test("network family provides a pair-validated TLS Multi-Path TCP template", async ({ page }) => {
+  type TestNode = { name: string; type: string; next?: string; settings?: Record<string, unknown> };
+  type RequestBody = {
+    client_config: { nodes: TestNode[] };
+    server_config: { nodes: TestNode[] };
+    pairs: Array<{ client_node: string; server_node: string }>;
+  };
+  const submitted: RequestBody[] = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as RequestBody);
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        valid: true, pair_count: 3,
+        pair_checks: [
+          { client_node: "stripe-client", server_node: "stripe-server", checks: ["client connection count does not exceed server max-connections", "receive windows and other tuning settings remain endpoint-local"] },
+          { client_node: "peer-carrier", server_node: "peer-listener", checks: ["TCP peer carrier pair"] },
+          { client_node: "tls-client", server_node: "tls-server", checks: ["TlsClient certificate verification enabled"] },
+        ],
+        errors: [], warnings: [], runtime_validation_required: true,
+        message: "Both Multi-Path endpoint graphs passed static schema, graph and pair validation.",
+      }),
+    });
+  });
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
+  const panel = page.locator(".multipath-builder-panel");
+  await panel.getByRole("button", { name: "Show Multi-Path TCP setup" }).click();
+  const builder = panel.locator(".multipath-builder");
+  await expect(builder).toBeVisible();
+  await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+  await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+  await builder.getByLabel("Server TLS name (SNI)").fill("tunnel.example.net");
+  await builder.getByLabel("Server certificate-chain PEM path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key PEM path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByLabel("Striped TCP connections per application stream").fill("8");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both Multi-Path endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("Striping can help only when the path has unused aggregate capacity");
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "stripe-client", server_node: "stripe-server" },
+    { client_node: "peer-carrier", server_node: "peer-listener" },
+    { client_node: "tls-client", server_node: "tls-server" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "ConnectionStripeClient", "TlsClient", "TcpConnector"]);
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "TlsServer", "ConnectionStripeServer", "TcpConnector"]);
+  const clientByName = Object.fromEntries(request.client_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+  const serverByName = Object.fromEntries(request.server_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+  expect(clientByName["stripe-client"].settings).toMatchObject({
+    connections: 8, "receive-window-bytes": 1048576, "max-buffered-bytes": 4194304,
+  });
+  expect(clientByName["stripe-client"].next).toBe("tls-client");
+  expect(clientByName["tls-client"].settings).toMatchObject({ sni: "tunnel.example.net", verify: true });
+  expect(serverByName["peer-listener"].settings).toMatchObject({
+    address: "0.0.0.0", port: 9443, whitelist: ["198.51.100.20/32"],
+  });
+  expect(serverByName["tls-server"].next).toBe("stripe-server");
+  expect(serverByName["stripe-server"].settings).toMatchObject({
+    "max-connections": 32, "receive-window-bytes": 1048576, "max-buffered-bytes": 4194304,
+  });
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-multipath-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-multipath-server.json");
+});
+
+test("Multi-Path template keeps plain TCP separate and rejects member counts outside 1–32", async ({ page }) => {
+  type TestNode = { name: string; type: string; next?: string; settings?: Record<string, unknown> };
+  type RequestBody = {
+    client_config: { nodes: TestNode[] };
+    server_config: { nodes: TestNode[] };
+    pairs: Array<{ client_node: string; server_node: string }>;
+  };
+  const submitted: RequestBody[] = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as RequestBody);
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({
+        valid: true, pair_count: 2,
+        pair_checks: [
+          { client_node: "stripe-client", server_node: "stripe-server", checks: ["client connection count does not exceed server max-connections"] },
+          { client_node: "peer-carrier", server_node: "peer-listener", checks: ["TCP peer carrier pair"] },
+        ],
+        errors: [], warnings: [], runtime_validation_required: true,
+        message: "Both plain TCP Multi-Path endpoint graphs passed static validation.",
+      }),
+    });
+  });
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
+  const panel = page.locator(".multipath-builder-panel");
+  await panel.getByRole("button", { name: "Show Multi-Path TCP setup" }).click();
+  const builder = panel.locator(".multipath-builder");
+  await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+  await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+  await builder.getByLabel("Peer carrier protection").selectOption("plain");
+  await builder.getByLabel("Striped TCP connections per application stream").fill("33");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByRole("alert")).toContainText("integer from 1 through 32");
+  expect(submitted).toHaveLength(0);
+  await builder.getByLabel("Striped TCP connections per application stream").fill("1");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both Multi-Path endpoint graphs are valid")).toBeVisible();
+  const request = submitted[0];
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "ConnectionStripeClient", "TcpConnector"]);
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual(["TcpListener", "ConnectionStripeServer", "TcpConnector"]);
+  expect(request.pairs).toEqual([
+    { client_node: "stripe-client", server_node: "stripe-server" },
+    { client_node: "peer-carrier", server_node: "peer-listener" },
+  ]);
+  await expect(builder).toContainText("Plain TCP does not encrypt or authenticate the peer");
+});
