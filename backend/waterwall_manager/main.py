@@ -887,7 +887,8 @@ async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
         result = validate_config_graph(body)
     except GraphValidationError as exc:
         raise HTTPException(status_code=500, detail="Config graph validation is unavailable") from exc
-    result.update(_validation_capability_report([body]))
+    if result.get("valid") is True:
+        result.update(_validation_capability_report([body]))
     return result
 
 
@@ -900,7 +901,7 @@ async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc
     client_config = body.get("client_config")
     server_config = body.get("server_config")
-    if isinstance(client_config, dict) and isinstance(server_config, dict):
+    if result.get("valid") is True and isinstance(client_config, dict) and isinstance(server_config, dict):
         result.update(_validation_capability_report([client_config, server_config]))
     return result
 
@@ -925,7 +926,7 @@ async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
     artifacts = result.get("artifacts")
     client = artifacts.get("client", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("client"), dict) else None
     server = artifacts.get("server", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("server"), dict) else None
-    if isinstance(client, dict) and isinstance(server, dict):
+    if result.get("built") is True and isinstance(client, dict) and isinstance(server, dict):
         result.update(_validation_capability_report([client, server]))
     return result
 
