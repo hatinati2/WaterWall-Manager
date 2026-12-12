@@ -94,35 +94,32 @@ def get_core_status() -> dict[str, Any]:
     return status
 
 
-def get_core_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Read compile-time node support for bounded graphs against this Manager-owned Core only."""
+def get_core_capability_report(node_types: list[str]) -> dict[str, Any]:
+    """Read compile-time node support using type labels only; never send config values or secrets."""
+    node_type_pattern = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
     if (
-        not isinstance(graphs, list)
-        or not 1 <= len(graphs) <= MAX_CAPABILITY_GRAPHS
-        or any(
-            not isinstance(graph, dict)
-            or not isinstance(graph.get("nodes"), list)
-            or not 1 <= len(graph["nodes"]) <= MAX_CAPABILITY_GRAPH_NODES
-            for graph in graphs
-        )
+        not isinstance(node_types, list)
+        or not 1 <= len(node_types) <= MAX_CAPABILITY_GRAPH_NODES
+        or any(not isinstance(item, str) or not node_type_pattern.fullmatch(item) for item in node_types)
     ):
         raise CoreLifecycleError(
-            "Provide between 1 and 32 graphs, each containing 1 to 256 nodes.",
+            "Provide between 1 and 256 valid WaterWall node type names.",
             422,
             "invalid_capability_request",
         )
+    normalized = sorted(set(node_types))
     try:
         payload = json.dumps(
-            {"graphs": graphs},
+            {"node_types": normalized},
             ensure_ascii=False,
             allow_nan=False,
             sort_keys=True,
             separators=(",", ":"),
         )
     except (TypeError, ValueError):
-        raise CoreLifecycleError("The capability report graphs are not valid JSON.", 422, "invalid_capability_request") from None
+        raise CoreLifecycleError("The capability report node types are not valid JSON.", 422, "invalid_capability_request") from None
     if len(payload.encode("utf-8")) > MAX_CAPABILITY_REQUEST_BYTES:
-        raise CoreLifecycleError("The capability report request exceeds the 16 MiB limit.", 413, "capability_request_too_large")
+        raise CoreLifecycleError("The capability report request exceeds its size limit.", 413, "capability_request_too_large")
     result = _invoke(
         ["capabilities"],
         timeout=30,
@@ -131,7 +128,7 @@ def get_core_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any]:
     report = result.get("capability_report")
     if (
         not isinstance(report, dict)
-        or report.get("status") not in {"unavailable", "unknown", "unsupported", "supported"}
+        or report.get("status") not in {"unavailable", "unknown", "not_evaluated", "unsupported", "supported"}
         or not isinstance(report.get("requested_node_types"), list)
         or not isinstance(report.get("supported_node_types"), list)
         or not isinstance(report.get("unsupported_node_types"), list)
