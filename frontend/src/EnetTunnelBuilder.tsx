@@ -2,6 +2,7 @@ import { useState } from "react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
 import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 import { CheckCircle2, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -252,6 +253,7 @@ export default function EnetTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
 
       {report && generated && (
         <div className="datagram-builder-result">
+          <InstalledCoreCapabilityNotice validation={report} />
           <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
             {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
             <strong>{report.valid ? "Both ENet endpoint graphs are valid" : "ENet pair needs correction"}</strong>
