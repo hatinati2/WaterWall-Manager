@@ -54,17 +54,14 @@ function parseIpv4Cidr(value: string): Cidr | null {
   if (parts.length > 2 || !/^(\d{1,3}\.){3}\d{1,3}$/.test(parts[0])) return null;
   const octets = parts[0].split(".").map(Number);
   if (octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+  const canonicalAddress = octets.join(".");
   const prefix = parts.length === 1 ? 32 : Number(parts[1]);
   if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
   const number = octets.reduce((result, part) => ((result << 8) | part) >>> 0, 0);
   const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
   const network = (number & mask) >>> 0;
   const inverse = (~mask) >>> 0;
-  return { address: parts[0], prefix, network, broadcast: (network | inverse) >>> 0 };
-}
-
-function overlaps(left: Cidr, right: Cidr): boolean {
-  return left.network <= right.broadcast && right.network <= left.broadcast;
+  return { address: canonicalAddress, prefix, network, broadcast: (network | inverse) >>> 0 };
 }
 
 function contains(cidr: Cidr, address: string): boolean {
@@ -312,10 +309,6 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
       return;
     }
     const remoteRanges = parsedAllowed as Cidr[];
-    if (remoteRanges.some((item, index) => remoteRanges.slice(index + 1).some((other) => overlaps(item, other)))) {
-      setError("Client AllowedIPs contains overlapping IPv4 ranges. Make the destination ranges distinct.");
-      return;
-    }
     if (mtu < 68 || mtu > 65535 || !Number.isInteger(mtu)) {
       setError("MTU must be a whole number from 68 through 65535.");
       return;
