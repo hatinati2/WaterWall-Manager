@@ -22,6 +22,7 @@
       "additionalProperties": true,
       "x-waterwall-validation": [
         "Bridge MUST be paired with another Bridge node via the 'pair' setting.",
+        "The next field is optional: omit it when Bridge is the terminal half of a reverse topology; provide it when Bridge continues into a local branch or ReverseClient."
         "The paired node name must exist in the same configuration and be instantiated.",
         "Bridge adds no buffering, protocol parsing, or transport of its own. It only relays events.",
         "Bridge advertises kNodeLayerAnything and registers logical layer equivalence: Bridge A prev == Bridge B prev, Bridge A next == Bridge B next.",
@@ -39,8 +40,7 @@
   "required": [
     "name",
     "type",
-    "settings",
-    "next"
+    "settings"
   ],
   "additionalProperties": true,
   "x-waterwall": {
