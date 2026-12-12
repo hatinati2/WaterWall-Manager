@@ -141,4 +141,4 @@ It does **not**:
 - Perform a Router live traffic test, PTC connection test, WireGuard handshake, throughput test, or packet capture.
 - Use Sandbox, Bubblewrap, namespace isolation, or isolated runtime validation.
 
-Exact installed-Core compatibility remains a separate release gate. All Sandbox/Bubblewrap and isolated runtime validation work remains deferred under RED LINE C and is not required for this feature.
+The exact installed-build capability profile remains a separate release gate and is enforced before activation. The historical Sandbox/Bubblewrap path is disabled and archived; it is not required for this feature.
