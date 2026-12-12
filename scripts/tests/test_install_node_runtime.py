@@ -50,6 +50,18 @@ def test_node_source_conflict_fails_closed_without_replacing_nodejs() -> None:
     assert "apt-get autoremove" not in script
 
 
+def test_installer_does_not_install_or_require_bubblewrap() -> None:
+    script = INSTALLER.read_text(encoding="utf-8")
+    package_block = re.search(
+        r"required_packages=\\((.*?)\\n\\)",
+        script,
+        flags=re.DOTALL,
+    )
+    assert package_block is not None
+    assert "bubblewrap" not in package_block.group(1)
+    assert "bwrap" not in script
+
+
 def test_existing_host_package_health_is_checked_before_package_changes() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
     audit = script.index('dpkg --audit')
@@ -115,7 +127,7 @@ def main() -> None:
     test_installer_reuses_a_working_existing_node_and_npm_runtime()
     test_nodejs_and_npm_are_never_requested_in_the_same_apt_transaction()
     test_node_source_conflict_fails_closed_without_replacing_nodejs()
-    test_existing_host_package_health_is_checked_before_package_changes()
+    test_installer_does_not_install_or_require_bubblewrap()\n    test_existing_host_package_health_is_checked_before_package_changes()
     test_all_apt_install_transactions_forbid_removing_or_upgrading_packages()
     test_existing_hiddify_and_waterwall_services_are_explicitly_out_of_scope()
     test_new_manager_state_directory_is_private_despite_host_home_mode()
