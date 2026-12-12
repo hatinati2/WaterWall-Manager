@@ -184,7 +184,7 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
         body: JSON.stringify({
           client_config: candidate.client,
           server_config: candidate.server,
-          pairs: [{ client_node: "quic", server_node: "quic" }],
+          pairs: candidate.pairs,
         }),
       });
       const payload = await response.json() as PairReport & { detail?: string };
