@@ -164,8 +164,8 @@ def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch
     assert sent[0]["client_config"] == client_graph
     assert "server_config" not in sent[0]
     assert "192.0.2.99" not in str(sent[0])
-    assert "shared-secret-test-value" in str(sent[0])
-    assert "shared-secret-test-value" not in str(result)
+    assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" in str(sent[0])
+    assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" not in str(result)
 
 
 def test_transfer_rejects_profile_without_remote_client_role(monkeypatch) -> None:
