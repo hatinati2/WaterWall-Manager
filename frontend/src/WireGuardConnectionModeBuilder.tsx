@@ -429,7 +429,7 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
     }
     const clientTun = parseIpv4Cidr(clientTunAddress);
     const accountRange = parseIpv4Cidr(accountAllowedIps);
-    if (!clientTun || !accountRange || accountRange.prefix === 0) {
+    if (!clientTun || clientTun.prefix === 0 || !accountRange || accountRange.prefix === 0) {
       setError("Enter a valid IPv4 TUN address and a non-default IPv4 account CIDR.");
       return;
     }
@@ -460,7 +460,7 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
       setError("The account password must contain at least 16 UTF-8 bytes and no more than 128.");
       return;
     }
-    if (!authClientSecret || authClientSecret.length < 32) {
+    if (new TextEncoder().encode(authClientSecret).length < 32 || new TextEncoder().encode(authClientSecret).length > 256) {
       setError("Generate a strong AuthenticationClient control secret before continuing.");
       return;
     }
@@ -653,8 +653,8 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
         </label>
         <label className="datagram-builder-field">
           <span>AuthenticationClient control secret</span>
-          <input type="password" value={authClientSecret} readOnly autoComplete="off" />
-          <small>Generated in this browser and matched in both control nodes. It is not a traffic-user password.</small>
+          <input type="password" value={authClientSecret} onChange={(event) => { setAuthClientSecret(event.target.value); clearValidation(); }} autoComplete="off" maxLength={256} />
+          <small>Generated in this browser and matched in both control nodes. If browser random generation is unavailable, enter at least 32 random UTF-8 bytes (maximum 256). It is not a traffic-user password.</small>
           <button type="button" className="modular-secondary" onClick={() => { setAuthClientSecret(randomSecret()); clearValidation(); }}>
             <RefreshCw size={14} /> Regenerate control secret
           </button>
