@@ -156,6 +156,44 @@ A paired `prepared` result confirms matching staged generations and
 build fingerprints; it does not mean that Core is running or that the tunnel is
 healthy.
 
+## Exact installed Core identity preflight and node-support gate
+
+Before a paired Prepare, the browser now queries the exact selected outbound peer
+through a read-only, identity-bound TLS 1.3 mTLS probe. Each Manager reports only
+its Manager-owned Core version, per-host binary SHA-256 and platform identity.
+The caller requires the remote response Manager ID to match the ID pinned in the
+selected peer profile. Executable paths and raw probe output are not returned.
+
+The two WaterWall version strings must match before the coordinator reports the
+pair prepared. Per-host binary SHA-256 values and platform identities are
+reported separately: different CPU architectures may legitimately use
+different official executables for the same WaterWall version, so identical
+hashes are not required.
+
+This build identity is not proof of node-level support. A matching version or
+hash does not establish that the exact selected node types, settings, graph
+layers or protocols run on the installed Core. The TCP health operation does
+not establish that either. No independently approved non-sandbox node-support
+evidence provider currently exists; RED LINE C remains unchanged and no
+Bubblewrap, namespace, sandbox or disposable-Core validation is invoked.
+
+As a result, each newly prepared two-host record carries
+`node_support_validation_required=true`,
+`node_support_validation_performed=false` and
+`node_support_status="unknown"`. Candidate staging remains non-active and
+does not change the live Core generation. The coordinator refuses Commit and
+Activate while these fields remain unknown. The authenticated receiving Agent
+dispatcher independently rejects direct Commit and Activate requests under
+the same condition, preventing a peer from bypassing the coordinator. Exact
+candidate cancellation and exact-generation Rollback remain available for
+recovery.
+
+This is an intentional fail-closed release gate. In the current implementation,
+new multi-tunnel candidates can be prepared after exact version agreement, but
+they cannot be live-deployed until independently approved node-support
+evidence is implemented for both Managers. See
+[Remote Core build identity and node-support gate](REMOTE-CORE-BUILD-IDENTITY.md).
+
 ## Local v2 lifecycle operations
 
 The authenticated mTLS receiver now supports five exact-generation
@@ -178,16 +216,18 @@ end-to-end application test. Rollback stops the Manager-owned service and
 restores only the exact immediately previous generation, or removes the first
 new generation after verifying each file hash. It leaves the service stopped.
 
-The local operations and authenticated mTLS dispatcher are implemented.
-The two-host coordinator now persists both exact-generation receipts and
-lifecycle phases in its encrypted record. Its explicit Deploy operation
-commits both endpoints while stopped, verifies both, activates Server before
-Client, and checks both health receipts. If any stage fails, it attempts exact
-Rollback on both peers. An unreachable peer is recorded as
-`rollback_required`; the coordinator does not report success and a later
-explicit Rollback request can retry recovery. The public Manager API exposes
-separate explicit Deploy and Rollback routes. Prepare alone never starts or
-stops Core.
+The local lifecycle helpers and authenticated mTLS dispatcher are
+implemented, and the two-host coordinator persists exact-generation receipts
+and lifecycle phases in its encrypted record. However, the new node-support
+gate now blocks Commit and Activate for all newly prepared deployments while
+support remains unknown. The normal Deploy sequence therefore cannot currently
+proceed past Prepare. This gate is enforced by both the coordinator and the
+receiving Agent dispatcher, not only by the browser UI. Cancellation of
+prepared candidates and exact Rollback of a previously committed/partially
+activated generation remain available for recovery. The public Manager API
+retains separate explicit Deploy and Rollback routes; Deploy returns a
+fail-closed error while node-support evidence is absent. Prepare alone never
+starts or stops Core.
 
 The backend lifecycle implementation is merged to `main`; the browser
 integration is developed separately and must pass its own CI and review before
