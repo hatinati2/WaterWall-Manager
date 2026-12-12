@@ -3545,9 +3545,15 @@ test("Remote VMess over WebSocket and TLS builds a SOCKS5 TCP/UDP exit with pair
 
 
 test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cover visitor branch", async ({ page }) => {
+  type TestNode = {
+    name: string;
+    type: string;
+    next?: string;
+    settings?: Record<string, unknown>;
+  };
   const submitted: Array<{
-    client_config: { nodes: Array<Record<string, any>> };
-    server_config: { nodes: Array<Record<string, any>> };
+    client_config: { nodes: TestNode[] };
+    server_config: { nodes: TestNode[] };
     pairs: Array<Record<string, unknown>>;
   }> = [];
   await page.route("**/api/validate/pair", async (route) => {
@@ -3610,8 +3616,8 @@ test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cov
     "TcpListener", "Bridge", "Bridge", "RealityServer", "ReverseServer", "TcpListener", "TcpConnector",
   ]);
 
-  const clientByName = Object.fromEntries(request.client_config.nodes.map((node) => [node.name, node]));
-  const serverByName = Object.fromEntries(request.server_config.nodes.map((node) => [node.name, node]));
+  const clientByName = Object.fromEntries(request.client_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+  const serverByName = Object.fromEntries(request.server_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
   expect(clientByName["bridge-reverse"].next).toBe("reverse-client");
   expect(clientByName["reverse-client"].next).toBe("reality-peer-client");
   expect(clientByName["reality-peer-client"].next).toBe("peer-carrier");

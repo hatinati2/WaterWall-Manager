@@ -83,7 +83,7 @@ function generateRealityPassword(): string {
   window.crypto.getRandomValues(bytes);
   let binary = "";
   for (const value of bytes) binary += String.fromCharCode(value);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
 }
 
 function makeReverseConfigs(
