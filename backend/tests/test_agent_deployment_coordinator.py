@@ -1862,6 +1862,36 @@ def _install_multi_lifecycle_fakes(monkeypatch, *, fail_at=None, fail_remote_rol
     return events
 
 
+def test_multi_tunnel_activation_is_blocked_before_commit_when_node_support_is_unknown(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    prepared = _run_multi_prepare(local_state)
+    events = _install_multi_lifecycle_fakes(monkeypatch)
+
+    assert prepared["state"] == "prepared"
+    assert prepared["node_support_validation_required"] is True
+    assert prepared["node_support_validation_performed"] is False
+    assert prepared["node_support_status"] == "unknown"
+
+    with pytest.raises(AgentDeploymentCoordinatorError, match="Node-level WaterWall support is unknown"):
+        asyncio.run(
+            deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+        )
+
+    assert events == []
+    stored = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    assert stored["state"] == "prepared"
+    assert stored["commit_performed"] is False
+    assert stored["node_support_status"] == "unknown"
+    assert [peer["state"] for peer in stored["peers"]] == ["prepared", "prepared"]
+
+
 def test_multi_tunnel_two_host_deploy_commits_verifies_server_first_and_checks_both_managers(
     tmp_path, monkeypatch
 ):
@@ -1872,6 +1902,7 @@ def test_multi_tunnel_two_host_deploy_commits_verifies_server_first_and_checks_b
     _multi_local_prepare_stub(monkeypatch)
     _fake_multi_tunnel_transport(monkeypatch)
     _run_multi_prepare(local_state)
+    monkeypatch.setattr(coordinator, "_require_multi_tunnel_node_support_evidence", lambda _record: None)
     events = _install_multi_lifecycle_fakes(monkeypatch)
 
     result = asyncio.run(
@@ -1906,6 +1937,7 @@ def test_multi_tunnel_two_host_commit_failure_rolls_back_both_exact_generations(
     _multi_local_prepare_stub(monkeypatch)
     _fake_multi_tunnel_transport(monkeypatch)
     _run_multi_prepare(local_state)
+    monkeypatch.setattr(coordinator, "_require_multi_tunnel_node_support_evidence", lambda _record: None)
     events = _install_multi_lifecycle_fakes(
         monkeypatch, fail_at=("remote", "commit", "server")
     )
@@ -1933,6 +1965,7 @@ def test_multi_tunnel_two_host_rollback_required_can_be_retried_without_revertin
     _multi_local_prepare_stub(monkeypatch)
     _fake_multi_tunnel_transport(monkeypatch)
     _run_multi_prepare(local_state)
+    monkeypatch.setattr(coordinator, "_require_multi_tunnel_node_support_evidence", lambda _record: None)
     events = _install_multi_lifecycle_fakes(
         monkeypatch,
         fail_at=("local", "health", "client"),
