@@ -58,7 +58,7 @@ All panel routes retain the Manager's existing administrator-session and CSRF pr
 
 ## Opt-in persistent systemd listener
 
-The Manager installer and upgrader install the fixed `waterwall-manager-agent.service` systemd unit, but deliberately leave it **disabled and inactive**. No listener is started and no firewall rule is created automatically. The unit runs as `waterwall-manager`, uses the private Manager state directory, and applies a systemd security sandbox. It reads only the fixed mode-0600 `/var/lib/waterwall-manager/agent-listener.json` configuration.
+The Manager installer and upgrader install the fixed `waterwall-manager-agent.service` systemd unit, but deliberately leave it **disabled and inactive**. No listener is started and no firewall rule is created automatically. The unit runs as `waterwall-manager`, uses the private Manager state directory, and applies systemd service-hardening restrictions (separate from the retired Core runtime validator). It reads only the fixed mode-0600 `/var/lib/waterwall-manager/agent-listener.json` configuration.
 
 After enrollment, certificate provisioning and the exact per-role deployment grant are complete, create the listener configuration on the receiving Manager. Prefer a private/VPN address for the bind:
 
