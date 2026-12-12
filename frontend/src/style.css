@@ -3828,3 +3828,61 @@ h1 { font-size:32px; font-weight:650; margin:0; letter-spacing:-.7px; }
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Read-only exact Core identity preflight for two-Manager deployments. */
+.multi-tunnel-build-preflight {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #37546c;
+  border-radius: 8px;
+  background: rgba(15, 29, 43, .76);
+}
+.multi-tunnel-build-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.multi-tunnel-build-grid article {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #2d4359;
+  border-radius: 6px;
+  background: rgba(8, 19, 30, .65);
+}
+.multi-tunnel-build-grid article strong {
+  color: #d7e6f4;
+  font-size: 10px;
+}
+.multi-tunnel-build-grid article span {
+  color: #9dcbbb;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.multi-tunnel-build-grid article code {
+  color: #849bb0;
+  font: 8px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.multi-tunnel-build-grid > p,
+.multi-tunnel-build-grid > small {
+  grid-column: 1 / -1;
+}
+.multi-tunnel-build-grid > small {
+  color: #8297ad;
+  font-size: 8px;
+}
+@media (max-width: 640px) {
+  .multi-tunnel-build-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .multi-tunnel-build-grid > p,
+  .multi-tunnel-build-grid > small {
+    grid-column: auto;
+  }
+}
