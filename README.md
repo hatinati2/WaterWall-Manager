@@ -40,6 +40,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Agent pairing and identity](docs/AGENT-PAIRING.md)
 - [Two-server tunnel quickstart (Persian)](docs/TWO-SERVER-QUICKSTART.md)
 - [Guided WireGuard packet tunnel template](docs/WIREGUARD-TUNNEL-TEMPLATE.md)
+- [Short-lived Client endpoint transfer codes](docs/SHORT-LIVED-CLIENT-ENDPOINT-CODES.md)
 - [Guided TUN / RawSocket packet gateway and Router](docs/PACKET-ADAPTER-ROUTER-TEMPLATE.md)
 
 ## Repository layout
@@ -196,7 +197,7 @@ The WaterWall Core page manages only the Core binary, service unit, and configur
 
 The Tunnel Builder page contains a full `nodes[]` config editor, per-edge layer compatibility diagnostics with bridge recommendations, graph/pair validation, and a generic two-endpoint compiler with JSON downloads. `client` and `server` are protocol roles, not geographic locations. The compiler accepts two supplied graphs, makes documented Encryption defaults explicit, and returns both files in memory; it does not write to hosts, deploy, or restart services. Separately, the high-level TCP topology builder can generate a two-endpoint blueprint, and the explicit two-Manager deployment workflow can stage, commit, verify, activate and health-check only the selected Managers' own Core candidates, with compensating rollback on failure. See the [two-server quickstart](docs/TWO-SERVER-QUICKSTART.md).
 
-The 96 extracted node schemas cover TCP/UDP transport, Encryption, Mux, Header, SOCKS5, VLESS, VMess, Trojan, HTTP/TLS, Reality, QUIC, KCP, WireGuard, TUN, routing, packet bridges, HTTP proxy, synthetic Tester/SpeedTest, ICMPv4 Ping, KeepAlive and diagnostic nodes. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary. An isolated startup-window check validates only the node types present in the submitted endpoint graphs; it does not mark the entire 96-entry catalog runtime-verified.
+The 96 extracted node schemas cover TCP/UDP transport, Encryption, Mux, Header, SOCKS5, VLESS, VMess, Trojan, HTTP/TLS, Reality, QUIC, KCP, WireGuard, TUN, routing, packet bridges, HTTP proxy, synthetic Tester/SpeedTest, ICMPv4 Ping, KeepAlive and diagnostic nodes. The Node Catalog includes a schema workbench: inspect documented options, edit an example JSON object, and run non-mutating validation. These schemas are documentation-derived and still require validation against the exact installed WaterWall binary. Exact installed-Core compatibility remains a separate release gate. Sandboxed isolated startup-window/runtime validation is deferred under RED LINE C and is not a prerequisite for feature development, upgrades, or deployment; do not enable or invoke it unless the project owner revisits it after project completion.
 
 These endpoints expose reference metadata and non-mutating validation/compiler results. Compiled artifacts contain the supplied credentials and must be kept private. They do not imply that a custom or installed WaterWall binary supports every catalog item. Runtime capability detection and per-node settings-schema validation remain deployment gates.
 
