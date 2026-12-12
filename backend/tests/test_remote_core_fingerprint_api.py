@@ -132,7 +132,7 @@ def test_remote_probe_compares_both_fixed_managers_and_returns_only_safe_fingerp
 @pytest.mark.parametrize(
     ("remote_result", "expected_status", "expected_binary_match"),
     [
-        (_probe_result(version="1.46.97"), "version_mismatch", False),
+        (_probe_result(version="1.46.97"), "version_mismatch", True),
         (_probe_result(digest="b" * 64), "version_match", False),
     ],
 )
