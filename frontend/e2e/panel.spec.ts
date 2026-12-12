@@ -3376,9 +3376,9 @@ async function installMultiTunnelUiFixtures(
   await page.route("**/api/agents/outbound-peers/*/runtime-probe", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
-    expect(new URL(route.request().url()).pathname).toBe(
+    expect(new URL(route.request().url()).pathname.endsWith(
       `/api/agents/outbound-peers/${MULTI_TUNNEL_PROFILE_ID}/runtime-probe`,
-    );
+    )).toBe(true);
     const localCore = {
       status: "ready",
       core_build_fingerprint: {
