@@ -52,7 +52,6 @@ from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
     topology_blueprint_sha256,
 )
-from waterwall_manager.agents.protocol import PROTOCOL_VERSION
 from waterwall_manager.agents.noise_pairing import (
     MAX_NOISE_MESSAGE_BYTES,
     NOISE_ID_BYTES,
@@ -60,16 +59,12 @@ from waterwall_manager.agents.noise_pairing import (
     NoisePairingError,
     serve_noise_pairing_session,
 )
+from waterwall_manager.agents.protocol import PROTOCOL_VERSION
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
     list_outbound_agent_peer_profiles,
     load_outbound_agent_peer_profile,
     public_outbound_agent_peer_profile,
-)
-from waterwall_manager.agents.runtime_fingerprint import (
-    RuntimeFingerprintError,
-    compare_runtime_fingerprints,
-    normalize_runtime_probe,
 )
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
@@ -79,6 +74,11 @@ from waterwall_manager.agents.registry import (
     list_agents,
     revoke_agent,
     set_agent_deployment_permission,
+)
+from waterwall_manager.agents.runtime_fingerprint import (
+    RuntimeFingerprintError,
+    compare_runtime_fingerprints,
+    normalize_runtime_probe,
 )
 from waterwall_manager.agents.tunnel_transfer import (
     AgentTunnelTransferError,
