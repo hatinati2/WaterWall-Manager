@@ -550,7 +550,8 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 report = helper._check_listener_conflicts(graph)
 
         self.assertEqual(report["status"], "conflict")
-        self.assertEqual(report["listeners_checked"], 2)
+        self.assertEqual(report["listeners_checked"], 1)
+        self.assertEqual(report["transport_checks"], 2)
         self.assertEqual(len(report["conflicts"]), 1)
         self.assertEqual(report["conflicts"][0]["transport"], "udp")
 
