@@ -530,6 +530,18 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     }
   }
 
+  const generatedForTransfer = useMemo<RemoteExitGeneratedConfigs | null>(() => {
+    if (!result?.built || !result.artifacts) return null;
+    return {
+      client: result.artifacts.client.config as unknown as RemoteExitGeneratedConfigs["client"],
+      server: result.artifacts.server.config as unknown as RemoteExitGeneratedConfigs["server"],
+      pairs: result.pair_manifest.map((pair) => ({
+        client_node: pair.client_node,
+        server_node: pair.server_node,
+      })),
+    };
+  }, [result]);
+
   const graphOnly = catalog?.items.filter((item) => item.composition === "advanced-graph-only") ?? [];
 
   return (
@@ -727,14 +739,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
         <TemplateEndpointTransferPanel
           apiFetch={apiFetch}
           templateName={draftName}
-          generated={result?.built && result.artifacts ? ({
-            client: result.artifacts.client.config,
-            server: result.artifacts.server.config,
-            pairs: result.pair_manifest.map((pair) => ({
-              client_node: pair.client_node,
-              server_node: pair.server_node,
-            })),
-          } as unknown as RemoteExitGeneratedConfigs) : null}
+          generated={generatedForTransfer}
           valid={Boolean(result?.built && result.artifacts)}
         />
 
