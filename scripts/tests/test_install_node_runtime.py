@@ -53,7 +53,7 @@ def test_node_source_conflict_fails_closed_without_replacing_nodejs() -> None:
 def test_installer_does_not_install_or_require_bubblewrap() -> None:
     script = INSTALLER.read_text(encoding="utf-8")
     package_block = re.search(
-        r"required_packages=\\((.*?)\\n\\)",
+        r"required_packages=\((.*?)\n\)",
         script,
         flags=re.DOTALL,
     )
