@@ -2964,7 +2964,7 @@ def _manager_core_build_identity(marker: dict[str, Any]) -> dict[str, str]:
     archive_sha256 = version_record.get("archive_sha256")
     if (
         not isinstance(asset, str)
-        or not re.fullmatch(r"Waterwall-[A-Za-z0-9._-]+\\.zip", asset)
+        or not re.fullmatch(r"Waterwall-[A-Za-z0-9._-]+\.zip", asset)
         or not isinstance(archive_sha256, str)
         or not SHA256_PATTERN.fullmatch(archive_sha256)
     ):
