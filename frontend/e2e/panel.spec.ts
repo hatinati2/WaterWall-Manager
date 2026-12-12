@@ -3654,3 +3654,160 @@ test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cov
   await builder.getByRole("button", { name: "Download Server config" }).click();
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-reverse-server.json");
 });
+
+
+const reverseMuxCarriers = [
+  { mode: "tls", wrapper: "tls-peer-client", serverWrapper: "tls-peer-server", label: "TLS" },
+  { mode: "reality", wrapper: "reality-peer-client", serverWrapper: "reality-peer-server", label: "Reality" },
+  { mode: "plain", wrapper: null, serverWrapper: null, label: "plain TCP" },
+] as const;
+
+for (const carrierCase of reverseMuxCarriers) {
+  test(`guided TCP Reverse keeps Mux between Reverse and the ${carrierCase.label} parent carrier`, async ({ page }) => {
+    type TestNode = {
+      name: string;
+      type: string;
+      next?: string;
+      settings?: Record<string, unknown>;
+    };
+    const submitted: Array<{
+      client_config: { nodes: TestNode[] };
+      server_config: { nodes: TestNode[] };
+      pairs: Array<Record<string, unknown>>;
+    }> = [];
+    await page.route("**/api/validate/pair", async (route) => {
+      submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: {
+          valid: true,
+          pair_count: carrierCase.mode === "plain" ? 3 : 4,
+          pair_checks: [
+            { client_node: "reverse-client", server_node: "reverse-server", checks: ["shared reverse-secret-length"] },
+            { client_node: "peer-carrier", server_node: "reverse-peer-inbound", checks: ["TCP peer carrier pair"] },
+            { client_node: "mux-peer-client", server_node: "mux-peer-server", checks: [
+              "MuxClient Ping probes have a MuxServer Pong responder",
+              "MuxClient per-parent child cap does not exceed MuxServer cap",
+              "ReverseClient feeds MuxClient directly",
+              "MuxServer feeds ReverseServer directly and ReverseServer retains direct Bridge adjacency",
+              "Mux parent transport is a paired ordered TCP/TLS/Reality byte stream",
+            ] },
+            ...(carrierCase.mode === "tls" ? [{ client_node: "tls-peer-client", server_node: "tls-peer-server", checks: ["TlsClient certificate verification enabled"] }] : []),
+            ...(carrierCase.mode === "reality" ? [{ client_node: "reality-peer-client", server_node: "reality-peer-server", checks: ["shared Reality password matches"] }] : []),
+          ],
+          errors: [],
+          warnings: [],
+          runtime_validation_required: true,
+          message: "Both Reverse graphs and the Mux parent stream topology passed static validation.",
+        },
+      });
+    });
+
+    await signIn(page);
+    await navigate(page, "Tunnel Builder");
+    await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
+
+    const panel = page.locator(".reverse-builder-panel");
+    await panel.getByRole("button", { name: "Show TCP Reverse setup" }).click();
+    const builder = panel.locator(".reverse-builder");
+    await expect(builder).toBeVisible();
+
+    await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+    await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+    await builder.getByLabel("Peer carrier protection").selectOption(carrierCase.mode);
+    if (carrierCase.mode === "tls") {
+      await builder.getByLabel("Server TLS name (SNI)").fill("tunnel.example.net");
+      await builder.getByLabel("Server certificate-chain PEM path").fill("/etc/waterwall/fullchain.pem");
+      await builder.getByLabel("Server private-key PEM path").fill("/etc/waterwall/privkey.pem");
+    } else if (carrierCase.mode === "reality") {
+      await builder.getByLabel("Reality cover-site DNS name (SNI)").fill("www.example.net");
+    }
+
+    await builder.getByLabel("Multiplex Reverse links with MuxClient / MuxServer").check();
+    await expect(builder.getByLabel("Mux parent rotation mode")).toHaveValue("counter");
+    await expect(builder.getByLabel("Mux child streams per parent connection")).toHaveValue("128");
+    await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+    await expect(builder.getByText("Both Reverse endpoint graphs are valid")).toBeVisible();
+
+    const request = submitted[0];
+    const clientByName = Object.fromEntries(request.client_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+    const serverByName = Object.fromEntries(request.server_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+    expect(clientByName["reverse-client"].next).toBe("mux-peer-client");
+    expect(clientByName["mux-peer-client"].settings).toMatchObject({
+      mode: "counter",
+      "connection-capacity": 128,
+      keepalive: true,
+      "max-children": 10000,
+    });
+    expect(clientByName["mux-peer-client"].next).toBe(carrierCase.wrapper ?? "peer-carrier");
+    expect(serverByName["mux-peer-server"].settings).toMatchObject({
+      keepalive: true,
+      "max-children": 10000,
+    });
+    expect(serverByName["mux-peer-server"].next).toBe("reverse-server");
+    expect(serverByName["reverse-server"].next).toBe("bridge-reverse");
+    expect(serverByName["reverse-peer-inbound"].next).toBe(carrierCase.serverWrapper ?? "mux-peer-server");
+
+    if (carrierCase.mode === "tls") {
+      expect(clientByName["tls-peer-client"].next).toBe("peer-carrier");
+      expect(serverByName["tls-peer-server"].next).toBe("mux-peer-server");
+      expect(request.pairs).toContainEqual({ client_node: "tls-peer-client", server_node: "tls-peer-server" });
+    } else if (carrierCase.mode === "reality") {
+      expect(clientByName["reality-peer-client"].next).toBe("peer-carrier");
+      expect(serverByName["reality-peer-server"].next).toBe("mux-peer-server");
+      expect(serverByName["reality-peer-server"].settings?.destination).toBe("reality-visitor-site");
+      expect(serverByName["reality-visitor-site"].settings).toEqual({
+        address: "www.example.net", port: 443, nodelay: true,
+      });
+      expect(request.pairs).toContainEqual({ client_node: "reality-peer-client", server_node: "reality-peer-server" });
+    }
+
+    expect(request.pairs).toContainEqual({ client_node: "mux-peer-client", server_node: "mux-peer-server" });
+    expect(request.client_config.nodes.map((node) => node.type)).toContain("MuxClient");
+    expect(request.server_config.nodes.map((node) => node.type)).toContain("MuxServer");
+    await expect(builder).toContainText("Mux only combines multiple reverse child streams");
+  });
+}
+
+test("guided TCP Reverse generates each documented Mux parent rotation mode", async ({ page }) => {
+  const submitted: Array<{ client_config: { nodes: Array<Record<string, unknown>> } }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 3,
+        pair_checks: [{ checks: ["MuxClient parent rotation mode is client-only"] }],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+      },
+    });
+  });
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
+  const panel = page.locator(".reverse-builder-panel");
+  await panel.getByRole("button", { name: "Show TCP Reverse setup" }).click();
+  const builder = panel.locator(".reverse-builder");
+  await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+  await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+  await builder.getByLabel("Multiplex Reverse links with MuxClient / MuxServer").check();
+
+  const cases = [
+    { mode: "counter", field: "Mux child streams per parent connection", value: 128, key: "connection-capacity" },
+    { mode: "timer", field: "Mux parent rotation interval (milliseconds)", value: 30000, key: "connection-duration-ms" },
+    { mode: "fixed-connections-count", field: "Mux parent connections per worker", value: 2, key: "per-worker-connections-count" },
+  ] as const;
+  for (const [index, item] of cases.entries()) {
+    await builder.getByLabel("Mux parent rotation mode").selectOption(item.mode);
+    await expect(builder.getByLabel(item.field)).toHaveValue(String(item.value));
+    await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+    await expect(builder.getByText("Both Reverse endpoint graphs are valid")).toBeVisible();
+    const mux = submitted[index].client_config.nodes.find((node) => node.type === "MuxClient");
+    expect(mux?.settings).toMatchObject({ mode: item.mode, [item.key]: item.value });
+  }
+});
