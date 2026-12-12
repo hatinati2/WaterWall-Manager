@@ -44,9 +44,11 @@ function validHost(value: string): boolean {
 
 function validTlsName(value: string): boolean {
   const host = value.trim();
+  const labels = host.split(".");
   return host.length <= 255
-    && /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host)
-    && !host.includes("..")
+    && labels.every((label) => label.length > 0
+      && label.length <= 63
+      && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label))
     && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 }
 
