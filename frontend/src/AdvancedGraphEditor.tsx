@@ -2779,7 +2779,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
               <div className="advanced-graph-section-title">
                 <div>
                   <h3>Short-lived Client endpoint code</h3>
-                  <p>Generate a five-minute, Client-only code from a saved Server-side design, then import that endpoint on the receiving Manager.</p>
+                  <p>Generate a Client-only code with a declared five-minute validity window from a saved Server-side design, then import that endpoint on the receiving Manager.</p>
                 </div>
               </div>
               <div className="advanced-graph-actions">
@@ -2883,7 +2883,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
               {importedEndpointDrafts.length === 0 && !loadingImportedEndpoints && (
                 <div className="advanced-graph-library-empty">No imported Client endpoint drafts are stored on this Manager.</div>
               )}
-              <p className="advanced-graph-security-note">A code is accepted once per receiving Manager and expires after five minutes. The existing panel remains HTTP-only; the code is transmitted without HTTP encryption, so use only a trusted private network path. Since this is an offline copy/paste code without an online sender or recipient binding, this is not a global one-time-use guarantee across multiple different Managers. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
+              <p className="advanced-graph-security-note">The receiver checks the code's declared five-minute expiry against its local clock, but the code is unsigned: a holder can change the payload or expiry and recompute the checksum. The nonce ledger enforces one import per receiving Manager, not global one-time use across different Managers. This is not an authenticated invitation. The existing panel remains HTTP-only; the code is transmitted without HTTP encryption, so use only a trusted private network path. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
             </section>
             <div className="advanced-graph-core">
               <div className="advanced-graph-section-title">
