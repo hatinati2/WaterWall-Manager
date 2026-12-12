@@ -887,14 +887,15 @@ def _check_listener_conflicts(
 
     return {
         "status": "conflict" if conflicts else "clear",
-        "listeners_checked": len(requested),
+        "listeners_checked": len({item["node_index"] for item in requested}),
+        "transport_checks": len(requested),
         "conflicts": conflicts,
         "message": (
             "One or more selected Manager-owned TCP/UDP listeners overlap an existing socket of the same transport or another listener in this graph."
             if conflicts else
             "No overlapping TCP listener or bound UDP socket was present for the selected Manager-owned bind addresses and ports at check time."
         ),
-        "scope": "Only the selected Manager-generated TcpListener and UdpListener addresses and ports were matched against TCP LISTEN and bound UDP sockets. No process, service, unit, command line, or unrelated port inventory was collected.",
+        "scope": "Only the selected Manager-generated TcpListener, UdpListener and TcpUdpListener addresses and ports were matched against TCP LISTEN and bound UDP sockets. No process, service, unit, command line, or unrelated port inventory was collected.",
     }
 
 
