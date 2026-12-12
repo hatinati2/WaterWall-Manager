@@ -34,6 +34,92 @@ def test_manager_core_status_returns_only_the_owned_runtime(monkeypatch) -> None
     assert response.json() == expected
 
 
+def test_manager_core_capability_report_is_read_only_and_strictly_typed(monkeypatch) -> None:
+    report = {
+        "status": "supported",
+        "reason": None,
+        "profile_id": "waterwall-v1.6.3-linux-clang-x64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.3",
+        "configure_preset": "linux-clang-x64",
+        "source_commit": "a" * 40,
+        "build_recipe_sha256": "b" * 64,
+        "requested_node_types": ["TcpConnector", "TcpListener"],
+        "supported_node_types": ["TcpConnector", "TcpListener"],
+        "unsupported_node_types": [],
+        "unsupported_reasons": {},
+        "unknown_node_types": [],
+    }
+    received: list[list[dict]] = []
+    monkeypatch.setattr(main, "get_core_capability_report", lambda graphs: received.append(graphs) or report)
+    graphs = [{"nodes": [{"type": "TcpListener"}, {"type": "TcpConnector"}]}]
+
+    response = client.post("/api/core/capabilities/report", json={"graphs": graphs})
+    extra = client.post("/api/core/capabilities/report", json={"graphs": graphs, "path": "/etc/shadow"})
+    invalid = client.post("/api/core/capabilities/report", json={"graphs": [{"nodes": []}]})
+
+    assert response.status_code == 200
+    assert response.json()["capability_report"] == report
+    assert response.json()["operational_validation_performed"] is False
+    assert "does not prove configuration acceptance" in response.json()["message"]
+    assert extra.status_code == 422
+    assert invalid.status_code == 422
+    assert received == [graphs]
+
+
+def test_generic_validation_apis_attach_selected_manager_capability_evidence(monkeypatch) -> None:
+    graph = {"nodes": [{"type": "TcpListener"}, {"type": "TcpConnector"}]}
+    report = {
+        "status": "unsupported",
+        "reason": "node_support_not_proven",
+        "profile_id": "waterwall-v1.6.3-linux-clang-x64",
+        "requested_node_types": ["TcpConnector", "TcpListener"],
+        "supported_node_types": ["TcpListener"],
+        "unsupported_node_types": ["TcpConnector"],
+        "unsupported_reasons": {"TcpConnector": "synthetic_test_reason"},
+        "unknown_node_types": [],
+    }
+    calls: list[list[dict]] = []
+    monkeypatch.setattr(main, "validate_config_graph", lambda _graph: {"valid": True, "node_count": 2})
+    monkeypatch.setattr(main, "validate_config_pair", lambda _body: {"valid": True, "pair_checks": []})
+    monkeypatch.setattr(main, "get_core_capability_report", lambda graphs: calls.append(graphs) or report)
+
+    single = client.post("/api/validate/config", json=graph)
+    pair = client.post("/api/validate/pair", json={
+        "client_config": graph,
+        "server_config": graph,
+        "pairs": [],
+    })
+
+    assert single.status_code == 200
+    assert single.json()["valid"] is True
+    assert single.json()["capability_report"] == report
+    assert single.json()["activation_allowed"] is False
+    assert single.json()["operational_validation_performed"] is False
+    assert pair.status_code == 200
+    assert pair.json()["capability_report"] == report
+    assert pair.json()["activation_allowed"] is False
+    assert calls == [[graph], [graph, graph]]
+
+
+def test_generic_validation_remains_available_when_the_capability_helper_is_unavailable(monkeypatch) -> None:
+    graph = {"nodes": [{"type": "TcpListener"}]}
+    monkeypatch.setattr(main, "validate_config_graph", lambda _graph: {"valid": True, "node_count": 1})
+    monkeypatch.setattr(
+        main,
+        "get_core_capability_report",
+        lambda _graphs: (_ for _ in ()).throw(CoreLifecycleError("helper unavailable")),
+    )
+
+    response = client.post("/api/validate/config", json=graph)
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert response.json()["activation_allowed"] is False
+    assert response.json()["capability_report"]["status"] == "unknown"
+    assert response.json()["capability_report"]["unknown_node_types"] == ["TcpListener"]
+
+
 def test_manager_core_install_accepts_latest_or_exact_release_only(monkeypatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(main, "install_core", lambda version: calls.append(version) or {"installed": True})
