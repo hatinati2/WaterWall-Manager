@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import json
-import re
 
 from fastapi.testclient import TestClient
 
 import waterwall_manager.main as main_module
-from waterwall_manager.client_template_bundle import parse_client_template_bundle
 from waterwall_manager.main import app
 
 client = TestClient(app)
