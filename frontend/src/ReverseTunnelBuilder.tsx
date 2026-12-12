@@ -491,7 +491,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   : "TLS keeps the required Bridge/Reverse adjacency intact: it is placed after ReverseClient and before ReverseServer."}
               </small>
             </label>
-            {peerCarrierMode === "tls" && <>
+            {(peerCarrierMode === "tls" || peerCarrierMode === "reality") && <>
               <label className="datagram-builder-field">
                 <span>{peerCarrierMode === "reality" ? "Reality cover-site DNS name (SNI)" : "Server TLS name (SNI)"}</span>
                 <input value={peerSni} onChange={(event) => { setPeerSni(event.target.value); clearValidation(); }}
@@ -500,18 +500,20 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   ? "A real public TLS website used as RealityServer's separate visitor destination. The Server must be able to reach it on TCP 443; it must not resolve back to this Manager's reverse-peer listener."
                   : "DNS name covered by the Server certificate SAN. The Client uses it for SNI and certificate verification."}</small>
               </label>
-              <label className="datagram-builder-field">
-                <span>Server certificate-chain PEM path</span>
-                <input value={serverCertFile} onChange={(event) => { setServerCertFile(event.target.value); clearValidation(); }}
-                  placeholder="/etc/waterwall/fullchain.pem" autoComplete="off" />
-                <small>Path on the Server host. The certificate file itself is not uploaded or copied.</small>
-              </label>
-              <label className="datagram-builder-field">
-                <span>Server private-key PEM path</span>
-                <input value={serverKeyFile} onChange={(event) => { setServerKeyFile(event.target.value); clearValidation(); }}
-                  placeholder="/etc/waterwall/privkey.pem" autoComplete="off" />
-                <small>Path on the Server host. Only this path enters the downloaded config; the private-key file stays on that host.</small>
-              </label>
+              {peerCarrierMode === "tls" && <>
+                <label className="datagram-builder-field">
+                  <span>Server certificate-chain PEM path</span>
+                  <input value={serverCertFile} onChange={(event) => { setServerCertFile(event.target.value); clearValidation(); }}
+                    placeholder="/etc/waterwall/fullchain.pem" autoComplete="off" />
+                  <small>Path on the Server host. The certificate file itself is not uploaded or copied.</small>
+                </label>
+                <label className="datagram-builder-field">
+                  <span>Server private-key PEM path</span>
+                  <input value={serverKeyFile} onChange={(event) => { setServerKeyFile(event.target.value); clearValidation(); }}
+                    placeholder="/etc/waterwall/privkey.pem" autoComplete="off" />
+                  <small>Path on the Server host. Only this path enters the downloaded config; the private-key file stays on that host.</small>
+                </label>
+              </>}
             </>}
             <label className="datagram-builder-field">
               <span>Client public IPv4 / CIDR allowlist</span>
