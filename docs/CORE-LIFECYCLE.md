@@ -79,7 +79,7 @@ helper behind a systemd-activated local Unix socket. The socket is accessible
 only to the dedicated `waterwall-manager` account; each request verifies the
 peer UID, checks the helper integrity stamp, and accepts only fixed Core
 lifecycle commands. A separate short-lived root service executes the helper
-with its own filesystem sandbox. The panel itself remains unprivileged and does
+with its filesystem access and privilege boundaries restricted. The panel itself remains unprivileged and does
 not receive a sudoers rule. The installer then installs the latest official
 Core only when this Manager has no valid Core ownership record. If download or
 integrity verification fails, the Manager panel still completes its own setup
