@@ -158,7 +158,7 @@ function decodeClientCode(value: string): WireGuardClientConfig {
   } catch {
     throw new Error("The WireGuard Client handoff code could not be decoded.");
   }
-  const canonicalBase64url = btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  const canonicalBase64url = btoa(binary).replace(/=/g, "").replaceAll("+", "-").replaceAll("/", "_");
   if (canonicalBase64url !== encoded) {
     throw new Error("The WireGuard Client handoff code is not canonical Base64URL.");
   }
