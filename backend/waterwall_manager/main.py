@@ -1507,13 +1507,13 @@ def export_short_lived_client_endpoint_code(body: dict[str, Any]) -> dict[str, A
     return {
         **bundle,
         "message": (
-            "A five-minute WWM-TEMPLATE1 code was created after both endpoint graphs and their pair mappings passed "
+            "A WWM-TEMPLATE1 code with a declared five-minute expiry was created after both endpoint graphs and their pair mappings passed "
             "local validation. The code contains only the Client endpoint graph; it does not contain the Server graph, "
             "the Server's final local-service destination, Manager identities or private Manager keys."
         ),
         "security_note": (
             "The code is Base64URL, not encryption. It may contain Client-side passwords, private keys or shared tunnel "
-            "credentials. The SHA-256 checksum detects accidental corruption but is not a digital signature. "
+            "credentials. The SHA-256 checksum detects accidental corruption but is not a digital signature or MAC; anyone holding the code can alter the payload or declared expiry and recompute it. "
             "The existing HTTP-only panel transmits it without HTTP encryption; use only a trusted private network "
             "path. Share the complete code privately with only the intended Client operator."
         ),
