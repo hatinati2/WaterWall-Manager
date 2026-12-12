@@ -53,16 +53,17 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Enforce exclusive tunnel ownership: never discover, adopt, change or
   stop WaterWall binaries, services, configs, ports or firewall rules that
   were not created and registered by this Manager.
-- [x] Retain isolated networkless startup-window validation without invoking
-  a config against the live host or using an unsandboxed fallback.
-- [x] Return on-demand, version-bound node-type evidence for submitted graphs
-  that reach the isolated startup marker; this is not an exhaustive or
-  per-node capability inventory.
+- [deferred / dormant] Historical isolated networkless startup-window
+  validation is retained only in the deferred archive. It is not imported by
+  active API workflows, invoked during development or CI, and is not a feature
+  prerequisite. Do not revive it without explicit project-owner approval.
+- [deferred / dormant] Historical node-type observations from isolated startup
+  markers are not treated as installed-build capability evidence.
 - [x] Generate each local endpoint graph from the Manager Tunnel Builder,
-  isolated-test both endpoint graphs against the exact locally owned Core build,
-  and register only the explicitly selected role with config UUID, provenance
-  and hashes for both staged files. Registration never starts Core or deploys
-  to a remote host.
+  run source/schema/graph/pair validation plus read-only listener conflict
+  checks, and register or stage only the explicitly selected local endpoint
+  with hashes and provenance. Draft registration/preparation never starts
+  Core or deploys to a remote host.
 - [x] Add read-only TCP and UDP listener conflict diagnostics scoped to
   only the selected Manager-generated bind addresses/ports; compare only
   sockets of the same transport, fail closed when the relevant kernel tables
@@ -70,12 +71,11 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Retain the immediately previous hash-verified Manager-owned config
   generation and provide stopped-service rollback/toggle; reject corrupt or
   unowned history and re-check ports before restoring.
-- [deferred] Perform the isolated runtime acceptance procedure on a separate
-  staging host with the exact installed WaterWall build; record only the
-  tested node types and version. This is intentionally postponed until the
-  product implementation is complete and both temporary and permanent
-  product test phases have finished. Do not spend the current implementation
-  phase repeating Sandbox tests or debugging the Sandbox on production VPSs.
+- [deferred / dormant] No isolated-runtime acceptance procedure is part
+  of the current roadmap. The preserved historical implementation and notes
+  remain archived; a future alternative operational acceptance design would
+  require separate explicit project-owner approval and must not revive the
+  frozen runtime sandbox direction.
 
 ## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
@@ -244,6 +244,6 @@ rollback gates.
 - [x] Add a browser-only `WWM-WGCLIENT1:` static-peer WireGuard Client handoff. The Client private key and optional PSK remain in browser memory and the transfer code; the receiving Manager API receives only a redacted Client graph, and the imported full config is never persisted in Manager storage. See [Browser-only WireGuard Client handoff](WIREGUARD-CLIENT-TRANSFER.md).
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
 - [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
-- [ ] Keep advanced graph editing and the preserved runtime-validation procedures available for uncommon designs and engineering acceptance.
+- [ ] Keep Advanced Graph Editor available for uncommon designs. Historical isolated-runtime procedures remain archived/dormant and must not be reintroduced into normal development, CI, or deployment flows.
 
 The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).
