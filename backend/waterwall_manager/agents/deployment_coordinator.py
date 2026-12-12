@@ -1121,6 +1121,8 @@ async def _prepare_multi_tunnel_two_host_locked(
             pair_error = "duplicate_generation_id"
         elif local_receipt["waterwall_version"] != remote_receipt["waterwall_version"]:
             pair_error = "core_version_mismatch"
+        elif local_receipt["waterwall_binary_sha256"] != remote_receipt["waterwall_binary_sha256"]:
+            pair_error = "core_build_fingerprint_mismatch"
 
     record["pair_error"] = pair_error
     record["expires_at"] = min(
