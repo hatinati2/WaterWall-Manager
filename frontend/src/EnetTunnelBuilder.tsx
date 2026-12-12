@@ -155,7 +155,7 @@ export default function EnetTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
         body: JSON.stringify({
           client_config: candidate.client,
           server_config: candidate.server,
-          pairs: [{ client_node: "enet", server_node: "enet" }],
+          pairs: candidate.pairs,
         }),
       });
       const payload = await response.json() as PairReport & { detail?: string };
