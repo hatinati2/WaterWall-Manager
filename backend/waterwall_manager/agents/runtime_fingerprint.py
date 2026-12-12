@@ -8,8 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\\Z")
-_VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\\Z")
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
+_VERSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}\Z")
 _PLATFORM_FIELDS = ("system", "machine", "python_platform")
 
 
