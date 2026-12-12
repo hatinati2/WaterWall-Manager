@@ -507,11 +507,11 @@ class CoreLifecycleHelperTests(unittest.TestCase):
     def test_tcp_udp_listener_checks_both_protocol_socket_tables(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
             (proc / "tcp").write_text(header, encoding="ascii")
             (proc / "tcp6").write_text(header, encoding="ascii")
             (proc / "udp").write_text(
-                header + "0: 0100007F:46A0 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 41\\n",
+                header + "0: 0100007F:46A0 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 41\n",
                 encoding="ascii",
             )
             (proc / "udp6").write_text(header, encoding="ascii")
