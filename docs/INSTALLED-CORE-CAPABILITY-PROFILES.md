@@ -74,6 +74,20 @@ The same exact profiles classify these types as unsupported for activation:
 
 Any node not in either the supported or unsupported list remains `unknown` and blocks activation.
 
+## Read-only Manager API contract
+
+The Manager exposes `POST /api/core/capabilities/report` with exactly one field:
+
+```json
+{"node_types":["TcpListener","TcpConnector"]}
+```
+
+The privileged root-helper bridge accepts only the fixed `capabilities` action and this bounded node-name array. It does not accept graphs, arbitrary JSON settings, filesystem paths, command strings, private keys, passwords, PSKs or any other config values. Node names are validated against the WaterWall node-name syntax and capped at 256 unique entries. The API response includes the matching profile ID, exact artifact identity, source commit, configure preset, build recipe digest, and the supported/unsupported/unknown subsets.
+
+Generic graph/pair validation APIs attach this compile-time report for a graph that has passed structural validation. A missing owned Core or an unrecognized artifact produces `unavailable` or `unknown`; structural validation remains available, but Start/Restart and activation remain fail-closed.
+
+The Advanced Graph Editor and guided builders show this capability evidence. It is not a probe of the executable and does not send graph settings to the privileged helper. HTTP panel traffic remains unencrypted as documented elsewhere, so use only a trusted/private network path.
+
 ## What this profile does not prove
 
 - It is evidence of compile-time node linkage from the official source, CMake options, release workflow and exact published archive identity.
