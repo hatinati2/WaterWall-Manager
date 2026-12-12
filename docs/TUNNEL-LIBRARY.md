@@ -25,7 +25,7 @@ A saved library entry is a **draft**, not an active tunnel. Saving, updating, lo
 
 The local_role field is design metadata to help the operator keep the local Client/Server side straight. It is not proof that this endpoint has been installed or activated on a particular host.
 
-A saved design still needs the in-memory graph and pair compiler before it can be considered structurally valid. Runtime compatibility, end-to-end connectivity and production readiness remain separate gates. Manual Sandbox acceptance remains deferred until the product implementation and the temporary/permanent product test phases have completed.
+A saved design still needs the in-memory graph and pair compiler before it can be considered structurally valid. Exact installed-build capability profiles, end-to-end connectivity and production readiness remain separate gates. The historical Sandbox acceptance path is disabled and archived; it is not part of the current roadmap or CI.
 
 ## API
 
