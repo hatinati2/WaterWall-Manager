@@ -659,7 +659,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                 </div>
                 {mode === "advanced" && <div className="modular-schema-note">
                   <a href={definition.documentation_url} target="_blank" rel="noreferrer">Official node reference</a>
-                  <span>Schema: {definition.client_schema_status} · Runtime: must probe installed build</span>
+                  <span>Schema: {definition.client_schema_status} · Installed Core support: shown after build validation</span>
                 </div>}
               </article>
             );
