@@ -135,11 +135,12 @@ def test_short_lived_export_uses_saved_server_draft_and_contains_only_client_con
     assert "Base64URL, not encryption" in payload["security_note"]
     parsed = parse_client_template_bundle(payload["code"])
     assert parsed["client_config"] == compiled_client
+    assert parsed["client_config"]["nodes"][1]["settings"]["password"] == "shared-tunnel-secret"
+    assert "shared-tunnel-secret" not in payload["code"]
     assert "server_config" not in parsed
-    assert "server-private-destination-sentinel" not in payload["code"]
-    assert "192.0.2.77" not in payload["code"]
-    assert "private-final-service" not in payload["code"]
-    assert "shared-tunnel-secret" in payload["code"]
+    assert "server-private-destination-sentinel" not in str(parsed)
+    assert "192.0.2.77" not in str(parsed)
+    assert "private-final-service" not in str(parsed)
     assert captured["server_config"] == design["server_config"]
     assert captured["pairs"] == design["pairs"]
 
