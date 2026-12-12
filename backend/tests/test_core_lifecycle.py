@@ -57,6 +57,53 @@ def request_from(captured: dict) -> dict:
     return json.loads(captured["connection"].sent.decode("utf-8"))
 
 
+def test_get_core_capability_report_uses_fixed_read_only_action_and_bounded_graph_payload(monkeypatch) -> None:
+    report = {
+        "status": "supported",
+        "reason": None,
+        "profile_id": "waterwall-v1.6.3-linux-clang-x64",
+        "requested_node_types": ["TcpConnector", "TcpListener"],
+        "supported_node_types": ["TcpConnector", "TcpListener"],
+        "unsupported_node_types": [],
+        "unsupported_reasons": {},
+        "unknown_node_types": [],
+    }
+    captured = mock_helper_socket(monkeypatch, {"ok": True, "result": {"capability_report": report}})
+    graphs = [{
+        "name": "client",
+        "nodes": [{"type": "TcpListener"}, {"type": "TcpConnector"}],
+    }]
+
+    result = core_lifecycle.get_core_capability_report(graphs)
+
+    request = request_from(captured)
+    assert request["arguments"] == ["capabilities"]
+    assert request["input"] == json.dumps(
+        {"graphs": graphs},
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    assert captured["connection"].timeout == 30
+    assert result == report
+
+
+def test_get_core_capability_report_rejects_unbounded_or_untyped_graphs_before_helper(monkeypatch) -> None:
+    monkeypatch.setattr(
+        core_lifecycle,
+        "_invoke",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("helper must not run")),
+    )
+    for graphs in ([], [{}], [{"nodes": []}], [{"nodes": [{"type": "TcpListener"}]}] * 33):
+        try:
+            core_lifecycle.get_core_capability_report(graphs)
+        except core_lifecycle.CoreLifecycleError as exc:
+            assert exc.code == "invalid_capability_request"
+        else:
+            raise AssertionError("an invalid capability report request was accepted")
+
+
 def test_register_core_config_uses_local_privileged_socket_and_private_stdin_payload(monkeypatch) -> None:
     captured = mock_helper_socket(monkeypatch, {
         "ok": True,
