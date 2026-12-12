@@ -56,7 +56,7 @@ The code uses Base64URL and a SHA-256 checksum:
 - It does not cryptographically authenticate the sender or prove which Manager issued the code.
 - Anyone who obtains a code can read the Client configuration and any credentials it contains.
 
-Use a private, trusted transfer channel. Never paste the code into public issues, chat rooms, screenshots, source code, or logs.
+Use a private, trusted transfer channel. **The existing Manager panel is HTTP-only under RED LINE A.** The export response and import request therefore carry the code over unencrypted HTTP. Use this feature only through a trusted private network path; the random panel path is not encryption. This is a warning, not permission to migrate the panel to HTTPS. Never paste the code into public issues, chat rooms, screenshots, source code, or logs.
 
 This format does not replace Manager-to-Manager Agent pairing or TLS 1.3 mTLS. RED LINE B remains unchanged.
 
