@@ -3795,6 +3795,10 @@ test("guided TCP Reverse generates each documented Mux parent rotation mode", as
   const builder = panel.locator(".reverse-builder");
   await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
   await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+  await builder.getByLabel("Peer carrier protection").selectOption("tls");
+  await builder.getByLabel("Server TLS name (SNI)").fill("tunnel.example.net");
+  await builder.getByLabel("Server certificate-chain PEM path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key PEM path").fill("/etc/waterwall/privkey.pem");
   await builder.getByLabel("Multiplex Reverse links with MuxClient / MuxServer").check();
 
   const cases = [
