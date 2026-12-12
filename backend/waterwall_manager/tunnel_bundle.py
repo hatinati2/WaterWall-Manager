@@ -241,8 +241,8 @@ def _validate_datagram_client_endpoint_config(
         raise TunnelBundleError("The datagram Client config name is invalid.")
     if "author" in config and config["author"] != "waterwall-manager":
         raise TunnelBundleError("The datagram Client config author is unsupported.")
-    if "config-version" in config and (
-        isinstance(config["config-version"], bool) or config["config-version"] != 1
+    if "config-version" in config and type(config["config-version"]) is not int or (
+        "config-version" in config and config["config-version"] != 1
     ):
         raise TunnelBundleError("The datagram Client config version is unsupported.")
     if "core-minimum-version" in config and (
