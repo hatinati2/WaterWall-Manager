@@ -3246,13 +3246,13 @@ def _graph_node_types(graphs: list[dict[str, Any]]) -> list[str]:
     return sorted(node_types)
 
 
-def _core_build_capability_report(
+def _core_build_capability_report_from_node_types(
     marker: dict[str, Any],
-    graphs: list[dict[str, Any]],
+    node_types: list[str],
 ) -> dict[str, Any]:
-    """Resolve node support only from an exact, source-audited installed-build profile."""
+    """Resolve source-audited support from node type names only; never accept config values."""
     identity = _manager_core_build_identity(marker)
-    requested = _graph_node_types(graphs)
+    requested = sorted(set(node_types))
     profile_key = (
         identity["version"],
         identity["architecture"],
@@ -3260,7 +3260,7 @@ def _core_build_capability_report(
         identity["archive_sha256"],
     )
     profile = AUDITED_CORE_BUILD_PROFILES.get(profile_key)
-    if not graphs:
+    if not requested:
         return {
             "status": "not_evaluated",
             "reason": "no_manager_owned_graph_registered",
@@ -3342,6 +3342,14 @@ def _core_build_capability_report(
         },
         "unknown_node_types": sorted(unknown),
     }
+
+
+def _core_build_capability_report(
+    marker: dict[str, Any],
+    graphs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Evaluate Manager-owned graphs using only their node type names."""
+    return _core_build_capability_report_from_node_types(marker, _graph_node_types(graphs))
 
 
 def _require_core_graph_capabilities(marker: dict[str, Any], graphs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -5902,20 +5910,19 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 payload = json.loads(raw_payload.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 raise HelperError("The capability report request is not valid UTF-8 JSON.", 422, "invalid_capability_request") from None
-            if not isinstance(payload, dict) or set(payload) != {"graphs"}:
-                raise HelperError("The capability report accepts only a graphs array.", 422, "invalid_capability_request")
-            graphs = payload.get("graphs")
+            if not isinstance(payload, dict) or set(payload) != {"node_types"}:
+                raise HelperError("The capability report accepts only a node_types array.", 422, "invalid_capability_request")
+            node_types = payload.get("node_types")
             if (
-                not isinstance(graphs, list)
-                or not 1 <= len(graphs) <= MAX_ACTIVE_TUNNELS
+                not isinstance(node_types, list)
+                or not 1 <= len(node_types) <= MAX_TUNNEL_GRAPH_NODES
                 or any(
-                    not isinstance(graph, dict)
-                    or not isinstance(graph.get("nodes"), list)
-                    or not 1 <= len(graph["nodes"]) <= MAX_TUNNEL_GRAPH_NODES
-                    for graph in graphs
+                    not isinstance(node_type, str)
+                    or not NODE_TYPE_PATTERN.fullmatch(node_type)
+                    for node_type in node_types
                 )
             ):
-                raise HelperError("The capability report graphs are outside the permitted bounds.", 422, "invalid_capability_request")
+                raise HelperError("The capability report node types are outside the permitted bounds.", 422, "invalid_capability_request")
             marker = _load_owner()
             if marker is None:
                 _ok({"capability_report": {
@@ -5936,7 +5943,7 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 }})
             else:
                 _verify_layout(marker)
-                report = _core_build_capability_report(marker, graphs)
+                report = _core_build_capability_report_from_node_types(marker, node_types)
                 _ok({"capability_report": report})
         elif action == "logs" and len(arguments) == 3 and arguments[1] == "--lines" and arguments[2].isdigit():
             _ok({"logs": _logs(int(arguments[2]))})
