@@ -253,8 +253,8 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             nodes_path = runtime_root / "nodes.json"
             previous_core_path = history_root / "previous-core.json"
             previous_nodes_path = history_root / "previous-nodes.json"
-            previous_core = b'{"configs":["nodes.json"]}\\n'
-            previous_nodes = b'{"name":"previous-manager-config","nodes":[]}\\n'
+            previous_core = b'{"configs":["nodes.json"]}\n'
+            previous_nodes = b'{"name":"previous-manager-config","nodes":[]}\n'
             previous_core_path.write_bytes(previous_core)
             previous_nodes_path.write_bytes(previous_nodes)
             previous_descriptor = {
@@ -467,9 +467,9 @@ class CoreLifecycleHelperTests(unittest.TestCase):
     def test_targeted_udp_port_check_detects_bound_udp_socket(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
             (proc / "udp").write_text(
-                header + "0: 0100007F:46A0 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 21\\n",
+                header + "0: 0100007F:46A0 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 21\n",
                 encoding="ascii",
             )
             (proc / "udp6").write_text(header, encoding="ascii")
@@ -487,9 +487,9 @@ class CoreLifecycleHelperTests(unittest.TestCase):
     def test_udp_port_check_does_not_conflict_with_tcp_socket_on_same_port(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
             (proc / "tcp").write_text(
-                header + "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 31\\n",
+                header + "0: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 31\n",
                 encoding="ascii",
             )
             (proc / "tcp6").write_text(header, encoding="ascii")
@@ -507,7 +507,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
     def test_tcp_and_udp_listeners_can_share_the_same_numeric_port(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
             for table in ("tcp", "tcp6", "udp", "udp6"):
                 (proc / table).write_text(header, encoding="ascii")
             graph = {"nodes": [
