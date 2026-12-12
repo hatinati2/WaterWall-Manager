@@ -149,7 +149,7 @@ def test_compare_builds_reports_version_and_per_host_identity_differences(
     comparison = compare_runtime_fingerprints(local, normalize_runtime_probe(remote))
 
     assert comparison["status"] == expected_status
-    assert comparison[expected_key] is False
+    assert comparison[expected_key] is expected_value
     assert comparison["exact_build_identity_match"] is False
     assert comparison["node_support"] == "unknown"
 
