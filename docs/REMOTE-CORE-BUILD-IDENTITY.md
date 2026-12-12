@@ -57,7 +57,7 @@ These fields are deliberately fail-closed. No API in this stage can turn them in
 - Matching versions permit the two Managers to stage non-active candidate generations. Staging does not replace active Core configuration or start/stop a service.
 - Version mismatch or an unavailable/unsafe fingerprint blocks Prepare.
 - Commit and Activate are blocked by the local two-host coordinator until independent node-level support evidence exists for both Managers.
-- The authenticated Agent dispatcher on each receiving Manager separately rejects direct `waterwall.multi_tunnel.commit` and `waterwall.multi_tunnel.activate` requests while support is unknown. A caller cannot bypass the coordinator through the peer protocol.
+- The v2 authenticated Agent dispatcher on each receiving Manager rejects direct `waterwall.multi_tunnel.commit` and `waterwall.multi_tunnel.activate` requests. The current v2 request has no independently approved node-support proof and no evidence provider exists, so those direct operations remain disabled until a future proof path and receiver-side verification are implemented. A caller cannot bypass the coordinator through the peer protocol.
 - Verify/Health inspection, exact prepared-candidate cancellation, and exact-generation rollback remain separate bounded operations. Rollback and cancellation are intentionally not blocked by the node-support gate so recovery remains available.
 
 This is an intentional release gate. It means live multi-tunnel cutover is currently unavailable for newly prepared deployments until an independently approved support-evidence mechanism exists. Do not mark the deployment Active, claim a tunnel works, or treat a green CI run as acceptance.
