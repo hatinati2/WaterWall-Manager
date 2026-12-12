@@ -30,7 +30,7 @@ def test_legacy_runtime_validation_route_is_disabled_and_does_not_create_evidenc
     assert not database.exists()
 
 
-def test_runtime_evidence_history_remains_read_only_and_lists_existing_store(tmp_path, monkeypatch) -> None:
+def test_runtime_evidence_history_endpoint_lists_the_existing_store(tmp_path, monkeypatch) -> None:
     tmp_path.chmod(0o700)
     database = tmp_path / "runtime-evidence.sqlite3"
     _authenticated_api(monkeypatch, database)
