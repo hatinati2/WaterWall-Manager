@@ -4067,6 +4067,184 @@ def _check_vless_pair(
     )
     return checks
 
+
+
+def _check_reverse_mux_placement(
+    client_nodes: dict[str, dict[str, Any]],
+    server_nodes: dict[str, dict[str, Any]],
+    client_positions: dict[str, int],
+    server_positions: dict[str, int],
+    declared_pairs: Any,
+    add_error: Any,
+) -> tuple[str | None, str | None, list[str], bool]:
+    """Validate the guided Reverse/Mux boundary and known TCP/TLS/Reality parent paths."""
+    if not isinstance(declared_pairs, list):
+        return None, None, [], False
+
+    pair_map: dict[str, str] = {}
+    for pair in declared_pairs:
+        if not isinstance(pair, dict):
+            continue
+        client_name = pair.get("client_node")
+        server_name = pair.get("server_node")
+        if isinstance(client_name, str) and isinstance(server_name, str):
+            pair_map[client_name] = server_name
+
+    reverse_clients = [
+        (name, node) for name, node in client_nodes.items()
+        if node.get("type") == "ReverseClient"
+    ]
+    mux_clients = [
+        (name, node) for name, node in client_nodes.items()
+        if node.get("type") == "MuxClient"
+    ]
+    reverse_servers = [
+        (name, node) for name, node in server_nodes.items()
+        if node.get("type") == "ReverseServer"
+    ]
+    mux_servers = [
+        (name, node) for name, node in server_nodes.items()
+        if node.get("type") == "MuxServer"
+    ]
+
+    # Ordinary Mux topologies and multi-path Advanced graphs remain under the
+    # generic Mux rules. This strict helper is for the single guided Reverse pair.
+    if not (len(reverse_clients) == len(reverse_servers) == len(mux_clients) == len(mux_servers) == 1):
+        return None, None, [], False
+
+    reverse_client_name, reverse_client = reverse_clients[0]
+    reverse_server_name, _reverse_server = reverse_servers[0]
+    mux_client_name, mux_client = mux_clients[0]
+    mux_server_name, mux_server = mux_servers[0]
+    error_count = 0
+
+    def error(path: str, message: str) -> None:
+        nonlocal error_count
+        error_count += 1
+        add_error(path, message)
+
+    reverse_path = f"client_config.nodes[{client_positions.get(reverse_client_name, -1)}]"
+    mux_path = f"client_config.nodes[{client_positions.get(mux_client_name, -1)}]"
+
+    if pair_map.get(reverse_client_name) != reverse_server_name:
+        error(
+            reverse_path,
+            "The guided ReverseClient must be explicitly paired with the ReverseServer receiving its Mux child streams.",
+        )
+    if reverse_client.get("next") != mux_client_name:
+        error(
+            f"{reverse_path}.next",
+            "When Mux is enabled, ReverseClient.next must point directly to the paired MuxClient.",
+        )
+    if pair_map.get(mux_client_name) != mux_server_name:
+        error(
+            mux_path,
+            "The guided MuxClient must be explicitly paired with the MuxServer on its peer transport.",
+        )
+    if mux_server.get("next") != reverse_server_name:
+        error(
+            f"server_config.nodes[{server_positions.get(mux_server_name, -1)}].next",
+            "The guided MuxServer.next must point directly to the paired ReverseServer.",
+        )
+
+    carrier_name = mux_client.get("next")
+    carrier_node = client_nodes.get(carrier_name) if isinstance(carrier_name, str) else None
+    secure_client_name: str | None = None
+    secure_server_name: str | None = None
+    connector_name: str | None = None
+    fully_verified = False
+
+    if carrier_node is not None and carrier_node.get("type") == "TcpConnector":
+        connector_name = carrier_name
+        fully_verified = True
+    elif carrier_node is not None and carrier_node.get("type") in {"TlsClient", "RealityClient"}:
+        secure_client_name = carrier_name
+        secure_client_type = carrier_node.get("type")
+        secure_server_type = "TlsServer" if secure_client_type == "TlsClient" else "RealityServer"
+        secure_server_name = pair_map.get(secure_client_name)
+        secure_server_node = (
+            server_nodes.get(secure_server_name)
+            if isinstance(secure_server_name, str)
+            else None
+        )
+        if secure_server_node is None or secure_server_node.get("type") != secure_server_type:
+            error(
+                f"{mux_path}.next",
+                f"The guided {secure_client_type} after MuxClient must be explicitly paired with {secure_server_type}.",
+            )
+        next_name = carrier_node.get("next")
+        next_node = client_nodes.get(next_name) if isinstance(next_name, str) else None
+        if next_node is None or next_node.get("type") != "TcpConnector":
+            error(
+                f"client_config.nodes[{client_positions.get(secure_client_name, -1)}].next",
+                f"The guided {secure_client_type} parent transport must continue directly to TcpConnector.",
+            )
+        else:
+            connector_name = next_name
+        fully_verified = True
+    else:
+        # Other reliable stream stacks remain available to Advanced Graph. Their
+        # exact transport chain is intentionally not inferred by this template checker.
+        carrier_type = carrier_node.get("type") if carrier_node is not None else None
+        if not isinstance(carrier_type, str):
+            error(
+                f"{mux_path}.next",
+                "MuxClient.next must reference a parent transport node.",
+            )
+
+    if connector_name is not None:
+        connector_node = client_nodes.get(connector_name)
+        if connector_node is None or connector_node.get("type") != "TcpConnector":
+            error(
+                f"{mux_path}.next",
+                "The guided Mux parent path must terminate at its paired TcpConnector.",
+            )
+        listener_name = pair_map.get(connector_name)
+        listener_node = (
+            server_nodes.get(listener_name)
+            if isinstance(listener_name, str)
+            else None
+        )
+        if listener_node is None or listener_node.get("type") != "TcpListener":
+            error(
+                f"client_config.nodes[{client_positions.get(connector_name, -1)}]",
+                "The guided Mux parent TcpConnector must be explicitly paired with its Server TcpListener.",
+            )
+        elif secure_server_name is None:
+            if listener_node.get("next") != mux_server_name:
+                error(
+                    f"server_config.nodes[{server_positions.get(listener_name, -1)}].next",
+                    "For plain TCP Mux, the paired peer TcpListener must feed MuxServer directly.",
+                )
+        else:
+            if listener_node.get("next") != secure_server_name:
+                error(
+                    f"server_config.nodes[{server_positions.get(listener_name, -1)}].next",
+                    "The paired peer TcpListener must feed the paired TLS/Reality Server node.",
+                )
+            if (
+                isinstance(secure_server_name, str)
+                and isinstance(server_nodes.get(secure_server_name), dict)
+                and server_nodes[secure_server_name].get("next") != mux_server_name
+            ):
+                error(
+                    f"server_config.nodes[{server_positions.get(secure_server_name, -1)}].next",
+                    "The paired TLS/Reality Server node must feed MuxServer directly.",
+                )
+
+    checks: list[str] = []
+    if error_count == 0:
+        checks.extend([
+            "ReverseClient feeds MuxClient directly",
+            "MuxServer feeds ReverseServer directly and ReverseServer retains direct Bridge adjacency",
+        ])
+        if fully_verified:
+            checks.append("Mux parent transport is a paired ordered TCP/TLS/Reality byte stream")
+        else:
+            checks.append("Mux reverse placement is checked; the complete custom parent stream stack needs separate review")
+    return mux_client_name, mux_server_name, checks, fully_verified
+
+
 def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
     """Validate client/server config graphs and explicitly declared node pairs.
 
@@ -4463,6 +4641,34 @@ def validate_config_pair(request: dict[str, Any]) -> dict[str, Any]:
                 "checks": checks,
             }
         )
+
+    mux_client_name, mux_server_name, mux_reverse_checks, mux_transport_verified = (
+        _check_reverse_mux_placement(
+            client_nodes,
+            server_nodes,
+            client_positions,
+            server_positions,
+            declared_pairs,
+            add_error,
+        )
+    )
+    if mux_client_name and mux_server_name and mux_reverse_checks:
+        for item in pair_checks:
+            if item.get("client_node") == mux_client_name and item.get("server_node") == mux_server_name:
+                item["checks"].extend(mux_reverse_checks)
+                break
+        if mux_transport_verified:
+            mux_pair_path = (
+                f"client_config.nodes[{client_positions.get(mux_client_name, -1)}]"
+                f"<->{mux_server_name}@server_config.nodes[{server_positions.get(mux_server_name, -1)}]"
+            )
+            warnings[:] = [
+                item for item in warnings
+                if not (
+                    item.get("path") == mux_pair_path
+                    and "Confirm that the complete parent transport path is a reliable stream transport" in item.get("message", "")
+                )
+            ]
 
     if isinstance(client_document, dict):
         for name, node in client_nodes.items():
