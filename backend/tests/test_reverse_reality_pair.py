@@ -193,3 +193,15 @@ def test_reality_pair_enforces_utf8_byte_limit_without_echoing_password() -> Non
     assert result["valid"] is False
     assert any("1..32 UTF-8 bytes" in item["message"] for item in result["errors"])
     assert private_password not in str(result)
+
+def test_reality_pair_rejects_destination_that_references_itself() -> None:
+    request = reality_reverse_pair_request()
+    request["server_config"]["nodes"][3]["settings"]["destination"] = "reality-peer-server"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any(
+        "separate from the RealityServer node" in item["message"]
+        for item in result["errors"]
+    )

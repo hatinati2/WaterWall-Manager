@@ -2829,10 +2829,10 @@ def _check_reality_pair(
                 f"{path}.server.destination",
                 "RealityServer destination must reference an existing visitor-target node in the server config.",
             )
-        elif destination == server_node.get("next"):
+        elif destination in {server_node.get("name"), server_node.get("next")}:
             add_error(
                 f"{path}.server.destination",
-                "RealityServer destination must be separate from its authorized next branch.",
+                "RealityServer destination must be separate from the RealityServer node and its authorized next branch.",
             )
         else:
             checks.append("RealityServer visitor destination reference exists")
