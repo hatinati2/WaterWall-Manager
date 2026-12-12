@@ -114,6 +114,11 @@ from waterwall_manager.core_lifecycle import (
     update_core_tunnel,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.client_template_bundle import (
+    ClientTemplateBundleError,
+    create_client_template_bundle,
+    parse_client_template_bundle,
+)
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
@@ -167,13 +172,19 @@ from waterwall_manager.tunnel_bundle import (
     set_client_listener,
 )
 from waterwall_manager.tunnel_store import (
+    EndpointDraftNotFound,
+    TemplateCodeAlreadyUsed,
     TunnelDesignInvalid,
     TunnelDesignNotFound,
     TunnelStoreFull,
     TunnelStoreUnavailable,
+    create_imported_endpoint_draft,
     create_tunnel_design,
+    delete_endpoint_draft,
     delete_tunnel_design,
+    get_endpoint_draft,
     get_tunnel_design,
+    list_endpoint_drafts,
     list_tunnel_designs,
     update_tunnel_design,
     validate_tunnel_design,
@@ -1439,6 +1450,171 @@ def export_client_tunnel_bundle(body: dict[str, Any]) -> dict[str, Any]:
         ),
     }
 
+
+
+
+
+@app.post("/api/tunnel-bundle/template/export", tags=["tunnels"])
+def export_short_lived_client_endpoint_code(body: dict[str, Any]) -> dict[str, Any]:
+    """Create a five-minute Client-only code from a locally saved Server-side design."""
+    if set(body) != {"draft_id"} or not isinstance(body.get("draft_id"), str):
+        raise HTTPException(status_code=422, detail="Only a saved Server-side draft_id is accepted.")
+    try:
+        draft = get_tunnel_design(_tunnel_database_path(), body["draft_id"])
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Saved tunnel draft ID is invalid.") from None
+    except TunnelDesignNotFound:
+        raise HTTPException(status_code=404, detail="Saved tunnel draft was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Saved tunnel storage is unavailable.") from None
+    if draft.get("local_role") != "server":
+        raise HTTPException(status_code=409, detail="Select a saved design whose local role is Server.")
+
+    design = draft.get("design")
+    try:
+        validated_design = validate_tunnel_design(design)
+        compilation = compile_config_pair({
+            "client_endpoint": validated_design["endpoints"]["client"],
+            "server_endpoint": validated_design["endpoints"]["server"],
+            "client_config": validated_design["client_config"],
+            "server_config": validated_design["server_config"],
+            "pairs": validated_design["pairs"],
+        })
+    except (TunnelDesignInvalid, ConfigCompileError, KeyError, TypeError):
+        raise HTTPException(status_code=422, detail="The saved Client/Server design could not be validated and compiled.") from None
+    if compilation.get("compiled") is not True:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Both endpoint graphs and their pair mappings must pass validation before a Client code can be created.",
+                "errors": compilation.get("errors", []),
+                "warnings": compilation.get("warnings", []),
+            },
+        )
+
+    artifacts = compilation.get("artifacts")
+    client_artifact = artifacts.get("client") if isinstance(artifacts, dict) else None
+    client_config = client_artifact.get("config") if isinstance(client_artifact, dict) else None
+    if not isinstance(client_config, dict):
+        raise HTTPException(status_code=422, detail="The compiled Client endpoint is incomplete.")
+    client_validation = validate_config_graph(client_config)
+    if client_validation.get("valid") is not True:
+        raise HTTPException(status_code=422, detail="The compiled Client endpoint failed schema or graph validation.")
+    try:
+        bundle = create_client_template_bundle(client_config, name=draft["name"])
+    except ClientTemplateBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        **bundle,
+        "message": (
+            "A five-minute WWM-TEMPLATE1 code was created after both endpoint graphs and their pair mappings passed "
+            "local validation. The code contains only the Client endpoint graph; it does not contain the Server graph, "
+            "the Server's final local-service destination, Manager identities or private Manager keys."
+        ),
+        "security_note": (
+            "The code is Base64URL, not encryption. It may contain Client-side passwords, private keys or shared tunnel "
+            "credentials. The SHA-256 checksum detects accidental corruption but is not a digital signature. "
+            "Share the complete code privately with only the intended Client operator."
+        ),
+    }
+
+
+@app.post("/api/tunnel-bundle/template/import", tags=["tunnels"], status_code=201)
+def import_short_lived_client_endpoint_code(body: dict[str, Any]) -> dict[str, Any]:
+    """Consume one unexpired code on this Manager and save only its Client endpoint as a private draft."""
+    if set(body) != {"code"} or not isinstance(body.get("code"), str):
+        raise HTTPException(status_code=422, detail="Only the WWM-TEMPLATE1 code field is accepted.")
+    try:
+        bundle = parse_client_template_bundle(body["code"])
+    except ClientTemplateBundleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    graph_validation = validate_config_graph(bundle["client_config"])
+    if graph_validation.get("valid") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="The imported Client endpoint did not pass this Manager's local schema and graph validation.",
+        )
+    try:
+        saved = create_imported_endpoint_draft(
+            _tunnel_database_path(),
+            name=bundle["name"],
+            config=bundle["client_config"],
+            nonce=bundle["nonce"],
+            code_sha256=bundle["sha256"],
+            expires_at=bundle["expires_at"],
+        )
+    except TemplateCodeAlreadyUsed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except TunnelStoreFull as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except TunnelDesignInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Private endpoint-draft storage is unavailable.") from None
+
+    return {
+        "imported": True,
+        "endpoint_draft": {
+            "endpoint_id": saved["endpoint_id"],
+            "name": saved["name"],
+            "local_role": saved["local_role"],
+            "status": saved["status"],
+            "node_count": saved["node_count"],
+            "source_code_sha256": saved["source_code_sha256"],
+            "created_at": saved["created_at"],
+        },
+        "validation": {
+            "valid": True,
+            "nodes_checked": graph_validation.get("nodes_checked"),
+            "warnings": graph_validation.get("warnings", []),
+        },
+        "message": (
+            "Only the Client endpoint graph was saved in this Manager's private endpoint-draft library. "
+            "No Server graph, Core config, file, service, network setting or remote host was changed. "
+            "The code is now consumed on this receiving Manager."
+        ),
+        "security_note": (
+            "The imported endpoint may contain credentials or private keys. It is stored in this Manager's "
+            "owner-only tunnel database and must be treated as secret."
+        ),
+    }
+
+
+@app.get("/api/tunnel-endpoints", tags=["tunnels"])
+def imported_endpoint_drafts_list() -> dict[str, Any]:
+    """List imported Client endpoint drafts without returning their graph settings."""
+    try:
+        return list_endpoint_drafts(_tunnel_database_path())
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Private endpoint-draft storage is unavailable.") from None
+
+
+@app.get("/api/tunnel-endpoints/{endpoint_id}", tags=["tunnels"])
+def imported_endpoint_draft_get(endpoint_id: str) -> dict[str, Any]:
+    """Load one exact local Client endpoint draft, including its private config."""
+    try:
+        return get_endpoint_draft(_tunnel_database_path(), endpoint_id)
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Imported endpoint draft ID is invalid.") from None
+    except EndpointDraftNotFound:
+        raise HTTPException(status_code=404, detail="Imported endpoint draft was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Private endpoint-draft storage is unavailable.") from None
+
+
+@app.delete("/api/tunnel-endpoints/{endpoint_id}", tags=["tunnels"])
+def imported_endpoint_draft_delete(endpoint_id: str) -> dict[str, Any]:
+    """Delete only the selected imported local endpoint draft; never modify Core."""
+    try:
+        delete_endpoint_draft(_tunnel_database_path(), endpoint_id)
+    except TunnelDesignInvalid:
+        raise HTTPException(status_code=400, detail="Imported endpoint draft ID is invalid.") from None
+    except EndpointDraftNotFound:
+        raise HTTPException(status_code=404, detail="Imported endpoint draft was not found.") from None
+    except TunnelStoreUnavailable:
+        raise HTTPException(status_code=503, detail="Private endpoint-draft storage is unavailable.") from None
+    return {"deleted": True, "endpoint_id": endpoint_id, "status": "draft"}
 
 
 @app.post("/api/tunnel-bundle/advanced/export", tags=["tunnels"])
