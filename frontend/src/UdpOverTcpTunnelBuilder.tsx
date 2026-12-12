@@ -155,7 +155,7 @@ export default function UdpOverTcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
         body: JSON.stringify({
           client_config: candidate.client,
           server_config: candidate.server,
-          pairs: [{ client_node: "udp-over-tcp", server_node: "udp-over-tcp" }],
+          pairs: candidate.pairs,
         }),
       });
       const payload = await response.json() as PairReport & { detail?: string };
