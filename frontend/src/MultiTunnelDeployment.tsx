@@ -478,7 +478,7 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
 
   async function prepareBothEndpoints() {
     if (!canStartNewPrepare) return;
-    const checkedAtMs = buildPreflight?.checked_at * 1000;
+    const checkedAtMs = buildPreflight ? buildPreflight.checked_at * 1000 : Number.NaN;
     const stillFresh = Boolean(
       buildPreflight
       && buildPreflight.peer.profile_id === peerProfileId
