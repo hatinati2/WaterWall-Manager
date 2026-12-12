@@ -449,8 +449,8 @@ export default function VlessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
               {draftError && <p className="datagram-builder-result-state failed" role="alert">{draftError}</p>}
               {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
             </div>
-          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"Remote VLESS over TLS"} generated={generated} valid={report?.valid ?? false} />
           )}
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"Remote VLESS over TLS"} generated={generated} valid={report?.valid ?? false} />
         </section>
       )}
     </section>
