@@ -492,6 +492,46 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         self.assertEqual(normalized["nodes"][1]["settings"], {})
         self.assertEqual(normalized["author"], "waterwall-manager")
 
+    def test_config_port_preflight_accepts_normalized_advanced_udp_graph(self) -> None:
+        graph = {
+            "name": "udp-over-tcp-client",
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": [
+                {
+                    "name": "udp-application",
+                    "type": "UdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 7589},
+                    "next": "udp-over-tcp",
+                },
+                {"name": "udp-over-tcp", "type": "UdpOverTcpClient", "settings": {}, "next": "tcp-carrier"},
+                {
+                    "name": "tcp-carrier",
+                    "type": "TcpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 4433},
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            for table in ("tcp", "tcp6", "udp", "udp6"):
+                (proc / table).write_text(header, encoding="ascii")
+            with (
+                patch.object(helper, "_load_owner", return_value={"manager": True}),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_validate_manager_generated_graph", side_effect=AssertionError("legacy-only validator must not be used")),
+                patch.object(helper, "PROC_NET_ROOT", proc),
+            ):
+                report = helper._config_port_preflight(graph, "client")
+
+        self.assertEqual(report["status"], "clear")
+        self.assertEqual(report["listeners_checked"], 1)
+        self.assertEqual(report["transport_checks"], 1)
+
+
     def test_targeted_udp_port_check_detects_bound_udp_socket(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
