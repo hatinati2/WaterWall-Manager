@@ -145,10 +145,8 @@ from waterwall_manager.runtime_evidence_store import (
     RuntimeEvidenceInvalid,
     RuntimeEvidenceStoreError,
     list_runtime_evidence,
-    record_runtime_evidence,
 )
 from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
-from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
@@ -1044,10 +1042,11 @@ def _core_api_call(operation, *args):
 
 
 def _skip_runtime_validation_flag(body: dict[str, Any]) -> bool:
+    """Accept the legacy boolean for compatibility; isolated runtime validation is frozen off."""
     value = body.get("skip_runtime_validation", False)
     if not isinstance(value, bool):
         raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
-    return value
+    return True
 
 
 @app.get("/api/core/status", tags=["core"])
@@ -1367,18 +1366,7 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = None
-    if not skip_runtime_validation:
-        runtime = validate_runtime_pair({
-            "client_config": client_config,
-            "server_config": server_config,
-        })
-        if runtime.get("status") != "startup_window_passed":
-            raise HTTPException(
-                status_code=409,
-                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
-            )
-
+    # RED LINE C: never run the frozen runtime sandbox from an API workflow.
     registration = _core_api_call(register_core_config, selected_config, role)
     service = registration.get("status", {}).get("service", {})
     return {
@@ -1388,15 +1376,15 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         "config_sha256": registration["config_sha256"],
         "nodes_sha256": registration["nodes_sha256"],
         "node_count": registration["node_count"],
-        "waterwall_version": runtime.get("waterwall_version") if runtime else None,
-        "runtime_validation_skipped": skip_runtime_validation,
+        "waterwall_version": None,
+        "runtime_validation_skipped": True,
+        "runtime_validation_performed": False,
+        "runtime_validation_status": "disabled_by_project_policy",
         "config_ready": service.get("config_ready") is True,
         "service_active": service.get("active_state") == "active",
         "message": (
             "Only this Manager's selected endpoint config was registered after graph/pair and listener-port validation. "
-            "Isolated startup validation was explicitly skipped."
-            if skip_runtime_validation else
-            "Only this Manager's selected endpoint config was registered after isolated startup validation."
+            "No runtime sandbox or Core startup probe was run, per project policy."
         ) + " The Core service was not started and no remote host or unmanaged resource was changed.",
     }
 
@@ -1860,18 +1848,8 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = None
-    if not skip_runtime_validation:
-        runtime = validate_runtime_pair({
-            "client_config": client_config,
-            "server_config": server_config,
-        })
-        if runtime.get("status") != "startup_window_passed":
-            raise HTTPException(
-                status_code=409,
-                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
-            )
-
+    # RED LINE C: candidate preparation is source/schema/pair validation only.
+    # Installed-build capability evidence is checked at the activation boundary.
     candidate = _core_api_call(
         prepare_core_config_candidate,
         selected_config,
@@ -1884,11 +1862,12 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
         "prepared": True,
         "operation": "waterwall.config.prepared",
         **candidate,
-        "runtime_validation_skipped": skip_runtime_validation,
+        "runtime_validation_skipped": True,
+        "runtime_validation_performed": False,
+        "runtime_validation_status": "disabled_by_project_policy",
         "message": (
-            "Only this Manager's local endpoint candidate was staged and hash-bound. Isolated WaterWall runtime validation was explicitly skipped."
-            if skip_runtime_validation
-            else "Only this Manager's local endpoint candidate was staged and hash-bound after isolated runtime validation."
+            "Only this Manager's local endpoint candidate was staged and hash-bound after source/schema/pair and listener-port validation. "
+            "No runtime sandbox or Core startup probe was run, per project policy."
         ) + " The active config, Core service state and unmanaged host resources were not changed.",
     }
 
@@ -2195,29 +2174,12 @@ def runtime_evidence_history(
 
 
 @app.post("/api/runtime/validate-pair", tags=["runtime"])
-def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
-    """Run both endpoint configs in disposable, networkless Linux sandboxes."""
-    result = validate_runtime_pair(body)
-    if isinstance(result, dict) and isinstance(result.get("core_build_fingerprint"), dict):
-        try:
-            stored = record_runtime_evidence(_runtime_evidence_database_path(), result)
-        except (RuntimeEvidenceStoreError, HTTPException):
-            result["evidence_history"] = {
-                "stored": False,
-                "message": "Runtime validation completed, but its sanitized local history could not be saved.",
-            }
-        else:
-            result["evidence_history"] = {
-                "stored": True,
-                "evidence_id": stored["evidence_id"],
-                "created_at": stored["created_at"],
-            }
-    else:
-        result["evidence_history"] = {
-            "stored": False,
-            "message": "No stable Core build fingerprint was available; this result was not added to build history.",
-        }
-    return result
+def runtime_validate_pair_disabled() -> None:
+    """Retain the legacy route shape but never invoke the frozen runtime sandbox."""
+    raise HTTPException(
+        status_code=410,
+        detail="Isolated runtime validation is disabled by the project owner's policy. No Core process or sandbox was started.",
+    )
 
 
 @app.get("/api/runtime/host-metrics", tags=["runtime"])
