@@ -228,3 +228,18 @@ def test_rejects_non_approved_peer() -> None:
 
     with pytest.raises(AgentDispatchError, match="not approved"):
         dispatch_authenticated_agent_request(authenticated)
+
+
+def test_runtime_probe_response_is_bound_to_the_responding_manager_identity(monkeypatch) -> None:
+    result = {
+        "status": "ready",
+        "binary": {"sha256": "a" * 64},
+        "probe": {"status": "success", "version": "1.46.96"},
+    }
+    monkeypatch.setattr(dispatch, "probe_manager_owned_waterwall_binary", lambda: result)
+
+    response = dispatch_request(make_request("waterwall.runtime.probe"))
+
+    assert response["manager_id"] == PEER.manager_id
+    assert response["operation"] == "waterwall.runtime.probe"
+    assert response["result"] == result
