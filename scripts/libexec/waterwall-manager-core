@@ -2579,7 +2579,14 @@ def _config_port_preflight(document: dict[str, Any], role: str) -> dict[str, Any
     active_state = _systemd_properties().get("ActiveState", "unknown")
     if active_state not in {"inactive", "failed", "not-found"}:
         raise HelperError("Stop this Manager-owned Core service before checking or changing its listener config.", 409, "core_running")
-    _validate_manager_generated_graph(document, role)
+    # Advanced Graph transfer candidates carry explicit Manager provenance
+    # and are structurally checked by the same bounded validator used by the
+    # multi-tunnel registry. Preserve the legacy generated-config validator
+    # for the original quick TCP builder, whose documents predate that metadata.
+    if isinstance(document, dict) and document.get("author") == "waterwall-manager":
+        _validate_manager_tunnel_graph(document, role)
+    else:
+        _validate_manager_generated_graph(document, role)
     return _check_listener_conflicts(document)
 
 
@@ -2591,7 +2598,7 @@ def _assert_listener_ports_clear(document: dict[str, Any]) -> None:
         port = first.get("port")
         target = f" at {bind}:{port}" if isinstance(bind, str) and isinstance(port, int) else ""
         raise HelperError(
-            "A selected Manager-owned TCP listener conflicts with an already listening socket or another listener in this graph"
+            "A selected Manager-owned TCP/UDP listener conflicts with an already bound socket or another listener in this graph"
             + target + ". No config was written and the service was not started.",
             409,
             "listener_conflict",
