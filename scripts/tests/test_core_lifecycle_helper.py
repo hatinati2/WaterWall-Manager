@@ -515,7 +515,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
-            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
             for table in ("tcp", "tcp6", "udp", "udp6"):
                 (proc / table).write_text(header, encoding="ascii")
             with (
