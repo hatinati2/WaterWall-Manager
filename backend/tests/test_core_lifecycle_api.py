@@ -34,7 +34,7 @@ def test_manager_core_status_returns_only_the_owned_runtime(monkeypatch) -> None
     assert response.json() == expected
 
 
-def test_manager_core_capability_report_is_read_only_and_strictly_typed(monkeypatch) -> None:
+def test_manager_core_capability_report_is_read_only_and_accepts_only_node_type_names(monkeypatch) -> None:
     report = {
         "status": "supported",
         "reason": None,
@@ -50,21 +50,23 @@ def test_manager_core_capability_report_is_read_only_and_strictly_typed(monkeypa
         "unsupported_reasons": {},
         "unknown_node_types": [],
     }
-    received: list[list[dict]] = []
-    monkeypatch.setattr(main, "get_core_capability_report", lambda graphs: received.append(graphs) or report)
-    graphs = [{"nodes": [{"type": "TcpListener"}, {"type": "TcpConnector"}]}]
+    received: list[list[str]] = []
+    monkeypatch.setattr(main, "get_core_capability_report", lambda node_types: received.append(node_types) or report)
+    node_types = ["TcpListener", "TcpConnector"]
 
-    response = client.post("/api/core/capabilities/report", json={"graphs": graphs})
-    extra = client.post("/api/core/capabilities/report", json={"graphs": graphs, "path": "/etc/shadow"})
-    invalid = client.post("/api/core/capabilities/report", json={"graphs": [{"nodes": []}]})
+    response = client.post("/api/core/capabilities/report", json={"node_types": node_types})
+    extra = client.post("/api/core/capabilities/report", json={"node_types": node_types, "path": "/etc/shadow"})
+    graph_payload = client.post("/api/core/capabilities/report", json={"graphs": [{"nodes": [{"type": "TcpListener"}]}]})
+    invalid = client.post("/api/core/capabilities/report", json={"node_types": ["../etc/passwd"]})
 
     assert response.status_code == 200
     assert response.json()["capability_report"] == report
     assert response.json()["operational_validation_performed"] is False
     assert "does not prove configuration acceptance" in response.json()["message"]
     assert extra.status_code == 422
+    assert graph_payload.status_code == 422
     assert invalid.status_code == 422
-    assert received == [graphs]
+    assert received == [node_types]
 
 
 def test_generic_validation_apis_attach_selected_manager_capability_evidence(monkeypatch) -> None:
@@ -99,7 +101,7 @@ def test_generic_validation_apis_attach_selected_manager_capability_evidence(mon
     assert pair.status_code == 200
     assert pair.json()["capability_report"] == report
     assert pair.json()["activation_allowed"] is False
-    assert calls == [[graph], [graph, graph]]
+    assert calls == [["TcpConnector", "TcpListener"], ["TcpConnector", "TcpListener"]]
 
 
 def test_generic_validation_remains_available_when_the_capability_helper_is_unavailable(monkeypatch) -> None:
@@ -108,7 +110,7 @@ def test_generic_validation_remains_available_when_the_capability_helper_is_unav
     monkeypatch.setattr(
         main,
         "get_core_capability_report",
-        lambda _graphs: (_ for _ in ()).throw(CoreLifecycleError("helper unavailable")),
+        lambda _node_types: (_ for _ in ()).throw(CoreLifecycleError("helper unavailable")),
     )
 
     response = client.post("/api/validate/config", json=graph)
