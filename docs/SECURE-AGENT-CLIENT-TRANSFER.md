@@ -15,11 +15,17 @@ for every protocol family.
 
 ## Transfer flow
 
-From the Advanced Graph Editor's saved-tunnel library, select a saved design
-whose local role is Server. The transfer panel lists only fixed outbound peer
-profiles whose remote role is Client. Select the destination and enter a
-loopback listener address and unused port for that receiving Manager. The UI
-asks for confirmation before sending the selected Client endpoint.
+For VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS, first generate
+and validate the pair in its dedicated remote-exit builder, then choose
+**Save for secure paired transfer**. This saves the complete draft only in
+the current Manager's private tunnel library, with its local role set to
+Server. It does not register or start Core.
+
+Open Advanced Graph Editor, refresh the saved tunnel library and select that
+Server-side draft. The transfer panel lists only fixed outbound peer profiles
+whose remote role is Client. Select the destination and enter a loopback
+listener address and unused port for that receiving Manager. The UI asks for
+confirmation before sending the selected Client endpoint.
 
 The backend route is `POST /api/core/tunnels/transfer-client`; it accepts only
 the saved draft ID, selected outbound peer profile ID and the receiving
@@ -38,9 +44,10 @@ host destination or arbitrary command.
 6. The receiving Manager checks the approved peer and its explicit local
    \`client\` deployment permission. It requires the requested local Client
    listener to be a canonical loopback address.
-7. The receiver validates the supported Client shape and local graph, checks
-   its Core listener ports, confirms the transfer ID is not already registered,
-   and registers one Client tunnel in its Manager-owned multi-tunnel generation.
+7. The receiver validates the exact allowlisted Client topology and local
+   graph, checks its Core listener ports, confirms the transfer ID is not
+   already registered, and registers one Client tunnel in its Manager-owned
+   multi-tunnel generation.
 8. The Core service must already be stopped for registration. The transfer
    never starts or stops the service. An unavailable port check, conflict,
    missing role grant, duplicate tunnel ID or active-service registration
@@ -82,12 +89,23 @@ request cannot reuse an ID to replace an already registered local tunnel.
 
 ## Non-goals and remaining work
 
-This first vertical slice is for the existing generated TCP wizard path only.
-It does not transfer TLS/Reality, UDP/datagram, WireGuard/TUN, RawSocket,
-reverse, multipath, Router or arbitrary Advanced Graph layouts. Those designs
-need protocol-family-specific projections that preserve peer parameters while
-excluding host-private local destinations and credentials that do not belong
-on the other endpoint.
+The remote-exit allowlist accepts only these exact Client chains:
+
+- `TcpUdpListener → Socks5Server → VlessClient → TlsClient → TcpConnector`
+- `TcpUdpListener → Socks5Server → VmessClient → TlsClient → TcpConnector`
+- `TcpUdpListener → Socks5Server → TrojanClient → TlsClient → TcpConnector`
+- `TcpUdpListener → Socks5Server → VmessClient → HttpClient → TlsClient → TcpConnector`
+
+The SOCKS5 listener must remain loopback-only, SOCKS5 TCP CONNECT and UDP
+ASSOCIATE must remain enabled, destination-context forwarding and DNS behavior
+must match the generated templates, TLS verification must remain enabled, and
+the WebSocket Host/SNI/ALPN/path must remain consistent. Any additional node,
+branch, changed order or unsupported setting is rejected. The receiver changes
+only the local loopback listener address and port.
+
+RTMP, UDP/datagram transports, Reality, WireGuard/TUN, RawSocket, reverse,
+multipath, Router and arbitrary Advanced Graph layouts remain unsupported.
+Those designs need their own protocol-family projections and failure tests.
 
 Graph and schema validation do not prove runtime compatibility with the
 installed WaterWall Core build, network reachability, firewall access or
