@@ -720,16 +720,16 @@ def test_multi_tunnel_v2_apply_dispatch_rejects_receipt_for_different_generation
     from waterwall_manager.agents import registry
 
     monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
-    request = _multi_authenticated(operation="waterwall.multi_tunnel.activate")
+    request = _multi_authenticated(operation="waterwall.multi_tunnel.verify")
     monkeypatch.setattr(
         core_lifecycle,
-        "activate_core_multi_tunnel_deployment",
+        "verify_core_multi_tunnel_deployment",
         lambda *_: {
             **_multi_candidate_receipt(),
             "generation_id": "00000000-0000-4000-8000-000000000001",
-            "activated": True,
-            "service_active": True,
-            "active_state": "active",
+            "verified": True,
+            "phase": "committed",
+            "service_active": False,
         },
     )
     with pytest.raises(AgentDispatchError, match="different multi-tunnel generation"):
