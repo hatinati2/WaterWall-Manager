@@ -76,11 +76,265 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
 
-# Exact-build capability profiles are populated only after the release asset,
-# source revision and build configuration have been independently audited.
-# Version strings and binary hashes identify a build; neither proves its
-# compiled node set. An empty registry intentionally fails closed.
-AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+# Each profile is bound to the exact public release archive identity. The
+# installed binary SHA-256 is separately verified against this Manager's
+# root-owned installation record on every probe; it is not guessed or pinned
+# here because GitHub publishes the digest for the archive, not its extracted
+# member. The archive digest binds the exact binary payload and build recipe.
+AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
+    (
+        "v1.6.3", "amd64", "Waterwall-linux-clang-x64.zip",
+        "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+    ): {
+        "profile_id": "waterwall-v1.6.3-linux-clang-x64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.3",
+        "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
+        "build_recipe_sha256": "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+        "configure_preset": "linux-clang-x64",
+        "target_platform": "Linux",
+        "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
+        "supported_node_types": [
+        "APIServer",
+        "AuthenticationClient",
+        "AuthenticationServer",
+        "Bgp4Client",
+        "Bgp4Server",
+        "BlackHole",
+        "Bridge",
+        "ConnectionFisherClient",
+        "ConnectionFisherServer",
+        "ConnectionStripeClient",
+        "ConnectionStripeServer",
+        "ConnectionToPackets",
+        "Disturber",
+        "DomainResolver",
+        "EncryptionClient",
+        "EncryptionServer",
+        "EnetClient",
+        "EnetServer",
+        "FakeTcpHeaderClient",
+        "FakeTcpHeaderServer",
+        "GnsClient",
+        "GnsServer",
+        "HalfDuplexClient",
+        "HalfDuplexServer",
+        "HeaderClient",
+        "HeaderServer",
+        "HttpClient",
+        "HttpProxyClient",
+        "HttpProxyServer",
+        "HttpServer",
+        "IpManipulator",
+        "IpOverrider",
+        "JunkDatagramSender",
+        "KcpClient",
+        "KcpServer",
+        "KeepAliveClient",
+        "KeepAliveServer",
+        "LoggerTunnel",
+        "MuxClient",
+        "MuxServer",
+        "ObfuscatorClient",
+        "ObfuscatorServer",
+        "PacketCounter",
+        "PacketGenerator",
+        "PacketSplitStream",
+        "PacketsToConnection",
+        "PacketsToStream",
+        "Ping6Client",
+        "Ping6Server",
+        "PingClient",
+        "PingServer",
+        "QuicClient",
+        "QuicServer",
+        "RawSocket",
+        "RealityClient",
+        "RealityServer",
+        "ReverseClient",
+        "ReverseServer",
+        "Router",
+        "RtmpClient",
+        "RtmpServer",
+        "SniffRouter",
+        "Socks5Client",
+        "Socks5Server",
+        "SoftIpLimiter",
+        "SpeedLimit",
+        "SpeedTestClient",
+        "SpeedTestServer",
+        "StreamFragmenter",
+        "StreamToPackets",
+        "SynReply",
+        "TcpConnector",
+        "TcpListener",
+        "TcpUdpConnector",
+        "TcpUdpListener",
+        "TesterClient",
+        "TesterServer",
+        "TlsClient",
+        "TlsServer",
+        "TrojanClient",
+        "TrojanServer",
+        "TunDevice",
+        "UdpConnector",
+        "UdpListener",
+        "UdpOverTcpClient",
+        "UdpOverTcpServer",
+        "UserController",
+        "VlessClient",
+        "VlessServer",
+        "VmessClient",
+        "VmessServer",
+        "WireGuardClient",
+        "WireGuardServer"
+],
+        "unsupported_node_types": [
+        "HintConnectionIN",
+        "HintPacketIN",
+        "Layer3IpRoutingTable",
+        "ProtoBufClient",
+        "ProtoBufServer",
+        "UdpStatelessSocket",
+        "WireGuardDevice"
+],
+        "unsupported_reasons":         {
+                "HintConnectionIN": "input_placeholder_not_runnable",
+                "HintPacketIN": "input_placeholder_not_runnable",
+                "Layer3IpRoutingTable": "official_cmake_option_default_off",
+                "ProtoBufClient": "official_cmake_option_default_off",
+                "ProtoBufServer": "official_cmake_option_default_off",
+                "UdpStatelessSocket": "removed_from_v1.6.3_release",
+                "WireGuardDevice": "legacy_node_replaced_by_wireguard_client_server"
+        }
+    },
+    (
+        "v1.6.3", "arm64", "Waterwall-linux-gcc-arm64.zip",
+        "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
+    ): {
+        "profile_id": "waterwall-v1.6.3-linux-gcc-arm64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.3",
+        "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
+        "build_recipe_sha256": "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+        "configure_preset": "linux-gcc-arm64",
+        "target_platform": "Linux",
+        "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
+        "supported_node_types": [
+        "APIServer",
+        "AuthenticationClient",
+        "AuthenticationServer",
+        "Bgp4Client",
+        "Bgp4Server",
+        "BlackHole",
+        "Bridge",
+        "ConnectionFisherClient",
+        "ConnectionFisherServer",
+        "ConnectionStripeClient",
+        "ConnectionStripeServer",
+        "ConnectionToPackets",
+        "Disturber",
+        "DomainResolver",
+        "EncryptionClient",
+        "EncryptionServer",
+        "EnetClient",
+        "EnetServer",
+        "FakeTcpHeaderClient",
+        "FakeTcpHeaderServer",
+        "GnsClient",
+        "GnsServer",
+        "HalfDuplexClient",
+        "HalfDuplexServer",
+        "HeaderClient",
+        "HeaderServer",
+        "HttpClient",
+        "HttpProxyClient",
+        "HttpProxyServer",
+        "HttpServer",
+        "IpManipulator",
+        "IpOverrider",
+        "JunkDatagramSender",
+        "KcpClient",
+        "KcpServer",
+        "KeepAliveClient",
+        "KeepAliveServer",
+        "LoggerTunnel",
+        "MuxClient",
+        "MuxServer",
+        "ObfuscatorClient",
+        "ObfuscatorServer",
+        "PacketCounter",
+        "PacketGenerator",
+        "PacketSplitStream",
+        "PacketsToConnection",
+        "PacketsToStream",
+        "Ping6Client",
+        "Ping6Server",
+        "PingClient",
+        "PingServer",
+        "QuicClient",
+        "QuicServer",
+        "RawSocket",
+        "RealityClient",
+        "RealityServer",
+        "ReverseClient",
+        "ReverseServer",
+        "Router",
+        "RtmpClient",
+        "RtmpServer",
+        "SniffRouter",
+        "Socks5Client",
+        "Socks5Server",
+        "SoftIpLimiter",
+        "SpeedLimit",
+        "SpeedTestClient",
+        "SpeedTestServer",
+        "StreamFragmenter",
+        "StreamToPackets",
+        "SynReply",
+        "TcpConnector",
+        "TcpListener",
+        "TcpUdpConnector",
+        "TcpUdpListener",
+        "TesterClient",
+        "TesterServer",
+        "TlsClient",
+        "TlsServer",
+        "TrojanClient",
+        "TrojanServer",
+        "TunDevice",
+        "UdpConnector",
+        "UdpListener",
+        "UdpOverTcpClient",
+        "UdpOverTcpServer",
+        "UserController",
+        "VlessClient",
+        "VlessServer",
+        "VmessClient",
+        "VmessServer",
+        "WireGuardClient",
+        "WireGuardServer"
+],
+        "unsupported_node_types": [
+        "HintConnectionIN",
+        "HintPacketIN",
+        "Layer3IpRoutingTable",
+        "ProtoBufClient",
+        "ProtoBufServer",
+        "UdpStatelessSocket",
+        "WireGuardDevice"
+],
+        "unsupported_reasons":         {
+                "HintConnectionIN": "input_placeholder_not_runnable",
+                "HintPacketIN": "input_placeholder_not_runnable",
+                "Layer3IpRoutingTable": "official_cmake_option_default_off",
+                "ProtoBufClient": "official_cmake_option_default_off",
+                "ProtoBufServer": "official_cmake_option_default_off",
+                "UdpStatelessSocket": "removed_from_v1.6.3_release",
+                "WireGuardDevice": "legacy_node_replaced_by_wireguard_client_server"
+        }
+    },
+}
 
 OWNER_FILE = STATE_ROOT / "ownership.json"
 LOG_ROOT = Path("/var/log/waterwall-manager-core")
@@ -3004,7 +3258,6 @@ def _core_build_capability_report(
         identity["architecture"],
         identity["asset"],
         identity["archive_sha256"],
-        identity["binary_sha256"],
     )
     profile = AUDITED_CORE_BUILD_PROFILES.get(profile_key)
     if not isinstance(profile, dict):
@@ -3020,10 +3273,34 @@ def _core_build_capability_report(
             "unsupported_node_types": [],
             "unknown_node_types": requested,
         }
-    supported = set(profile.get("supported_node_types", []))
-    unsupported = set(profile.get("unsupported_node_types", []))
-    if not supported.isdisjoint(unsupported):
-        raise HelperError("The installed-Core capability profile is internally inconsistent.", 503, "capability_profile_invalid")
+    supported_values = profile.get("supported_node_types")
+    unsupported_values = profile.get("unsupported_node_types")
+    source_commit = profile.get("source_commit")
+    recipe_sha256 = profile.get("build_recipe_sha256")
+    profile_id = profile.get("profile_id")
+    unsupported_reasons = profile.get("unsupported_reasons", {})
+    if (
+        not isinstance(supported_values, list)
+        or not isinstance(unsupported_values, list)
+        or any(not isinstance(item, str) or not NODE_TYPE_PATTERN.fullmatch(item) for item in supported_values + unsupported_values)
+        or len(set(supported_values)) != len(supported_values)
+        or len(set(unsupported_values)) != len(unsupported_values)
+        or not set(supported_values).isdisjoint(unsupported_values)
+        or not isinstance(source_commit, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", source_commit)
+        or not isinstance(recipe_sha256, str)
+        or not SHA256_PATTERN.fullmatch(recipe_sha256)
+        or not isinstance(profile_id, str)
+        or not profile_id
+        or not isinstance(unsupported_reasons, dict)
+        or any(
+            key not in set(unsupported_values) or not isinstance(value, str) or not value
+            for key, value in unsupported_reasons.items()
+        )
+    ):
+        raise HelperError("The installed-Core capability profile is malformed or internally inconsistent.", 503, "capability_profile_invalid")
+    supported = set(supported_values)
+    unsupported = set(unsupported_values)
     unknown = set(requested) - supported - unsupported
     unsupported_requested = set(requested) & unsupported
     supported_requested = set(requested) & supported
@@ -3032,12 +3309,20 @@ def _core_build_capability_report(
         "status": status,
         "reason": None if status == "supported" else "node_support_not_proven",
         "build": identity,
-        "profile_id": profile.get("profile_id"),
-        "source_commit": profile.get("source_commit"),
-        "build_recipe_sha256": profile.get("build_recipe_sha256"),
+        "profile_id": profile_id,
+        "source_repository": profile.get("source_repository"),
+        "release_tag": profile.get("release_tag"),
+        "configure_preset": profile.get("configure_preset"),
+        "source_commit": source_commit,
+        "build_recipe_sha256": recipe_sha256,
         "requested_node_types": requested,
         "supported_node_types": sorted(supported_requested),
         "unsupported_node_types": sorted(unsupported_requested),
+        "unsupported_reasons": {
+            node_type: unsupported_reasons[node_type]
+            for node_type in sorted(unsupported_requested)
+            if node_type in unsupported_reasons
+        },
         "unknown_node_types": sorted(unknown),
     }
 
