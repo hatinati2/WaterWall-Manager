@@ -226,11 +226,11 @@ function redactPrivateMaterial(config: EndpointConfig): EndpointConfig {
     node.settings.privatekey = REDACTED_KEY;
     const peers = node.settings.peers;
     if (Array.isArray(peers)) {
-      for (const peer of peers) {
-        if (peer && typeof peer === "object") {
-          delete (peer as Record<string, unknown>).presharedkey;
-        }
-      }
+      node.settings.peers = peers.map((peer) => {
+        if (!peer || typeof peer !== "object") return peer;
+        const { presharedkey: _presharedkey, ...safePeer } = peer as Record<string, unknown>;
+        return safePeer;
+      });
     }
   }
   return copy;
@@ -314,16 +314,6 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
     const remoteRanges = parsedAllowed as Cidr[];
     if (remoteRanges.some((item, index) => remoteRanges.slice(index + 1).some((other) => overlaps(item, other)))) {
       setError("Client AllowedIPs contains overlapping IPv4 ranges. Make the destination ranges distinct.");
-      return;
-    }
-    const tunnelRange = {
-      address: clientTun.address,
-      prefix: Math.min(clientTun.prefix, serverTun.prefix),
-      network: Math.max(clientTun.network, serverTun.network),
-      broadcast: Math.min(clientTun.broadcast, serverTun.broadcast),
-    };
-    if (remoteRanges.some((item) => overlaps(item, tunnelRange))) {
-      setError("Client AllowedIPs must not overlap the WireGuard tunnel-interface subnet.");
       return;
     }
     if (mtu < 68 || mtu > 65535 || !Number.isInteger(mtu)) {
@@ -468,6 +458,12 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
             <ShieldCheck size={17} />
             <p>
               <strong>Private-key handling:</strong> real private keys and the optional PSK remain in this browser and in the downloaded endpoint files. The Manager API receives redacted structural configs only; real private keys and the PSK are replaced/removed before validation. Public keys are not secret. Protect both downloaded JSON files as secrets.
+            </p>
+          </div>
+          <div className="datagram-builder-note" role="note">
+            <ShieldAlert size={17} />
+            <p>
+              <strong>HTTP panel warning:</strong> the existing panel remains HTTP-only and HTTP does not encrypt browser traffic. The API validator does not receive private key values, but the keys are entered into this page and included in downloads. Use the panel only through a trusted/private network path; a random URL path is not encryption. This template does not change the panel's HTTP access model.
             </p>
           </div>
 
