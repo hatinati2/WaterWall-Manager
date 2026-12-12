@@ -62,7 +62,7 @@ export default function TemplateEndpointTransferPanel({
     setSavedDraftId("");
     setGeneratedCode("");
     setMessage("");
-  }, [generated]);
+  }, [generated, templateName]);
 
   async function createClientCode() {
     if (!generated || !valid || busy) return;
