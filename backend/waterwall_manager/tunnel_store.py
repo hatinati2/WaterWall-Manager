@@ -38,6 +38,22 @@ CREATE TABLE IF NOT EXISTS tunnel_designs (
 );
 CREATE INDEX IF NOT EXISTS tunnel_designs_updated
     ON tunnel_designs(updated_at DESC, tunnel_id);
+CREATE TABLE IF NOT EXISTS tunnel_endpoint_drafts (
+    endpoint_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    local_role TEXT NOT NULL CHECK (local_role = 'client'),
+    config_json TEXT NOT NULL,
+    source_code_sha256 TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tunnel_endpoint_drafts_created
+    ON tunnel_endpoint_drafts(created_at DESC, endpoint_id);
+CREATE TABLE IF NOT EXISTS consumed_template_codes (
+    nonce_sha256 TEXT PRIMARY KEY,
+    code_sha256 TEXT NOT NULL,
+    consumed_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 """
 
 
@@ -59,6 +75,14 @@ class TunnelDesignNotFound(TunnelStoreError):
 
 class TunnelStoreFull(TunnelStoreError):
     """Raised when the fixed saved-design retention limit is reached."""
+
+
+class EndpointDraftNotFound(TunnelStoreError):
+    """Raised when a selected local endpoint draft does not exist."""
+
+
+class TemplateCodeAlreadyUsed(TunnelStoreError):
+    """Raised when a short-lived endpoint code has already been imported here."""
 
 
 def _now_epoch(value: int | None) -> int:
@@ -290,11 +314,21 @@ def _assert_library_capacity(
 ) -> None:
     if replacing_tunnel_id is None:
         row = connection.execute(
-            "SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) AS used FROM tunnel_designs"
+            """
+            SELECT
+              (SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) FROM tunnel_designs)
+              + (SELECT COALESCE(SUM(length(CAST(config_json AS BLOB))), 0) FROM tunnel_endpoint_drafts)
+              AS used
+            """
         ).fetchone()
     else:
         row = connection.execute(
-            "SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) AS used FROM tunnel_designs WHERE tunnel_id != ?",
+            """
+            SELECT
+              (SELECT COALESCE(SUM(length(CAST(design_json AS BLOB))), 0) FROM tunnel_designs WHERE tunnel_id != ?)
+              + (SELECT COALESCE(SUM(length(CAST(config_json AS BLOB))), 0) FROM tunnel_endpoint_drafts)
+              AS used
+            """,
             (replacing_tunnel_id,),
         ).fetchone()
     if int(row["used"]) + incoming_bytes > MAX_LIBRARY_BYTES:
@@ -435,3 +469,138 @@ def tunnel_design_sha256(value: object) -> str:
     normalized = validate_tunnel_design(value)
     encoded = _canonical_json(normalized).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _validate_endpoint_config(value: object) -> tuple[dict[str, Any], str]:
+    if not isinstance(value, dict):
+        raise TunnelDesignInvalid("Imported endpoint config must be an object")
+    nodes = value.get("nodes")
+    if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_GRAPH_NODES:
+        raise TunnelDesignInvalid("Imported endpoint must contain 1 to 256 nodes")
+    encoded = _canonical_json(value)
+    if len(encoded.encode("utf-8")) > MAX_DESIGN_BYTES:
+        raise TunnelDesignInvalid("Imported endpoint exceeds the 4 MiB limit")
+    normalized = json.loads(encoded)
+    return normalized, encoded
+
+
+def list_endpoint_drafts(database_path: str | os.PathLike[str]) -> dict[str, Any]:
+    """List imported single-endpoint drafts without exposing their configuration or secrets."""
+    with _connection(database_path) as connection:
+        total_row = connection.execute("SELECT COUNT(*) AS total FROM tunnel_endpoint_drafts").fetchone()
+        rows = connection.execute(
+            """
+            SELECT endpoint_id, display_name, local_role, config_json,
+                   source_code_sha256, created_at
+            FROM tunnel_endpoint_drafts
+            ORDER BY created_at DESC, endpoint_id
+            LIMIT ?
+            """,
+            (MAX_TUNNEL_DESIGNS,),
+        ).fetchall()
+    items = []
+    for row in rows:
+        config = json.loads(str(row["config_json"]))
+        items.append({
+            "endpoint_id": str(row["endpoint_id"]),
+            "name": str(row["display_name"]),
+            "local_role": str(row["local_role"]),
+            "status": "draft",
+            "node_count": len(config["nodes"]),
+            "source_code_sha256": str(row["source_code_sha256"]),
+            "created_at": int(row["created_at"]),
+        })
+    return {"items": items, "total": int(total_row["total"]), "limit": MAX_TUNNEL_DESIGNS}
+
+
+def get_endpoint_draft(database_path: str | os.PathLike[str], endpoint_id: str) -> dict[str, Any]:
+    endpoint_id = _validate_tunnel_id(endpoint_id)
+    with _connection(database_path) as connection:
+        row = connection.execute(
+            """
+            SELECT endpoint_id, display_name, local_role, config_json,
+                   source_code_sha256, created_at
+            FROM tunnel_endpoint_drafts WHERE endpoint_id = ?
+            """,
+            (endpoint_id,),
+        ).fetchone()
+    if row is None:
+        raise EndpointDraftNotFound("Imported endpoint draft was not found")
+    config = json.loads(str(row["config_json"]))
+    return {
+        "endpoint_id": str(row["endpoint_id"]),
+        "name": str(row["display_name"]),
+        "local_role": str(row["local_role"]),
+        "status": "draft",
+        "config": config,
+        "node_count": len(config["nodes"]),
+        "source_code_sha256": str(row["source_code_sha256"]),
+        "created_at": int(row["created_at"]),
+    }
+
+
+def create_imported_endpoint_draft(
+    database_path: str | os.PathLike[str],
+    *,
+    name: str,
+    config: object,
+    nonce: str,
+    code_sha256: str,
+    expires_at: int,
+    now_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Atomically consume one short-lived code on this Manager and save only its Client graph."""
+    name = _validate_text(name, "Endpoint draft name", maximum=MAX_DISPLAY_NAME_LENGTH)
+    normalized, encoded = _validate_endpoint_config(config)
+    now = _now_epoch(now_epoch)
+    if not isinstance(nonce, str) or not 32 <= len(nonce) <= 64:
+        raise TunnelDesignInvalid("Transfer-code nonce is invalid")
+    if not isinstance(code_sha256, str) or len(code_sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in code_sha256
+    ):
+        raise TunnelDesignInvalid("Transfer-code digest is invalid")
+    if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= now:
+        raise TunnelDesignInvalid("Transfer code is expired")
+    nonce_digest = hashlib.sha256(nonce.encode("ascii", errors="strict")).hexdigest()
+    code_bytes = len(encoded.encode("utf-8"))
+    endpoint_id = str(uuid.uuid4())
+
+    with _connection(database_path) as connection, _transaction(connection):
+        # Expired nonces can no longer be replayed because the parser rejects
+        # expired codes. Prune their digest records to keep this ledger bounded.
+        connection.execute("DELETE FROM consumed_template_codes WHERE expires_at <= ?", (now,))
+        count = connection.execute("SELECT COUNT(*) AS total FROM tunnel_endpoint_drafts").fetchone()
+        if int(count["total"]) >= MAX_TUNNEL_DESIGNS:
+            raise TunnelStoreFull(f"The imported endpoint library is limited to {MAX_TUNNEL_DESIGNS} drafts")
+        _assert_library_capacity(connection, code_bytes)
+        try:
+            connection.execute(
+                """
+                INSERT INTO consumed_template_codes(nonce_sha256, code_sha256, consumed_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (nonce_digest, code_sha256, now, expires_at),
+            )
+        except sqlite3.IntegrityError:
+            raise TemplateCodeAlreadyUsed("This transfer code has already been imported on this Manager") from None
+        connection.execute(
+            """
+            INSERT INTO tunnel_endpoint_drafts(
+                endpoint_id, display_name, local_role, config_json,
+                source_code_sha256, created_at
+            ) VALUES (?, ?, 'client', ?, ?, ?)
+            """,
+            (endpoint_id, name, _canonical_json(normalized), code_sha256, now),
+        )
+    return get_endpoint_draft(database_path, endpoint_id)
+
+
+def delete_endpoint_draft(database_path: str | os.PathLike[str], endpoint_id: str) -> None:
+    endpoint_id = _validate_tunnel_id(endpoint_id)
+    with _connection(database_path) as connection, _transaction(connection):
+        cursor = connection.execute(
+            "DELETE FROM tunnel_endpoint_drafts WHERE endpoint_id = ?",
+            (endpoint_id,),
+        )
+        if cursor.rowcount != 1:
+            raise EndpointDraftNotFound("Imported endpoint draft was not found")

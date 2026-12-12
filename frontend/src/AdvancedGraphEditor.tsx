@@ -137,6 +137,16 @@ type ClientTransferResult = {
   started: false;
   message: string;
 };
+type ImportedEndpointDraftSummary = {
+  endpoint_id: string;
+  name: string;
+  local_role: "client";
+  status: "draft";
+  node_count: number;
+  source_code_sha256: string;
+  created_at: number;
+};
+type ImportedEndpointDraftRecord = ImportedEndpointDraftSummary & { config: GraphConfig };
 type SavedTunnelRecord = SavedTunnelSummary & { design: {
   format: "WWM-ADVANCED-GRAPH";
   version: 1;
@@ -1479,6 +1489,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [savingTunnelDraft, setSavingTunnelDraft] = useState(false);
   const [tunnelLibraryError, setTunnelLibraryError] = useState("");
   const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
+  const [templateEndpointCode, setTemplateEndpointCode] = useState("");
+  const [templateEndpointImportCode, setTemplateEndpointImportCode] = useState("");
+  const [templateEndpointBusy, setTemplateEndpointBusy] = useState(false);
+  const [templateEndpointError, setTemplateEndpointError] = useState("");
+  const [templateEndpointMessage, setTemplateEndpointMessage] = useState("");
+  const [importedEndpointDrafts, setImportedEndpointDrafts] = useState<ImportedEndpointDraftSummary[]>([]);
+  const [selectedImportedEndpointId, setSelectedImportedEndpointId] = useState("");
+  const [loadingImportedEndpoints, setLoadingImportedEndpoints] = useState(false);
   const [outboundPeerProfiles, setOutboundPeerProfiles] = useState<OutboundPeerProfile[]>([]);
   const [outboundPeerProfilesLoading, setOutboundPeerProfilesLoading] = useState(false);
   const [outboundPeerProfilesError, setOutboundPeerProfilesError] = useState("");
@@ -1503,6 +1521,12 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [savingCoreTunnelEdit, setSavingCoreTunnelEdit] = useState(false);
   const draggedIndex = useRef<number | null>(null);
   const [connectionSource, setConnectionSource] = useState<GraphConnection | null>(null);
+
+  useEffect(() => {
+    setTemplateEndpointCode("");
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+  }, [savedTunnelId]);
 
   useEffect(() => {
     let active = true;
@@ -1539,6 +1563,28 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (active) setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
       })
       .finally(() => { if (active) setLoadingTunnelLibrary(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingImportedEndpoints(true);
+    apiFetch("/api/tunnel-endpoints")
+      .then(async (response) => {
+        const payload = await response.json() as { items?: ImportedEndpointDraftSummary[]; detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "Imported Client endpoint drafts could not be loaded.");
+        if (active) {
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          setImportedEndpointDrafts(items);
+          setSelectedImportedEndpointId((current) =>
+            items.some((item) => item.endpoint_id === current) ? current : items[0]?.endpoint_id ?? ""
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setTemplateEndpointError(error instanceof Error ? error.message : "Imported endpoint drafts are unavailable.");
+      })
+      .finally(() => { if (active) setLoadingImportedEndpoints(false); });
     return () => { active = false; };
   }, [apiFetch]);
 
@@ -2052,6 +2098,157 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       setTransferError(error instanceof Error ? error.message : "Could not import the advanced design code.");
     } finally {
       setTransferBusy(false);
+    }
+  }
+
+  async function generateClientEndpointTemplateCode() {
+    const savedDraft = savedTunnels.find((item) => item.tunnel_id === savedTunnelId);
+    if (!savedDraft || savedDraft.local_role !== "server") {
+      setTemplateEndpointError("Select a saved design whose local role is Server before exporting its Client endpoint.");
+      setTemplateEndpointMessage("");
+      return;
+    }
+    setTemplateEndpointBusy(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    setTemplateEndpointCode("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/template/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft_id: savedDraft.tunnel_id }),
+      });
+      const payload = await response.json() as { code?: string; expires_in_seconds?: number; detail?: string; message?: string; security_note?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The short-lived Client endpoint code could not be generated.");
+      if (typeof payload.code !== "string" || !payload.code.startsWith("WWM-TEMPLATE1:")) {
+        throw new Error("The Manager returned an invalid Client endpoint code.");
+      }
+      setTemplateEndpointCode(payload.code);
+      setTemplateEndpointMessage(
+        (payload.message ?? "Client endpoint code generated.") +
+        " Declared expiry window: " + String(payload.expires_in_seconds ?? 300) + " seconds. " +
+        (payload.security_note ?? "Treat this code as a secret.")
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The Client endpoint code could not be generated.");
+    } finally {
+      setTemplateEndpointBusy(false);
+    }
+  }
+
+  async function refreshImportedEndpointDrafts() {
+    setLoadingImportedEndpoints(true);
+    setTemplateEndpointError("");
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints");
+      const payload = await response.json() as { items?: ImportedEndpointDraftSummary[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "Imported Client endpoint drafts could not be be refreshed.");
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      setImportedEndpointDrafts(items);
+      setSelectedImportedEndpointId((current) =>
+        items.some((item) => item.endpoint_id === current) ? current : items[0]?.endpoint_id ?? ""
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "Imported endpoint drafts are unavailable.");
+    } finally {
+      setLoadingImportedEndpoints(false);
+    }
+  }
+
+  async function importClientEndpointTemplateCode() {
+    if (!templateEndpointImportCode.trim()) {
+      setTemplateEndpointError("Paste a WWM-TEMPLATE1 code first.");
+      setTemplateEndpointMessage("");
+      return;
+    }
+    setTemplateEndpointBusy(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-bundle/template/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: templateEndpointImportCode }),
+      });
+      const payload = await response.json() as {
+        imported?: boolean;
+        endpoint_draft?: ImportedEndpointDraftSummary;
+        detail?: string;
+        message?: string;
+        security_note?: string;
+      };
+      if (!response.ok || payload.imported !== true || !payload.endpoint_draft?.endpoint_id) {
+        throw new Error(payload.detail ?? "The Client endpoint code could not be imported.");
+      }
+      setTemplateEndpointImportCode("");
+      setTemplateEndpointMessage(
+        (payload.message ?? "Only the Client endpoint was saved locally.") +
+        " " + (payload.security_note ?? "")
+      );
+      await refreshImportedEndpointDrafts();
+      setSelectedImportedEndpointId(payload.endpoint_draft.endpoint_id);
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The Client endpoint code could not be imported.");
+    } finally {
+      setTemplateEndpointBusy(false);
+    }
+  }
+
+  async function loadImportedClientEndpointDraft(endpointId: string) {
+    if (!endpointId) return;
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    setLoadingImportedEndpoints(true);
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints/" + encodeURIComponent(endpointId));
+      const payload = await response.json() as ImportedEndpointDraftRecord & { detail?: string };
+      if (!response.ok || payload.local_role !== "client" || !validGraphConfig(payload.config)) {
+        throw new Error(payload.detail ?? "The selected local Client endpoint draft is invalid.");
+      }
+      setClientGraph(payload.config);
+      setSide("client");
+      setPairs([]);
+      setSelectedNames((current) => ({ ...current, client: payload.config.nodes[0]?.name ?? "" }));
+      setClientEndpointId("imported-client");
+      setClientEndpointLabel(payload.name);
+      setSavedTunnelId("");
+      setSavedTunnelName("");
+      setSavedLocalRole("client");
+      setCompileResult(null);
+      setRuntimeValidation(null);
+      setRuntimeValidationError("");
+      setCompileError("");
+      for (const node of payload.config.nodes) {
+        if (typeof node.type === "string") void ensureSchema(node.type);
+      }
+      setTemplateEndpointMessage(
+        "Only the imported Client graph was loaded into the Client editor. The existing Server graph was not replaced or imported, and no Core configuration or service was changed."
+      );
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The imported Client endpoint could not be loaded.");
+    } finally {
+      setLoadingImportedEndpoints(false);
+    }
+  }
+
+  async function deleteImportedClientEndpointDraft(endpointId: string) {
+    if (!endpointId) return;
+    const selected = importedEndpointDrafts.find((item) => item.endpoint_id === endpointId);
+    if (!selected) return;
+    if (!window.confirm("Delete only this imported Client endpoint draft from this Manager's private library? This does not change Core configuration or service state.")) return;
+    setLoadingImportedEndpoints(true);
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+    try {
+      const response = await apiFetch("/api/tunnel-endpoints/" + encodeURIComponent(endpointId), { method: "DELETE" });
+      const payload = await response.json() as { deleted?: boolean; detail?: string };
+      if (!response.ok || payload.deleted !== true) throw new Error(payload.detail ?? "The imported endpoint draft could not be deleted.");
+      setTemplateEndpointMessage("Only the selected local endpoint draft was deleted. Core configuration and service state were not changed.");
+      await refreshImportedEndpointDrafts();
+    } catch (error) {
+      setTemplateEndpointError(error instanceof Error ? error.message : "The imported endpoint draft could not be deleted.");
+    } finally {
+      setLoadingImportedEndpoints(false);
     }
   }
 
@@ -2578,6 +2775,116 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                 <p className="advanced-graph-security-note">This first transfer path supports only the generated TCP Client template. The remote Core must already be stopped. The operation registers one Client tunnel only; it does not start or stop either Core, change firewall rules or modify other tunnels.</p>
               </section>
             )}
+            <section className="advanced-graph-peer-transfer" aria-label="Short-lived Client endpoint code transfer">
+              <div className="advanced-graph-section-title">
+                <div>
+                  <h3>Short-lived Client endpoint code</h3>
+                  <p>Generate a Client-only code with a declared five-minute validity window from a saved Server-side design, then import that endpoint on the receiving Manager.</p>
+                </div>
+              </div>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-primary"
+                  onClick={() => void generateClientEndpointTemplateCode()}
+                  disabled={!savedTunnelId || savedTunnels.find((item) => item.tunnel_id === savedTunnelId)?.local_role !== "server" || templateEndpointBusy}
+                >
+                  {templateEndpointBusy ? "Processing…" : "Generate 5-minute Client code"}
+                </button>
+              </div>
+              <label className="advanced-graph-transfer-field">Generated Client-only code
+                <textarea
+                  aria-label="Generated WWM-TEMPLATE1 Client code"
+                  readOnly
+                  value={templateEndpointCode}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder="Select and save a Server-side tunnel draft, then generate a WWM-TEMPLATE1: code."
+                />
+              </label>
+              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. The existing panel is HTTP-only, so the code travels in an unencrypted HTTP response/request: use this feature only over a trusted private network path. This warning does not change the frozen HTTP panel. Send the code privately. The code declares a five-minute expiry, but the envelope is unsigned: anyone holding it can alter the configuration or expiry and recompute the checksum. Treat this as an expected receiver time window, not a tamper-proof expiry; the code does not authenticate its sender.</p>
+
+              <div className="advanced-graph-section-title">
+                <div>
+                  <h3>Import a Client endpoint code</h3>
+                  <p>Import stores only the received Client graph in this Manager's private endpoint-draft library. It does not register or start Core.</p>
+                </div>
+              </div>
+              <label className="advanced-graph-transfer-field">WWM-TEMPLATE1 code
+                <textarea
+                  aria-label="WWM-TEMPLATE1 import code"
+                  value={templateEndpointImportCode}
+                  onChange={(event) => {
+                    setTemplateEndpointImportCode(event.target.value);
+                    setTemplateEndpointError("");
+                    setTemplateEndpointMessage("");
+                  }}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder="WWM-TEMPLATE1:…"
+                  disabled={templateEndpointBusy}
+                />
+              </label>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-primary"
+                  onClick={() => void importClientEndpointTemplateCode()}
+                  disabled={templateEndpointBusy || !templateEndpointImportCode.trim()}
+                >
+                  {templateEndpointBusy ? "Importing…" : "Validate and import Client endpoint"}
+                </button>
+                <button
+                  type="button"
+                  className="advanced-graph-secondary"
+                  onClick={() => void refreshImportedEndpointDrafts()}
+                  disabled={loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  <RefreshCw size={13} className={loadingImportedEndpoints ? "spin" : ""} /> Refresh imported endpoints
+                </button>
+              </div>
+              <div className="advanced-graph-library-controls">
+                <label>Imported local Client endpoint drafts
+                  <select
+                    aria-label="Imported Client endpoint draft"
+                    value={selectedImportedEndpointId}
+                    onChange={(event) => setSelectedImportedEndpointId(event.target.value)}
+                    disabled={loadingImportedEndpoints || importedEndpointDrafts.length === 0}
+                  >
+                    <option value="">Select an imported Client draft</option>
+                    {importedEndpointDrafts.map((item) => (
+                      <option key={item.endpoint_id} value={item.endpoint_id}>
+                        {item.name} · Client · {item.node_count} nodes
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-secondary"
+                  onClick={() => void loadImportedClientEndpointDraft(selectedImportedEndpointId)}
+                  disabled={!selectedImportedEndpointId || loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  Load only Client graph into editor
+                </button>
+                <button
+                  type="button"
+                  className="advanced-graph-small-button danger"
+                  onClick={() => void deleteImportedClientEndpointDraft(selectedImportedEndpointId)}
+                  disabled={!selectedImportedEndpointId || loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  <Trash2 size={13} /> Delete local endpoint draft
+                </button>
+              </div>
+              {templateEndpointError && <div className="advanced-graph-error" role="alert"><XCircle size={15} />{templateEndpointError}</div>}
+              {templateEndpointMessage && <div className="advanced-graph-message" role="status">{templateEndpointMessage}</div>}
+              {importedEndpointDrafts.length === 0 && !loadingImportedEndpoints && (
+                <div className="advanced-graph-library-empty">No imported Client endpoint drafts are stored on this Manager.</div>
+              )}
+              <p className="advanced-graph-security-note">The receiver checks the code's declared five-minute expiry against its local clock, but the code is unsigned: a holder can change the payload or expiry and recompute the checksum. The nonce ledger enforces one import per receiving Manager, not global one-time use across different Managers. This is not an authenticated invitation. The existing panel remains HTTP-only; the code is transmitted without HTTP encryption, so use only a trusted private network path. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
+            </section>
             <div className="advanced-graph-core">
               <div className="advanced-graph-section-title">
                 <div>
