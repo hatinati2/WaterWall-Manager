@@ -37,6 +37,7 @@ TUNNEL_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab
 
 ACTIONS = {
     "status",
+    "capabilities",
     "logs",
     "install",
     "prepare-config",
@@ -76,7 +77,7 @@ DEPLOYMENT_ACTIONS = {
     "probe-multi-tunnel-deployment-health",
     "rollback-multi-tunnel-deployment",
 }
-CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
+CONFIG_INPUT_ACTIONS = {"capabilities", "prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
 TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
 
 
@@ -110,7 +111,7 @@ def _validate_arguments(arguments: Any) -> list[str]:
         raise BridgeError("The requested Core helper action is not allowed.", "invalid_helper_action", 403)
 
     valid = False
-    if action in {"status", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
+    if action in {"status", "capabilities", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
         valid = len(arguments) == 1
     elif action == "get-tunnel":
         valid = (
@@ -256,7 +257,7 @@ def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
         if not isinstance(input_text, str):
             raise BridgeError("The Core helper request is missing its private input payload.", "invalid_helper_request", 422)
         input_size = len(input_text.encode("utf-8"))
-        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action == "prepare-multi-tunnel" else MAX_INPUT_BYTES
+        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action in {"prepare-multi-tunnel", "capabilities"} else MAX_INPUT_BYTES
         if input_size > maximum:
             raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
     elif input_text is not None:
