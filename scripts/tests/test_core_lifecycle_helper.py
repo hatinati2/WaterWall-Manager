@@ -464,6 +464,34 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         self.assertEqual(report["status"], "conflict")
         self.assertEqual(report["conflicts"][0]["conflict_type"], "duplicate_manager_listener")
 
+    def test_manager_registry_accepts_normalized_udp_over_tcp_graph(self) -> None:
+        graph = {
+            "name": "udp-over-tcp-client",
+            "author": "waterwall-manager",
+            "config-version": 1,
+            "core-minimum-version": 0,
+            "nodes": [
+                {
+                    "name": "udp-application",
+                    "type": "UdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 7589},
+                    "next": "udp-over-tcp",
+                },
+                {"name": "udp-over-tcp", "type": "UdpOverTcpClient", "settings": {}, "next": "tcp-carrier"},
+                {
+                    "name": "tcp-carrier",
+                    "type": "TcpConnector",
+                    "settings": {"address": "203.0.113.20", "port": 4433},
+                },
+            ],
+        }
+        payload, node_count = helper._validate_manager_tunnel_graph(graph, "client")
+        normalized = json.loads(payload)
+
+        self.assertEqual(node_count, 3)
+        self.assertEqual(normalized["nodes"][1]["settings"], {})
+        self.assertEqual(normalized["author"], "waterwall-manager")
+
     def test_targeted_udp_port_check_detects_bound_udp_socket(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
