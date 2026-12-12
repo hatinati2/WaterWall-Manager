@@ -226,7 +226,7 @@ def test_guided_reverse_mux_accepts_tls_parent_stream() -> None:
     tls_checks = next(item["checks"] for item in result["pair_checks"] if item["client_type"] == "TlsClient")
     assert "TlsClient SNI matches TlsServer SNI filter" in tls_checks
     assert "TLS ALPN intersection includes http/1.1" in tls_checks
-    assert any("validates the real certificate" in item["message"] for item in result["warnings"])
+    assert any("Validate the real certificate with the exact installed client binary" in item["message"] for item in result["warnings"])
 
 
 def test_guided_reverse_mux_accepts_reality_parent_stream_and_visitor_branch() -> None:
