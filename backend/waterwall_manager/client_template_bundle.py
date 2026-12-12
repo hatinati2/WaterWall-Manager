@@ -116,7 +116,6 @@ def create_client_template_bundle(
         "expires_at": timestamp + TEMPLATE_BUNDLE_TTL_SECONDS,
         "expires_in_seconds": TEMPLATE_BUNDLE_TTL_SECONDS,
         "sha256": digest,
-        "nonce": token,
     }
 
 
