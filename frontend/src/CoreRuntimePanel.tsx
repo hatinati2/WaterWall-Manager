@@ -7,6 +7,24 @@ type CoreStatus = {
   architecture: string;
   version: string | null;
   install_path: string | null;
+  build_provenance?: {
+    version: string;
+    architecture: string;
+    asset: string;
+    archive_sha256: string;
+    binary_sha256: string;
+  } | null;
+  capability_report?: {
+    status: "unavailable" | "unknown" | "unsupported" | "supported";
+    reason: string | null;
+    profile_id: string | null;
+    source_commit: string | null;
+    build_recipe_sha256: string | null;
+    requested_node_types: string[];
+    supported_node_types: string[];
+    unsupported_node_types: string[];
+    unknown_node_types: string[];
+  };
   service: {
     unit: string;
     load_state: string;
@@ -299,6 +317,41 @@ export default function CoreRuntimePanel() {
             <p className="core-runtime-fingerprint-note">
               این هش، بایت‌های فایل اجرایی را مشخص می‌کند؛ به‌تنهایی اصالت انتشار یا پشتیبانی مستقل هر Node را ثابت نمی‌کند.
             </p>
+          </section>
+
+          <section className="core-runtime-fingerprint-card" aria-label="Installed Core node capability">
+            <div className="core-runtime-fingerprint-heading">
+              <div>
+                <strong>پشتیبانی Nodeها در همین Build نصب‌شده</strong>
+                <span>مستقل از فهرست مستندات؛ وابسته به شواهد دقیق Artifact و تنظیمات Build</span>
+              </div>
+              <strong>{status.capability_report?.status === "supported" ? "تأییدشده" : status.capability_report?.status === "unsupported" ? "ناسازگار" : "نامشخص"}</strong>
+            </div>
+            {status.capability_report?.status === "supported" && (
+              <p className="core-runtime-fingerprint-message" role="status">
+                پشتیبانی تمام Nodeهای ثبت‌شده در این گراف با پروفایل دقیق همین Build ممیزی شده است.
+              </p>
+            )}
+            {status.capability_report?.status === "unsupported" && (
+              <p className="core-runtime-fingerprint-message" role="alert">
+                این Build برخی Nodeهای گراف را پشتیبانی نمی‌کند: {status.capability_report.unsupported_node_types.join(", ")}.
+              </p>
+            )}
+            {(!status.capability_report || status.capability_report.status === "unknown") && (
+              <p className="core-runtime-fingerprint-message" role="alert">
+                برای این ترکیب دقیق نسخه، معماری، Artifact و SHA-256 هنوز پروفایل Build ممیزی‌شده وجود ندارد. Start، Restart و Activation جدید در مرز root-helper مسدود می‌شوند؛ سرویس در حال اجرای فعلی به‌صورت خودکار متوقف یا تغییر داده نمی‌شود.
+              </p>
+            )}
+            {status.capability_report?.unknown_node_types?.length ? (
+              <p className="core-runtime-fingerprint-note">
+                Nodeهای بدون مدرک: {status.capability_report.unknown_node_types.join(", ")}
+              </p>
+            ) : null}
+            {status.capability_report?.profile_id && (
+              <p className="core-runtime-fingerprint-note">
+                پروفایل: {status.capability_report.profile_id} · Source: {status.capability_report.source_commit ?? "نامشخص"}
+              </p>
+            )}
           </section>
 
           {!configReady ? (
