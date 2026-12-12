@@ -24,7 +24,7 @@ def normalize_runtime_probe(result: object) -> dict[str, Any]:
 
     status = result.get("status")
     if status != "ready":
-        safe_status = status if status in {
+        safe_status = status if isinstance(status, str) and status in {
             "not_found",
             "not_executable",
             "unsafe_binary",
