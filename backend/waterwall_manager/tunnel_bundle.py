@@ -241,6 +241,8 @@ def _validate_datagram_client_endpoint_config(
         raise TunnelBundleError("The datagram Client config name is invalid.")
     if "author" in config and config["author"] != "waterwall-manager":
         raise TunnelBundleError("The datagram Client config author is unsupported.")
+    if template != "quic-udp" and "config-version" not in config:
+        raise TunnelBundleError("The generated datagram Client config version is required.")
     if "config-version" in config and (
         type(config["config-version"]) is not int or config["config-version"] != 1
     ):
