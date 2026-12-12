@@ -767,6 +767,102 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertFalse((runtime_root / "nodes.json").exists())
 
 
+    def test_core_capability_report_fails_closed_without_an_exact_audited_build_profile(self) -> None:
+        marker = {
+            "current_version": "v1.6.96",
+            "versions": {
+                "v1.6.96": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "a" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "unknown")
+        self.assertEqual(report["reason"], "no_exact_audited_build_profile")
+        self.assertEqual(report["unknown_node_types"], ["TcpConnector", "TcpListener"])
+        self.assertEqual(report["supported_node_types"], [])
+
+    def test_core_capability_profile_must_match_every_build_identity_field(self) -> None:
+        marker = {
+            "current_version": "v1.6.96",
+            "versions": {
+                "v1.6.96": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "a" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        key = (
+            "v1.6.96", "amd64", "Waterwall-linux-clang-x64.zip",
+            "a" * 64, "b" * 64,
+        )
+        profile = {
+            "profile_id": "synthetic-ci-profile",
+            "source_commit": "c" * 40,
+            "build_recipe_sha256": "d" * 64,
+            "supported_node_types": ["TcpListener", "TcpConnector"],
+            "unsupported_node_types": [],
+        }
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {key: profile}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "supported")
+        self.assertEqual(report["profile_id"], "synthetic-ci-profile")
+        self.assertEqual(report["unknown_node_types"], [])
+
+        mismatched_key = (*key[:-1], "e" * 64)
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {mismatched_key: profile}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            mismatch = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(mismatch["status"], "unknown")
+
+    def test_service_start_is_blocked_when_installed_build_capabilities_are_unknown(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            nodes_path = Path(temporary) / "nodes.json"
+            nodes_path.write_text(json.dumps(self._prepare_graph("client")), encoding="utf-8")
+            marker = {
+                "current_version": "v1.6.96",
+                "versions": {
+                    "v1.6.96": {
+                        "asset": "Waterwall-linux-clang-x64.zip",
+                        "archive_sha256": "a" * 64,
+                        "binary_sha256": "b" * 64,
+                    }
+                },
+            }
+            systemctl = unittest.mock.Mock()
+            with (
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_expire_staged_multi_tunnel_candidate"),
+                patch.object(helper, "_config_is_manager_owned", return_value=True),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_assert_listener_ports_clear"),
+                patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+                patch.object(helper, "_arch", return_value="amd64"),
+                patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {}),
+                patch.object(helper, "_systemctl", systemctl),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._service_action("start")
+            self.assertEqual(raised.exception.code, "core_capabilities_unknown")
+            systemctl.assert_not_called()
+
     def test_service_start_rechecks_listener_conflict_before_systemctl(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             nodes_path = Path(temporary) / "nodes.json"
@@ -1154,6 +1250,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     return_value=subprocess.CompletedProcess(["systemctl", "start", helper.UNIT_NAME], 0, "", ""),
                 ))
                 stack.enter_context(patch.object(helper, "_assert_listener_ports_clear"))
+                stack.enter_context(patch.object(helper, "_require_core_graph_capabilities", return_value={"status": "supported"}))
                 activated = helper._activate_config_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
                 )
@@ -2205,6 +2302,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 ]
                 stack.enter_context(patch.object(helper, "_systemd_properties", side_effect=properties))
                 stack.enter_context(patch.object(helper, "_systemctl", return_value=type("Result", (), {"returncode": 0})()))
+                stack.enter_context(patch.object(helper, "_require_core_graph_capabilities", return_value={"status": "supported"}))
                 activated = helper._activate_multi_tunnel_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
                     **expected_generation,
