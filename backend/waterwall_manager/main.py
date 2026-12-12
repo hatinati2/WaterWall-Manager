@@ -1291,9 +1291,7 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             status_code=422,
             detail="Only role, topology and optional skip_runtime_validation fields are accepted.",
         )
-    skip_runtime_validation = body.get("skip_runtime_validation", False)
-    if not isinstance(skip_runtime_validation, bool):
-        raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
+    _skip_runtime_validation_flag(body)
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
@@ -1773,7 +1771,7 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             status_code=422,
             detail="Only deployment_id, role, topology, optional ttl_seconds and optional skip_runtime_validation fields are accepted.",
         )
-    skip_runtime_validation = _skip_runtime_validation_flag(body)
+    _skip_runtime_validation_flag(body)
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
