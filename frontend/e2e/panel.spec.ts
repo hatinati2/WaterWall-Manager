@@ -4191,8 +4191,9 @@ test("Advanced Graph Editor exports a five-minute WWM-TEMPLATE1 code containing 
   await expect(library.getByLabel("Saved tunnel local role")).toHaveValue("server");
   await library.getByRole("button", { name: "Generate 5-minute Client code" }).click();
   await expect(library.getByLabel("Generated WWM-TEMPLATE1 Client code")).toHaveValue(code);
-  await expect(library).toContainText("Expires in 300 seconds");
+  await expect(library).toContainText("Declared expiry window: 300 seconds");
   await expect(library).toContainText("Base64URL is not encryption");
+  await expect(library).toContainText("not a tamper-proof expiry");
   expect(exportBody).toEqual({ draft_id: draftId });
   expect(coreMutations).toBe(0);
 });
