@@ -258,12 +258,30 @@ def test_rejects_extra_nodes_and_broken_datagram_chain() -> None:
         validate_transferable_client_endpoint_config(graph)
 
 
+@pytest.mark.parametrize(
+    "template",
+    ["quic-udp", "kcp-udp", "udp-over-tcp", "enet-udp", "gns-udp"],
+)
+def test_receiver_projection_adds_required_manager_metadata(template: str) -> None:
+    graph = _datagram_client(template)
+    original = graph.copy()
+    updated = set_transferable_client_listener(graph, "127.0.0.1", 15432)
+
+    assert updated["author"] == "waterwall-manager"
+    assert updated["config-version"] == 1
+    assert updated["core-minimum-version"] == 0
+    assert all(isinstance(node.get("settings"), dict) for node in updated["nodes"])
+    assert updated["nodes"][0]["settings"]["port"] == 15432
+    assert graph == original
+
+
 def test_rewrites_only_udp_over_tcp_receiving_listener() -> None:
     graph = _datagram_client("udp-over-tcp")
     updated = set_transferable_client_listener(graph, "::1", 15353)
 
     assert updated["nodes"][0]["settings"] == {"address": "::1", "port": 15353}
-    assert updated["nodes"][1] == graph["nodes"][1]
+    assert updated["nodes"][1]["settings"] == {}
+    assert updated["nodes"][1]["name"] == graph["nodes"][1]["name"]
     assert updated["nodes"][2] == graph["nodes"][2]
     assert graph["nodes"][0]["settings"]["port"] == 5353
 
