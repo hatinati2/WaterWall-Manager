@@ -164,7 +164,7 @@ This requires a separate confirmation and only removes root-owned, private archi
 
 ## What is intentionally left behind
 
-The uninstaller does not remove shared operating-system packages such as Python, Node.js, npm, Git, curl, ca-certificates or bubblewrap; other software on the host may need them. It does not delete UFW or cloud/provider firewall rules, because older installations do not have a durable ownership record proving a rule belongs exclusively to this Manager. It does not remove unrelated systemd units, tunnels, configs, binaries, listeners, ports or files.
+The uninstaller does not remove shared operating-system packages such as Python, Node.js, npm, Git, curl or ca-certificates. A legacy Bubblewrap package already present on a host is also left untouched under the shared-package policy; the current Manager neither installs nor uses it. It does not delete UFW or cloud/provider firewall rules, because older installations do not have a durable ownership record proving a rule belongs exclusively to this Manager. It does not remove unrelated systemd units, tunnels, configs, binaries, listeners, ports or files.
 
 Review firewall rules separately only after confirming they were created for this Manager and are not shared with another service.
 
