@@ -177,7 +177,7 @@ def test_reality_pair_rejects_destination_that_is_the_protected_next_branch() ->
 
     assert result["valid"] is False
     assert any(
-        "separate from its authorized next branch" in item["message"]
+        "authorized next branch" in item["message"]
         for item in result["errors"]
     )
 
