@@ -260,6 +260,24 @@ def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
         maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action in {"prepare-multi-tunnel", "capabilities"} else MAX_INPUT_BYTES
         if input_size > maximum:
             raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
+        if action == "capabilities":
+            try:
+                capability_request = json.loads(input_text)
+            except json.JSONDecodeError:
+                raise BridgeError("The capability request is not valid JSON.", "invalid_helper_request", 422) from None
+            node_types = capability_request.get("node_types") if isinstance(capability_request, dict) else None
+            if (
+                not isinstance(capability_request, dict)
+                or set(capability_request) != {"node_types"}
+                or not isinstance(node_types, list)
+                or not 1 <= len(node_types) <= 256
+                or any(
+                    not isinstance(node_type, str)
+                    or not NODE_TYPE_PATTERN.fullmatch(node_type)
+                    for node_type in node_types
+                )
+            ):
+                raise BridgeError("The capability request must contain only 1 to 256 node type names.", "invalid_helper_request", 422)
     elif input_text is not None:
         raise BridgeError("This Core helper command does not accept an input payload.", "invalid_helper_request", 422)
     return arguments, input_text
