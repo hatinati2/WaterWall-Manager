@@ -1,12 +1,29 @@
 from __future__ import annotations
 
 
+import pytest
 from fastapi.testclient import TestClient
 
 import waterwall_manager.main as main_module
 from waterwall_manager.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def allow_legacy_api_tests_without_login():
+    """Exercise local API routes without sharing monkeypatch undo state."""
+    state = app.state._state
+    had_previous_value = "_test_auth_bypass" in state
+    previous_value = state.get("_test_auth_bypass")
+    state["_test_auth_bypass"] = True
+    try:
+        yield
+    finally:
+        if had_previous_value:
+            state["_test_auth_bypass"] = previous_value
+        else:
+            state.pop("_test_auth_bypass", None)
 
 
 def _design(secret: str = "shared-tunnel-secret") -> dict:
