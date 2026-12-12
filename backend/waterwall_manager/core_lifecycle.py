@@ -10,6 +10,9 @@ from typing import Any
 HELPER_SOCKET_PATH = "/run/waterwall-manager-core-helper.sock"
 COMMAND_TIMEOUT_SECONDS = 145
 MAX_HELPER_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_CAPABILITY_REQUEST_BYTES = 16 * 1024 * 1024
+MAX_CAPABILITY_GRAPHS = 32
+MAX_CAPABILITY_GRAPH_NODES = 256
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 
 
@@ -89,6 +92,53 @@ def get_core_status() -> dict[str, Any]:
     if not isinstance(status, dict):
         raise CoreLifecycleError("The Core status response is invalid.")
     return status
+
+
+def get_core_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read compile-time node support for bounded graphs against this Manager-owned Core only."""
+    if (
+        not isinstance(graphs, list)
+        or not 1 <= len(graphs) <= MAX_CAPABILITY_GRAPHS
+        or any(
+            not isinstance(graph, dict)
+            or not isinstance(graph.get("nodes"), list)
+            or not 1 <= len(graph["nodes"]) <= MAX_CAPABILITY_GRAPH_NODES
+            for graph in graphs
+        )
+    ):
+        raise CoreLifecycleError(
+            "Provide between 1 and 32 graphs, each containing 1 to 256 nodes.",
+            422,
+            "invalid_capability_request",
+        )
+    try:
+        payload = json.dumps(
+            {"graphs": graphs},
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError):
+        raise CoreLifecycleError("The capability report graphs are not valid JSON.", 422, "invalid_capability_request") from None
+    if len(payload.encode("utf-8")) > MAX_CAPABILITY_REQUEST_BYTES:
+        raise CoreLifecycleError("The capability report request exceeds the 16 MiB limit.", 413, "capability_request_too_large")
+    result = _invoke(
+        ["capabilities"],
+        timeout=30,
+        input_text=payload,
+    )
+    report = result.get("capability_report")
+    if (
+        not isinstance(report, dict)
+        or report.get("status") not in {"unavailable", "unknown", "unsupported", "supported"}
+        or not isinstance(report.get("requested_node_types"), list)
+        or not isinstance(report.get("supported_node_types"), list)
+        or not isinstance(report.get("unsupported_node_types"), list)
+        or not isinstance(report.get("unknown_node_types"), list)
+    ):
+        raise CoreLifecycleError("The Core capability report is invalid.")
+    return report
 
 
 def get_core_logs(lines: int = 100) -> dict[str, Any]:
