@@ -184,9 +184,11 @@ As a result, each newly prepared two-host record carries
 does not change the live Core generation. The coordinator refuses Commit and
 Activate while these fields remain unknown. The authenticated receiving Agent
 dispatcher independently rejects direct Commit and Activate requests under
-the same condition, preventing a peer from bypassing the coordinator. Exact
-candidate cancellation and exact-generation Rollback remain available for
-recovery.
+the same fail-closed policy. The v2 request currently carries no independently
+approved node-support proof, so direct peer Commit/Activate remain disabled
+until a future evidence provider and receiver-side verification are implemented.
+Exact candidate cancellation and exact-generation Rollback remain available
+for recovery.
 
 This is an intentional fail-closed release gate. In the current implementation,
 new multi-tunnel candidates can be prepared after exact version agreement, but
