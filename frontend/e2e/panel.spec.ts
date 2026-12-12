@@ -2874,7 +2874,7 @@ test("Advanced Graph Editor reports compile-time capabilities without runtime sa
   await expect(notice).toContainText("waterwall-v1.6.3-linux-clang-x64");
   await expect(notice).toContainText("v1.6.3");
   await expect(notice).toContainText("linux-clang-x64");
-  await expect(notice).toContainText("compile-time");
+  await expect(notice).toContainText("Compile-time");
   expect(capabilityRequests).toBe(1);
   expect(runtimeRequests).toBe(0);
 
