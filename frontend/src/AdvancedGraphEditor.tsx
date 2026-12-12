@@ -2126,7 +2126,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       setTemplateEndpointCode(payload.code);
       setTemplateEndpointMessage(
         (payload.message ?? "Client endpoint code generated.") +
-        " Expires in " + String(payload.expires_in_seconds ?? 300) + " seconds. " +
+        " Declared expiry window: " + String(payload.expires_in_seconds ?? 300) + " seconds. " +
         (payload.security_note ?? "Treat this code as a secret.")
       );
     } catch (error) {
@@ -2802,7 +2802,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                   placeholder="Select and save a Server-side tunnel draft, then generate a WWM-TEMPLATE1: code."
                 />
               </label>
-              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. The existing panel is HTTP-only, so the code travels in an unencrypted HTTP response/request: use this feature only over a trusted private network path. This warning does not change the frozen HTTP panel. Send the code privately. It expires after five minutes.</p>
+              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. The existing panel is HTTP-only, so the code travels in an unencrypted HTTP response/request: use this feature only over a trusted private network path. This warning does not change the frozen HTTP panel. Send the code privately. The code declares a five-minute expiry, but the envelope is unsigned: anyone holding it can alter the configuration or expiry and recompute the checksum. Treat this as an expected receiver time window, not a tamper-proof expiry; the code does not authenticate its sender.</p>
 
               <div className="advanced-graph-section-title">
                 <div>
