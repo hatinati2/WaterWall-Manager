@@ -534,9 +534,8 @@ def test_api_accepts_only_config_objects_and_returns_unavailable_without_manager
         },
     )
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "runtime_unavailable"
-    assert response.json()["client"] is None
+    assert response.status_code == 410
+    assert "disabled by the project owner's policy" in response.json()["detail"]
 
 
 def test_api_rejects_non_object_configs() -> None:
@@ -545,8 +544,8 @@ def test_api_rejects_non_object_configs() -> None:
         json={"client_config": [], "server_config": graph("server", 9443)},
     )
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "invalid_request"
+    assert response.status_code == 410
+    assert "disabled by the project owner's policy" in response.json()["detail"]
 
 
 def test_monitor_confirms_marker_then_stops_the_process(tmp_path, monkeypatch) -> None:
