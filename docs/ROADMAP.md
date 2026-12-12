@@ -232,7 +232,8 @@ rollback gates.
   - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
   - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
 - [x] Add paired Client endpoint transfer for all five UDP/datagram templates. Each template has a strict topology validator; UDP-over-TCP receiver listener checks the local UDP bind separately from TCP sockets. Only the Client endpoint is sent via the existing authenticated Agent mTLS channel, and the receiving Core remains stopped. See [Secure Client endpoint transfer](SECURE-AGENT-CLIENT-TRANSFER.md). Arbitrary Advanced Graph layouts remain excluded.
-- [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
+- [x] Add a guided TCP ReverseClient/ReverseServer template using reciprocal Bridge branches, strict direct-adjacency validation, a required Server peer-listener IPv4 allowlist, and matching reverse-handshake settings. The first recipe intentionally uses a plain TCP peer carrier, warns that the reverse handshake marker is not encryption, and performs static graph/pair validation only. See [TCP Reverse tunnel template](REVERSE-TUNNEL-TEMPLATE.md).
+- [ ] Add protected TLS/Reality/Mux reverse carrier variants, plus dedicated multi-path, WireGuard, TUN/raw-socket and packet/Router templates. Never force these designs into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
 - [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
