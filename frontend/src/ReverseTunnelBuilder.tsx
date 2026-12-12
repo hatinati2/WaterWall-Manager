@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -722,6 +723,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
               </div>
               <p className="datagram-builder-security-footnote">These files contain the shared reverse handshake value{peerCarrierMode === "reality" ? " and the shared Reality password" : ""}. Store them privately and do not paste either config into public chats or issue trackers. {peerCarrierMode === "tls" ? "TLS verifies the Server to the Client when its certificate chain and SNI validate; it does not configure client-certificate authentication." : peerCarrierMode === "reality" ? "Reality V2 uses the same generated Reality password on both endpoints; the Client verifies the visitor TLS certificate for the selected SNI." : "Plain TCP provides no peer-link encryption."}</p>
             </div>
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"TCP Reverse tunnel"} generated={generated} valid={report?.valid ?? false} />
           )}
         </section>
       )}
