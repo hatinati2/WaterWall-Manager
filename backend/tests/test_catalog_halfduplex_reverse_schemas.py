@@ -68,6 +68,25 @@ def test_halfduplex_schemas_preserve_documented_pair_metadata() -> None:
     assert server["x-waterwall"]["paired_node"] == "HalfDuplexClient"
 
 
+def test_bridge_supports_terminal_and_continuing_reverse_branches() -> None:
+    terminal = validate_node_config(
+        "Bridge",
+        {"name": "bridge-users", "type": "Bridge", "settings": {"pair": "bridge-reverse"}},
+    )
+    continuing = validate_node_config(
+        "Bridge",
+        {
+            "name": "bridge-reverse",
+            "type": "Bridge",
+            "settings": {"pair": "bridge-users"},
+            "next": "reverse-client",
+        },
+    )
+
+    assert terminal["valid"] is True
+    assert continuing["valid"] is True
+
+
 def test_reverse_client_optional_settings_and_bounds() -> None:
     minimal = validate_node_config("ReverseClient", _node("ReverseClient"))
     configured = validate_node_config(
