@@ -520,6 +520,134 @@ def test_half_duplex_server_secondary_skips_next_and_reports_internal_relation_u
     )
 
 
+def reverse_client_config() -> dict:
+    return {
+        "name": "guided-reverse-client",
+        "config-version": 1,
+        "nodes": [
+            {
+                "name": "bridge-local",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-reverse"},
+                "next": "local-service",
+            },
+            {
+                "name": "local-service",
+                "type": "TcpConnector",
+                "settings": {"address": "127.0.0.1", "port": 3000, "nodelay": True},
+            },
+            {
+                "name": "bridge-reverse",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-local"},
+                "next": "reverse-client",
+            },
+            {
+                "name": "reverse-client",
+                "type": "ReverseClient",
+                "settings": {"reverse-secret-length": 640, "reverse-secret": "test-reverse-secret"},
+                "next": "peer-carrier",
+            },
+            {
+                "name": "peer-carrier",
+                "type": "TcpConnector",
+                "settings": {"address": "gateway.example.net", "port": 9443, "nodelay": True},
+            },
+        ],
+    }
+
+
+def reverse_server_config() -> dict:
+    return {
+        "name": "guided-reverse-server",
+        "config-version": 1,
+        "nodes": [
+            {
+                "name": "users-inbound",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 18080, "nodelay": True},
+                "next": "bridge-users",
+            },
+            {
+                "name": "bridge-users",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-reverse"},
+            },
+            {
+                "name": "bridge-reverse",
+                "type": "Bridge",
+                "settings": {"pair": "bridge-users"},
+            },
+            {
+                "name": "reverse-server",
+                "type": "ReverseServer",
+                "settings": {
+                    "activation-min-size": 64,
+                    "activation-max-size": 1024,
+                    "reverse-secret-length": 640,
+                    "reverse-secret": "test-reverse-secret",
+                },
+                "next": "bridge-reverse",
+            },
+            {
+                "name": "reverse-peer-inbound",
+                "type": "TcpListener",
+                "settings": {
+                    "address": "0.0.0.0",
+                    "port": 9443,
+                    "nodelay": True,
+                    "whitelist": ["198.51.100.20/32"],
+                },
+                "next": "reverse-server",
+            },
+        ],
+    }
+
+
+def test_guided_reverse_client_and_server_graphs_match_official_bridge_topology() -> None:
+    client_result = validate_config_graph(reverse_client_config())
+    server_result = validate_config_graph(reverse_server_config())
+
+    assert client_result["valid"] is True, client_result["errors"]
+    assert server_result["valid"] is True, server_result["errors"]
+    assert client_result["chain_heads"] == ["bridge-local", "bridge-reverse"]
+    assert server_result["chain_heads"] == ["users-inbound", "reverse-server", "reverse-peer-inbound"] or set(server_result["chain_heads"]) == {"users-inbound", "reverse-server", "reverse-peer-inbound"}
+
+
+def test_reverse_client_requires_a_directly_preceding_bridge() -> None:
+    config = reverse_client_config()
+    config["nodes"][2]["next"] = "processing-node"
+    config["nodes"].insert(
+        3,
+        {
+            "name": "processing-node",
+            "type": "TcpConnector",
+            "settings": {"address": "127.0.0.1", "port": 3001},
+            "next": "reverse-client",
+        },
+    )
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any("immediately preceding Bridge" in item["message"] for item in result["errors"])
+
+
+def test_reverse_server_requires_a_directly_following_bridge() -> None:
+    config = reverse_server_config()
+    config["nodes"][3]["next"] = "not-a-bridge"
+    config["nodes"].append(
+        {
+            "name": "not-a-bridge",
+            "type": "TcpConnector",
+            "settings": {"address": "127.0.0.1", "port": 3000},
+        }
+    )
+    result = validate_config_graph(config)
+
+    assert result["valid"] is False
+    assert any("ReverseServer.next must point directly to a Bridge" in item["message"] for item in result["errors"])
+
+
 def test_graph_validation_does_not_expose_node_schema_exception_details(monkeypatch) -> None:
     def fail_schema(*_args, **_kwargs):
         raise NodeSchemaError("internal schema path /srv/manager/private.schema.json")
