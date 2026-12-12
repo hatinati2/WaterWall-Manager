@@ -8,17 +8,19 @@ Agent identity, approved-peer registry, outbound peer profile and TLS 1.3 mTLS
 Agent listener. It does not create, encode, exchange or modify any Pairing
 invitation, Pairing key, identity or handshake.
 
-The first implementation deliberately supports only the small generated TCP
-Client graph accepted by the existing \`tunnel_bundle\` validator. It is not a
-general-purpose Advanced Graph transfer and does not complete paired transfer
-for every protocol family.
+The allowlist now covers the generated TCP-forward preset, four remote-exit
+proxy Client layouts, and five UDP/datagram Client layouts. It remains a
+protocol-specific transfer mechanism, not a general-purpose Advanced Graph
+transfer. Each family has an exact node-order, settings and local-listener
+validator; arbitrary graphs remain rejected.
 
 ## Transfer flow
 
-For VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS, first generate
-and validate the pair in its dedicated remote-exit builder, then choose
-**Save for secure paired transfer**. This saves the complete draft only in
-the current Manager's private tunnel library, with its local role set to
+For VLESS/TLS, VMess/TLS, Trojan/TLS, VMess/WebSocket/TLS, QUIC, KCP,
+UDP-over-TCP, ENet and GNS, generate and validate the pair in its dedicated
+builder, then choose **Save for secure paired transfer**. This saves the
+complete draft only in the current Manager's private tunnel library, with its
+local role set to Server. It does not register or start Core.
 Server. It does not register or start Core.
 
 Open Advanced Graph Editor, refresh the saved tunnel library and select that
@@ -45,9 +47,9 @@ host destination or arbitrary command.
    \`client\` deployment permission. It requires the requested local Client
    listener to be a canonical loopback address.
 7. The receiver validates the exact allowlisted Client topology and local
-   graph, checks its Core listener ports, confirms the transfer ID is not
-   already registered, and registers one Client tunnel in its Manager-owned
-   multi-tunnel generation.
+   graph, checks the selected TCP/UDP listener against the matching kernel
+   socket tables, confirms the transfer ID is not already registered, and
+   registers one Client tunnel in its Manager-owned multi-tunnel generation.
 8. The Core service must already be stopped for registration. The transfer
    never starts or stops the service. An unavailable port check, conflict,
    missing role grant, duplicate tunnel ID or active-service registration
@@ -101,10 +103,31 @@ ASSOCIATE must remain enabled, destination-context forwarding and DNS behavior
 must match the generated templates, TLS verification must remain enabled, and
 the WebSocket Host/SNI/ALPN/path must remain consistent. Any additional node,
 branch, changed order or unsupported setting is rejected. The receiver changes
-only the local loopback listener address and port.
+only the local loopback listener address and port. The receiver adds the
+fixed Manager metadata required by the local registry and normalizes an
+omitted empty node-settings object in its private received copy; remote
+endpoint settings are not changed.
 
-RTMP, UDP/datagram transports, Reality, WireGuard/TUN, RawSocket, reverse,
-multipath, Router and arbitrary Advanced Graph layouts remain unsupported.
+The datagram allowlist accepts only these exact Client chains:
+
+- TcpListener → QuicClient → UdpConnector (QUIC over UDP)
+- TcpListener → KcpClient → UdpConnector (KCP over UDP)
+- UdpListener → UdpOverTcpClient → TcpConnector (UDP-over-TCP)
+- TcpListener → EnetClient → UdpConnector (ENet over UDP)
+- TcpListener → GnsClient → UdpConnector (GNS over UDP)
+
+Every datagram listener is loopback-only at source and receiver. QUIC requires
+the generated h3/SNI/CA configuration with certificate verification enabled.
+KCP accepts only the generated FEC-off or bounded FEC settings. UDP-over-TCP
+uses its documented empty settings and fixed framing. ENet uses generated
+defaults; GNS accepts only its bounded Client-local MTU and send-rate fields.
+The receiver rewrites only the selected local listener and then checks TCP and
+UDP port conflicts independently. The Server-side destination never enters
+the transfer request.
+
+RTMP, Reality, WireGuard/TUN, RawSocket, reverse, multipath, Router and
+arbitrary Advanced Graph layouts remain unsupported. Those designs need their
+own protocol-family projections and failure tests.
 Those designs need their own protocol-family projections and failure tests.
 
 Graph and schema validation do not prove runtime compatibility with the
