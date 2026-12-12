@@ -31,9 +31,43 @@ function reasonLabel(reason: string): string {
 
 export function InstalledCoreCapabilityNotice({ validation }: { validation: unknown }): ReactNode {
   if (!validation || typeof validation !== "object") return null;
-  const outer = validation as { capability_report?: CapabilityReport; activation_allowed?: boolean };
-  const report = outer.capability_report ?? validation as CapabilityReport;
-  if (!report || typeof report !== "object" || !report.status) return null;
+  const outer = validation as {
+    capability_report?: CapabilityReport;
+    capability_reports?: unknown[];
+    activation_allowed?: boolean;
+  };
+  const sources = Array.isArray(validation)
+    ? validation
+    : Array.isArray(outer.capability_reports)
+      ? outer.capability_reports
+      : [validation];
+  const reports = sources
+    .filter((source): source is Record<string, unknown> => Boolean(source) && typeof source === "object")
+    .map((source) => {
+      const wrapped = source as { capability_report?: CapabilityReport };
+      return wrapped.capability_report ?? source as CapabilityReport;
+    })
+    .filter((item): item is CapabilityReport => Boolean(item && item.status));
+  if (reports.length === 0) return null;
+
+  const status: CapabilityReport["status"] = reports.some((item) => item.status === "unsupported")
+    ? "unsupported"
+    : reports.some((item) => item.status === "unknown")
+      ? "unknown"
+      : reports.some((item) => item.status === "unavailable")
+        ? "unavailable"
+        : reports.every((item) => item.status === "supported")
+          ? "supported"
+          : "not_evaluated";
+  const report: CapabilityReport = {
+    ...reports[0],
+    status,
+    requested_node_types: [...new Set(reports.flatMap((item) => item.requested_node_types ?? []))].sort(),
+    supported_node_types: [...new Set(reports.flatMap((item) => item.supported_node_types ?? []))].sort(),
+    unsupported_node_types: [...new Set(reports.flatMap((item) => item.unsupported_node_types ?? []))].sort(),
+    unknown_node_types: [...new Set(reports.flatMap((item) => item.unknown_node_types ?? []))].sort(),
+    unsupported_reasons: Object.assign({}, ...reports.map((item) => item.unsupported_reasons ?? {})),
+  };
 
   const label = report.status === "supported"
     ? "پشتیبانی Compile-time تأیید شد"
