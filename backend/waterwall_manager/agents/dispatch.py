@@ -452,11 +452,10 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
             "already_cancelled": discarded.get("already_discarded") is True,
         }
     elif isinstance(request, ApplyPreparedMultiTunnelDeploymentRequest):
-        # Until both Managers have independently verified node-level support
-        # evidence, reject direct Agent lifecycle requests that can replace the
-        # committed Core generation or activate its service. Keep exact-token
-        # rollback available so a staged/partially committed generation can
-        # always be recovered.
+        # The v2 Agent request currently carries no independently approved
+        # node-support evidence and no non-sandbox evidence provider exists.
+        # Fail closed on direct Commit/Activate until that proof path is
+        # implemented. Keep exact-token rollback available for recovery.
         if request.operation in {
             "waterwall.multi_tunnel.commit",
             "waterwall.multi_tunnel.activate",
