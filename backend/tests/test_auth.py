@@ -144,12 +144,6 @@ def test_runtime_probe_and_validation_require_session_and_csrf(monkeypatch):
         "probe_manager_owned_waterwall_binary",
         lambda: {"status": "ready", "probe": {"version": "1.46.96"}},
     )
-    monkeypatch.setattr(
-        manager_main,
-        "validate_runtime_pair",
-        lambda body: {"status": "startup_window_passed", "available": True},
-    )
-
     probe_url = f"{PANEL_PATH}/api/runtime/probe"
     validate_url = f"{PANEL_PATH}/api/runtime/validate-pair"
     assert client.post(probe_url).status_code == 401
@@ -173,8 +167,8 @@ def test_runtime_probe_and_validation_require_session_and_csrf(monkeypatch):
     )
     assert probe.status_code == 200
     assert probe.json()["status"] == "ready"
-    assert validation.status_code == 200
-    assert validation.json()["status"] == "startup_window_passed"
+    assert validation.status_code == 410
+    assert "disabled by the project owner's policy" in validation.json()["detail"]
 
 
 def test_login_rate_limit_persists_across_client_instances(monkeypatch):
