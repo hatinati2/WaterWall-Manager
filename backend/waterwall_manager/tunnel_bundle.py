@@ -570,6 +570,15 @@ def set_transferable_client_listener(
     listen_port = _validate_port(port, "Client listen port")
 
     updated = copy.deepcopy(validated["config"])
+    # The root-owned multi-tunnel registry requires canonical Manager metadata
+    # and a settings object on every node. The guided QUIC builder intentionally
+    # omits config-version and the UDP-over-TCP node intentionally omits settings;
+    # normalize only these documented defaults in the receiver's local copy.
+    updated.setdefault("author", "waterwall-manager")
+    updated.setdefault("config-version", 1)
+    updated.setdefault("core-minimum-version", 0)
+    for node in updated["nodes"]:
+        node.setdefault("settings", {})
     listener = next(
         node for node in updated["nodes"]
         if node.get("type") in {"TcpListener", "TcpUdpListener", "UdpListener"}
