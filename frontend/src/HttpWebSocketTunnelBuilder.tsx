@@ -193,6 +193,8 @@ export default function HttpWebSocketTunnelBuilder({ apiFetch }: { apiFetch: Api
     setGenerated(null);
     setReport(null);
     setError("");
+    setDraftError("");
+    setDraftMessage("");
   }
 
   function generateNewUuid() {
