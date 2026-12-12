@@ -1523,6 +1523,12 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [connectionSource, setConnectionSource] = useState<GraphConnection | null>(null);
 
   useEffect(() => {
+    setTemplateEndpointCode("");
+    setTemplateEndpointError("");
+    setTemplateEndpointMessage("");
+  }, [savedTunnelId]);
+
+  useEffect(() => {
     let active = true;
     setLoadingCatalog(true);
     apiFetch("/api/catalog/nodes?page_size=100")
@@ -2769,6 +2775,116 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                 <p className="advanced-graph-security-note">This first transfer path supports only the generated TCP Client template. The remote Core must already be stopped. The operation registers one Client tunnel only; it does not start or stop either Core, change firewall rules or modify other tunnels.</p>
               </section>
             )}
+            <section className="advanced-graph-peer-transfer" aria-label="Short-lived Client endpoint code transfer">
+              <div className="advanced-graph-section-title">
+                <div>
+                  <h3>Short-lived Client endpoint code</h3>
+                  <p>Generate a five-minute, Client-only code from a saved Server-side design, then import that endpoint on the receiving Manager.</p>
+                </div>
+              </div>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-primary"
+                  onClick={() => void generateClientEndpointTemplateCode()}
+                  disabled={!savedTunnelId || savedTunnels.find((item) => item.tunnel_id === savedTunnelId)?.local_role !== "server" || templateEndpointBusy}
+                >
+                  {templateEndpointBusy ? "Processing…" : "Generate 5-minute Client code"}
+                </button>
+              </div>
+              <label className="advanced-graph-transfer-field">Generated Client-only code
+                <textarea
+                  aria-label="Generated WWM-TEMPLATE1 Client code"
+                  readOnly
+                  value={templateEndpointCode}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder="Select and save a Server-side tunnel draft, then generate a WWM-TEMPLATE1: code."
+                />
+              </label>
+              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. Send it privately. It expires after five minutes.</p>
+
+              <div className="advanced-graph-section-title">
+                <div>
+                  <h3>Import a Client endpoint code</h3>
+                  <p>Import stores only the received Client graph in this Manager's private endpoint-draft library. It does not register or start Core.</p>
+                </div>
+              </div>
+              <label className="advanced-graph-transfer-field">WWM-TEMPLATE1 code
+                <textarea
+                  aria-label="WWM-TEMPLATE1 import code"
+                  value={templateEndpointImportCode}
+                  onChange={(event) => {
+                    setTemplateEndpointImportCode(event.target.value);
+                    setTemplateEndpointError("");
+                    setTemplateEndpointMessage("");
+                  }}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder="WWM-TEMPLATE1:…"
+                  disabled={templateEndpointBusy}
+                />
+              </label>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-primary"
+                  onClick={() => void importClientEndpointTemplateCode()}
+                  disabled={templateEndpointBusy || !templateEndpointImportCode.trim()}
+                >
+                  {templateEndpointBusy ? "Importing…" : "Validate and import Client endpoint"}
+                </button>
+                <button
+                  type="button"
+                  className="advanced-graph-secondary"
+                  onClick={() => void refreshImportedEndpointDrafts()}
+                  disabled={loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  <RefreshCw size={13} className={loadingImportedEndpoints ? "spin" : ""} /> Refresh imported endpoints
+                </button>
+              </div>
+              <div className="advanced-graph-library-controls">
+                <label>Imported local Client endpoint drafts
+                  <select
+                    aria-label="Imported Client endpoint draft"
+                    value={selectedImportedEndpointId}
+                    onChange={(event) => setSelectedImportedEndpointId(event.target.value)}
+                    disabled={loadingImportedEndpoints || importedEndpointDrafts.length === 0}
+                  >
+                    <option value="">Select an imported Client draft</option>
+                    {importedEndpointDrafts.map((item) => (
+                      <option key={item.endpoint_id} value={item.endpoint_id}>
+                        {item.name} · Client · {item.node_count} nodes
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="advanced-graph-actions">
+                <button
+                  type="button"
+                  className="advanced-graph-secondary"
+                  onClick={() => void loadImportedClientEndpointDraft(selectedImportedEndpointId)}
+                  disabled={!selectedImportedEndpointId || loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  Load only Client graph into editor
+                </button>
+                <button
+                  type="button"
+                  className="advanced-graph-small-button danger"
+                  onClick={() => void deleteImportedClientEndpointDraft(selectedImportedEndpointId)}
+                  disabled={!selectedImportedEndpointId || loadingImportedEndpoints || templateEndpointBusy}
+                >
+                  <Trash2 size={13} /> Delete local endpoint draft
+                </button>
+              </div>
+              {templateEndpointError && <div className="advanced-graph-error" role="alert"><XCircle size={15} />{templateEndpointError}</div>}
+              {templateEndpointMessage && <div className="advanced-graph-message" role="status">{templateEndpointMessage}</div>}
+              {importedEndpointDrafts.length === 0 && !loadingImportedEndpoints && (
+                <div className="advanced-graph-library-empty">No imported Client endpoint drafts are stored on this Manager.</div>
+              )}
+              <p className="advanced-graph-security-note">A code is accepted once per receiving Manager and expires after five minutes. Since this is an offline copy/paste code without an online sender or recipient binding, this is not a global one-time-use guarantee across multiple different Managers. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
+            </section>
             <div className="advanced-graph-core">
               <div className="advanced-graph-section-title">
                 <div>
