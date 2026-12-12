@@ -46,6 +46,9 @@ EXPLICIT_HEADS = {
     "ConnectionFisherClient",
     "PacketGenerator",
     "StreamToPackets",
+    # WaterWall documents Bridge as a standalone branch head which may also
+    # terminate a branch when it is paired with another Bridge.
+    "Bridge",
 }
 
 EXPLICIT_ENDS = {
@@ -64,6 +67,7 @@ EXPLICIT_ENDS = {
     "PacketCounter",
     "IpOverrider",
     "JunkDatagramSender",
+    "Bridge",
     "TunDevice",
     "RawSocket",
     "PingClient",
@@ -376,6 +380,33 @@ def validate_config_graph(document: dict[str, Any]) -> dict[str, Any]:
             continue
         adjacency[source].append(target)
         incoming[target].append(source)
+
+    # Reverse tunnels use a direction-changing Bridge boundary. The
+    # published ReverseClient/ReverseServer references require these exact
+    # immediate adjacencies; a generic layer-compatible edge is not enough.
+    for name, node in by_name.items():
+        node_type = node.get("type")
+        if node_type == "ReverseClient":
+            predecessors = incoming.get(name, [])
+            direct_bridge = (
+                len(predecessors) == 1
+                and by_name[predecessors[0]].get("type") == "Bridge"
+                and by_name[predecessors[0]].get("next") == name
+                and "next" in edge_paths.get((predecessors[0], name), [])
+            )
+            if not direct_bridge:
+                error(
+                    f"nodes[{positions[name]}]",
+                    "ReverseClient must have exactly one immediately preceding Bridge connected by Bridge.next; no node may be inserted between Bridge and ReverseClient.",
+                )
+        elif node_type == "ReverseServer":
+            next_name = node.get("next")
+            next_node = by_name.get(next_name) if isinstance(next_name, str) else None
+            if next_node is None or next_node.get("type") != "Bridge":
+                error(
+                    f"nodes[{positions[name]}].next",
+                    "ReverseServer.next must point directly to a Bridge; no node may be inserted between ReverseServer and Bridge.",
+                )
 
     # Validate each concrete edge against the exact per-side WaterWall
     # layer contract. Router and PacketSplitStream named edges share this path.
