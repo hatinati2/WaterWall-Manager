@@ -1514,7 +1514,8 @@ def export_short_lived_client_endpoint_code(body: dict[str, Any]) -> dict[str, A
         "security_note": (
             "The code is Base64URL, not encryption. It may contain Client-side passwords, private keys or shared tunnel "
             "credentials. The SHA-256 checksum detects accidental corruption but is not a digital signature. "
-            "Share the complete code privately with only the intended Client operator."
+            "The existing HTTP-only panel transmits it without HTTP encryption; use only a trusted private network "
+            "path. Share the complete code privately with only the intended Client operator."
         ),
     }
 
@@ -1576,7 +1577,8 @@ def import_short_lived_client_endpoint_code(body: dict[str, Any]) -> dict[str, A
         ),
         "security_note": (
             "The imported endpoint may contain credentials or private keys. It is stored in this Manager's "
-            "owner-only tunnel database and must be treated as secret."
+            "owner-only tunnel database and must be treated as secret. The code arrived over the existing "
+            "HTTP-only panel without HTTP encryption; use only a trusted private network path."
         ),
     }
 
