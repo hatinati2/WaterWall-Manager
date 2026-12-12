@@ -4107,3 +4107,178 @@ test("RawSocket packet capture requires explicit acknowledgement and limits capt
   expect(raw.next).toBe("packet-bridge");
   expect(request.nodes[1].next).toBe("default-egress");
 });
+
+
+test("Advanced Graph Editor exports a five-minute WWM-TEMPLATE1 code containing only the selected Server draft's Client graph", async ({ page }) => {
+  const draftId = "00000000-0000-4000-8000-000000000411";
+  const code = "WWM-TEMPLATE1:mock-five-minute-client-only-code";
+  const design = {
+    format: "WWM-ADVANCED-GRAPH",
+    version: 1,
+    endpoints: {
+      client: { id: "client-endpoint", label: "Client" },
+      server: { id: "server-endpoint", label: "Server" },
+    },
+    client_config: {
+      name: "export-client",
+      author: "waterwall-manager",
+      "config-version": 1,
+      "core-minimum-version": 0,
+      nodes: [{ name: "client-entry", type: "TcpListener", settings: { address: "127.0.0.1", port: 1080 } }],
+    },
+    server_config: {
+      name: "export-server",
+      author: "waterwall-manager",
+      "config-version": 1,
+      "core-minimum-version": 0,
+      nodes: [{ name: "server-private-destination", type: "TcpConnector", settings: { address: "192.0.2.77", port: 7589 } }],
+    },
+    pairs: [],
+  };
+  const draft = {
+    tunnel_id: draftId,
+    name: "Server-side saved design",
+    local_role: "server" as const,
+    status: "draft" as const,
+    client_node_count: 1,
+    server_node_count: 1,
+    created_at: 1_800_000_000,
+    updated_at: 1_800_000_000,
+  };
+  let exportBody: { draft_id?: string } | null = null;
+  let coreMutations = 0;
+  page.on("request", (request) => {
+    if (/\/api\/core\//.test(request.url()) && ["POST", "PUT", "DELETE"].includes(request.method())) {
+      coreMutations += 1;
+    }
+  });
+  await page.route(/\/api\/tunnels$/, async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [draft], total: 1, limit: 100 }) });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route("**/api/tunnels/" + draftId, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...draft, design }) });
+  });
+  await page.route(/\/api\/tunnel-endpoints$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], total: 0, limit: 100 }) });
+  });
+  await page.route("**/api/agents/outbound-peers", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+  });
+  await page.route("**/api/tunnel-bundle/template/export", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    exportBody = route.request().postDataJSON() as { draft_id?: string };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code,
+        expires_in_seconds: 300,
+        message: "Client-only endpoint code generated; no Server graph or private destination included.",
+        security_note: "Base64URL is not encryption.",
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+  const library = page.locator(".advanced-graph-library");
+  await library.getByLabel("Load saved tunnel draft").selectOption(draftId);
+  await expect(library.getByLabel("Saved tunnel local role")).toHaveValue("server");
+  await library.getByRole("button", { name: "Generate 5-minute Client code" }).click();
+  await expect(library.getByLabel("Generated WWM-TEMPLATE1 Client code")).toHaveValue(code);
+  await expect(library).toContainText("Expires in 300 seconds");
+  await expect(library).toContainText("Base64URL is not encryption");
+  expect(exportBody).toEqual({ draft_id: draftId });
+  expect(coreMutations).toBe(0);
+});
+
+test("Advanced Graph Editor imports one Client endpoint draft and never replaces the existing Server graph or mutates Core", async ({ page }) => {
+  const code = "WWM-TEMPLATE1:mock-import-client-endpoint-code";
+  const endpointId = "00000000-0000-4000-8000-000000000412";
+  const importedConfig = {
+    name: "received-client",
+    author: "waterwall-manager",
+    "config-version": 1,
+    "core-minimum-version": 0,
+    nodes: [{ name: "imported-client-entry", type: "TcpListener", settings: { address: "127.0.0.1", port: 1088 } }],
+  };
+  const importedSummary = {
+    endpoint_id: endpointId,
+    name: "Received Client only",
+    local_role: "client",
+    status: "draft",
+    node_count: 1,
+    source_code_sha256: "a".repeat(64),
+    created_at: 1_800_000_000,
+  };
+  let imported = false;
+  let importBody: { code?: string } | null = null;
+  let coreMutations = 0;
+  page.on("request", (request) => {
+    if (/\/api\/core\//.test(request.url()) && ["POST", "PUT", "DELETE"].includes(request.method())) {
+      coreMutations += 1;
+    }
+  });
+  await page.route(/\/api\/tunnel-endpoints$/, async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: imported ? [importedSummary] : [], total: imported ? 1 : 0, limit: 100 }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.route("**/api/tunnel-endpoints/" + endpointId, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...importedSummary, config: importedConfig }),
+    });
+  });
+  await page.route("**/api/agents/outbound-peers", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ profiles: [] }) });
+  });
+  await page.route("**/api/tunnel-bundle/template/import", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    importBody = route.request().postDataJSON() as { code?: string };
+    imported = true;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        imported: true,
+        endpoint_draft: importedSummary,
+        validation: { valid: true, nodes_checked: 1, warnings: [] },
+        message: "Only the Client endpoint was saved locally. No Server graph or Core config was changed.",
+        security_note: "Treat the imported endpoint as secret.",
+      }),
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("TcpListener");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+  await expect(page.locator(".advanced-graph-node-card")).toContainText("TcpListener");
+  await page.getByLabel("WWM-TEMPLATE1 import code").fill(code);
+  await page.getByRole("button", { name: "Validate and import Client endpoint" }).click();
+  await expect(page.getByLabel("Imported Client endpoint draft")).toContainText("Received Client only");
+  expect(importBody).toEqual({ code });
+  await page.getByLabel("Imported Client endpoint draft").selectOption(endpointId);
+  await page.getByRole("button", { name: "Load only Client graph into editor" }).click();
+  await expect(page.getByRole("tab", { name: /Client graph/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".advanced-graph-node-card")).toContainText("imported-client-entry");
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await expect(page.locator(".advanced-graph-node-card")).toContainText("TcpListener");
+  await expect(page.locator(".advanced-graph-node-card")).not.toContainText("imported-client-entry");
+  expect(coreMutations).toBe(0);
+});
