@@ -305,8 +305,8 @@ export default function MultiPathTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
               </div>
               <p className="datagram-builder-security-footnote">These configurations may contain host addresses and certificate/key file paths. Keep them private and install each file only on its corresponding host. TLS verifies the Server to the Client; it does not configure client-certificate authentication. Runtime support and real throughput must be checked with the exact installed Core builds.</p>
             </div>
-          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName="ConnectionStripe multi-path TCP" generated={generated} valid={report?.valid ?? false} />
           )}
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName="ConnectionStripe multi-path TCP" generated={generated} valid={report?.valid ?? false} />
         </section>
       )}
     </section>
