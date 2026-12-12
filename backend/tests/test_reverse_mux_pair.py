@@ -223,7 +223,10 @@ def test_guided_reverse_mux_accepts_tls_parent_stream() -> None:
         if item["client_type"] == "MuxClient"
     )
     assert "Mux parent transport is a paired ordered TCP/TLS/Reality byte stream" in mux_checks
-    assert any("TlsClient certificate verification enabled" in check for item in result["pair_checks"] for check in item["checks"])
+    tls_checks = next(item["checks"] for item in result["pair_checks"] if item["client_type"] == "TlsClient")
+    assert "TlsClient SNI matches TlsServer SNI filter" in tls_checks
+    assert "TLS ALPN intersection includes http/1.1" in tls_checks
+    assert any("validates the real certificate" in item["message"] for item in result["warnings"])
 
 
 def test_guided_reverse_mux_accepts_reality_parent_stream_and_visitor_branch() -> None:
