@@ -4085,6 +4085,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
   type RequestBody = { name: string; nodes: TestNode[] };
   const submitted: RequestBody[] = [];
   const apiPostPaths: string[] = [];
+  const apiMutations: string[] = [];
   const clientPrivateKey = "OifMN24K7a2acdnkULTG5pAypdiSdqmTAHlbjlRi+tk=";
   const clientPublicKey = "lOJxqZ1QQqyACY38LcAckO2CitX+sdc1laPmDZOhrRg=";
   const serverPrivateKey = "EBJOHctLU2w8uteyTE+WU0hruB09Ub0vwVS+Gt9wAls=";
@@ -4100,8 +4101,12 @@ test("network family provides a browser-only WireGuard Client handoff without se
   });
   await signIn(page);
   page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname.startsWith(PANEL_PATH + "/api/")) {
-      apiPostPaths.push(new URL(request.url()).pathname);
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === "POST" && pathname.startsWith(PANEL_PATH + "/api/")) {
+      apiPostPaths.push(pathname);
+    }
+    if (!["GET", "HEAD"].includes(request.method()) && pathname.startsWith(PANEL_PATH + "/api/")) {
+      apiMutations.push(request.method() + " " + pathname);
     }
   });
   await navigate(page, "Tunnel Builder");
@@ -4119,6 +4124,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
   await expect(transfer.getByRole("alert")).toBeVisible();
   expect(submitted).toHaveLength(0);
   expect(apiPostPaths).toEqual([]);
+  expect(apiMutations).toEqual([]);
   await importField.fill("");
 
   await builder.getByLabel("Server hostname or IPv4 address").fill("server.example.net");
@@ -4160,6 +4166,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
   });
   expect(((clientNode?.settings?.peers as Array<Record<string, unknown>>)[0])).not.toHaveProperty("presharedkey");
   expect(apiPostPaths).toEqual([PANEL_PATH + "/api/validate/config", PANEL_PATH + "/api/validate/config"]);
+  expect(apiMutations).toEqual(["POST " + PANEL_PATH + "/api/validate/config", "POST " + PANEL_PATH + "/api/validate/config"]);
 
   await transfer.getByRole("button", { name: "Create browser-only Client code" }).click();
   const code = await transfer.getByLabel("Generated WWM-WGCLIENT1 Client code").inputValue();
@@ -4200,6 +4207,11 @@ test("network family provides a browser-only WireGuard Client handoff without se
     PANEL_PATH + "/api/validate/config",
     PANEL_PATH + "/api/validate/config",
     PANEL_PATH + "/api/validate/config",
+  ]);
+  expect(apiMutations).toEqual([
+    "POST " + PANEL_PATH + "/api/validate/config",
+    "POST " + PANEL_PATH + "/api/validate/config",
+    "POST " + PANEL_PATH + "/api/validate/config",
   ]);
 
   const importedDownloadPromise = page.waitForEvent("download");
