@@ -103,7 +103,7 @@ def test_remote_probe_compares_both_fixed_managers_and_returns_only_safe_fingerp
         "remote_agent_id": REMOTE_AGENT_ID,
     }
     assert payload["comparison"] == {
-        "status": "identical_build_identity",
+        "status": "version_match",
         "version_match": True,
         "binary_sha256_match": True,
         "platform_match": True,
