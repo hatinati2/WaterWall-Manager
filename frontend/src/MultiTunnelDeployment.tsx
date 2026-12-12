@@ -185,17 +185,47 @@ function isDeploymentRecord(value: unknown): value is DeploymentRecord {
   );
 }
 
+function isProbedCore(value: unknown): value is ProbedCore {
+  if (!value || typeof value !== "object") return false;
+  const core = value as ProbedCore;
+  if (core.status === "unavailable") {
+    return core.core_build_fingerprint === null && core.node_support === "unknown";
+  }
+  if (core.status !== "ready" || core.node_support !== "unknown") return false;
+  const identity = core.core_build_fingerprint;
+  return Boolean(
+    identity
+    && identity.algorithm === "sha256"
+    && /^[0-9a-f]{64}$/.test(identity.binary_sha256)
+    && typeof identity.waterwall_version === "string"
+    && identity.waterwall_version.length > 0
+    && identity.platform
+    && ["system", "machine", "python_platform"].every((key) => {
+      const field = identity.platform[key as keyof typeof identity.platform];
+      return typeof field === "string" && field.length > 0 && field.length <= 64;
+    })
+  );
+}
+
 function isBuildPreflight(value: unknown): value is BuildPreflight {
   if (!value || typeof value !== "object") return false;
   const item = value as BuildPreflight;
   return item.read_only === true
-    && Number.isFinite(item.checked_at)
+    && Number.isSafeInteger(item.checked_at)
+    && isProbedCore(item.local_core)
+    && isProbedCore(item.remote_core)
     && typeof item.peer?.profile_id === "string"
     && typeof item.peer?.remote_manager_id === "string"
+    && typeof item.peer?.remote_agent_id === "string"
     && (item.comparison?.status === "version_match"
       || item.comparison?.status === "version_mismatch"
       || item.comparison?.status === "not_comparable")
-    && typeof item.comparison?.node_support === "string";
+    && [item.comparison.version_match, item.comparison.binary_sha256_match, item.comparison.platform_match]
+      .every((field) => field === null || typeof field === "boolean")
+    && typeof item.comparison.exact_build_identity_match === "boolean"
+    && item.comparison.node_support === "unknown"
+    && Array.isArray(item.limitations)
+    && item.limitations.every((field) => typeof field === "string");
 }
 
 function fingerprintSummary(core: ProbedCore): string {
@@ -249,7 +279,7 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
   const fingerprintsAreUnique = new Set(selectedDrafts.map((item) => item.design_sha256)).size === selectedDrafts.length;
   const selectedHaveFingerprints = selectedDrafts.every((item) => /^[0-9a-f]{64}$/.test(item.design_sha256 ?? ""));
   const namesAreUnique = new Set(selectedDrafts.map((item) => item.name.trim().toLowerCase())).size === selectedDrafts.length;
-  const canPrepare = selectedDrafts.length > 0
+  const canResolve = selectedDrafts.length > 0
     && selectedDrafts.length <= 32
     && selectedDrafts.length === selectedIds.length
     && selectedHaveFingerprints
@@ -257,10 +287,15 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     && namesAreUnique
     && !loading
     && Boolean(matchingProfiles.find((item) => item.profile_id === peerProfileId))
-    && buildPreflight?.peer.profile_id === peerProfileId
-    && buildPreflight.comparison.version_match === true
-    && Date.now() - buildPreflight.checked_at * 1000 <= 120_000
     && !busy;
+  const preflightIsFresh = Boolean(
+    buildPreflight
+    && buildPreflight.peer.profile_id === peerProfileId
+    && buildPreflight.comparison.version_match === true
+    && Date.now() >= buildPreflight.checked_at * 1000
+    && Date.now() - buildPreflight.checked_at * 1000 <= 120_000
+  );
+  const canPrepare = canResolve && preflightIsFresh;
   const canStartNewPrepare = !deployment || [
     "prepare_failed", "cancelled", "cancelled_after_partial_prepare", "expired", "rolled_back",
   ].includes(deployment.state);
@@ -442,7 +477,21 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
   }
 
   async function prepareBothEndpoints() {
-    if (!canPrepare || !canStartNewPrepare) return;
+    if (!canStartNewPrepare) return;
+    const checkedAtMs = buildPreflight?.checked_at * 1000;
+    const stillFresh = Boolean(
+      buildPreflight
+      && buildPreflight.peer.profile_id === peerProfileId
+      && buildPreflight.comparison.version_match === true
+      && Number.isFinite(checkedAtMs)
+      && Date.now() >= checkedAtMs
+      && Date.now() - checkedAtMs <= 120_000
+    );
+    if (!canResolve || !stillFresh) {
+      setBuildPreflight(null);
+      setMessage("Run the read-only installed Core version check again before Prepare; the previous result is missing, mismatched, or older than two minutes.");
+      return;
+    }
     setBusy("prepare");
     setActionError("");
     setMessage("");
@@ -734,7 +783,7 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
       </div>
 
       <div className="multi-tunnel-actions">
-        <button type="button" className="multi-tunnel-secondary" onClick={() => void validateSelection()} disabled={!canPrepare || busy === "resolve"}>
+        <button type="button" className="multi-tunnel-secondary" onClick={() => void validateSelection()} disabled={!canResolve || busy === "resolve"}>
           {busy === "resolve" ? <LoaderCircle size={15} className="multi-tunnel-spin" /> : <ShieldCheck size={15} />}
           {busy === "resolve" ? "Validating…" : "Validate local selection"}
         </button>
