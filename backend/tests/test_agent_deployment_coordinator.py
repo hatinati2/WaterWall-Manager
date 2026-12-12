@@ -459,6 +459,7 @@ def _fake_multi_tunnel_transport(
     version: str = "1.6.96",
     manager_id: str | None = None,
     manifest_digest: str | None = None,
+    binary_sha256: str = "5" * 64,
 ):
     calls: list[tuple[str, str, str]] = []
 
@@ -489,7 +490,7 @@ def _fake_multi_tunnel_transport(
                     "core_config_sha256": "7" * 64,
                     "tunnel_count": len(payload["manifest"]["tunnels"]),
                     "waterwall_version": version,
-                    "waterwall_binary_sha256": "8" * 64,
+                    "waterwall_binary_sha256": binary_sha256,
                     "prepare_token": REMOTE_MULTI_TOKEN,
                     "prepared_at": now,
                     "expires_at": now + 300,
@@ -1680,6 +1681,32 @@ def test_multi_tunnel_two_host_remote_outage_cancels_local_and_marks_remote_unkn
         "waterwall.multi_tunnel.prepare",
         remote_calls[0][2],
     )]
+
+
+def test_multi_tunnel_two_host_binary_fingerprint_mismatch_cancels_both(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="server")
+    _multi_local_prepare_stub(monkeypatch)
+    remote_calls = _fake_multi_tunnel_transport(monkeypatch, binary_sha256="8" * 64)
+    local_cancels = _install_local_multi_tunnel_cancel(monkeypatch, role="server")
+
+    result = asyncio.run(prepare_multi_tunnel_two_host_deployment(
+        local_state,
+        deployment_id=MULTI_DEPLOYMENT_ID,
+        manifest=_multi_manifest(),
+        local_role="server",
+        remote_profile_id=PROFILE_ID,
+    ))
+
+    assert result["state"] == "cancelled_after_partial_prepare"
+    assert result["pair_error"] == "core_build_fingerprint_mismatch"
+    assert local_cancels == [(LOCAL_MULTI_CANDIDATE_ID, MULTI_DEPLOYMENT_ID, LOCAL_MULTI_TOKEN)]
+    assert [call[1] for call in remote_calls] == [
+        "waterwall.multi_tunnel.prepare",
+        "waterwall.multi_tunnel.prepare.cancel",
+    ]
 
 
 def test_multi_tunnel_two_host_version_mismatch_cancels_both(tmp_path, monkeypatch):
