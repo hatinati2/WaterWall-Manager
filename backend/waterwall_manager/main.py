@@ -90,6 +90,11 @@ from waterwall_manager.catalog_service import (
     get_legacy_nodes,
     list_catalog_nodes,
 )
+from waterwall_manager.client_template_bundle import (
+    ClientTemplateBundleError,
+    create_client_template_bundle,
+    parse_client_template_bundle,
+)
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.core_lifecycle import (
@@ -114,11 +119,6 @@ from waterwall_manager.core_lifecycle import (
     update_core_tunnel,
 )
 from waterwall_manager.core_validator import validate_core_config
-from waterwall_manager.client_template_bundle import (
-    ClientTemplateBundleError,
-    create_client_template_bundle,
-    parse_client_template_bundle,
-)
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
