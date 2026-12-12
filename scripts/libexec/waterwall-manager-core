@@ -2583,7 +2583,11 @@ def _config_port_preflight(document: dict[str, Any], role: str) -> dict[str, Any
     # and are structurally checked by the same bounded validator used by the
     # multi-tunnel registry. Preserve the legacy generated-config validator
     # for the original quick TCP builder, whose documents predate that metadata.
-    if isinstance(document, dict) and document.get("author") == "waterwall-manager":
+    if (
+        isinstance(document, dict)
+        and document.get("author") == "waterwall-manager"
+        and {"config-version", "core-minimum-version"}.issubset(document)
+    ):
         _validate_manager_tunnel_graph(document, role)
     else:
         _validate_manager_generated_graph(document, role)
