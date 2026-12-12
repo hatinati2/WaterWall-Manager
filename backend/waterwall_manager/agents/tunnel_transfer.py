@@ -21,7 +21,7 @@ from waterwall_manager.agents.peer_profiles import (
 )
 from waterwall_manager.agents.registry import AgentRegistryError, get_or_create_manager_id
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
-from waterwall_manager.tunnel_bundle import TunnelBundleError, validate_client_endpoint_config
+from waterwall_manager.tunnel_bundle import TunnelBundleError, validate_transferable_client_endpoint_config
 from waterwall_manager.tunnel_store import (
     TunnelDesignInvalid,
     TunnelDesignNotFound,
@@ -103,10 +103,10 @@ async def transfer_saved_client_tunnel(
     if not isinstance(client_config, dict):
         raise AgentTunnelTransferError("The compiled Client endpoint is incomplete.")
     try:
-        validate_client_endpoint_config(client_config)
+        validate_transferable_client_endpoint_config(client_config)
     except TunnelBundleError:
         raise AgentTunnelTransferError(
-            "Secure transfer currently supports only the generated TCP Client template. Advanced graph transfer is not enabled."
+            "Secure transfer supports only the generated TCP-forward and remote-exit proxy Client templates. Arbitrary advanced graphs are not enabled."
         ) from None
 
     now = int(time.time())
