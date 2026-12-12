@@ -241,8 +241,8 @@ def _validate_datagram_client_endpoint_config(
         raise TunnelBundleError("The datagram Client config name is invalid.")
     if "author" in config and config["author"] != "waterwall-manager":
         raise TunnelBundleError("The datagram Client config author is unsupported.")
-    if "config-version" in config and type(config["config-version"]) is not int or (
-        "config-version" in config and config["config-version"] != 1
+    if "config-version" in config and (
+        type(config["config-version"]) is not int or config["config-version"] != 1
     ):
         raise TunnelBundleError("The datagram Client config version is unsupported.")
     if "core-minimum-version" in config and (
@@ -321,7 +321,7 @@ def _validate_datagram_client_endpoint_config(
         ):
             raise TunnelBundleError("The QUIC Client must use the generated h3 TLS configuration with verification enabled.")
     elif template == "kcp-udp":
-        if settings == {"fec": False}:
+        if set(settings) == {"fec"} and type(settings.get("fec")) is bool and settings["fec"] is False:
             pass
         elif (
             set(settings) == {"fec", "fec-data-shards", "fec-parity-shards"}
@@ -366,7 +366,7 @@ def _validate_datagram_client_endpoint_config(
     }
 
 def validate_transferable_client_endpoint_config(config: object) -> dict[str, Any]:
-    """Accept only the existing TCP preset or exact generated remote-exit Client templates."""
+    """Accept only the generated TCP, remote-exit and datagram Client templates."""
     if not isinstance(config, dict):
         raise TunnelBundleError("The transferred Client config must be an object.")
     nodes = config.get("nodes")
@@ -397,7 +397,7 @@ def validate_transferable_client_endpoint_config(config: object) -> dict[str, An
 
     if template is None:
         raise TunnelBundleError(
-            "Secure paired transfer supports only the generated TCP forward, VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS Client layouts."
+            "Secure paired transfer supports only the generated TCP-forward, remote-exit proxy and five UDP/datagram Client layouts."
         )
     if set(config) - {"name", "author", "config-version", "core-minimum-version", "nodes"}:
         raise TunnelBundleError("The transferred Client config contains unsupported top-level fields.")
