@@ -4113,7 +4113,7 @@ def _check_reverse_mux_placement(
         return None, None, [], False
 
     reverse_client_name, reverse_client = reverse_clients[0]
-    reverse_server_name, reverse_server = reverse_servers[0]
+    reverse_server_name, _reverse_server = reverse_servers[0]
     mux_client_name, mux_client = mux_clients[0]
     mux_server_name, mux_server = mux_servers[0]
     error_count = 0
