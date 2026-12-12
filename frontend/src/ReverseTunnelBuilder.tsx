@@ -129,9 +129,6 @@ function makeReverseConfigs(
   const carrierClientNode = peerCarrierMode === "tls"
     ? "tls-peer-client"
     : peerCarrierMode === "reality" ? "reality-peer-client" : "peer-carrier";
-  const carrierServerNode = peerCarrierMode === "tls"
-    ? "tls-peer-server"
-    : peerCarrierMode === "reality" ? "reality-peer-server" : "mux-peer-server";
   return {
     client: {
       name: "waterwall-reverse-client",
