@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type RtmpMode = "rtmp" | "rtmps";
@@ -468,6 +469,7 @@ export default function RtmpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
                 </button>
               </div>
             </div>
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={(mode === "rtmps" ? "RTMPS over TLS" : "RTMP over TCP")} generated={generated} valid={report?.valid ?? false} />
           )}
         </section>
       )}
