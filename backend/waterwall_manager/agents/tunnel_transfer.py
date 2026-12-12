@@ -21,7 +21,10 @@ from waterwall_manager.agents.peer_profiles import (
 )
 from waterwall_manager.agents.registry import AgentRegistryError, get_or_create_manager_id
 from waterwall_manager.config_compiler import ConfigCompileError, compile_config_pair
-from waterwall_manager.tunnel_bundle import TunnelBundleError, validate_transferable_client_endpoint_config
+from waterwall_manager.tunnel_bundle import (
+    TunnelBundleError,
+    validate_transferable_client_endpoint_config,
+)
 from waterwall_manager.tunnel_store import (
     TunnelDesignInvalid,
     TunnelDesignNotFound,
