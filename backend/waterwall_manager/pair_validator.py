@@ -2754,7 +2754,7 @@ def _check_reality_pair(
     path: str,
     add_error: Any,
 ) -> list[str]:
-    """Compare only Reality settings that WaterWall requires both peers to share."""
+    """Compare shared Reality settings and validate its separate visitor branch."""
     checks: list[str] = []
     client_settings = client_node.get("settings")
     server_settings = server_node.get("settings")
@@ -2763,13 +2763,19 @@ def _check_reality_pair(
 
     client_password = client_settings.get("password")
     server_password = server_settings.get("password")
+    for side, password in (("client", client_password), ("server", server_password)):
+        if isinstance(password, str) and not 1 <= len(password.encode("utf-8")) <= 32:
+            add_error(
+                f"{path}.{side}.password",
+                "Reality password must contain 1..32 UTF-8 bytes.",
+            )
     if isinstance(client_password, str) and isinstance(server_password, str):
         if client_password != server_password:
             add_error(
                 f"{path}.password",
                 "RealityClient and RealityServer must use the same shared password.",
             )
-        else:
+        elif 1 <= len(client_password.encode("utf-8")) <= 32:
             checks.append("shared Reality password matches")
 
     client_algorithm = _reality_effective_algorithm(client_settings)
@@ -2785,13 +2791,19 @@ def _check_reality_pair(
 
     client_salt = client_settings.get("salt", "waterwall-reality")
     server_salt = server_settings.get("salt", "waterwall-reality")
+    for side, salt in (("client", client_salt), ("server", server_salt)):
+        if isinstance(salt, str) and not 1 <= len(salt.encode("utf-8")) <= 32:
+            add_error(
+                f"{path}.{side}.salt",
+                "Reality salt must contain 1..32 UTF-8 bytes.",
+            )
     if isinstance(client_salt, str) and isinstance(server_salt, str):
         if client_salt != server_salt:
             add_error(
                 f"{path}.salt",
                 "RealityClient and RealityServer effective salts do not match.",
             )
-        else:
+        elif 1 <= len(client_salt.encode("utf-8")) <= 32:
             checks.append("shared Reality salt matches")
 
     client_iterations = client_settings.get("kdf-iterations", 12000)
@@ -2817,12 +2829,34 @@ def _check_reality_pair(
                 f"{path}.server.destination",
                 "RealityServer destination must reference an existing visitor-target node in the server config.",
             )
+        elif destination == server_node.get("next"):
+            add_error(
+                f"{path}.server.destination",
+                "RealityServer destination must be separate from its authorized next branch.",
+            )
         else:
             checks.append("RealityServer visitor destination reference exists")
+            visitor_node = server_nodes[destination]
+            visitor_settings = visitor_node.get("settings")
+            client_sni = client_settings.get("sni")
+            if (
+                visitor_node.get("type") == "TcpConnector"
+                and isinstance(visitor_settings, dict)
+                and isinstance(visitor_settings.get("address"), str)
+                and isinstance(client_sni, str)
+                and client_sni
+            ):
+                visitor_host = visitor_settings["address"].rstrip(".").casefold()
+                client_host = client_sni.rstrip(".").casefold()
+                if visitor_host != client_host:
+                    add_error(
+                        f"{path}.server.destination.address",
+                        "RealityServer visitor TcpConnector host must match RealityClient SNI.",
+                    )
+                else:
+                    checks.append("Reality visitor TCP target host matches Client SNI")
 
     return checks
-
-
 
 def _check_quic_pair(
     client_node: dict[str, Any],
