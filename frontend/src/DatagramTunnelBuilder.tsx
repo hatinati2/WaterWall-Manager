@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { saveRemoteExitDraft } from "./remoteExitDraft";
 import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
 import KcpTunnelBuilder from "./KcpTunnelBuilder";
 import UdpOverTcpTunnelBuilder from "./UdpOverTcpTunnelBuilder";
@@ -13,7 +14,7 @@ type ConfigNode = {
   next?: string;
 };
 type QuicConfig = { name: string; nodes: ConfigNode[] };
-type GeneratedConfigs = { client: QuicConfig; server: QuicConfig };
+type GeneratedConfigs = { client: QuicConfig; server: QuicConfig; pairs: Array<{ client_node: string; server_node: string }> };
 type ValidationIssue = { path: string; message: string };
 type PairCheck = { checks?: string[] };
 type PairReport = {
@@ -95,6 +96,7 @@ function makeQuicConfigs(input: QuicInputs): GeneratedConfigs {
         },
       ],
     },
+    pairs: [{ client_node: "quic", server_node: "quic" }],
   };
 }
 
@@ -132,11 +134,16 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
   const [error, setError] = useState("");
   const [generated, setGenerated] = useState<GeneratedConfigs | null>(null);
   const [report, setReport] = useState<PairReport | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [draftMessage, setDraftMessage] = useState("");
 
   function clearValidation() {
     setGenerated(null);
     setReport(null);
     setError("");
+    setDraftError("");
+    setDraftMessage("");
   }
 
   async function validateAndGenerate() {
@@ -177,7 +184,7 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
         body: JSON.stringify({
           client_config: candidate.client,
           server_config: candidate.server,
-          pairs: [{ client_node: "quic", server_node: "quic" }],
+          pairs: candidate.pairs,
         }),
       });
       const payload = await response.json() as PairReport & { detail?: string };
@@ -189,6 +196,24 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
       setError(reason instanceof Error ? reason.message : "The QUIC endpoint graphs could not be validated.");
     } finally {
       setBusy(false);
+    }
+  }
+
+
+  async function saveForPairedTransfer() {
+    if (!generated || !report?.valid) return;
+    setSavingDraft(true);
+    setDraftError("");
+    setDraftMessage("");
+    try {
+      const saved = await saveRemoteExitDraft(apiFetch, "QUIC over UDP", generated);
+      setDraftMessage(
+        "Saved in this Manager's private tunnel library (ID " + saved.tunnel_id + "). Open Advanced Graph Editor, refresh Saved tunnel library, select this Server draft, then use Transfer Client endpoint."
+      );
+    } catch (reason) {
+      setDraftError(reason instanceof Error ? reason.message : "The paired tunnel design could not be saved.");
+    } finally {
+      setSavingDraft(false);
     }
   }
 
@@ -307,6 +332,13 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
               <Download size={15} /> Download Server config
             </button>
           </div>
+          <div className="datagram-builder-actions">
+            <button type="button" className="modular-primary" onClick={() => void saveForPairedTransfer()} disabled={!report.valid || savingDraft}>
+              {savingDraft ? "Saving paired design…" : "Save for secure paired transfer"}
+            </button>
+          </div>
+          {draftError && <p className="datagram-builder-result-state failed" role="alert">{draftError}</p>}
+          {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
         </div>
       )}
     </section>

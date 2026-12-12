@@ -704,32 +704,70 @@ def _decode_proc_address(value: str, family: int):
     raise HelperError("The kernel listener table contains an unreadable address.", 503, "port_check_inconclusive")
 
 
-def _proc_listening_sockets(ports: set[int]) -> list[tuple[Any, int]]:
+def _proc_bound_sockets(
+    ports: set[int],
+    transport: str,
+) -> list[tuple[Any, int]]:
+    """Read only matching TCP listening sockets or UDP bound sockets from procfs."""
+    if transport == "tcp":
+        tables = (("tcp", 4), ("tcp6", 6))
+        expected_state = "0A"
+        label = "TCP listener"
+    elif transport == "udp":
+        tables = (("udp", 4), ("udp6", 6))
+        expected_state = None
+        label = "UDP bound socket"
+    else:
+        raise HelperError("The requested listener transport is unsupported.", 503, "port_check_inconclusive")
+
     found: list[tuple[Any, int]] = []
-    for table_name, family in (("tcp", 4), ("tcp6", 6)):
+    for table_name, family in tables:
         path = PROC_NET_ROOT / table_name
         try:
             lines = path.read_text(encoding="ascii").splitlines()
         except OSError:
-            raise HelperError("The read-only TCP listener tables are unavailable; port safety could not be confirmed.", 503, "port_check_inconclusive") from None
+            raise HelperError(
+                f"The read-only {label} tables are unavailable; port safety could not be confirmed.",
+                503,
+                "port_check_inconclusive",
+            ) from None
         if not lines or not lines[0].lstrip().startswith("sl"):
-            raise HelperError("The read-only TCP listener table has an unexpected format.", 503, "port_check_inconclusive")
+            raise HelperError(
+                f"The read-only {label} table has an unexpected format.",
+                503,
+                "port_check_inconclusive",
+            )
         for line in lines[1:]:
             fields = line.split()
             if len(fields) < 4:
-                raise HelperError("The read-only TCP listener table has an incomplete row.", 503, "port_check_inconclusive")
-            if fields[3] != "0A":
+                raise HelperError(
+                    f"The read-only {label} table has an incomplete row.",
+                    503,
+                    "port_check_inconclusive",
+                )
+            # TCP only conflicts with sockets in LISTEN state. UDP has no
+            # LISTEN state, so every bound UDP socket is relevant.
+            if expected_state is not None and fields[3] != expected_state:
                 continue
             try:
                 local_address, local_port = fields[1].rsplit(":", 1)
                 port = int(local_port, 16)
             except (ValueError, IndexError):
-                raise HelperError("The read-only TCP listener table has an invalid endpoint.", 503, "port_check_inconclusive") from None
+                raise HelperError(
+                    f"The read-only {label} table has an invalid endpoint.",
+                    503,
+                    "port_check_inconclusive",
+                ) from None
             if port not in ports:
                 continue
             address = _decode_proc_address(local_address, family)
             found.append((address, port))
     return found
+
+
+def _proc_listening_sockets(ports: set[int]) -> list[tuple[Any, int]]:
+    """Backward-compatible TCP-only procfs reader."""
+    return _proc_bound_sockets(ports, "tcp")
 
 
 def _addresses_overlap(left: Any, right: Any) -> str | None:
@@ -755,13 +793,22 @@ def _addresses_overlap(left: Any, right: Any) -> str | None:
 def _check_listener_conflicts(
     document: dict[str, Any], *, include_host_sockets: bool = True
 ) -> dict[str, Any]:
+    """Fail closed while checking only the selected TCP/UDP listener endpoints."""
     nodes = document.get("nodes")
     if not isinstance(nodes, list):
         return {"status": "inconclusive", "conflicts": [], "message": "The selected graph has no readable nodes array."}
 
+    listener_transports = {
+        "TcpListener": ("tcp",),
+        "UdpListener": ("udp",),
+        "TcpUdpListener": ("tcp", "udp"),
+    }
     requested: list[dict[str, Any]] = []
     for index, node in enumerate(nodes):
-        if not isinstance(node, dict) or node.get("type") != "TcpListener":
+        if not isinstance(node, dict):
+            continue
+        transports = listener_transports.get(node.get("type"))
+        if transports is None:
             continue
         settings = node.get("settings")
         if not isinstance(settings, dict):
@@ -769,7 +816,7 @@ def _check_listener_conflicts(
         address_value = settings.get("address")
         port = settings.get("port")
         if type(port) is not int or not 1 <= port <= 65535:
-            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener has an invalid TCP port."}
+            return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated TCP/UDP listener has an invalid port."}
         if not isinstance(address_value, str):
             return {"status": "inconclusive", "conflicts": [], "message": "A Manager-generated listener bind address is not an IP literal."}
         try:
@@ -782,23 +829,36 @@ def _check_listener_conflicts(
                 "conflicts": [],
                 "message": "A listener bind address must be an IPv4 or IPv6 literal for a safe port preflight; hostnames are not resolved.",
             }
-        requested.append({"node_index": index, "address": address, "port": port})
+        for transport in transports:
+            requested.append({
+                "node_index": index,
+                "address": address,
+                "port": port,
+                "transport": transport,
+            })
 
     if not requested:
-        return {"status": "inconclusive", "conflicts": [], "message": "The selected Manager-generated graph has no TCP listeners to preflight."}
+        return {"status": "inconclusive", "conflicts": [], "message": "The selected Manager-generated graph has no TCP or UDP listeners to preflight."}
 
-    ports = {item["port"] for item in requested}
-    occupied: list[tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, int]] = []
+    occupied_by_transport: dict[str, list[tuple[Any, int]]] = {"tcp": [], "udp": []}
     if include_host_sockets:
         try:
-            occupied = _proc_listening_sockets(ports)
+            for transport in ("tcp", "udp"):
+                transport_ports = {
+                    item["port"] for item in requested if item["transport"] == transport
+                }
+                if transport_ports:
+                    occupied_by_transport[transport] = _proc_bound_sockets(transport_ports, transport)
         except HelperError as exc:
             return {"status": "inconclusive", "conflicts": [], "message": str(exc), "code": exc.code}
 
     conflicts: list[dict[str, Any]] = []
     for position, left in enumerate(requested):
         for right in requested[position + 1:]:
-            if left["port"] != right["port"]:
+            if (
+                left["transport"] != right["transport"]
+                or left["port"] != right["port"]
+            ):
                 continue
             overlap = _addresses_overlap(left["address"], right["address"])
             if overlap:
@@ -806,10 +866,11 @@ def _check_listener_conflicts(
                     "listener_index": left["node_index"],
                     "port": left["port"],
                     "bind_address": left["address"].compressed,
+                    "transport": left["transport"],
                     "conflict_type": "duplicate_manager_listener",
                     "overlap": overlap,
                 })
-        for occupied_address, occupied_port in occupied:
+        for occupied_address, occupied_port in occupied_by_transport[left["transport"]]:
             if occupied_port != left["port"]:
                 continue
             overlap = _addresses_overlap(left["address"], occupied_address)
@@ -818,21 +879,23 @@ def _check_listener_conflicts(
                     "listener_index": left["node_index"],
                     "port": left["port"],
                     "bind_address": left["address"].compressed,
-                    "conflict_type": "existing_tcp_listener",
+                    "transport": left["transport"],
+                    "conflict_type": f"existing_{left['transport']}_listener",
                     "overlap": overlap,
                 })
                 break
 
     return {
         "status": "conflict" if conflicts else "clear",
-        "listeners_checked": len(requested),
+        "listeners_checked": len({item["node_index"] for item in requested}),
+        "transport_checks": len(requested),
         "conflicts": conflicts,
         "message": (
-            "One or more selected Manager-owned listeners overlap an existing TCP listener or another listener in this graph."
+            "One or more selected Manager-owned TCP/UDP listeners overlap an existing socket of the same transport or another listener in this graph."
             if conflicts else
-            "No overlapping TCP listener was present for the selected Manager-owned bind addresses and ports at check time."
+            "No overlapping TCP listener or bound UDP socket was present for the selected Manager-owned bind addresses and ports at check time."
         ),
-        "scope": "Only the selected Manager-generated TcpListener addresses and ports were matched. No process, service, unit, command line, or unrelated port inventory was collected.",
+        "scope": "Only the selected Manager-generated TcpListener, UdpListener and TcpUdpListener addresses and ports were matched against TCP LISTEN and bound UDP sockets. No process, service, unit, command line, or unrelated port inventory was collected.",
     }
 
 
@@ -2516,7 +2579,18 @@ def _config_port_preflight(document: dict[str, Any], role: str) -> dict[str, Any
     active_state = _systemd_properties().get("ActiveState", "unknown")
     if active_state not in {"inactive", "failed", "not-found"}:
         raise HelperError("Stop this Manager-owned Core service before checking or changing its listener config.", 409, "core_running")
-    _validate_manager_generated_graph(document, role)
+    # Advanced Graph transfer candidates carry explicit Manager provenance
+    # and are structurally checked by the same bounded validator used by the
+    # multi-tunnel registry. Preserve the legacy generated-config validator
+    # for the original quick TCP builder, whose documents predate that metadata.
+    if (
+        isinstance(document, dict)
+        and document.get("author") == "waterwall-manager"
+        and {"config-version", "core-minimum-version"}.issubset(document)
+    ):
+        _validate_manager_tunnel_graph(document, role)
+    else:
+        _validate_manager_generated_graph(document, role)
     return _check_listener_conflicts(document)
 
 
@@ -2528,7 +2602,7 @@ def _assert_listener_ports_clear(document: dict[str, Any]) -> None:
         port = first.get("port")
         target = f" at {bind}:{port}" if isinstance(bind, str) and isinstance(port, int) else ""
         raise HelperError(
-            "A selected Manager-owned TCP listener conflicts with an already listening socket or another listener in this graph"
+            "A selected Manager-owned TCP/UDP listener conflicts with an already bound socket or another listener in this graph"
             + target + ". No config was written and the service was not started.",
             409,
             "listener_conflict",
