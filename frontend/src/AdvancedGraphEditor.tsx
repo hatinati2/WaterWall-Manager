@@ -3,6 +3,7 @@ import {
   AlertCircle, ArrowDown, ArrowUp, Cable, CheckCircle2, Download, FileUp, GitBranch,
   Plus, RefreshCw, Save, Trash2, Wrench, XCircle,
 } from "lucide-react";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
@@ -216,7 +217,9 @@ type CompileResult = {
   artifacts: { client: CompileArtifact; server: CompileArtifact } | null;
   pair_manifest: Array<{ client_node: string; server_node: string; client_type: string; server_type: string }>;
   validation?: PairValidationSummary;
-  runtime_validation_required?: boolean;
+  capability_report?: Record<string, unknown>;
+  activation_allowed?: boolean;
+  operational_validation_performed?: boolean;
 };
 
 function ConnectionDiagnostics({
@@ -318,41 +321,6 @@ function ConnectionDiagnostics({
     </section>
   );
 }
-
-type RuntimeNodeTypeEvidence = {
-  node_type: string;
-  status: string;
-  method: string;
-  independently_validated: boolean;
-};
-type RuntimeEndpointEvidence = {
-  startup_status: string;
-  graph_startup_observed: boolean;
-  node_types_in_graph: string[];
-  node_types_truncated: boolean;
-  node_type_evidence: RuntimeNodeTypeEvidence[];
-};
-type RuntimeValidationResult = {
-  status: string;
-  available: boolean;
-  reason?: string;
-  message?: string;
-  waterwall_version?: string;
-  core_build_fingerprint?: {
-    algorithm: string;
-    binary_sha256: string;
-    waterwall_version: string;
-    platform: { system: string; machine: string; python_platform: string };
-  };
-  capability_probe?: {
-    status: string;
-    scope: string;
-    endpoints: { client: RuntimeEndpointEvidence; server: RuntimeEndpointEvidence };
-  };
-  client?: { status?: string } | null;
-  server?: { status?: string } | null;
-  limitations?: string[];
-};
 
 const emptyGraph = (name: string): GraphConfig => ({
   name,
@@ -1472,9 +1440,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [compiling, setCompiling] = useState(false);
   const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
   const [compileError, setCompileError] = useState("");
-  const [runtimeValidating, setRuntimeValidating] = useState(false);
-  const [runtimeValidation, setRuntimeValidation] = useState<RuntimeValidationResult | null>(null);
-  const [runtimeValidationError, setRuntimeValidationError] = useState("");
   const [fileError, setFileError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
   const [transferCode, setTransferCode] = useState("");
@@ -1680,8 +1645,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     if (side === "client") setClientGraph(next);
     else setServerGraph(next);
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
   }
 
   async function addNode() {
@@ -1902,40 +1865,55 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       });
       const result = await response.json() as CompileResult & { detail?: string };
       if (!response.ok) throw new Error(result.detail ?? "The graph compiler is unavailable.");
+      if (result.compiled) {
+        const nodeTypes = [...new Set([
+          ...clientGraph.nodes.map((node) => node.type),
+          ...serverGraph.nodes.map((node) => node.type),
+        ])].sort();
+        try {
+          const capabilityResponse = await apiFetch("/api/core/capabilities/report", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ node_types: nodeTypes }),
+          });
+          const capabilityPayload = await capabilityResponse.json() as {
+            capability_report?: Record<string, unknown>;
+          };
+          if (capabilityResponse.ok && capabilityPayload.capability_report) {
+            result.capability_report = capabilityPayload.capability_report;
+            result.activation_allowed = capabilityPayload.capability_report.status === "supported";
+            result.operational_validation_performed = false;
+          } else {
+            result.capability_report = {
+              status: "unknown",
+              reason: "capability_report_unavailable",
+              requested_node_types: nodeTypes,
+              supported_node_types: [],
+              unsupported_node_types: [],
+              unknown_node_types: nodeTypes,
+            };
+            result.activation_allowed = false;
+            result.operational_validation_performed = false;
+          }
+        } catch {
+          result.capability_report = {
+            status: "unknown",
+            reason: "capability_report_unavailable",
+            requested_node_types: nodeTypes,
+            supported_node_types: [],
+            unsupported_node_types: [],
+            unknown_node_types: nodeTypes,
+          };
+          result.activation_allowed = false;
+          result.operational_validation_performed = false;
+        }
+      }
       setCompileResult(result);
       if (!result.compiled) setCompileError(result.errors?.[0]?.message ?? result.message ?? "The graphs did not pass validation.");
     } catch (error) {
       setCompileError(error instanceof Error ? error.message : "Could not compile the endpoint graphs.");
     } finally {
       setCompiling(false);
-    }
-  }
-
-  async function runIsolatedRuntimeValidation() {
-    if (!compileResult?.compiled || runtimeValidating) return;
-    setRuntimeValidating(true);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
-    try {
-      const response = await apiFetch("/api/runtime/validate-pair", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_config: clientGraph,
-          server_config: serverGraph,
-        }),
-      });
-      const result = await response.json() as RuntimeValidationResult & { detail?: string };
-      if (!response.ok) {
-        throw new Error(result.detail ?? result.reason ?? "The isolated runtime validator is unavailable.");
-      }
-      setRuntimeValidation(result);
-    } catch (error) {
-      setRuntimeValidationError(
-        error instanceof Error ? error.message : "Could not run the isolated Core startup check.",
-      );
-    } finally {
-      setRuntimeValidating(false);
     }
   }
 
@@ -3203,8 +3181,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                 <button type="button" aria-label="Remove pair mapping" onClick={() => {
                   setPairs((current) => current.filter((_, itemIndex) => itemIndex !== index));
                   setCompileResult(null);
-                  setRuntimeValidation(null);
-                  setRuntimeValidationError("");
                 }}><Trash2 size={14} /></button>
               </div>
             ))}
@@ -3281,92 +3257,11 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                   <button type="button" className="advanced-graph-secondary" onClick={() => saveText(compileResult.artifacts!.server.file_name, compileResult.artifacts!.server.config)}><Download size={15} /> Download Server config</button>
                 </div>
               )}
-              {compileResult.compiled && (
-                <section className="advanced-graph-runtime-check" aria-label="Isolated WaterWall Core startup check">
-                  <div className="advanced-graph-runtime-check-heading">
-                    <div>
-                      <h4>Isolated Core startup check</h4>
-                      <p>Runs each graph in a separate, networkless sandbox using this Manager's own installed Core.</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="advanced-graph-primary"
-                      onClick={() => void runIsolatedRuntimeValidation()}
-                      disabled={runtimeValidating}
-                    >
-                      <Wrench size={14} />
-                      {runtimeValidating ? "Running isolated check…" : "Run isolated startup check"}
-                    </button>
-                  </div>
-                  <p className="advanced-graph-runtime-check-note">
-                    This is a manual, read-only startup check. It does not start the live service, register configs, change files/firewalls/ports, contact the peer Manager or test end-to-end connectivity. Run it on each Manager to inspect that Manager's local Core build.
-                  </p>
-                  {runtimeValidationError && (
-                    <div className="advanced-graph-error" role="alert"><XCircle size={15} />{runtimeValidationError}</div>
-                  )}
-                  {runtimeValidation && (
-                    <div className="advanced-graph-runtime-report" role="status">
-                      <div className={"advanced-graph-result-state " + (runtimeValidation.status === "startup_window_passed" ? "success" : "failed")}>
-                        {runtimeValidation.status === "startup_window_passed" ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
-                        <strong>
-                          {runtimeValidation.status === "startup_window_passed"
-                            ? "Both graphs passed the isolated startup window"
-                            : runtimeValidation.reason ?? runtimeValidation.message ?? ("Runtime result: " + runtimeValidation.status)}
-                        </strong>
-                      </div>
-                      {runtimeValidation.core_build_fingerprint && (
-                        <div className="advanced-graph-runtime-fingerprint">
-                          <span>Core version: {runtimeValidation.core_build_fingerprint.waterwall_version}</span>
-                          <span>Platform: {runtimeValidation.core_build_fingerprint.platform.system} · {runtimeValidation.core_build_fingerprint.platform.machine}</span>
-                          <code aria-label="Runtime validation Core SHA-256">{runtimeValidation.core_build_fingerprint.binary_sha256}</code>
-                        </div>
-                      )}
-                      {runtimeValidation.client || runtimeValidation.server ? (
-                        <div className="advanced-graph-runtime-endpoint-status">
-                          <span>Client: {runtimeValidation.client?.status ?? "not run"}</span>
-                          <span>Server: {runtimeValidation.server?.status ?? "not run"}</span>
-                        </div>
-                      ) : null}
-                      {runtimeValidation.capability_probe && (
-                        <div className="advanced-graph-runtime-node-evidence">
-                          {(["client", "server"] as const).map((role) => {
-                            const endpoint = runtimeValidation.capability_probe?.endpoints[role];
-                            if (!endpoint) return null;
-                            return (
-                              <div className="advanced-graph-runtime-node-side" key={role}>
-                                <strong>{role === "client" ? "Client graph" : "Server graph"} · {endpoint.startup_status}</strong>
-                                {endpoint.node_type_evidence.length > 0 ? (
-                                  <ul>
-                                    {endpoint.node_type_evidence.map((item) => (
-                                      <li key={item.node_type}>
-                                        <code>{item.node_type}</code>
-                                        <span>
-                                          {item.status === "observed_in_combined_graph_startup"
-                                            ? "Observed in combined graph; not independently validated"
-                                            : "Not confirmed"}
-                                        </span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                ) : <small>No sanitized node-type labels were available in this report.</small>}
-                                {endpoint.node_types_truncated && <small>The node-type list was truncated by the server safety limit.</small>}
-                              </div>
-                            );
-                          })}
-                          <p>{runtimeValidation.capability_probe.scope}</p>
-                        </div>
-                      )}
-                      {runtimeValidation.limitations && runtimeValidation.limitations.length > 0 && (
-                        <details className="advanced-graph-runtime-limitations">
-                          <summary>Validation limits</summary>
-                          <ul>{runtimeValidation.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                        </details>
-                      )}
-                    </div>
-                  )}
-                </section>
-              )}
-              <p className="advanced-graph-deferred-note">Structural and pair compilation is separate from runtime validation. A passed isolated startup window is useful evidence for this exact local Core build, but it does not prove that each node works alone, that the two remote hosts connect, or that the tunnel is production-ready.</p>
+              <InstalledCoreCapabilityNotice validation={compileResult} />
+              <p className="advanced-graph-deferred-note">
+                Compile-time capability evidence is read-only and bound to this Manager's exact installed Core artifact. It does not test config acceptance, startup, remote handshakes or traffic. Runtime sandbox validation is disabled by project policy.
+              </p>
+
             </div>
           )}
           <p className="advanced-graph-security-note">Design and config downloads may contain credentials, private keys or shared secrets. Keep them private. This editor does not write files on the server, connect to the peer Manager, deploy configs or restart any Core service.</p>
