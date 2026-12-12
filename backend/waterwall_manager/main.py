@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import stat
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -33,10 +34,12 @@ from waterwall_manager.agent_pairing_exchange import (
 )
 from waterwall_manager.agents.deployment_coordinator import (
     AgentDeploymentCoordinatorError,
+    AgentPeerConnectionError,
     cancel_multi_tunnel_two_host_deployment,
     cancel_two_host_deployment,
     deploy_multi_tunnel_two_host_deployment,
     deploy_two_host_deployment,
+    exchange_deployment_request,
     get_multi_tunnel_two_host_deployment,
     get_two_host_deployment,
     prepare_multi_tunnel_two_host_deployment,
@@ -49,6 +52,7 @@ from waterwall_manager.agents.deployment_protocol import (
     DeploymentProtocolError,
     topology_blueprint_sha256,
 )
+from waterwall_manager.agents.protocol import PROTOCOL_VERSION
 from waterwall_manager.agents.noise_pairing import (
     MAX_NOISE_MESSAGE_BYTES,
     NOISE_ID_BYTES,
@@ -59,7 +63,13 @@ from waterwall_manager.agents.noise_pairing import (
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
     list_outbound_agent_peer_profiles,
+    load_outbound_agent_peer_profile,
     public_outbound_agent_peer_profile,
+)
+from waterwall_manager.agents.runtime_fingerprint import (
+    RuntimeFingerprintError,
+    compare_runtime_fingerprints,
+    normalize_runtime_probe,
 )
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
@@ -587,6 +597,93 @@ def agents_outbound_peers() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="Outbound Agent peer profiles are unavailable.") from None
     return {
         "profiles": [public_outbound_agent_peer_profile(profile) for profile in profiles]
+    }
+
+
+@app.post("/api/agents/outbound-peers/{profile_id}/runtime-probe", tags=["agents"])
+async def agents_outbound_peer_runtime_probe(profile_id: str) -> dict[str, Any]:
+    """Compare local and fixed-peer Core build identities using the typed read-only mTLS probe."""
+    try:
+        profile = load_outbound_agent_peer_profile(_manager_state_directory(), profile_id)
+    except AgentPeerProfileError:
+        raise HTTPException(status_code=404, detail="Outbound Agent peer profile was not found or is unavailable.") from None
+
+    issued_at = int(time.time())
+    request_id = str(uuid.uuid4())
+    request_payload = {
+        "protocol_version": PROTOCOL_VERSION,
+        "request_id": request_id,
+        "issued_at": issued_at,
+        "expires_at": issued_at + 30,
+        "operation": "waterwall.runtime.probe",
+        "args": {},
+    }
+    try:
+        peer_response = await exchange_deployment_request(
+            profile,
+            request_payload,
+            timeout_seconds=8.0,
+        )
+    except AgentPeerConnectionError:
+        raise HTTPException(
+            status_code=502,
+            detail="The approved remote Manager could not complete its read-only Core identity probe.",
+        ) from None
+
+    expected_fields = {
+        "protocol_version",
+        "request_id",
+        "operation",
+        "manager_id",
+        "result",
+    }
+    if (
+        set(peer_response) != expected_fields
+        or peer_response.get("protocol_version") != PROTOCOL_VERSION
+        or peer_response.get("request_id") != request_id
+        or peer_response.get("operation") != "waterwall.runtime.probe"
+        or peer_response.get("manager_id") != profile.remote_manager_id
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="The remote Agent response did not match the paired Manager identity and request.",
+        )
+
+    try:
+        remote_core = normalize_runtime_probe(peer_response.get("result"))
+    except RuntimeFingerprintError:
+        raise HTTPException(
+            status_code=502,
+            detail="The remote Manager returned an incomplete or inconsistent Core build identity.",
+        ) from None
+
+    local_raw = await asyncio.to_thread(probe_manager_owned_waterwall_binary)
+    try:
+        local_core = normalize_runtime_probe(local_raw)
+    except RuntimeFingerprintError:
+        raise HTTPException(
+            status_code=503,
+            detail="The local Manager-owned Core build identity could not be verified.",
+        ) from None
+
+    comparison = compare_runtime_fingerprints(local_core, remote_core)
+    return {
+        "read_only": True,
+        "checked_at": issued_at,
+        "peer": {
+            "profile_id": profile.profile_id,
+            "remote_manager_id": profile.remote_manager_id,
+            "remote_agent_id": profile.remote_agent_id,
+        },
+        "local_core": local_core,
+        "remote_core": remote_core,
+        "comparison": comparison,
+        "limitations": [
+            "The probe executes only the documented --version command against each Manager-owned Core executable and calculates its SHA-256 identity.",
+            "Matching version, executable digest and platform do not prove that a node, setting, graph, protocol, or end-to-end tunnel is supported.",
+            "Node-level support remains unknown until it is established by an independently approved validation method.",
+            "This operation does not prepare a candidate, register a config, start/stop a service, change a port, route, firewall, sysctl, or contact any Manager other than the fixed paired peer.",
+        ],
     }
 
 
