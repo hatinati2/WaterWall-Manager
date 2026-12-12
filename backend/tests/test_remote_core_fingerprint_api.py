@@ -67,6 +67,7 @@ def _profile():
 
 def _setup(monkeypatch, *, remote_result=None, response_manager_id=REMOTE_MANAGER_ID):
     profile = _profile()
+    monkeypatch.setattr(main_module.uuid, "uuid4", lambda: REQUEST_ID)
     monkeypatch.setattr(main_module, "_manager_state_directory", lambda: "/private/state")
     monkeypatch.setattr(
         main_module,
