@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { saveRemoteExitDraft } from "./remoteExitDraft";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -210,6 +211,9 @@ export default function VmessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
   const [error, setError] = useState("");
   const [generated, setGenerated] = useState<GeneratedConfigs | null>(null);
   const [report, setReport] = useState<PairReport | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  const [draftMessage, setDraftMessage] = useState("");
 
   function clearValidation() {
     setGenerated(null);
@@ -278,6 +282,23 @@ export default function VmessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
       setError(reason instanceof Error ? reason.message : "The VMess endpoint graphs could not be validated.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveForPairedTransfer() {
+    if (!generated || !report?.valid) return;
+    setSavingDraft(true);
+    setDraftError("");
+    setDraftMessage("");
+    try {
+      const saved = await saveRemoteExitDraft(apiFetch, "Remote VMess over TLS", generated);
+      setDraftMessage(
+        "Saved in this Manager's private tunnel library (ID " + saved.tunnel_id + "). Open Advanced Graph Editor, refresh Saved tunnel library, select this Server draft, then use Transfer Client endpoint."
+      );
+    } catch (reason) {
+      setDraftError(reason instanceof Error ? reason.message : "The remote-exit design could not be saved.");
+    } finally {
+      setSavingDraft(false);
     }
   }
 
@@ -413,6 +434,18 @@ export default function VmessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
                   <Download size={15} /> Download Server config
                 </button>
               </div>
+              <div className="datagram-builder-actions">
+                <button
+                  type="button"
+                  className="modular-primary"
+                  onClick={() => void saveForPairedTransfer()}
+                  disabled={!report.valid || savingDraft}
+                >
+                  {savingDraft ? "Saving paired design…" : "Save for secure paired transfer"}
+                </button>
+              </div>
+              {draftError && <p className="datagram-builder-result-state failed" role="alert">{draftError}</p>}
+              {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
             </div>
           )}
         </section>
