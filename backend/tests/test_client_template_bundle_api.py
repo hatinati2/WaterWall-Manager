@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-
-import pytest
 from fastapi.testclient import TestClient
+import pytest
 
 import waterwall_manager.main as main_module
 from waterwall_manager.client_template_bundle import parse_client_template_bundle
@@ -253,8 +252,8 @@ def test_short_lived_endpoint_routes_reject_extra_fields_and_wrong_prefix():
 
 def test_template_transfer_prefix_does_not_replace_legacy_bundle_prefixes():
     from waterwall_manager.advanced_tunnel_bundle import ADVANCED_BUNDLE_PREFIX
-    from waterwall_manager.tunnel_bundle import BUNDLE_PREFIX
     from waterwall_manager.client_template_bundle import TEMPLATE_BUNDLE_PREFIX
+    from waterwall_manager.tunnel_bundle import BUNDLE_PREFIX
 
     assert BUNDLE_PREFIX == "WWM1:"
     assert ADVANCED_BUNDLE_PREFIX == "WWM-ADVANCED1:"
