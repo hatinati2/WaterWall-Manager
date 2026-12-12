@@ -4100,7 +4100,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
   });
   await signIn(page);
   page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname.startsWith(PANEL_PATH + "api/")) {
+    if (request.method() === "POST" && new URL(request.url()).pathname.startsWith(PANEL_PATH + "/api/")) {
       apiPostPaths.push(new URL(request.url()).pathname);
     }
   });
@@ -4159,7 +4159,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
     })],
   });
   expect(((clientNode?.settings?.peers as Array<Record<string, unknown>>)[0])).not.toHaveProperty("presharedkey");
-  expect(apiPostPaths).toEqual([PANEL_PATH + "api/validate/config", PANEL_PATH + "api/validate/config"]);
+  expect(apiPostPaths).toEqual([PANEL_PATH + "/api/validate/config", PANEL_PATH + "/api/validate/config"]);
 
   await transfer.getByRole("button", { name: "Create browser-only Client code" }).click();
   const code = await transfer.getByLabel("Generated WWM-WGCLIENT1 Client code").inputValue();
@@ -4186,7 +4186,7 @@ test("network family provides a browser-only WireGuard Client handoff without se
 
   await importField.fill(code);
   await transfer.getByRole("button", { name: "Validate and import Client code" }).click();
-  await expect(transfer.getByRole("status")).toContainText("no Manager-side draft or Core configuration was created");
+  await expect(transfer.locator(".modular-message").filter({ hasText: "no Manager-side draft or Core configuration was created" })).toBeVisible();
   expect(submitted).toHaveLength(3);
   const importedValidation = submitted[2];
   const importedWireGuard = importedValidation.nodes.find((node) => node.type === "WireGuardClient");
@@ -4197,9 +4197,9 @@ test("network family provides a browser-only WireGuard Client handoff without se
   expect(importedWireGuard?.settings?.privatekey).toBe("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
   expect(((importedWireGuard?.settings?.peers as Array<Record<string, unknown>>)[0])).not.toHaveProperty("presharedkey");
   expect(apiPostPaths).toEqual([
-    PANEL_PATH + "api/validate/config",
-    PANEL_PATH + "api/validate/config",
-    PANEL_PATH + "api/validate/config",
+    PANEL_PATH + "/api/validate/config",
+    PANEL_PATH + "/api/validate/config",
+    PANEL_PATH + "/api/validate/config",
   ]);
 
   const importedDownloadPromise = page.waitForEvent("download");
