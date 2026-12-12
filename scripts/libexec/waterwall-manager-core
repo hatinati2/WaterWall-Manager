@@ -90,7 +90,7 @@ AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
         "source_repository": "radkesvat/WaterWall",
         "release_tag": "v1.6.3",
         "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
-        "build_recipe_sha256": "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+        "build_recipe_sha256": "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
         "configure_preset": "linux-clang-x64",
         "target_platform": "Linux",
         "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
@@ -216,7 +216,7 @@ AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
         "source_repository": "radkesvat/WaterWall",
         "release_tag": "v1.6.3",
         "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
-        "build_recipe_sha256": "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+        "build_recipe_sha256": "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
         "configure_preset": "linux-gcc-arm64",
         "target_platform": "Linux",
         "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
@@ -335,6 +335,52 @@ AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
         }
     },
 }
+
+# The Manager can reach these additional v1.6.3 assets through its deterministic
+# architecture fallback when the preferred generic artifact is absent. Their
+# CPU/compiler presets change instruction targeting, not the CMake node
+# inclusion switches; all five exact archive identities are recorded in the
+# canonical manifest and remain independently digest-bound.
+_V163_LINUX_BASE_PROFILE = AUDITED_CORE_BUILD_PROFILES[
+    (
+        "v1.6.3", "amd64", "Waterwall-linux-clang-x64.zip",
+        "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+    )
+]
+for _profile_id, _architecture, _asset, _archive_sha256, _preset in (
+    (
+        "waterwall-v1.6.3-linux-gcc-x64",
+        "amd64",
+        "Waterwall-linux-gcc-x64.zip",
+        "013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d",
+        "linux-gcc-x64",
+    ),
+    (
+        "waterwall-v1.6.3-linux-gcc-x64-old-cpu",
+        "amd64",
+        "Waterwall-linux-gcc-x64-old-cpu.zip",
+        "62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d",
+        "linux-gcc-x64-old-cpu",
+    ),
+    (
+        "waterwall-v1.6.3-linux-gcc-arm64-old-cpu",
+        "arm64",
+        "Waterwall-linux-gcc-arm64-old-cpu.zip",
+        "c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31",
+        "linux-gcc-arm64-old-cpu",
+    ),
+):
+    _profile = dict(_V163_LINUX_BASE_PROFILE)
+    _profile["profile_id"] = _profile_id
+    _profile["configure_preset"] = _preset
+    _profile["node_capability_basis"] = (
+        "Official v1.6.3 CMake linkage defaults and Linux platform guards; "
+        "the exact release matrix preset changes compiler/CPU targeting only "
+        "and applies no per-node INCLUDE_* overrides."
+    )
+    AUDITED_CORE_BUILD_PROFILES[
+        ("v1.6.3", _architecture, _asset, _archive_sha256)
+    ] = _profile
 
 OWNER_FILE = STATE_ROOT / "ownership.json"
 LOG_ROOT = Path("/var/log/waterwall-manager-core")
