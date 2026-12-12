@@ -452,6 +452,19 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
             "already_cancelled": discarded.get("already_discarded") is True,
         }
     elif isinstance(request, ApplyPreparedMultiTunnelDeploymentRequest):
+        # Until both Managers have independently verified node-level support
+        # evidence, reject direct Agent lifecycle requests that can replace the
+        # committed Core generation or activate its service. Keep exact-token
+        # rollback available so a staged/partially committed generation can
+        # always be recovered.
+        if request.operation in {
+            "waterwall.multi_tunnel.commit",
+            "waterwall.multi_tunnel.activate",
+        }:
+            raise AgentDispatchError(
+                "Node-level WaterWall support is unknown on this Manager; "
+                "multi-tunnel commit and activation are blocked."
+            )
         from waterwall_manager.core_lifecycle import (
             CoreLifecycleError,
             activate_core_multi_tunnel_deployment,
