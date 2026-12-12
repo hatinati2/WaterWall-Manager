@@ -638,7 +638,8 @@ async def agents_outbound_peer_runtime_probe(profile_id: str) -> dict[str, Any]:
         "result",
     }
     if (
-        set(peer_response) != expected_fields
+        not isinstance(peer_response, dict)
+        or set(peer_response) != expected_fields
         or peer_response.get("protocol_version") != PROTOCOL_VERSION
         or peer_response.get("request_id") != request_id
         or peer_response.get("operation") != "waterwall.runtime.probe"
