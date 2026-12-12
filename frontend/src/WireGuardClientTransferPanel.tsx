@@ -72,8 +72,12 @@ function isWireGuardClientConfig(value: unknown): value is WireGuardClientConfig
     return false;
   }
   const tunSettings = tun.settings;
+  const tunPrefix = typeof tunSettings["device-ip"] === "string"
+    ? Number(tunSettings["device-ip"].split("/")[1])
+    : 0;
   if (!validInterfaceName(tunSettings["device-name"])
     || !validIpv4Cidr(tunSettings["device-ip"])
+    || !Number.isInteger(tunPrefix) || tunPrefix < 1
     || typeof tunSettings["device-mtu"] !== "number"
     || !Number.isInteger(tunSettings["device-mtu"])
     || tunSettings["device-mtu"] < 68 || tunSettings["device-mtu"] > 65535
@@ -153,6 +157,10 @@ function decodeClientCode(value: string): WireGuardClientConfig {
     binary = atob(base64);
   } catch {
     throw new Error("The WireGuard Client handoff code could not be decoded.");
+  }
+  const canonicalBase64url = btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  if (canonicalBase64url !== encoded) {
+    throw new Error("The WireGuard Client handoff code is not canonical Base64URL.");
   }
   const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
   let envelope: unknown;
