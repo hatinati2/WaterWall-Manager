@@ -568,7 +568,6 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
           {report && generated && (
             <div className="datagram-builder-result">
               <InstalledCoreCapabilityNotice validation={report.capability_reports} />
-              <InstalledCoreCapabilityNotice validation={report} />
               <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
                 {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
                 <strong>{report.valid ? "Both WireGuard packet graphs passed structural validation" : "WireGuard packet configuration needs correction"}</strong>
