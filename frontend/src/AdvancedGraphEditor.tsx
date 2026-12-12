@@ -137,6 +137,16 @@ type ClientTransferResult = {
   started: false;
   message: string;
 };
+type ImportedEndpointDraftSummary = {
+  endpoint_id: string;
+  name: string;
+  local_role: "client";
+  status: "draft";
+  node_count: number;
+  source_code_sha256: string;
+  created_at: number;
+};
+type ImportedEndpointDraftRecord = ImportedEndpointDraftSummary & { config: GraphConfig };
 type SavedTunnelRecord = SavedTunnelSummary & { design: {
   format: "WWM-ADVANCED-GRAPH";
   version: 1;
@@ -1479,6 +1489,14 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const [savingTunnelDraft, setSavingTunnelDraft] = useState(false);
   const [tunnelLibraryError, setTunnelLibraryError] = useState("");
   const [tunnelLibraryMessage, setTunnelLibraryMessage] = useState("");
+  const [templateEndpointCode, setTemplateEndpointCode] = useState("");
+  const [templateEndpointImportCode, setTemplateEndpointImportCode] = useState("");
+  const [templateEndpointBusy, setTemplateEndpointBusy] = useState(false);
+  const [templateEndpointError, setTemplateEndpointError] = useState("");
+  const [templateEndpointMessage, setTemplateEndpointMessage] = useState("");
+  const [importedEndpointDrafts, setImportedEndpointDrafts] = useState<ImportedEndpointDraftSummary[]>([]);
+  const [selectedImportedEndpointId, setSelectedImportedEndpointId] = useState("");
+  const [loadingImportedEndpoints, setLoadingImportedEndpoints] = useState(false);
   const [outboundPeerProfiles, setOutboundPeerProfiles] = useState<OutboundPeerProfile[]>([]);
   const [outboundPeerProfilesLoading, setOutboundPeerProfilesLoading] = useState(false);
   const [outboundPeerProfilesError, setOutboundPeerProfilesError] = useState("");
@@ -1539,6 +1557,28 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (active) setTunnelLibraryError(error instanceof Error ? error.message : "Saved tunnel library is unavailable.");
       })
       .finally(() => { if (active) setLoadingTunnelLibrary(false); });
+    return () => { active = false; };
+  }, [apiFetch]);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingImportedEndpoints(true);
+    apiFetch("/api/tunnel-endpoints")
+      .then(async (response) => {
+        const payload = await response.json() as { items?: ImportedEndpointDraftSummary[]; detail?: string };
+        if (!response.ok) throw new Error(payload.detail ?? "Imported Client endpoint drafts could not be loaded.");
+        if (active) {
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          setImportedEndpointDrafts(items);
+          setSelectedImportedEndpointId((current) =>
+            items.some((item) => item.endpoint_id === current) ? current : items[0]?.endpoint_id ?? ""
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setTemplateEndpointError(error instanceof Error ? error.message : "Imported endpoint drafts are unavailable.");
+      })
+      .finally(() => { if (active) setLoadingImportedEndpoints(false); });
     return () => { active = false; };
   }, [apiFetch]);
 
