@@ -218,6 +218,8 @@ export default function VlessTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch })
     setGenerated(null);
     setReport(null);
     setError("");
+    setDraftError("");
+    setDraftMessage("");
   }
 
   function generateNewUuid() {
