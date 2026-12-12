@@ -114,7 +114,7 @@ def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch
             },
         },
     )
-    monkeypatch.setattr(tunnel_transfer, "validate_client_endpoint_config", lambda _config: {"address": "203.0.113.20", "port": 24787})
+    monkeypatch.setattr(tunnel_transfer, "validate_transferable_client_endpoint_config", lambda _config: {"address": "203.0.113.20", "port": 24787})
 
     async def exchange(_profile, payload, *, timeout_seconds):
         sent.append(payload)
