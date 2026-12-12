@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckCircle2, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import WireGuardClientTransferPanel from "./WireGuardClientTransferPanel";
 import WireGuardConnectionModeBuilder from "./WireGuardConnectionModeBuilder";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -563,6 +564,7 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
 
           {report && generated && (
             <div className="datagram-builder-result">
+              <InstalledCoreCapabilityNotice validation={report} />
               <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
                 {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
                 <strong>{report.valid ? "Both WireGuard packet graphs passed structural validation" : "WireGuard packet configuration needs correction"}</strong>
