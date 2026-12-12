@@ -882,23 +882,27 @@ async def validate_node(node_type: str, body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/validate/config", tags=["validation"])
 async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
-    """Validate a complete WaterWall nodes[] config graph without writing or deploying it."""
+    """Validate a graph and report compile-time inclusion from this Manager's owned Core."""
     try:
-        return validate_config_graph(body)
+        result = validate_config_graph(body)
     except GraphValidationError as exc:
         raise HTTPException(status_code=500, detail="Config graph validation is unavailable") from exc
-
-
-
+    result.update(_validation_capability_report([body]))
+    return result
 
 
 @app.post("/api/validate/pair", tags=["validation"])
 async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
-    """Validate two WaterWall config graphs and explicit cross-endpoint node pairs."""
+    """Validate both graphs/pairs and report inclusion on this Manager's owned Core."""
     try:
-        return validate_config_pair(body)
+        result = validate_config_pair(body)
     except PairValidationError as exc:
         raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc
+    client_config = body.get("client_config")
+    server_config = body.get("server_config")
+    if isinstance(client_config, dict) and isinstance(server_config, dict):
+        result.update(_validation_capability_report([client_config, server_config]))
+    return result
 
 
 @app.post("/api/compile/pair", tags=["compiler"])
@@ -913,12 +917,17 @@ async def compile_pair(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/build/topology", tags=["builder"])
 async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
-    """Generate and compile two generic TCP tunnel configs from a high-level blueprint."""
+    """Generate and compile two configs and report this Manager's Core node inclusion."""
     try:
-        return build_topology(body)
+        result = build_topology(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
-
+    artifacts = result.get("artifacts")
+    client = artifacts.get("client", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("client"), dict) else None
+    server = artifacts.get("server", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("server"), dict) else None
+    if isinstance(client, dict) and isinstance(server, dict):
+        result.update(_validation_capability_report([client, server]))
+    return result
 
 
 @app.get("/api/tunnels", tags=["tunnels"])
@@ -1031,6 +1040,11 @@ async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any] | JSONRes
             status_code=503,
             content={"detail": "Modular topology compiler or node catalogue is unavailable"},
         )
+    artifacts = result.get("artifacts")
+    client = artifacts.get("client", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("client"), dict) else None
+    server = artifacts.get("server", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("server"), dict) else None
+    if result.get("built") is True and isinstance(client, dict) and isinstance(server, dict):
+        result.update(_validation_capability_report([client, server]))
     return result
 
 
@@ -1040,6 +1054,40 @@ def _core_api_call(operation, *args):
         return operation(*args)
     except CoreLifecycleError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+
+
+def _validation_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Attach a non-mutating, per-Manager compile-time capability report to graph validation."""
+    requested = sorted({
+        node["type"]
+        for graph in graphs
+        for node in graph.get("nodes", [])
+        if isinstance(node, dict) and isinstance(node.get("type"), str)
+    })
+    try:
+        report = get_core_capability_report(graphs)
+    except CoreLifecycleError:
+        report = {
+            "status": "unknown",
+            "reason": "manager_owned_capability_helper_unavailable",
+            "build": None,
+            "profile_id": None,
+            "source_repository": None,
+            "release_tag": None,
+            "configure_preset": None,
+            "source_commit": None,
+            "build_recipe_sha256": None,
+            "requested_node_types": requested,
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unsupported_reasons": {},
+            "unknown_node_types": requested,
+        }
+    return {
+        "capability_report": report,
+        "activation_allowed": report.get("status") == "supported",
+        "operational_validation_performed": False,
+    }
 
 
 def _skip_runtime_validation_flag(body: dict[str, Any]) -> bool:
