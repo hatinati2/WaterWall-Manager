@@ -620,8 +620,8 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
     from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
     from waterwall_manager.tunnel_bundle import (
         TunnelBundleError,
-        set_client_listener,
-        validate_client_endpoint_config,
+        set_transferable_client_listener,
+        validate_transferable_client_endpoint_config,
     )
 
     lock_descriptor = _acquire_client_tunnel_transfer_lock(database_path)
@@ -639,8 +639,8 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
         ):
             raise AgentDispatchError("The transfer ID already belongs to a registered local tunnel; no existing tunnel was replaced.")
 
-        validate_client_endpoint_config(request.client_config)
-        client_config = set_client_listener(
+        validate_transferable_client_endpoint_config(request.client_config)
+        client_config = set_transferable_client_listener(
             request.client_config,
             request.listen_address,
             request.listen_port,
