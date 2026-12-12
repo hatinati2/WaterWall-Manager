@@ -802,7 +802,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         }
         key = (
             "v1.6.96", "amd64", "Waterwall-linux-clang-x64.zip",
-            "a" * 64, "b" * 64,
+            "a" * 64,
         )
         profile = {
             "profile_id": "synthetic-ci-profile",
@@ -829,6 +829,100 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         ):
             mismatch = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
         self.assertEqual(mismatch["status"], "unknown")
+
+    def test_audited_v163_linux_release_profiles_match_the_exact_published_artifacts(self) -> None:
+        cases = [
+            (
+                "amd64",
+                "Waterwall-linux-clang-x64.zip",
+                "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+                "waterwall-v1.6.3-linux-clang-x64",
+            ),
+            (
+                "arm64",
+                "Waterwall-linux-gcc-arm64.zip",
+                "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
+                "waterwall-v1.6.3-linux-gcc-arm64",
+            ),
+        ]
+        for architecture, asset, archive_sha256, profile_id in cases:
+            marker = {
+                "current_version": "v1.6.3",
+                "versions": {
+                    "v1.6.3": {
+                        "asset": asset,
+                        "archive_sha256": archive_sha256,
+                        "binary_sha256": "b" * 64,
+                    }
+                },
+            }
+            with (
+                patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+                patch.object(helper, "_arch", return_value=architecture),
+            ):
+                report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+            self.assertEqual(report["status"], "supported")
+            self.assertEqual(report["profile_id"], profile_id)
+            self.assertEqual(report["source_commit"], "68c1046a994925e2dd80c6b7c481aa53867e3316")
+            self.assertEqual(
+                report["build_recipe_sha256"],
+                "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+            )
+            self.assertEqual(report["build"]["binary_sha256"], "b" * 64)
+            self.assertEqual(report["unknown_node_types"], [])
+
+    def test_audited_v163_profile_blocks_disabled_removed_and_placeholder_nodes(self) -> None:
+        marker = {
+            "current_version": "v1.6.3",
+            "versions": {
+                "v1.6.3": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        graph = {
+            "nodes": [
+                {"type": "UdpStatelessSocket"},
+                {"type": "HintPacketIN"},
+                {"type": "Layer3IpRoutingTable"},
+                {"type": "ProtoBufClient"},
+                {"type": "ProtoBufServer"},
+            ]
+        }
+        with (
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [graph])
+        self.assertEqual(report["status"], "unsupported")
+        self.assertEqual(
+            report["unsupported_node_types"],
+            ["HintPacketIN", "Layer3IpRoutingTable", "ProtoBufClient", "ProtoBufServer", "UdpStatelessSocket"],
+        )
+        self.assertEqual(report["unsupported_reasons"]["HintPacketIN"], "input_placeholder_not_runnable")
+        self.assertEqual(report["unsupported_reasons"]["Layer3IpRoutingTable"], "official_cmake_option_default_off")
+        self.assertEqual(report["unknown_node_types"], [])
+
+    def test_audited_v163_profile_rejects_an_archive_digest_or_asset_mismatch(self) -> None:
+        marker = {
+            "current_version": "v1.6.3",
+            "versions": {
+                "v1.6.3": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "f" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        with (
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "unknown")
+        self.assertEqual(report["reason"], "no_exact_audited_build_profile")
 
     def test_service_start_is_blocked_when_installed_build_capabilities_are_unknown(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
