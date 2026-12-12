@@ -1046,7 +1046,7 @@ def _skip_runtime_validation_flag(body: dict[str, Any]) -> bool:
     value = body.get("skip_runtime_validation", False)
     if not isinstance(value, bool):
         raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
-    return True
+    return value
 
 
 @app.get("/api/core/status", tags=["core"])
