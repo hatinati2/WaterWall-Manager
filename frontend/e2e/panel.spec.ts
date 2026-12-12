@@ -3586,7 +3586,7 @@ test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cov
 
   await signIn(page);
   await navigate(page, "Tunnel Builder");
-  await openTcpTunnelFamily(page);
+  await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
 
   const panel = page.locator(".reverse-builder-panel");
   await panel.getByRole("button", { name: "Show TCP Reverse setup" }).click();
@@ -3596,6 +3596,7 @@ test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cov
   await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
   await builder.getByLabel("Peer carrier protection").selectOption("reality");
   await builder.getByLabel("Reality cover-site DNS name (SNI)").fill("www.example.net");
+  await expect(builder.getByLabel("Server certificate-chain PEM path")).toHaveCount(0);
   await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
 
   await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
