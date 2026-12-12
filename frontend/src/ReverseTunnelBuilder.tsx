@@ -78,6 +78,14 @@ function generateReverseSecret(): string {
   return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
+function generateRealityPassword(): string {
+  const bytes = new Uint8Array(24);
+  window.crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const value of bytes) binary += String.fromCharCode(value);
+  return btoa(binary).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
+}
+
 function makeReverseConfigs(
   peerAddress: string,
   peerPort: number,
@@ -89,7 +97,8 @@ function makeReverseConfigs(
   activationMinSize: number,
   activationMaxSize: number,
   reverseSecret: string,
-  peerCarrierMode: "tls" | "plain",
+  realityPassword: string,
+  peerCarrierMode: "tls" | "reality" | "plain",
   peerSni: string,
   serverCertFile: string,
   serverKeyFile: string,
@@ -128,7 +137,9 @@ function makeReverseConfigs(
           name: "reverse-client",
           type: "ReverseClient",
           settings: reverseSettings,
-          next: peerCarrierMode === "tls" ? "tls-peer-client" : "peer-carrier",
+          next: peerCarrierMode === "tls"
+            ? "tls-peer-client"
+            : peerCarrierMode === "reality" ? "reality-peer-client" : "peer-carrier",
         },
         ...(peerCarrierMode === "tls" ? [{
           name: "tls-peer-client",
@@ -137,6 +148,19 @@ function makeReverseConfigs(
             sni: peerSni,
             verify: true,
             alpns: ["http/1.1"],
+          },
+          next: "peer-carrier",
+        }] : []),
+        ...(peerCarrierMode === "reality" ? [{
+          name: "reality-peer-client",
+          type: "RealityClient",
+          settings: {
+            sni: peerSni,
+            verify: true,
+            password: realityPassword,
+            algorithm: "chacha20-poly1305",
+            salt: "waterwall-reality",
+            "kdf-iterations": 12000,
           },
           next: "peer-carrier",
         }] : []),
@@ -186,6 +210,18 @@ function makeReverseConfigs(
           },
           next: "reverse-server",
         }] : []),
+        ...(peerCarrierMode === "reality" ? [{
+          name: "reality-peer-server",
+          type: "RealityServer",
+          settings: {
+            destination: "reality-visitor-site",
+            password: realityPassword,
+            algorithm: "chacha20-poly1305",
+            salt: "waterwall-reality",
+            "kdf-iterations": 12000,
+          },
+          next: "reverse-server",
+        }] : []),
         {
           name: "reverse-server",
           type: "ReverseServer",
@@ -205,8 +241,19 @@ function makeReverseConfigs(
             nodelay: true,
             whitelist: [peerWhitelist],
           },
-          next: peerCarrierMode === "tls" ? "tls-peer-server" : "reverse-server",
+          next: peerCarrierMode === "tls"
+            ? "tls-peer-server"
+            : peerCarrierMode === "reality" ? "reality-peer-server" : "reverse-server",
         },
+        ...(peerCarrierMode === "reality" ? [{
+          name: "reality-visitor-site",
+          type: "TcpConnector",
+          settings: {
+            address: socketAddress(peerSni),
+            port: 443,
+            nodelay: true,
+          },
+        }] : []),
       ],
     },
     pairs: [
@@ -215,6 +262,10 @@ function makeReverseConfigs(
       ...(peerCarrierMode === "tls" ? [{
         client_node: "tls-peer-client",
         server_node: "tls-peer-server",
+      }] : []),
+      ...(peerCarrierMode === "reality" ? [{
+        client_node: "reality-peer-client",
+        server_node: "reality-peer-server",
       }] : []),
     ],
   };
@@ -245,7 +296,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   const [localServicePort, setLocalServicePort] = useState(3000);
   const [activationMinSize, setActivationMinSize] = useState(64);
   const [activationMaxSize, setActivationMaxSize] = useState(1024);
-  const [peerCarrierMode, setPeerCarrierMode] = useState<"tls" | "plain">("tls");
+  const [peerCarrierMode, setPeerCarrierMode] = useState<"tls" | "reality" | "plain">("tls");
   const [peerSni, setPeerSni] = useState("");
   const [serverCertFile, setServerCertFile] = useState("");
   const [serverKeyFile, setServerKeyFile] = useState("");
@@ -284,12 +335,14 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       setError("Enter the Client-side local service address as a hostname or IP address, without a scheme or port.");
       return;
     }
-    if (peerCarrierMode === "tls") {
+    if (peerCarrierMode === "tls" || peerCarrierMode === "reality") {
       if (!validTlsName(peerSni)) {
-        setError("Enter a TLS DNS name (not an IP address) that is covered by the Server certificate.");
+        setError(peerCarrierMode === "tls"
+          ? "Enter a TLS DNS name (not an IP address) that is covered by the Server certificate."
+          : "Enter a public Reality cover-site DNS name (not an IP address). It must match the visitor site's TLS certificate.");
         return;
       }
-      if (!serverCertFile.trim() || !serverKeyFile.trim()) {
+      if (peerCarrierMode === "tls" && (!serverCertFile.trim() || !serverKeyFile.trim())) {
         setError("Enter the Server-side PEM certificate-chain path and private-key path. The files remain on the Server host.");
         return;
       }
@@ -314,6 +367,15 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       setError("A cryptographically secure browser random-number source is unavailable; no reverse design was generated.");
       return;
     }
+    let realityPassword = "";
+    if (peerCarrierMode === "reality") {
+      try {
+        realityPassword = generateRealityPassword();
+      } catch {
+        setError("A cryptographically secure browser random-number source is unavailable; no Reality design was generated.");
+        return;
+      }
+    }
     const candidate = makeReverseConfigs(
       peerAddress,
       peerPort,
@@ -325,6 +387,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       activationMinSize,
       activationMaxSize,
       reverseSecret,
+      realityPassword,
       peerCarrierMode,
       peerSni.trim(),
       serverCertFile.trim(),
@@ -384,10 +447,12 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
           <div className="datagram-builder-note rtmp-tls-note" role="note">
             <ShieldAlert size={17} />
             <p>
-              <strong>{peerCarrierMode === "tls" ? "TLS peer carrier:" : "Plain TCP security boundary:"}</strong>{" "}
+              <strong>{peerCarrierMode === "tls" ? "TLS peer carrier:" : peerCarrierMode === "reality" ? "Reality V2 peer carrier:" : "Plain TCP security boundary:"}</strong>{" "}
               {peerCarrierMode === "tls"
                 ? "The peer link uses TlsClient/TlsServer. TlsClient certificate verification is enabled, so the Client verifies the Server against the WaterWall build's CA bundle and the configured SNI. This authenticates the Server to the Client, not the Client to the Server; keep the IPv4 allowlist and reverse handshake. The Manager only writes the Server certificate/key file paths into its config, never the private-key contents. Certificate validity and SAN coverage still need exact-Core testing."
-                : "Plain TCP does not encrypt peer traffic. The reverse secret only transforms the reverse-link handshake; it is not encryption or cryptographic peer authentication. Use this mode only on a trusted/private network with suitable host/network controls."}
+                : peerCarrierMode === "reality"
+                  ? "RealityClient uses WaterWall Reality V2 with verified TLS and a freshly generated shared Reality password. The Server's RealityServer sends ordinary/failed visitors to a separate TcpConnector for the selected public cover site on TCP 443; authenticated Reality traffic continues to ReverseServer. The visitor target is not the reverse peer address. This is not mTLS. Both endpoints must run a compatible Reality V2 Core build; exact installed-build support is not established by static validation."
+                  : "Plain TCP does not encrypt peer traffic. The reverse secret only transforms the reverse-link handshake; it is not encryption or cryptographic peer authentication. Use this mode only on a trusted/private network with suitable host/network controls."}
               {" "}The Manager does not change firewall rules.
             </p>
           </div>
@@ -413,33 +478,42 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
             <label className="datagram-builder-field">
               <span>Peer carrier protection</span>
               <select value={peerCarrierMode} onChange={(event) => {
-                setPeerCarrierMode(event.target.value as "tls" | "plain");
+                setPeerCarrierMode(event.target.value as "tls" | "reality" | "plain");
                 clearValidation();
               }}>
                 <option value="tls">TLS with Server certificate verification (recommended)</option>
+                <option value="reality">Reality V2 · verified TLS cover + shared password</option>
                 <option value="plain">Plain TCP · trusted/private network only</option>
               </select>
-              <small>TLS keeps the required Bridge/Reverse adjacency intact: it is placed after ReverseClient and before ReverseServer.</small>
+              <small>
+                {peerCarrierMode === "reality"
+                  ? "RealityClient is placed after ReverseClient. RealityServer keeps the direct ReverseServer protected branch and has a separate visitor-site destination."
+                  : "TLS keeps the required Bridge/Reverse adjacency intact: it is placed after ReverseClient and before ReverseServer."}
+              </small>
             </label>
-            {peerCarrierMode === "tls" && <>
+            {(peerCarrierMode === "tls" || peerCarrierMode === "reality") && <>
               <label className="datagram-builder-field">
-                <span>Server TLS name (SNI)</span>
+                <span>{peerCarrierMode === "reality" ? "Reality cover-site DNS name (SNI)" : "Server TLS name (SNI)"}</span>
                 <input value={peerSni} onChange={(event) => { setPeerSni(event.target.value); clearValidation(); }}
-                  placeholder="gateway.example.net" autoComplete="off" />
-                <small>DNS name covered by the Server certificate SAN. The Client uses it for SNI and certificate verification.</small>
+                  placeholder="www.example.net" autoComplete="off" />
+                <small>{peerCarrierMode === "reality"
+                  ? "A real public TLS website used as RealityServer's separate visitor destination. The Server must be able to reach it on TCP 443; it must not resolve back to this Manager's reverse-peer listener."
+                  : "DNS name covered by the Server certificate SAN. The Client uses it for SNI and certificate verification."}</small>
               </label>
-              <label className="datagram-builder-field">
-                <span>Server certificate-chain PEM path</span>
-                <input value={serverCertFile} onChange={(event) => { setServerCertFile(event.target.value); clearValidation(); }}
-                  placeholder="/etc/waterwall/fullchain.pem" autoComplete="off" />
-                <small>Path on the Server host. The certificate file itself is not uploaded or copied.</small>
-              </label>
-              <label className="datagram-builder-field">
-                <span>Server private-key PEM path</span>
-                <input value={serverKeyFile} onChange={(event) => { setServerKeyFile(event.target.value); clearValidation(); }}
-                  placeholder="/etc/waterwall/privkey.pem" autoComplete="off" />
-                <small>Path on the Server host. Only this path enters the downloaded config; the private-key file stays on that host.</small>
-              </label>
+              {peerCarrierMode === "tls" && <>
+                <label className="datagram-builder-field">
+                  <span>Server certificate-chain PEM path</span>
+                  <input value={serverCertFile} onChange={(event) => { setServerCertFile(event.target.value); clearValidation(); }}
+                    placeholder="/etc/waterwall/fullchain.pem" autoComplete="off" />
+                  <small>Path on the Server host. The certificate file itself is not uploaded or copied.</small>
+                </label>
+                <label className="datagram-builder-field">
+                  <span>Server private-key PEM path</span>
+                  <input value={serverKeyFile} onChange={(event) => { setServerKeyFile(event.target.value); clearValidation(); }}
+                    placeholder="/etc/waterwall/privkey.pem" autoComplete="off" />
+                  <small>Path on the Server host. Only this path enters the downloaded config; the private-key file stays on that host.</small>
+                </label>
+              </>}
             </>}
             <label className="datagram-builder-field">
               <span>Client public IPv4 / CIDR allowlist</span>
@@ -498,8 +572,9 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
           <div className="datagram-builder-checks">
             <strong>Generated topology</strong>
-            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → {peerCarrierMode === "tls" ? "TlsClient → " : ""}TcpConnector</span>
-            <span>Server: peer TcpListener → {peerCarrierMode === "tls" ? "TlsServer → " : ""}ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
+            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → {peerCarrierMode === "tls" ? "TlsClient → " : peerCarrierMode === "reality" ? "RealityClient → " : ""}TcpConnector</span>
+            <span>Server: peer TcpListener → {peerCarrierMode === "tls" ? "TlsServer → " : peerCarrierMode === "reality" ? "RealityServer → " : ""}ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
+            {peerCarrierMode === "reality" && <span>Separate Reality visitor branch: RealityServer.destination → TcpConnector({peerSni || "cover-site"}, 443)</span>}
             <span>ReverseClient and ReverseServer share the 640-byte reverse handshake setting. The optional ReverseClient minimum-unused setting is omitted so WaterWall uses its worker-derived default.</span>
           </div>
 
@@ -539,7 +614,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   <Download size={15} /> Download Server config
                 </button>
               </div>
-              <p className="datagram-builder-security-footnote">These files contain the shared reverse handshake value. Store them privately and do not paste either config into public chats or issue trackers. {peerCarrierMode === "tls" ? "TLS verifies the Server to the Client when its certificate chain and SNI validate; it does not configure client-certificate authentication." : "Plain TCP provides no peer-link encryption."}</p>
+              <p className="datagram-builder-security-footnote">These files contain the shared reverse handshake value{peerCarrierMode === "reality" ? " and the shared Reality password" : ""}. Store them privately and do not paste either config into public chats or issue trackers. {peerCarrierMode === "tls" ? "TLS verifies the Server to the Client when its certificate chain and SNI validate; it does not configure client-certificate authentication." : peerCarrierMode === "reality" ? "Reality V2 uses the same generated Reality password on both endpoints; the Client verifies the visitor TLS certificate for the selected SNI." : "Plain TCP provides no peer-link encryption."}</p>
             </div>
           )}
         </section>

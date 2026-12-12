@@ -3542,3 +3542,115 @@ test("Remote VMess over WebSocket and TLS builds a SOCKS5 TCP/UDP exit with pair
   await builder.getByRole("button", { name: "Download Server config" }).click();
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-vmess-websocket-server.json");
 });
+
+
+test("guided TCP Reverse generates a Reality V2 peer carrier with a separate cover visitor branch", async ({ page }) => {
+  type TestNode = {
+    name: string;
+    type: string;
+    next?: string;
+    settings?: Record<string, unknown>;
+  };
+  const submitted: Array<{
+    client_config: { nodes: TestNode[] };
+    server_config: { nodes: TestNode[] };
+    pairs: Array<Record<string, unknown>>;
+  }> = [];
+  await page.route("**/api/validate/pair", async (route) => {
+    submitted.push(route.request().postDataJSON() as typeof submitted[number]);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 3,
+        pair_checks: [
+          { client_node: "reverse-client", server_node: "reverse-server", checks: ["shared reverse-secret-length"] },
+          { client_node: "peer-carrier", server_node: "reverse-peer-inbound", checks: ["TCP peer carrier pair"] },
+          { client_node: "reality-peer-client", server_node: "reality-peer-server", checks: [
+            "shared Reality password matches",
+            "shared Reality algorithm matches",
+            "shared Reality salt matches",
+            "shared Reality KDF iteration count matches",
+            "RealityServer visitor destination reference exists",
+            "Reality visitor TCP target host matches Client SNI",
+          ] },
+        ],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both Reverse endpoint graphs and the Reality V2 settings passed static validation.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
+
+  const panel = page.locator(".reverse-builder-panel");
+  await panel.getByRole("button", { name: "Show TCP Reverse setup" }).click();
+  const builder = panel.locator(".reverse-builder");
+  await expect(builder).toBeVisible();
+
+  await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+  await builder.getByLabel("Peer carrier protection").selectOption("reality");
+  await builder.getByLabel("Reality cover-site DNS name (SNI)").fill("www.example.net");
+  await expect(builder.getByLabel("Server certificate-chain PEM path")).toHaveCount(0);
+  await builder.getByLabel("Client public IPv4 / CIDR allowlist").fill("198.51.100.20/32");
+
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both Reverse endpoint graphs are valid")).toBeVisible();
+  await expect(builder).toContainText("Reality visitor branch");
+  await expect(builder).toContainText("Reality V2 uses the same generated Reality password");
+
+  const request = submitted[0];
+  expect(request.pairs).toEqual([
+    { client_node: "reverse-client", server_node: "reverse-server" },
+    { client_node: "peer-carrier", server_node: "reverse-peer-inbound" },
+    { client_node: "reality-peer-client", server_node: "reality-peer-server" },
+  ]);
+  expect(request.client_config.nodes.map((node) => node.type)).toEqual([
+    "Bridge", "TcpConnector", "Bridge", "ReverseClient", "RealityClient", "TcpConnector",
+  ]);
+  expect(request.server_config.nodes.map((node) => node.type)).toEqual([
+    "TcpListener", "Bridge", "Bridge", "RealityServer", "ReverseServer", "TcpListener", "TcpConnector",
+  ]);
+
+  const clientByName = Object.fromEntries(request.client_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+  const serverByName = Object.fromEntries(request.server_config.nodes.map((node) => [node.name, node])) as Record<string, TestNode>;
+  expect(clientByName["bridge-reverse"].next).toBe("reverse-client");
+  expect(clientByName["reverse-client"].next).toBe("reality-peer-client");
+  expect(clientByName["reality-peer-client"].next).toBe("peer-carrier");
+  expect(clientByName["reality-peer-client"].settings).toMatchObject({
+    sni: "www.example.net",
+    verify: true,
+    algorithm: "chacha20-poly1305",
+    salt: "waterwall-reality",
+    "kdf-iterations": 12000,
+  });
+  const generatedRealityPassword = clientByName["reality-peer-client"].settings.password;
+  expect(generatedRealityPassword).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  expect(serverByName["reverse-peer-inbound"].next).toBe("reality-peer-server");
+  expect(serverByName["reality-peer-server"].next).toBe("reverse-server");
+  expect(serverByName["reality-peer-server"].settings).toMatchObject({
+    destination: "reality-visitor-site",
+    password: generatedRealityPassword,
+    algorithm: "chacha20-poly1305",
+    salt: "waterwall-reality",
+    "kdf-iterations": 12000,
+  });
+  expect(serverByName["reality-visitor-site"].settings).toEqual({
+    address: "www.example.net", port: 443, nodelay: true,
+  });
+  expect(
+    clientByName["reverse-client"].settings["reverse-secret"],
+  ).toBe(serverByName["reverse-server"].settings["reverse-secret"]);
+
+  const clientDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Client config" }).click();
+  expect((await clientDownload).suggestedFilename()).toBe("waterwall-reverse-client.json");
+  const serverDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download Server config" }).click();
+  expect((await serverDownload).suggestedFilename()).toBe("waterwall-reverse-server.json");
+});
