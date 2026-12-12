@@ -126,23 +126,24 @@ def test_compare_identical_builds_keeps_node_support_unknown() -> None:
         "version_match": True,
         "binary_sha256_match": True,
         "platform_match": True,
-        "build_identity_match": True,
+        "exact_build_identity_match": True,
         "node_support": "unknown",
     }
 
 
 @pytest.mark.parametrize(
-    ("remote", "expected_status", "expected_key"),
+    ("remote", "expected_status", "expected_key", "expected_value"),
     [
-        (probe_result(version="1.46.97"), "version_mismatch", "version_match"),
-        (probe_result(digest="b" * 64), "binary_fingerprint_mismatch", "binary_sha256_match"),
-        (probe_result(machine="aarch64"), "platform_mismatch", "platform_match"),
+        (probe_result(version="1.46.97"), "version_mismatch", "version_match", False),
+        (probe_result(digest="b" * 64), "version_match", "binary_sha256_match", False),
+        (probe_result(machine="aarch64"), "version_match", "platform_match", False),
     ],
 )
 def test_compare_builds_rejects_each_kind_of_identity_mismatch(
     remote: dict,
     expected_status: str,
     expected_key: str,
+    expected_value: bool,
 ) -> None:
     local = normalize_runtime_probe(probe_result())
     comparison = compare_runtime_fingerprints(local, normalize_runtime_probe(remote))
@@ -163,7 +164,7 @@ def test_compare_unavailable_probe_is_not_comparable() -> None:
         "version_match": None,
         "binary_sha256_match": None,
         "platform_match": None,
-        "build_identity_match": False,
+        "exact_build_identity_match": False,
         "node_support": "unknown",
     }
 
