@@ -45,7 +45,7 @@ Historical startup-window observations are not current capability evidence and a
 
 - GET /api/builder/modules — schema-backed paired-node catalogue, with composition and runtime-gate metadata.
 - POST /api/build/modular — accepts endpoint settings and an ordered array of client_type, client_settings, and server_settings; generates both graphs in memory and compiles them through the shared validator/compiler.
-- POST /api/runtime/validate-pair — manually invoked isolated startup validation; accepts client_config and server_config and records sanitized results when a stable Core fingerprint is available.
+- POST /api/runtime/validate-pair — retired compatibility route; always returns HTTP 410 and does not execute a validator.
 - GET /api/runtime/evidence — lists recent build-bound observations; accepts an optional `binary_sha256` filter and a bounded limit.
 
 The modular build endpoint does not write files or register configs.
