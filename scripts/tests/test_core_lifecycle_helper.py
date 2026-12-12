@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import hashlib
 import io
 import json
 import struct
@@ -896,6 +897,37 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             )
             self.assertEqual(report["build"]["binary_sha256"], "b" * 64)
             self.assertEqual(report["unknown_node_types"], [])
+
+    def test_v163_profile_manifest_digest_and_artifact_matrix_match_runtime_profiles(self) -> None:
+        manifest_path = Path(__file__).parents[2] / "docs" / "CORE-BUILD-PROFILE-MANIFEST-v1.6.3.json"
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        self.assertEqual(
+            manifest_sha256,
+            "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
+        )
+
+        expected = {}
+        for artifact in manifest["release_artifacts"]:
+            key = (
+                manifest["release_tag"],
+                artifact["architecture"],
+                artifact["asset"],
+                artifact["archive_sha256"],
+            )
+            expected[key] = artifact["configure_preset"]
+        actual = {
+            key: profile["configure_preset"]
+            for key, profile in helper.AUDITED_CORE_BUILD_PROFILES.items()
+            if key[0] == manifest["release_tag"]
+        }
+        self.assertEqual(actual, expected)
+        for key in expected:
+            self.assertEqual(
+                helper.AUDITED_CORE_BUILD_PROFILES[key]["build_recipe_sha256"],
+                manifest_sha256,
+            )
 
     def test_audited_v163_profile_blocks_disabled_removed_and_placeholder_nodes(self) -> None:
         marker = {
