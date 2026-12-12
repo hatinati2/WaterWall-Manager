@@ -469,8 +469,8 @@ export default function RtmpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
                 </button>
               </div>
             </div>
-          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={(mode === "rtmps" ? "RTMPS over TLS" : "RTMP over TCP")} generated={generated} valid={report?.valid ?? false} />
           )}
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={(mode === "rtmps" ? "RTMPS over TLS" : "RTMP over TCP")} generated={generated} valid={report?.valid ?? false} />
         </section>
       )}
     </section>
