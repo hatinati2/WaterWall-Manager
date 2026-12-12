@@ -323,9 +323,12 @@ def _validate_datagram_client_endpoint_config(
         ):
             raise TunnelBundleError("The QUIC Client must use the generated h3 TLS configuration with verification enabled.")
     elif template == "kcp-udp":
-        if set(settings) == {"fec"} and type(settings.get("fec")) is bool and settings["fec"] is False:
-            pass
-        elif (
+        fec_disabled = (
+            set(settings) == {"fec"}
+            and type(settings.get("fec")) is bool
+            and settings["fec"] is False
+        )
+        fec_enabled = (
             set(settings) == {"fec", "fec-data-shards", "fec-parity-shards"}
             and settings.get("fec") is True
             and type(settings.get("fec-data-shards")) is int
@@ -333,22 +336,20 @@ def _validate_datagram_client_endpoint_config(
             and 1 <= settings["fec-data-shards"] <= 255
             and 1 <= settings["fec-parity-shards"] <= 255
             and settings["fec-data-shards"] + settings["fec-parity-shards"] <= 255
-        ):
-            pass
-        else:
+        )
+        if not (fec_disabled or fec_enabled):
             raise TunnelBundleError("The KCP Client FEC settings are invalid or outside the generated template.")
     elif template == "enet-udp":
         if settings:
             raise TunnelBundleError("The ENet Client template must use its generated default settings.")
-    elif template == "gns-udp":
-        if (
-            set(settings) != {"send-mtu", "send-rate"}
-            or type(settings.get("send-mtu")) is not int
-            or not 228 <= settings["send-mtu"] <= 65535
-            or type(settings.get("send-rate")) is not int
-            or not 1024 <= settings["send-rate"] <= 104857600
-        ):
-            raise TunnelBundleError("The GNS Client MTU or send-rate is outside the generated template limits.")
+    elif template == "gns-udp" and (
+        set(settings) != {"send-mtu", "send-rate"}
+        or type(settings.get("send-mtu")) is not int
+        or not 228 <= settings["send-mtu"] <= 65535
+        or type(settings.get("send-rate")) is not int
+        or not 1024 <= settings["send-rate"] <= 104857600
+    ):
+        raise TunnelBundleError("The GNS Client MTU or send-rate is outside the generated template limits.")
 
     connector = nodes[2]
     connector_settings = connector["settings"]
