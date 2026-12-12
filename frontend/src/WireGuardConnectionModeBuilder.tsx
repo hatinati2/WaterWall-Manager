@@ -543,7 +543,7 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
         throw new Error("One or both WireGuard connection-mode graphs need correction.");
       }
       setGenerated({ ...candidate, keyVerification });
-      setReport({ errors, warnings });
+      setReport({ errors, warnings, capability_reports: [clientReport, serverReport] });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The WireGuard connection-mode artifacts could not be generated.");
     } finally {
