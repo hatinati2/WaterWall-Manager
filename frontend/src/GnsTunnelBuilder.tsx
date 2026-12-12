@@ -185,7 +185,7 @@ export default function GnsTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
         body: JSON.stringify({
           client_config: candidate.client,
           server_config: candidate.server,
-          pairs: [{ client_node: "gns", server_node: "gns" }],
+          pairs: candidate.pairs,
         }),
       });
       const payload = await response.json() as PairReport & { detail?: string };
