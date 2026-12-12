@@ -1,7 +1,5 @@
 # Isolated WaterWall runtime validation — archived
 
-<badge not supported> 
-
 **Status: DEFERRED / DORMANT. DO NOT RUN.**
 
 This was a historical Bubblewrap-based runtime-validation design. The project owner has frozen the runtime sandbox / isolated-validation direction. The former API has been disabled and returns HTTP 410 without starting a Core process or sandbox.
