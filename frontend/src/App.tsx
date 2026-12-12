@@ -1882,7 +1882,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setRuntimeCoreProcessMetrics(null);
 
       if (ownedCore?.unit) {
-        const unitQuery = `?unit=${encodeURIComponent(ownedCore.unit)}`;
+        const coreUnit = ownedCore.unit;
+        const unitQuery = `?unit=${encodeURIComponent(coreUnit)}`;
         const [cgroupResponse, processResponse, portsResponse] = await Promise.all([
           panelFetch(`/api/runtime/services/metrics${unitQuery}`),
           panelFetch(`/api/runtime/services/process-metrics${unitQuery}`),
@@ -1901,12 +1902,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
         const portsPayload = await portsResponse.json() as RuntimePortObservation & { detail?: string };
         if (portsResponse.ok) {
-          setRuntimePortReports((previous) => ({ ...previous, [ownedCore.unit]: portsPayload }));
-          setRuntimePortErrors((previous) => ({ ...previous, [ownedCore.unit]: "" }));
+          setRuntimePortReports((previous) => ({ ...previous, [coreUnit]: portsPayload }));
+          setRuntimePortErrors((previous) => ({ ...previous, [coreUnit]: "" }));
         } else {
           setRuntimePortErrors((previous) => ({
             ...previous,
-            [ownedCore.unit]: portsPayload.detail ?? `Listener observation returned ${portsResponse.status}`,
+            [coreUnit]: portsPayload.detail ?? `Listener observation returned ${portsResponse.status}`,
           }));
         }
       }
@@ -1949,6 +1950,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const monitoredCoreService = runtimeServiceDiscovery?.services.find((service) =>
     service.unit === "waterwall-manager-core.service" && service.inspection_status === "read"
   );
+  const monitoredCoreUnit = monitoredCoreService?.unit ?? null;
+  const monitoredCorePortReport = monitoredCoreUnit ? runtimePortReports[monitoredCoreUnit] : undefined;
+  const monitoredCorePortError = monitoredCoreUnit ? runtimePortErrors[monitoredCoreUnit] : undefined;
 
   async function openNodeSchema(nodeType: string) {
     setSelectedNode(nodeType);
@@ -4824,21 +4828,21 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         <h3>Established TCP connections</h3>
                         <p>Counts matched to configured TCP listener local ports in this network namespace.</p>
                       </div>
-                      <span className={`monitoring-metric-state ${monitoredCoreService?.unit && runtimePortReports[monitoredCoreService.unit]?.status === "complete" ? "complete" : "partial"}`}>
-                        {monitoredCoreService?.unit ? runtimePortReports[monitoredCoreService.unit]?.status ?? "unavailable" : "unavailable"}
+                      <span className={`monitoring-metric-state ${monitoredCorePortReport?.status === "complete" ? "complete" : "partial"}`}>
+                        {monitoredCorePortReport?.status ?? "unavailable"}
                       </span>
                     </div>
-                    {!monitoredCoreService ? (
+                    {!monitoredCoreUnit ? (
                       <div className="monitoring-runtime-empty">No verified Manager-owned Core service is available for listener observation.</div>
-                    ) : runtimePortErrors[monitoredCoreService.unit] ? (
-                      <p className="monitoring-runtime-note">{runtimePortErrors[monitoredCoreService.unit]}</p>
-                    ) : !runtimePortReports[monitoredCoreService.unit] ? (
+                    ) : monitoredCorePortError ? (
+                      <p className="monitoring-runtime-note">{monitoredCorePortError}</p>
+                    ) : !monitoredCorePortReport ? (
                       <div className="monitoring-runtime-empty">Listener socket counts are not available yet.</div>
-                    ) : runtimePortReports[monitoredCoreService.unit].listeners.filter((item) => item.protocol === "tcp").length === 0 ? (
+                    ) : monitoredCorePortReport.listeners.filter((item) => item.protocol === "tcp").length === 0 ? (
                       <div className="monitoring-runtime-empty">No configured TCP listener ports were available to compare.</div>
                     ) : (
                       <div className="monitoring-resource-grid">
-                        {runtimePortReports[monitoredCoreService.unit].listeners
+                        {monitoredCorePortReport.listeners
                           .filter((item) => item.protocol === "tcp")
                           .map((item, index) => (
                             <article className="monitoring-resource-card" key={`${item.node_index ?? "node"}-${item.port_field}-${index}`}>
