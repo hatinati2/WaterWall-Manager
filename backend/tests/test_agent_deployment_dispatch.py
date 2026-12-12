@@ -587,9 +587,7 @@ def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monk
 @pytest.mark.parametrize(
     ("operation", "function_name", "response_operation", "result_fields"),
     [
-        ("waterwall.multi_tunnel.commit", "commit_prepared_core_multi_tunnel_candidate", "waterwall.multi_tunnel.committed", {"committed": True, "state": "committed", "service_active": False}),
         ("waterwall.multi_tunnel.verify", "verify_core_multi_tunnel_deployment", "waterwall.multi_tunnel.verified", {"verified": True, "phase": "committed", "service_active": False}),
-        ("waterwall.multi_tunnel.activate", "activate_core_multi_tunnel_deployment", "waterwall.multi_tunnel.activated", {"activated": True, "service_active": True}),
         ("waterwall.multi_tunnel.health", "probe_core_multi_tunnel_deployment_health", "waterwall.multi_tunnel.healthy", {"healthy": True, "checks": {"manager_core_service": "active", "tcp_listeners": [], "tcp_connectors": []}}),
         ("waterwall.multi_tunnel.rollback", "rollback_core_multi_tunnel_deployment", "waterwall.multi_tunnel.rolled_back", {"rolled_back": True, "service_active": False, "service_state": "stopped"}),
     ],
@@ -647,6 +645,40 @@ def test_multi_tunnel_v2_apply_dispatch_binds_receipt_to_exact_generation(
     assert receipt["generation_sha256"] == request.request.generation_sha256
     assert receipt["core_config_sha256"] == "c" * 64
     assert "prepare_token" not in json.dumps(response)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["waterwall.multi_tunnel.commit", "waterwall.multi_tunnel.activate"],
+)
+def test_multi_tunnel_v2_direct_commit_and_activation_are_blocked_while_node_support_is_unknown(
+    monkeypatch, tmp_path, operation,
+):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    request = _multi_authenticated(operation=operation)
+    called = []
+
+    for function_name in (
+        "commit_prepared_core_multi_tunnel_candidate",
+        "activate_core_multi_tunnel_deployment",
+    ):
+        monkeypatch.setattr(
+            core_lifecycle,
+            function_name,
+            lambda *_args, _function_name=function_name: called.append(_function_name)
+            or (_ for _ in ()).throw(AssertionError("blocked lifecycle operation must not execute")),
+        )
+
+    with pytest.raises(AgentDispatchError, match="Node-level WaterWall support is unknown"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            request,
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
+
+    assert called == []
 
 
 def test_multi_tunnel_v2_apply_dispatch_rejects_receipt_for_different_generation(monkeypatch, tmp_path):
