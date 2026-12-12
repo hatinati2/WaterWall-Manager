@@ -1066,7 +1066,7 @@ def _validation_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any
         if isinstance(node, dict) and isinstance(node.get("type"), str)
     })
     try:
-        report = get_core_capability_report(graphs)
+        report = get_core_capability_report(requested)
     except CoreLifecycleError:
         report = {
             "status": "unknown",
@@ -1114,24 +1114,23 @@ def manager_core_logs(lines: int = Query(default=100, ge=1, le=200)) -> dict[str
 @app.post("/api/core/capabilities/report", tags=["core"])
 def manager_core_capability_report(body: dict[str, Any]) -> dict[str, Any]:
     """Report source-audited node inclusion for the exact Core owned by this Manager."""
-    if set(body) != {"graphs"}:
-        raise HTTPException(status_code=422, detail="Only the graphs field is accepted.")
-    graphs = body.get("graphs")
+    if set(body) != {"node_types"}:
+        raise HTTPException(status_code=422, detail="Only the node_types field is accepted.")
+    node_types = body.get("node_types")
     if (
-        not isinstance(graphs, list)
-        or not 1 <= len(graphs) <= 32
+        not isinstance(node_types, list)
+        or not 1 <= len(node_types) <= 256
         or any(
-            not isinstance(graph, dict)
-            or not isinstance(graph.get("nodes"), list)
-            or not 1 <= len(graph["nodes"]) <= 256
-            for graph in graphs
+            not isinstance(node_type, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", node_type)
+            for node_type in node_types
         )
     ):
         raise HTTPException(
             status_code=422,
-            detail="Provide between 1 and 32 graphs, each containing 1 to 256 nodes.",
+            detail="Provide between 1 and 256 valid WaterWall node type names.",
         )
-    report = _core_api_call(get_core_capability_report, graphs)
+    report = _core_api_call(get_core_capability_report, node_types)
     return {
         "capability_report": report,
         "operational_validation_performed": False,
@@ -1140,7 +1139,6 @@ def manager_core_capability_report(body: dict[str, Any]) -> dict[str, Any]:
             "It does not prove configuration acceptance, service startup, handshake, connectivity or application traffic."
         ),
     }
-
 
 @app.post("/api/core/install", tags=["core"])
 def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
