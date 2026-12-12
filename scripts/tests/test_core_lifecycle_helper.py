@@ -504,6 +504,29 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         self.assertEqual(report["status"], "clear")
         self.assertEqual(report["conflicts"], [])
 
+    def test_tcp_udp_listener_checks_both_protocol_socket_tables(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            proc = Path(temporary)
+            header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\\n"
+            (proc / "tcp").write_text(header, encoding="ascii")
+            (proc / "tcp6").write_text(header, encoding="ascii")
+            (proc / "udp").write_text(
+                header + "0: 0100007F:46A0 00000000:0000 07 00000000:00000000 00:00000000 00000000 1000 0 41\\n",
+                encoding="ascii",
+            )
+            (proc / "udp6").write_text(header, encoding="ascii")
+            graph = {"nodes": [
+                {"name": "selected", "type": "TcpUdpListener", "settings": {"address": "127.0.0.1", "port": 18080}},
+            ]}
+            with patch.object(helper, "PROC_NET_ROOT", proc):
+                report = helper._check_listener_conflicts(graph)
+
+        self.assertEqual(report["status"], "conflict")
+        self.assertEqual(report["listeners_checked"], 2)
+        self.assertEqual(len(report["conflicts"]), 1)
+        self.assertEqual(report["conflicts"][0]["transport"], "udp")
+
+
     def test_tcp_and_udp_listeners_can_share_the_same_numeric_port(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             proc = Path(temporary)
