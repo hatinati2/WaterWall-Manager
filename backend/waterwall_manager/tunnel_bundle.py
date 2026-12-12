@@ -322,7 +322,11 @@ def validate_transferable_client_endpoint_config(config: object) -> dict[str, An
             not isinstance(websocket_path, str)
             or not websocket_path.startswith("/")
             or len(websocket_path.encode("utf-8")) > 1024
-            or any(ord(character) < 32 or ord(character) == 127 for character in websocket_path)
+            or any(
+                character.isspace() or character in "?#\\"
+                or ord(character) < 32 or ord(character) == 127
+                for character in websocket_path
+            )
         ):
             raise TunnelBundleError("The remote-exit WebSocket path is invalid.")
         tls = by_type["TlsClient"]
