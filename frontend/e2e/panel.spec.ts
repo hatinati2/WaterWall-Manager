@@ -1808,8 +1808,9 @@ test("WaterWall Core installs the latest Manager-owned binary with a simple flow
   await expect(page.getByRole("status")).toContainText("نصب شد");
   await expect(page.locator(".core-runtime-summary").getByText("v1.6.2", { exact: true })).toBeVisible();
   await expect(page.getByLabel("WaterWall Core binary SHA-256")).toHaveText(expectedBuildSha);
-  await expect(page.locator(".core-runtime-fingerprint-card")).toContainText("نسخه: 1.46.96");
-  await expect(page.locator(".core-runtime-fingerprint-card")).toContainText("پشتیبانی مستقل هر Node");
+  const buildFingerprintCard = page.getByRole("region", { name: "WaterWall Core build fingerprint" });
+  await expect(buildFingerprintCard).toContainText("نسخه: 1.46.96");
+  await expect(buildFingerprintCard).toContainText("پشتیبانی مستقل هر Node");
   expect(probeRequests).toBe(1);
   await expect(page.getByText("Core نصب شده است، اما مسیر کامل ساخت و استقرار تونل در پنل هنوز آماده نیست.")).toBeVisible();
   await expect(page.locator(".core-runtime-actions")).toHaveCount(0);
