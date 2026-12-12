@@ -73,6 +73,14 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         ]
         self.assertEqual(helper._select_arch_asset(assets, "amd64"), "Waterwall-linux-clang-x64.zip")
         self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-gcc-arm64.zip")
+        self.assertEqual(
+            helper._select_arch_asset([{"name": "Waterwall-linux-gcc-x64-old-cpu.zip"}], "amd64"),
+            "Waterwall-linux-gcc-x64-old-cpu.zip",
+        )
+        self.assertEqual(
+            helper._select_arch_asset([{"name": "Waterwall-linux-gcc-arm64-old-cpu.zip"}], "arm64"),
+            "Waterwall-linux-gcc-arm64-old-cpu.zip",
+        )
 
     def test_arm_asset_selection_accepts_aarch64_alias(self) -> None:
         assets = [{"name": "Waterwall-linux-clang-aarch64.zip"}]
@@ -839,10 +847,28 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 "waterwall-v1.6.3-linux-clang-x64",
             ),
             (
+                "amd64",
+                "Waterwall-linux-gcc-x64.zip",
+                "013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d",
+                "waterwall-v1.6.3-linux-gcc-x64",
+            ),
+            (
+                "amd64",
+                "Waterwall-linux-gcc-x64-old-cpu.zip",
+                "62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d",
+                "waterwall-v1.6.3-linux-gcc-x64-old-cpu",
+            ),
+            (
                 "arm64",
                 "Waterwall-linux-gcc-arm64.zip",
                 "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
                 "waterwall-v1.6.3-linux-gcc-arm64",
+            ),
+            (
+                "arm64",
+                "Waterwall-linux-gcc-arm64-old-cpu.zip",
+                "c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31",
+                "waterwall-v1.6.3-linux-gcc-arm64-old-cpu",
             ),
         ]
         for architecture, asset, archive_sha256, profile_id in cases:
@@ -866,7 +892,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertEqual(report["source_commit"], "68c1046a994925e2dd80c6b7c481aa53867e3316")
             self.assertEqual(
                 report["build_recipe_sha256"],
-                "e2926c28b447879cb82d03e4160249caa67daf490cd005d7632e715e2b7bb20f",
+                "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
             )
             self.assertEqual(report["build"]["binary_sha256"], "b" * 64)
             self.assertEqual(report["unknown_node_types"], [])
