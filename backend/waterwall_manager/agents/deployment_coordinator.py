@@ -834,6 +834,17 @@ def _multi_tunnel_public_record(record: dict[str, Any]) -> dict[str, Any]:
         ],
         "runtime_validation_required": True,
         "runtime_validation_performed": record.get("state") == "active",
+        "node_support_validation_required": True,
+        "node_support_validation_performed": (
+            record.get("node_support_validation_performed") is True
+            and record.get("node_support_status") == "supported"
+        ),
+        "node_support_status": (
+            "supported"
+            if record.get("node_support_validation_performed") is True
+            and record.get("node_support_status") == "supported"
+            else "unknown"
+        ),
         "note": (
             "At least one local or remote preparation outcome is unknown; "
             "any untracked candidate is bounded by the Manager's automatic candidate expiry."
@@ -1041,6 +1052,9 @@ async def _prepare_multi_tunnel_two_host_locked(
         "tunnel_count": len(validated_manifest.tunnels),
         "created_at": now,
         "expires_at": now + 300,
+        "node_support_validation_required": True,
+        "node_support_validation_performed": False,
+        "node_support_status": "unknown",
         "peers": [local_peer, remote_peer],
         "pair_error": None,
     }
@@ -2080,6 +2094,18 @@ async def _rollback_multi_tunnel_two_host_locked(
     return _multi_tunnel_public_record(record)
 
 
+def _require_multi_tunnel_node_support_evidence(record: dict[str, Any]) -> None:
+    if (
+        record.get("node_support_validation_performed") is not True
+        or record.get("node_support_status") != "supported"
+    ):
+        raise AgentDeploymentCoordinatorError(
+            "Node-level WaterWall support is unknown for this exact two-Manager deployment. "
+            "Live Commit and activation are blocked before either Manager changes its active Core generation. "
+            "The read-only version and SHA-256 probe identifies installed builds but does not prove node or graph support."
+        )
+
+
 async def _deploy_multi_tunnel_two_host_locked(
     state_directory: str | os.PathLike[str],
     deployment_id: str,
@@ -2094,6 +2120,7 @@ async def _deploy_multi_tunnel_two_host_locked(
         return _multi_tunnel_public_record(record)
     if record.get("state") != "prepared":
         raise AgentDeploymentCoordinatorError("Both Manager candidates must be prepared before live Commit")
+    _require_multi_tunnel_node_support_evidence(record)
     if (
         isinstance(timeout_seconds, bool)
         or not isinstance(timeout_seconds, (int, float))
