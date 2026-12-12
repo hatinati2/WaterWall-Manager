@@ -1824,8 +1824,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     }
     setPairs(suggestions);
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
   }
 
   function addPair() {
@@ -1833,23 +1831,17 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
     const serverName = serverGraph.nodes.find((node) => !pairs.some((pair) => pair.server_node === node.name))?.name ?? "";
     setPairs((current) => [...current, { client_node: clientName, server_node: serverName }]);
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
   }
 
   function changePair(index: number, field: keyof PairMapping, value: string) {
     setPairs((current) => current.map((pair, itemIndex) => itemIndex === index ? { ...pair, [field]: value } : pair));
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
   }
 
   async function compilePair() {
     setCompiling(true);
     setCompileError("");
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
     const payload = {
       client_endpoint: { id: clientEndpointId, label: clientEndpointLabel },
       server_endpoint: { id: serverEndpointId, label: serverEndpointLabel },
@@ -1969,8 +1961,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
         if (node && typeof node.type === "string") void ensureSchema(node.type);
       }
       setCompileResult(null);
-      setRuntimeValidation(null);
-      setRuntimeValidationError("");
       setFileMessage("Design loaded. Review both endpoint graphs and compile them before using the exported configs.");
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Could not read the design file.");
@@ -2008,8 +1998,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       if (node && typeof node.type === "string") void ensureSchema(node.type);
     }
     setCompileResult(null);
-    setRuntimeValidation(null);
-    setRuntimeValidationError("");
     setCompileError("");
   }
 
@@ -2193,8 +2181,6 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
       setSavedTunnelName("");
       setSavedLocalRole("client");
       setCompileResult(null);
-      setRuntimeValidation(null);
-      setRuntimeValidationError("");
       setCompileError("");
       for (const node of payload.config.nodes) {
         if (typeof node.type === "string") void ensureSchema(node.type);
