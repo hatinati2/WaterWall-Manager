@@ -155,6 +155,11 @@ def test_rejects_websocket_host_mismatch_and_invalid_path() -> None:
     with pytest.raises(TunnelBundleError, match="WebSocket path"):
         validate_transferable_client_endpoint_config(graph)
 
+    graph = _client("vmess-websocket-tls")
+    graph["nodes"][3]["settings"]["path"] = "/tunnel?unexpected=1"
+    with pytest.raises(TunnelBundleError, match="WebSocket path"):
+        validate_transferable_client_endpoint_config(graph)
+
 
 def test_rewrites_only_receiver_loopback_listener_for_remote_exit() -> None:
     graph = _client("trojan-tls")
