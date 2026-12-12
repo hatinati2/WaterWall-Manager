@@ -19,7 +19,8 @@ TEMPLATE_BUNDLE_PREFIX = "WWM-TEMPLATE1:"
 TEMPLATE_BUNDLE_FORMAT = "waterwall-manager-client-endpoint"
 TEMPLATE_BUNDLE_VERSION = 1
 TEMPLATE_BUNDLE_TTL_SECONDS = 300
-TEMPLATE_BUNDLE_MAX_BYTES = 4 * 1024 * 1024 + 16 * 1024
+MAX_TEMPLATE_CLIENT_CONFIG_BYTES = 4 * 1024 * 1024
+TEMPLATE_BUNDLE_MAX_BYTES = MAX_TEMPLATE_CLIENT_CONFIG_BYTES + 16 * 1024
 TEMPLATE_BUNDLE_MAX_CHARS = len(TEMPLATE_BUNDLE_PREFIX) + ((TEMPLATE_BUNDLE_MAX_BYTES + 2) // 3) * 4
 MAX_TEMPLATE_GRAPH_NODES = 256
 
@@ -85,7 +86,7 @@ def create_client_template_bundle(
         raise ClientTemplateBundleError("The transfer-code nonce is invalid.")
 
     client_bytes = _canonical_json(client_config)
-    if len(client_bytes) > TEMPLATE_BUNDLE_MAX_BYTES - 8192:
+    if len(client_bytes) > MAX_TEMPLATE_CLIENT_CONFIG_BYTES:
         raise ClientTemplateBundleError("The Client endpoint config exceeds the transfer-code size limit.")
 
     envelope: dict[str, Any] = {
@@ -224,7 +225,7 @@ def parse_client_template_bundle(
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_TEMPLATE_GRAPH_NODES:
         raise ClientTemplateBundleError("The Client endpoint must contain 1 to 256 nodes.")
     config_bytes = _canonical_json(config)
-    if len(config_bytes) > TEMPLATE_BUNDLE_MAX_BYTES - 8192:
+    if len(config_bytes) > MAX_TEMPLATE_CLIENT_CONFIG_BYTES:
         raise ClientTemplateBundleError("The Client endpoint config exceeds the transfer-code size limit.")
 
     return {
