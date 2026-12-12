@@ -227,6 +227,14 @@ def test_accepts_generated_datagram_client_templates(template: str) -> None:
     assert result["listen_port"] in {1080, 5353}
 
 
+def test_requires_config_version_for_all_non_quic_datagram_templates() -> None:
+    for template in ("kcp-udp", "udp-over-tcp", "enet-udp", "gns-udp"):
+        graph = _datagram_client(template)
+        graph.pop("config-version")
+        with pytest.raises(TunnelBundleError, match="config version is required"):
+            validate_transferable_client_endpoint_config(graph)
+
+
 @pytest.mark.parametrize(
     ("template", "mutate", "message"),
     [
