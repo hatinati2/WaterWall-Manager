@@ -3260,6 +3260,23 @@ def _core_build_capability_report(
         identity["archive_sha256"],
     )
     profile = AUDITED_CORE_BUILD_PROFILES.get(profile_key)
+    if not graphs:
+        return {
+            "status": "not_evaluated",
+            "reason": "no_manager_owned_graph_registered",
+            "build": identity,
+            "profile_id": profile.get("profile_id") if isinstance(profile, dict) else None,
+            "source_repository": profile.get("source_repository") if isinstance(profile, dict) else None,
+            "release_tag": profile.get("release_tag") if isinstance(profile, dict) else None,
+            "configure_preset": profile.get("configure_preset") if isinstance(profile, dict) else None,
+            "source_commit": profile.get("source_commit") if isinstance(profile, dict) else None,
+            "build_recipe_sha256": profile.get("build_recipe_sha256") if isinstance(profile, dict) else None,
+            "requested_node_types": [],
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unsupported_reasons": {},
+            "unknown_node_types": [],
+        }
     if not isinstance(profile, dict):
         return {
             "status": "unknown",
@@ -5877,6 +5894,50 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
         action = arguments[0]
         if action == "status" and len(arguments) == 1:
             _ok({"status": _status_result(_load_owner())})
+        elif action == "capabilities" and len(arguments) == 1:
+            raw_payload = sys.stdin.buffer.read(MAX_MULTI_TUNNEL_CANDIDATE_BYTES + 1)
+            if len(raw_payload) > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+                raise HelperError("The capability report request exceeds the 16 MiB limit.", 413, "capability_request_too_large")
+            try:
+                payload = json.loads(raw_payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The capability report request is not valid UTF-8 JSON.", 422, "invalid_capability_request") from None
+            if not isinstance(payload, dict) or set(payload) != {"graphs"}:
+                raise HelperError("The capability report accepts only a graphs array.", 422, "invalid_capability_request")
+            graphs = payload.get("graphs")
+            if (
+                not isinstance(graphs, list)
+                or not 1 <= len(graphs) <= MAX_ACTIVE_TUNNELS
+                or any(
+                    not isinstance(graph, dict)
+                    or not isinstance(graph.get("nodes"), list)
+                    or not 1 <= len(graph["nodes"]) <= MAX_TUNNEL_GRAPH_NODES
+                    for graph in graphs
+                )
+            ):
+                raise HelperError("The capability report graphs are outside the permitted bounds.", 422, "invalid_capability_request")
+            marker = _load_owner()
+            if marker is None:
+                _ok({"capability_report": {
+                    "status": "unavailable",
+                    "reason": "core_not_installed",
+                    "build": None,
+                    "profile_id": None,
+                    "source_repository": None,
+                    "release_tag": None,
+                    "configure_preset": None,
+                    "source_commit": None,
+                    "build_recipe_sha256": None,
+                    "requested_node_types": [],
+                    "supported_node_types": [],
+                    "unsupported_node_types": [],
+                    "unsupported_reasons": {},
+                    "unknown_node_types": [],
+                }})
+            else:
+                _verify_layout(marker)
+                report = _core_build_capability_report(marker, graphs)
+                _ok({"capability_report": report})
         elif action == "logs" and len(arguments) == 3 and arguments[1] == "--lines" and arguments[2].isdigit():
             _ok({"logs": _logs(int(arguments[2]))})
         elif action == "install" and len(arguments) == 3 and arguments[1] == "--version":
