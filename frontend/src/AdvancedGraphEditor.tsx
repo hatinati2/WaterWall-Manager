@@ -2802,7 +2802,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                   placeholder="Select and save a Server-side tunnel draft, then generate a WWM-TEMPLATE1: code."
                 />
               </label>
-              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. Send it privately. It expires after five minutes.</p>
+              <p className="advanced-graph-security-note">The export is created only after both source endpoint graphs and pair mappings pass local compile validation. It contains only the Client endpoint graph, not the Server graph or the Server's final local-service destination. The code may contain Client-side passwords, private keys or shared secrets. It is Base64URL, not encryption; its SHA-256 checksum is not a digital signature. The existing panel is HTTP-only, so the code travels in an unencrypted HTTP response/request: use this feature only over a trusted private network path. This warning does not change the frozen HTTP panel. Send the code privately. It expires after five minutes.</p>
 
               <div className="advanced-graph-section-title">
                 <div>
@@ -2883,7 +2883,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
               {importedEndpointDrafts.length === 0 && !loadingImportedEndpoints && (
                 <div className="advanced-graph-library-empty">No imported Client endpoint drafts are stored on this Manager.</div>
               )}
-              <p className="advanced-graph-security-note">A code is accepted once per receiving Manager and expires after five minutes. Since this is an offline copy/paste code without an online sender or recipient binding, this is not a global one-time-use guarantee across multiple different Managers. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
+              <p className="advanced-graph-security-note">A code is accepted once per receiving Manager and expires after five minutes. The existing panel remains HTTP-only; the code is transmitted without HTTP encryption, so use only a trusted private network path. Since this is an offline copy/paste code without an online sender or recipient binding, this is not a global one-time-use guarantee across multiple different Managers. Import validates this endpoint's local schema and graph only; the original two-endpoint pair was validated by the issuing Manager. Review the imported config before any separate registration or activation.</p>
             </section>
             <div className="advanced-graph-core">
               <div className="advanced-graph-section-title">
