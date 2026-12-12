@@ -26,6 +26,38 @@ type PeerProfile = {
   trust_mode: string;
 };
 
+type CoreBuildIdentity = {
+  algorithm: "sha256";
+  binary_sha256: string;
+  waterwall_version: string;
+  platform: { system: string; machine: string; python_platform: string };
+};
+
+type ProbedCore = {
+  status: "ready" | "unavailable";
+  core_build_fingerprint: CoreBuildIdentity | null;
+  node_support: "unknown";
+  evidence_scope?: string;
+  probe_status?: string;
+};
+
+type BuildPreflight = {
+  read_only: true;
+  checked_at: number;
+  peer: { profile_id: string; remote_manager_id: string; remote_agent_id: string };
+  local_core: ProbedCore;
+  remote_core: ProbedCore;
+  comparison: {
+    status: "version_match" | "version_mismatch" | "not_comparable";
+    version_match: boolean | null;
+    binary_sha256_match: boolean | null;
+    platform_match: boolean | null;
+    exact_build_identity_match: boolean;
+    node_support: "unknown";
+  };
+  limitations: string[];
+};
+
 type PreparedReceipt = {
   candidate_id?: string;
   generation_id?: string;
@@ -75,6 +107,9 @@ type DeploymentRecord = {
   runtime_validation_required?: boolean;
   runtime_validation_performed?: boolean;
   runtime_validation_scope?: string | null;
+  node_support_validation_required?: boolean;
+  node_support_validation_performed?: boolean;
+  node_support_status?: "unknown" | "supported" | "unsupported";
   note?: string | null;
 };
 
@@ -150,6 +185,30 @@ function isDeploymentRecord(value: unknown): value is DeploymentRecord {
   );
 }
 
+function isBuildPreflight(value: unknown): value is BuildPreflight {
+  if (!value || typeof value !== "object") return false;
+  const item = value as BuildPreflight;
+  return item.read_only === true
+    && Number.isFinite(item.checked_at)
+    && typeof item.peer?.profile_id === "string"
+    && typeof item.peer?.remote_manager_id === "string"
+    && (item.comparison?.status === "version_match"
+      || item.comparison?.status === "version_mismatch"
+      || item.comparison?.status === "not_comparable")
+    && typeof item.comparison?.node_support === "string";
+}
+
+function fingerprintSummary(core: ProbedCore): string {
+  const identity = core.core_build_fingerprint;
+  if (core.status !== "ready" || !identity) return "Unavailable";
+  return identity.waterwall_version + " · " + identity.platform.system + "/" + identity.platform.machine;
+}
+
+function fingerprintShortHash(core: ProbedCore): string {
+  const digest = core.core_build_fingerprint?.binary_sha256;
+  return digest ? digest.slice(0, 16) + "…" : "Not verified";
+}
+
 export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch }) {
   const [drafts, setDrafts] = useState<TunnelDraft[]>([]);
   const [profiles, setProfiles] = useState<PeerProfile[]>([]);
@@ -162,6 +221,9 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
   const [message, setMessage] = useState("");
   const [resolution, setResolution] = useState<Resolution | null>(null);
   const [deployment, setDeployment] = useState<DeploymentRecord | null>(null);
+  const [buildPreflight, setBuildPreflight] = useState<BuildPreflight | null>(null);
+  const [buildPreflightBusy, setBuildPreflightBusy] = useState(false);
+  const [buildPreflightError, setBuildPreflightError] = useState("");
 
   const selectedProfile = useMemo(
     () => profiles.find((item) => item.profile_id === peerProfileId) ?? null,
@@ -195,6 +257,9 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     && namesAreUnique
     && !loading
     && Boolean(matchingProfiles.find((item) => item.profile_id === peerProfileId))
+    && buildPreflight?.peer.profile_id === peerProfileId
+    && buildPreflight.comparison.version_match === true
+    && Date.now() - buildPreflight.checked_at * 1000 <= 120_000
     && !busy;
   const canStartNewPrepare = !deployment || [
     "prepare_failed", "cancelled", "cancelled_after_partial_prepare", "expired", "rolled_back",
@@ -216,6 +281,8 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
       if (!profileResponse.ok) throw new Error(responseError(profilePayload, "Paired Manager profiles could not be loaded."));
       const nextDrafts = Array.isArray(draftPayload.items) ? draftPayload.items : [];
       const nextProfiles = Array.isArray(profilePayload.profiles) ? profilePayload.profiles : [];
+      setBuildPreflight(null);
+      setBuildPreflightError("");
       setDrafts(nextDrafts);
       setProfiles(nextProfiles);
       setSelectedIds((current) => current.filter((id) => nextDrafts.some((item) => item.tunnel_id === id)));
@@ -269,6 +336,42 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     if (UUID_PATTERN.test(savedId)) void refreshDeployment(savedId);
   }, [refreshInputs, refreshDeployment]);
 
+  async function checkInstalledCoreBuilds() {
+    if (!selectedProfile || buildPreflightBusy || busy) return;
+    setBuildPreflightBusy(true);
+    setBuildPreflightError("");
+    setBuildPreflight(null);
+    setActionError("");
+    try {
+      const response = await apiFetch(
+        "/api/agents/outbound-peers/" + encodeURIComponent(selectedProfile.profile_id) + "/runtime-probe",
+        { method: "POST" },
+      );
+      const payload = await parseResponse<BuildPreflight & { detail?: unknown }>(response);
+      if (
+        !response.ok
+        || !isBuildPreflight(payload)
+        || payload.peer.profile_id !== selectedProfile.profile_id
+        || payload.peer.remote_manager_id !== selectedProfile.remote_manager_id
+      ) {
+        throw new Error(responseError(payload, "The exact installed Core identities could not be verified on both Managers."));
+      }
+      setBuildPreflight(payload);
+      if (payload.comparison.version_match === true) {
+        setMessage("Both Manager-owned Core binaries report the same exact WaterWall version. Their SHA-256 and platforms are retained separately; node-level support is still unknown.");
+      } else if (payload.comparison.version_match === false) {
+        setMessage("The two Managers report different WaterWall versions. Prepare is blocked until the versions are aligned.");
+      } else {
+        setMessage("At least one Manager-owned Core build identity is unavailable. Prepare is blocked.");
+      }
+    } catch (error) {
+      setBuildPreflight(null);
+      setBuildPreflightError(error instanceof Error ? error.message : "The Core build preflight failed.");
+    } finally {
+      setBuildPreflightBusy(false);
+    }
+  }
+
   function toggleDraft(id: string, checked: boolean) {
     setSelectedIds((current) => {
       if (!checked) return current.filter((item) => item !== id);
@@ -284,6 +387,8 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     setPeerProfileId(nextProfileId);
     setSelectedIds([]);
     setResolution(null);
+    setBuildPreflight(null);
+    setBuildPreflightError("");
     setActionError("");
     setMessage("");
   }
@@ -497,7 +602,10 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
     && ["prepared", "cleanup_required", "cleanup_pending", "partial_outcome_unknown"].includes(deployment.state)
   );
   const canRollback = Boolean(deployment && ["active", "rollback_required", "rollback_in_progress"].includes(deployment.state));
-  const canDeploy = deployment?.state === "prepared";
+  const canDeploy = deployment?.state === "prepared"
+    && deployment.node_support_validation_required === true
+    && deployment.node_support_validation_performed === true
+    && deployment.node_support_status === "supported";
 
   return (
     <section className="multi-tunnel-deployment" aria-labelledby="multi-tunnel-deployment-title">
@@ -551,6 +659,37 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
         </div>
         {matchingProfiles.length === 0 && !loading && (
           <p className="multi-tunnel-inline-note">No opposite-role peer profile is available. Pair the two Managers, approve the Agent on the receiving Manager, and grant the required Client or Server deployment role before preparing.</p>
+        )}
+        {selectedProfile && (
+          <div className="multi-tunnel-build-preflight">
+            <div className="multi-tunnel-step-heading"><span>2</span><div><h3>Read-only installed Core build check</h3><p>Query this Manager's owned Core and the exact paired Manager over the approved mTLS Agent channel. No configuration or service is changed.</p></div></div>
+            <button type="button" className="multi-tunnel-secondary" onClick={() => void checkInstalledCoreBuilds()} disabled={buildPreflightBusy || Boolean(busy)}>
+              {buildPreflightBusy ? <LoaderCircle size={15} className="multi-tunnel-spin" /> : <RefreshCw size={15} />}
+              {buildPreflightBusy ? "Checking both Managers…" : "Check both installed Core builds"}
+            </button>
+            {buildPreflightError && <p className="multi-tunnel-inline-note warning" role="alert">{buildPreflightError}</p>}
+            {buildPreflight && (
+              <div className="multi-tunnel-build-grid" role="status">
+                <article>
+                  <strong>This Manager</strong>
+                  <span>{fingerprintSummary(buildPreflight.local_core)}</span>
+                  <code>SHA-256 · {fingerprintShortHash(buildPreflight.local_core)}</code>
+                </article>
+                <article>
+                  <strong>Paired Manager · {shortId(buildPreflight.peer.remote_manager_id)}</strong>
+                  <span>{fingerprintSummary(buildPreflight.remote_core)}</span>
+                  <code>SHA-256 · {fingerprintShortHash(buildPreflight.remote_core)}</code>
+                </article>
+                <p className={"multi-tunnel-inline-note " + (buildPreflight.comparison.version_match === true ? "" : "warning")}>
+                  Version comparison: {buildPreflight.comparison.status.replaceAll("_", " ")}. Exact version match is required before Prepare; different architecture-specific binary hashes are retained separately and are not treated as a mismatch.
+                </p>
+                <p className="multi-tunnel-inline-note warning">
+                  Node-level support: unknown. A matching version and binary fingerprint do not prove that the selected nodes, settings or graph run on this Core. Live activation remains blocked until independently approved support evidence exists on both Managers.
+                </p>
+                <small>Checked {formatTime(buildPreflight.checked_at)} · evidence scope: executable identity only.</small>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -659,6 +798,14 @@ export default function MultiTunnelDeployment({ apiFetch }: { apiFetch: ApiFetch
               </article>
             ))}
           </div>
+          {deployment.state === "prepared"
+            && deployment.node_support_validation_required === true
+            && deployment.node_support_validation_performed !== true && (
+            <div className="multi-tunnel-cutover-warning">
+              <AlertTriangle size={18} />
+              <div><strong>Live activation is blocked: node-level Core support is unknown.</strong><p>Both exact installed versions were compared, but the approved workflow has no independent node-support evidence for both hosts. The current read-only version probe is not a runtime test. You may cancel the staged candidates; no active Core files or services have been changed.</p></div>
+            </div>
+          )}
           {canDeploy && (
             <div className="multi-tunnel-cutover-warning">
               <AlertTriangle size={18} />
