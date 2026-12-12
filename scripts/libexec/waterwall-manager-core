@@ -75,6 +75,13 @@ COMMITTED_CANDIDATE_TOMBSTONE_TTL_SECONDS = 1800
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
+
+# Exact-build capability profiles are populated only after the release asset,
+# source revision and build configuration have been independently audited.
+# Version strings and binary hashes identify a build; neither proves its
+# compiled node set. An empty registry intentionally fails closed.
+AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+
 OWNER_FILE = STATE_ROOT / "ownership.json"
 LOG_ROOT = Path("/var/log/waterwall-manager-core")
 UNIT_NAME = "waterwall-manager-core.service"
@@ -2290,6 +2297,8 @@ def _activate_multi_tunnel_deployment(
     )
     if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
         raise HelperError("The Manager-owned Core service is not stopped at activation.", 409, "core_running")
+    owned_generation = _load_multi_tunnel_state(marker)
+    _require_core_graph_capabilities(marker, owned_generation["graphs"])
     result = _systemctl(["start", UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The Manager-owned multi-tunnel Core service failed to start.", 503, "activation_failed")
@@ -2942,6 +2951,113 @@ def _verified_current_core_binary_sha256(marker: dict[str, Any]) -> str:
     if not hmac.compare_digest(actual, expected):
         raise HelperError("The installed Core binary does not match its recorded SHA-256 fingerprint.", 409, "managed_binary_unavailable")
     return actual
+
+
+def _manager_core_build_identity(marker: dict[str, Any]) -> dict[str, str]:
+    """Return exact provenance for this Manager-owned binary, never a discovered host binary."""
+    version = marker.get("current_version")
+    versions = marker.get("versions")
+    version_record = versions.get(version) if isinstance(versions, dict) and isinstance(version, str) else None
+    if not isinstance(version_record, dict):
+        raise HelperError("The Manager-owned Core release provenance is incomplete.", 409, "managed_binary_unavailable")
+    asset = version_record.get("asset")
+    archive_sha256 = version_record.get("archive_sha256")
+    if (
+        not isinstance(asset, str)
+        or not re.fullmatch(r"Waterwall-[A-Za-z0-9._-]+\\.zip", asset)
+        or not isinstance(archive_sha256, str)
+        or not SHA256_PATTERN.fullmatch(archive_sha256)
+    ):
+        raise HelperError("The Manager-owned Core release provenance is incomplete.", 409, "managed_binary_unavailable")
+    return {
+        "version": version,
+        "architecture": _arch(),
+        "asset": asset,
+        "archive_sha256": archive_sha256,
+        "binary_sha256": _verified_current_core_binary_sha256(marker),
+    }
+
+
+def _graph_node_types(graphs: list[dict[str, Any]]) -> list[str]:
+    node_types: set[str] = set()
+    for graph in graphs:
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        if not isinstance(nodes, list):
+            raise HelperError("A Manager-owned Core graph has an invalid node list.", 409, "ownership_conflict")
+        for node in nodes:
+            node_type = node.get("type") if isinstance(node, dict) else None
+            if not isinstance(node_type, str) or not NODE_TYPE_PATTERN.fullmatch(node_type):
+                raise HelperError("A Manager-owned Core graph contains an invalid node type.", 409, "ownership_conflict")
+            node_types.add(node_type)
+    return sorted(node_types)
+
+
+def _core_build_capability_report(
+    marker: dict[str, Any],
+    graphs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Resolve node support only from an exact, source-audited installed-build profile."""
+    identity = _manager_core_build_identity(marker)
+    requested = _graph_node_types(graphs)
+    profile_key = (
+        identity["version"],
+        identity["architecture"],
+        identity["asset"],
+        identity["archive_sha256"],
+        identity["binary_sha256"],
+    )
+    profile = AUDITED_CORE_BUILD_PROFILES.get(profile_key)
+    if not isinstance(profile, dict):
+        return {
+            "status": "unknown",
+            "reason": "no_exact_audited_build_profile",
+            "build": identity,
+            "profile_id": None,
+            "source_commit": None,
+            "build_recipe_sha256": None,
+            "requested_node_types": requested,
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unknown_node_types": requested,
+        }
+    supported = set(profile.get("supported_node_types", []))
+    unsupported = set(profile.get("unsupported_node_types", []))
+    if not supported.isdisjoint(unsupported):
+        raise HelperError("The installed-Core capability profile is internally inconsistent.", 503, "capability_profile_invalid")
+    unknown = set(requested) - supported - unsupported
+    unsupported_requested = set(requested) & unsupported
+    supported_requested = set(requested) & supported
+    status = "unsupported" if unsupported_requested else "unknown" if unknown else "supported"
+    return {
+        "status": status,
+        "reason": None if status == "supported" else "node_support_not_proven",
+        "build": identity,
+        "profile_id": profile.get("profile_id"),
+        "source_commit": profile.get("source_commit"),
+        "build_recipe_sha256": profile.get("build_recipe_sha256"),
+        "requested_node_types": requested,
+        "supported_node_types": sorted(supported_requested),
+        "unsupported_node_types": sorted(unsupported_requested),
+        "unknown_node_types": sorted(unknown),
+    }
+
+
+def _require_core_graph_capabilities(marker: dict[str, Any], graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    report = _core_build_capability_report(marker, graphs)
+    if report["status"] == "unknown":
+        raise HelperError(
+            "Activation is blocked because this exact Manager-owned WaterWall build has no audited node-capability profile. The service and configuration were left unchanged.",
+            409,
+            "core_capabilities_unknown",
+        )
+    if report["status"] == "unsupported":
+        nodes = ", ".join(report["unsupported_node_types"])
+        raise HelperError(
+            f"Activation is blocked because this exact WaterWall build does not support: {nodes}. The service and configuration were left unchanged.",
+            409,
+            "core_node_unsupported",
+        )
+    return report
 
 
 def _multi_candidate_generation_digests(
@@ -4331,6 +4447,7 @@ def _activate_config_deployment(
     except (OSError, json.JSONDecodeError):
         raise HelperError("The Manager-owned listener graph is unavailable; activation was blocked.", 409, "ownership_conflict") from None
     _assert_listener_ports_clear(graph)
+    _require_core_graph_capabilities(marker, [graph])
     result = _systemctl(["start", UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The dedicated Manager-owned Core service failed to start.", 503, "activation_failed")
@@ -4720,6 +4837,19 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "architecture": _arch(),
             "version": None,
             "install_path": None,
+            "build_provenance": None,
+            "capability_report": {
+                "status": "unavailable",
+                "reason": "core_not_installed",
+                "build": None,
+                "profile_id": None,
+                "source_commit": None,
+                "build_recipe_sha256": None,
+                "requested_node_types": [],
+                "supported_node_types": [],
+                "unsupported_node_types": [],
+                "unknown_node_types": [],
+            },
             "service": {
                 "unit": UNIT_NAME,
                 "load_state": "not-found",
@@ -4773,12 +4903,25 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
         }
         for item in multi_state["entries"]
     ] if multi_state is not None else []
+    if config_ready and config_mode == "multi" and multi_state is not None:
+        capability_graphs = multi_state["graphs"]
+    elif config_ready:
+        try:
+            capability_graphs = [json.loads(NODES_FILE.read_text(encoding="utf-8"))]
+        except (OSError, json.JSONDecodeError):
+            raise HelperError("The Manager-owned Core graph cannot be read for capability reporting.", 409, "ownership_conflict") from None
+    else:
+        capability_graphs = []
+    build_provenance = _manager_core_build_identity(marker)
+    capability_report = _core_build_capability_report(marker, capability_graphs)
     return {
         "installed": True,
         "ownership": "manager_owned",
         "architecture": _arch(),
         "version": current_version,
         "install_path": str(CORE_ROOT / "current"),
+        "build_provenance": build_provenance,
+        "capability_report": capability_report,
         "service": {
             "unit": UNIT_NAME,
             "load_state": properties.get("LoadState", "unknown"),
@@ -4931,16 +5074,21 @@ def _service_action(action: str) -> dict[str, Any]:
             409,
             "manager_config_required",
         )
-    if action in {"start", "restart"} and _systemd_properties().get("ActiveState", "unknown") != "active":
+    if action in {"start", "restart"}:
         if marker.get("config_mode") == "multi":
             state = _load_multi_tunnel_state(marker)
-            _assert_listener_ports_clear_for_graphs(state["graphs"])
+            graphs = state["graphs"]
+            if _systemd_properties().get("ActiveState", "unknown") != "active":
+                _assert_listener_ports_clear_for_graphs(graphs)
         else:
             try:
                 graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 raise HelperError("The current Manager-owned listener graph is unavailable; start was blocked.", 409, "ownership_conflict") from None
-            _assert_listener_ports_clear(graph)
+            graphs = [graph]
+            if _systemd_properties().get("ActiveState", "unknown") != "active":
+                _assert_listener_ports_clear(graph)
+        _require_core_graph_capabilities(marker, graphs)
     result = _systemctl([action, UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The dedicated Manager-owned Core service action failed. Check its status and logs.")
