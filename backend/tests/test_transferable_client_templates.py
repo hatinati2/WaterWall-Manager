@@ -257,7 +257,7 @@ def test_rejects_datagram_graphs_outside_generated_security_contract(template, m
 def test_rejects_extra_nodes_and_broken_datagram_chain() -> None:
     graph = _datagram_client("kcp-udp")
     graph["nodes"].append(_node("extra", "LoggerTunnel", {}))
-    with pytest.raises(TunnelBundleError, match="exactly three"):
+    with pytest.raises(TunnelBundleError, match="five UDP/datagram Client layouts"):
         validate_transferable_client_endpoint_config(graph)
 
     graph = _datagram_client("enet-udp")
