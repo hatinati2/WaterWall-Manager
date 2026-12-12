@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDownToLine, FileUp, LoaderCircle, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { saveRemoteExitDraft, type RemoteExitEndpointConfig, type RemoteExitGeneratedConfigs } from "./remoteExitDraft";
 
@@ -36,7 +36,7 @@ function downloadClientConfig(name: string, config: RemoteExitEndpointConfig): v
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(href);
+  window.setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 export default function TemplateEndpointTransferPanel({
@@ -57,6 +57,12 @@ export default function TemplateEndpointTransferPanel({
   const [importedDraft, setImportedDraft] = useState<ImportedEndpointDraft | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    setSavedDraftId("");
+    setGeneratedCode("");
+    setMessage("");
+  }, [generated]);
 
   async function createClientCode() {
     if (!generated || !valid || busy) return;
