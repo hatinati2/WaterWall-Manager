@@ -289,6 +289,13 @@ type RuntimePortObservation = {
     observed_ports: number[];
     socket_table_status: string;
     socket_table_families: Record<string, boolean>;
+    established_connections?: {
+      status: string;
+      observed_count: number | null;
+      complete: boolean;
+      scope: string;
+      owner_attribution: string;
+    };
   }>;
   summary: {
     listeners_checked: number;
@@ -1876,9 +1883,10 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
       if (ownedCore?.unit) {
         const unitQuery = `?unit=${encodeURIComponent(ownedCore.unit)}`;
-        const [cgroupResponse, processResponse] = await Promise.all([
+        const [cgroupResponse, processResponse, portsResponse] = await Promise.all([
           panelFetch(`/api/runtime/services/metrics${unitQuery}`),
           panelFetch(`/api/runtime/services/process-metrics${unitQuery}`),
+          panelFetch(`/api/runtime/services/ports${unitQuery}`),
         ]);
         const cgroupPayload = await cgroupResponse.json() as ServiceCgroupMetrics & { detail?: string };
         if (!cgroupResponse.ok) {
@@ -1890,6 +1898,17 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         }
         setRuntimeCoreCgroupMetrics(cgroupPayload);
         setRuntimeCoreProcessMetrics(processPayload);
+
+        const portsPayload = await portsResponse.json() as RuntimePortObservation & { detail?: string };
+        if (portsResponse.ok) {
+          setRuntimePortReports((previous) => ({ ...previous, [ownedCore.unit]: portsPayload }));
+          setRuntimePortErrors((previous) => ({ ...previous, [ownedCore.unit]: "" }));
+        } else {
+          setRuntimePortErrors((previous) => ({
+            ...previous,
+            [ownedCore.unit]: portsPayload.detail ?? `Listener observation returned ${portsResponse.status}`,
+          }));
+        }
       }
       setRuntimeMetricsUpdatedAt(Date.now());
     } catch (error) {
@@ -4798,9 +4817,43 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       </>
                     )}
                   </section>
+
+                  <section className="monitoring-resource-section" aria-label="Observed established TCP connections">
+                    <div className="monitoring-resource-heading">
+                      <div>
+                        <h3>Established TCP connections</h3>
+                        <p>Counts matched to configured TCP listener local ports in this network namespace.</p>
+                      </div>
+                      <span className={`monitoring-metric-state ${monitoredCoreService?.unit && runtimePortReports[monitoredCoreService.unit]?.status === "complete" ? "complete" : "partial"}`}>
+                        {monitoredCoreService?.unit ? runtimePortReports[monitoredCoreService.unit]?.status ?? "unavailable" : "unavailable"}
+                      </span>
+                    </div>
+                    {!monitoredCoreService ? (
+                      <div className="monitoring-runtime-empty">No verified Manager-owned Core service is available for listener observation.</div>
+                    ) : runtimePortErrors[monitoredCoreService.unit] ? (
+                      <p className="monitoring-runtime-note">{runtimePortErrors[monitoredCoreService.unit]}</p>
+                    ) : !runtimePortReports[monitoredCoreService.unit] ? (
+                      <div className="monitoring-runtime-empty">Listener socket counts are not available yet.</div>
+                    ) : runtimePortReports[monitoredCoreService.unit].listeners.filter((item) => item.protocol === "tcp").length === 0 ? (
+                      <div className="monitoring-runtime-empty">No configured TCP listener ports were available to compare.</div>
+                    ) : (
+                      <div className="monitoring-resource-grid">
+                        {runtimePortReports[monitoredCoreService.unit].listeners
+                          .filter((item) => item.protocol === "tcp")
+                          .map((item, index) => (
+                            <article className="monitoring-resource-card" key={`${item.node_index ?? "node"}-${item.port_field}-${index}`}>
+                              <span>{item.node_type} · {item.configured_port !== null ? `port ${item.configured_port}` : item.configured_range ? `ports ${item.configured_range[0]}–${item.configured_range[1]}` : item.configured_ports ? `ports ${item.configured_ports.join(", ")}` : `${item.configured_port_count} configured ports`}</span>
+                              <strong>{item.established_connections?.observed_count ?? "—"}</strong>
+                              <small>{item.established_connections?.complete ? "Complete socket-table snapshot" : item.established_connections?.status === "partial" ? "Partial socket-table snapshot" : "Socket-table count unavailable"} · owner not attributed</small>
+                            </article>
+                          ))}
+                      </div>
+                    )}
+                    <p className="monitoring-runtime-note">These are observed TCP ESTABLISHED rows grouped by local port, not verified per-process or per-service connection totals. Shared network namespaces, other local sockets, and partial procfs reads can affect the count. UDP has no TCP-style established state. This is not an application health check.</p>
+                  </section>
                 </>
               )}
-              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and I/O bytes are cumulative counters, not throughput or utilization rates. Network traffic, established connection counts and a persistent restart timeline are not included yet. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. All readings are local, read-only observations.</p>
+              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and I/O bytes are cumulative counters, not throughput or utilization rates. Network traffic rates and a persistent restart timeline are not included yet. Established TCP counts are namespace-wide local-port observations, not process attribution or application health. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. All readings are local, read-only observations.</p>
             </section>
 
             <section className="audit-view">
