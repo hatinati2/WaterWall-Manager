@@ -95,7 +95,7 @@ def compare_runtime_fingerprints(
             "version_match": None,
             "binary_sha256_match": None,
             "platform_match": None,
-            "build_identity_match": False,
+            "exact_build_identity_match": False,
             "node_support": "unknown",
         }
 
