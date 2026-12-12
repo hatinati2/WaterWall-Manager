@@ -790,3 +790,14 @@ def test_multi_tunnel_core_delete_and_generation_rollback_are_scoped(monkeypatch
 def test_multi_tunnel_core_register_rejects_unknown_request_fields() -> None:
     response = client.post("/api/core/tunnels/register", json={"draft_id": "id", "role": "server"})
     assert response.status_code == 422
+
+
+def test_legacy_runtime_validation_endpoint_is_disabled_without_starting_a_sandbox() -> None:
+    response = client.post(
+        "/api/runtime/validate-pair",
+        json={"client_config": {"nodes": []}, "server_config": {"nodes": []}},
+    )
+
+    assert response.status_code == 410
+    assert "disabled by the project owner's policy" in response.json()["detail"]
+    assert "No Core process or sandbox was started" in response.json()["detail"]
