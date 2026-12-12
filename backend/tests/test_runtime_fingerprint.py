@@ -122,7 +122,7 @@ def test_compare_identical_builds_keeps_node_support_unknown() -> None:
     comparison = compare_runtime_fingerprints(identity, copy.deepcopy(identity))
 
     assert comparison == {
-        "status": "identical_build_identity",
+        "status": "version_match",
         "version_match": True,
         "binary_sha256_match": True,
         "platform_match": True,
@@ -139,7 +139,7 @@ def test_compare_identical_builds_keeps_node_support_unknown() -> None:
         (probe_result(machine="aarch64"), "version_match", "platform_match", False),
     ],
 )
-def test_compare_builds_rejects_each_kind_of_identity_mismatch(
+def test_compare_builds_reports_version_and_per_host_identity_differences(
     remote: dict,
     expected_status: str,
     expected_key: str,
