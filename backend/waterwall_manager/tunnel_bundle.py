@@ -176,6 +176,223 @@ def validate_client_endpoint_config(config: object) -> dict[str, Any]:
     }
 
 
+_REMOTE_EXIT_CLIENT_CHAINS: dict[str, tuple[str, ...]] = {
+    "vless-tls": ("TcpUdpListener", "Socks5Server", "VlessClient", "TlsClient", "TcpConnector"),
+    "vmess-tls": ("TcpUdpListener", "Socks5Server", "VmessClient", "TlsClient", "TcpConnector"),
+    "trojan-tls": ("TcpUdpListener", "Socks5Server", "TrojanClient", "TlsClient", "TcpConnector"),
+    "vmess-websocket-tls": (
+        "TcpUdpListener", "Socks5Server", "VmessClient", "HttpClient", "TlsClient", "TcpConnector"
+    ),
+}
+
+
+def validate_transferable_client_endpoint_config(config: object) -> dict[str, Any]:
+    """Accept only the existing TCP preset or exact generated remote-exit Client templates."""
+    if not isinstance(config, dict):
+        raise TunnelBundleError("The transferred Client config must be an object.")
+    nodes = config.get("nodes")
+    if not isinstance(nodes, list):
+        raise TunnelBundleError("The transferred Client graph must contain a nodes array.")
+
+    node_types = tuple(
+        node.get("type") if isinstance(node, dict) else None
+        for node in nodes
+    )
+    if node_types in {
+        ("TcpListener", "TcpConnector"),
+        ("TcpListener", "EncryptionClient", "TcpConnector"),
+    }:
+        validated = validate_client_endpoint_config(config)
+        return {**validated, "template": "tcp-forward"}
+
+    template = next(
+        (name for name, chain in _REMOTE_EXIT_CLIENT_CHAINS.items() if node_types == chain),
+        None,
+    )
+    if template is None:
+        raise TunnelBundleError(
+            "Secure paired transfer supports only the generated TCP forward, VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS Client layouts."
+        )
+    if set(config) - {"name", "author", "config-version", "core-minimum-version", "nodes"}:
+        raise TunnelBundleError("The transferred Client config contains unsupported top-level fields.")
+    if not isinstance(config.get("name"), str) or not config["name"] or config["name"] != config["name"].strip():
+        raise TunnelBundleError("The transferred Client config name is invalid.")
+    if isinstance(config.get("config-version"), bool) or config.get("config-version") != 1:
+        raise TunnelBundleError("The transferred Client config version is unsupported.")
+    if "core-minimum-version" in config and (
+        isinstance(config["core-minimum-version"], bool)
+        or not isinstance(config["core-minimum-version"], int)
+        or config["core-minimum-version"] < 0
+    ):
+        raise TunnelBundleError("The transferred Client Core minimum version is invalid.")
+
+    if len(nodes) != len(node_types) or any(not isinstance(node, dict) for node in nodes):
+        raise TunnelBundleError("The remote-exit Client graph contains an invalid node.")
+    names = [node.get("name") for node in nodes]
+    if (
+        any(not isinstance(name, str) or not name or name != name.strip() for name in names)
+        or len(set(names)) != len(names)
+    ):
+        raise TunnelBundleError("The remote-exit Client graph node names are invalid.")
+
+    by_type = {node["type"]: node for node in nodes}
+    for index, node in enumerate(nodes):
+        expected_keys = {"name", "type", "settings"}
+        if index < len(nodes) - 1:
+            expected_keys.add("next")
+        if set(node) != expected_keys or not isinstance(node.get("settings"), dict):
+            raise TunnelBundleError("The remote-exit Client graph contains unsupported node fields.")
+        if index < len(nodes) - 1 and node.get("next") != names[index + 1]:
+            raise TunnelBundleError("The remote-exit Client graph must be one correctly linked linear chain.")
+
+    listener = by_type["TcpUdpListener"]
+    listener_settings = listener["settings"]
+    if set(listener_settings) != {"address", "port"}:
+        raise TunnelBundleError("The remote-exit Client listener has unsupported settings.")
+    try:
+        listener_address = ipaddress.ip_address(
+            _validate_address(listener_settings.get("address"), "Client listen address")
+        )
+    except ValueError:
+        raise TunnelBundleError("The remote-exit Client listener must use a loopback IP address.") from None
+    if not listener_address.is_loopback:
+        raise TunnelBundleError("The remote-exit Client listener must be loopback-only.")
+    listen_port = _validate_port(listener_settings.get("port"), "Client listen port")
+
+    socks = by_type["Socks5Server"]
+    socks_settings = socks["settings"]
+    if (
+        set(socks_settings) != {"no-auth", "connect", "udp", "ipv4"}
+        or socks_settings.get("no-auth") is not True
+        or socks_settings.get("connect") is not True
+        or socks_settings.get("udp") is not True
+        or socks_settings.get("ipv4") != "127.0.0.1"
+    ):
+        raise TunnelBundleError("The remote-exit SOCKS5 node must be the generated loopback-only TCP/UDP template.")
+
+    proxy_type = node_types[2]
+    proxy = by_type[proxy_type]
+    proxy_settings = proxy["settings"]
+    required_proxy_fields = {
+        "VlessClient": {"uuid", "address", "port", "protocol", "dns-behaviour"},
+        "VmessClient": {"uuid", "address", "port", "protocol", "security", "dns-behaviour"},
+        "TrojanClient": {"password", "address", "port", "protocol", "dns-behaviour"},
+    }[proxy_type]
+    if set(proxy_settings) != required_proxy_fields:
+        raise TunnelBundleError("The remote-exit proxy node contains unsupported settings.")
+    if (
+        proxy_settings.get("address") != "dest_context->address"
+        or proxy_settings.get("port") != "dest_context->port"
+        or proxy_settings.get("protocol") != "dest_context->protocol"
+        or proxy_settings.get("dns-behaviour") != {"resolve": False}
+    ):
+        raise TunnelBundleError("The remote-exit proxy must forward destination context without local DNS resolution.")
+    if proxy_type in {"VlessClient", "VmessClient"}:
+        credential = proxy_settings.get("uuid")
+        if not isinstance(credential, str) or not re.fullmatch(
+            r"(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
+            credential,
+        ):
+            raise TunnelBundleError("The remote-exit proxy UUID is invalid.")
+    else:
+        credential = proxy_settings.get("password")
+        if (
+            not isinstance(credential, str)
+            or not credential
+            or len(credential.encode("utf-8")) > 256
+            or any(ord(character) < 32 or ord(character) == 127 for character in credential)
+        ):
+            raise TunnelBundleError("The remote-exit Trojan password is invalid.")
+    if proxy_type == "VmessClient" and proxy_settings.get("security") != "aes-128-gcm":
+        raise TunnelBundleError("The remote-exit VMess Client must use the generated AES-128-GCM mode.")
+
+    if template == "vmess-websocket-tls":
+        websocket = by_type["HttpClient"]
+        websocket_settings = websocket["settings"]
+        if (
+            set(websocket_settings) != {"http-version", "websocket", "host", "path"}
+            or type(websocket_settings.get("http-version")) is not int
+            or websocket_settings.get("http-version") != 1
+            or websocket_settings.get("websocket") is not True
+        ):
+            raise TunnelBundleError("The remote-exit WebSocket node settings are unsupported.")
+        websocket_host = _validate_address(websocket_settings.get("host"), "WebSocket Host")
+        websocket_path = websocket_settings.get("path")
+        if (
+            not isinstance(websocket_path, str)
+            or not websocket_path.startswith("/")
+            or len(websocket_path.encode("utf-8")) > 1024
+            or any(
+                character.isspace() or character in "?#\\"
+                or ord(character) < 32 or ord(character) == 127
+                for character in websocket_path
+            )
+        ):
+            raise TunnelBundleError("The remote-exit WebSocket path is invalid.")
+        tls = by_type["TlsClient"]
+        tls_settings = tls["settings"]
+        if (
+            set(tls_settings) != {"sni", "verify", "alpns"}
+            or tls_settings.get("sni") != websocket_host
+            or tls_settings.get("verify") is not True
+            or tls_settings.get("alpns") != ["http/1.1"]
+        ):
+            raise TunnelBundleError("The remote-exit WebSocket TLS settings are unsupported.")
+    else:
+        tls = by_type["TlsClient"]
+        tls_settings = tls["settings"]
+        if (
+            set(tls_settings) != {"sni", "verify"}
+            or not isinstance(tls_settings.get("sni"), str)
+            or not tls_settings["sni"]
+            or tls_settings.get("verify") is not True
+        ):
+            raise TunnelBundleError("The remote-exit TLS Client must enable certificate verification.")
+
+    connector = by_type["TcpConnector"]
+    connector_settings = connector["settings"]
+    if set(connector_settings) not in ({"address", "port"}, {"address", "port", "nodelay"}):
+        raise TunnelBundleError("The remote-exit Server connector contains unsupported settings.")
+    server_address = _validate_connector_address(connector_settings.get("address"), "Server address")
+    server_port = _validate_port(connector_settings.get("port"), "Server port")
+    if "nodelay" in connector_settings and not isinstance(connector_settings["nodelay"], bool):
+        raise TunnelBundleError("The remote-exit Server TCP_NODELAY setting is invalid.")
+
+    return {
+        "config": config,
+        "server": {"address": server_address, "port": server_port},
+        "encrypted": True,
+        "template": template,
+        "listen_port": listen_port,
+    }
+
+
+def set_transferable_client_listener(
+    config: dict[str, Any],
+    address: object,
+    port: object,
+) -> dict[str, Any]:
+    """Change only the receiver's loopback listener on a supported Client template."""
+    validated = validate_transferable_client_endpoint_config(config)
+    listen_address = _validate_address(address, "Client listen address")
+    try:
+        parsed_address = ipaddress.ip_address(listen_address)
+    except ValueError:
+        raise TunnelBundleError("The receiving Client listener must be a loopback IP address.") from None
+    if not parsed_address.is_loopback:
+        raise TunnelBundleError("The receiving Client listener must be loopback-only.")
+    listen_port = _validate_port(port, "Client listen port")
+
+    updated = copy.deepcopy(validated["config"])
+    listener = next(
+        node for node in updated["nodes"]
+        if node.get("type") in {"TcpListener", "TcpUdpListener"}
+    )
+    listener["settings"]["address"] = parsed_address.compressed
+    listener["settings"]["port"] = listen_port
+    return updated
+
+
 def create_client_tunnel_bundle(client_config: object, *, created_at: int | None = None) -> dict[str, Any]:
     """Create a WWM1 bundle that exports only the generated Client endpoint."""
     validated = validate_client_endpoint_config(client_config)
