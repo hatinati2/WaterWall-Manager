@@ -21,7 +21,6 @@ UDP-over-TCP, ENet and GNS, generate and validate the pair in its dedicated
 builder, then choose **Save for secure paired transfer**. This saves the
 complete draft only in the current Manager's private tunnel library, with its
 local role set to Server. It does not register or start Core.
-Server. It does not register or start Core.
 
 Open Advanced Graph Editor, refresh the saved tunnel library and select that
 Server-side draft. The transfer panel lists only fixed outbound peer profiles
@@ -128,7 +127,6 @@ the transfer request.
 RTMP, Reality, WireGuard/TUN, RawSocket, reverse, multipath, Router and
 arbitrary Advanced Graph layouts remain unsupported. Those designs need their
 own protocol-family projections and failure tests.
-Those designs need their own protocol-family projections and failure tests.
 
 Graph and schema validation do not prove runtime compatibility with the
 installed WaterWall Core build, network reachability, firewall access or
