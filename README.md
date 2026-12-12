@@ -40,6 +40,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Agent pairing and identity](docs/AGENT-PAIRING.md)
 - [Two-server tunnel quickstart (Persian)](docs/TWO-SERVER-QUICKSTART.md)
 - [Guided WireGuard packet tunnel template](docs/WIREGUARD-TUNNEL-TEMPLATE.md)
+- [Guided TUN / RawSocket packet gateway and Router](docs/PACKET-ADAPTER-ROUTER-TEMPLATE.md)
 
 ## Repository layout
 
