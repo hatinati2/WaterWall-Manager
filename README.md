@@ -42,6 +42,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Guided WireGuard packet tunnel template](docs/WIREGUARD-TUNNEL-TEMPLATE.md)
 - [Short-lived Client endpoint transfer codes](docs/SHORT-LIVED-CLIENT-ENDPOINT-CODES.md)
 - [Guided Client endpoint transfer in paired templates](docs/GUIDED-TEMPLATE-ENDPOINT-TRANSFER.md)
+- [Remote Core build identity and node-support gate](docs/REMOTE-CORE-BUILD-IDENTITY.md)
 - [Guided TUN / RawSocket packet gateway and Router](docs/PACKET-ADAPTER-ROUTER-TEMPLATE.md)
 
 ## Repository layout
