@@ -183,15 +183,15 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add an authenticated, read-only Monitoring & Logs resource snapshot for host load, memory, uptime, Manager process usage and the locally Manager-owned Core's cgroup/MainPID CPU, memory, thread and cumulative I/O counters.
 - [x] Refresh live resource snapshots only while the Monitoring & Logs page is open; explicitly distinguish cumulative counters from throughput/utilization rates and host-wide metrics from the Core service cgroup.
 - Throughput rates, established connection counts, persistent utilization/uptime/restart history, config history/diff, alerts and diagnostic bundles.
-- [deferred] Run integration/stress tests against the actual Manager-owned Core services during an explicitly approved maintenance window; do not launch separate disposable Core processes.
+- [deferred] Run integration/stress tests against the actual Manager-owned Core services on disposable, non-production staging hosts only, with explicit staging authorization; do not launch separate disposable Core processes and do not use production as a test environment.
 
 ## Release gate
 
-A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Production runtime acceptance remains a separate release gate. For multi-tunnel v2, it will be performed through explicit Manager-owned service activation, health checks and exact-generation rollback; no Bubblewrap or disposable Core process is used. Automated tests alone do not authorize deployment.
+A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Operational acceptance remains a separate release gate and must first be performed on disposable, non-production staging hosts. For multi-tunnel v2, staging uses explicit Manager-owned service activation, health checks and exact-generation rollback; no Bubblewrap or disposable Core process is used. Production deployment is a later, separate owner-authorized operation. Automated tests alone do not authorize deployment.
 
 - [x] Extract the combined TCP/UDP wrapper schemas (`TcpUdpConnector` and `TcpUdpListener`) against the pinned core C implementations and official references.
 
-- [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate installed-build probe.
+- [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate exact installed-build capability-profile gate.
 
 ## Deferred validation phase (after product completion)
 
@@ -202,10 +202,11 @@ to the final host-level deployment and recovery checks.
    graph editor, multi-tunnel-per-host management, and monitoring/operations.
 2. Run the planned temporary product tests.
 3. Run the planned permanent/stability tests.
-4. Only after those phases, run an explicitly approved two-host cutover test
-   using the Manager-owned services, with server-first activation and exact
-   rollback on either side if health checks fail. Do not use Bubblewrap or a
-   separate disposable Core process.
+4. Only after those phases, run an explicitly approved two-host staging test
+   on disposable, non-production hosts using the Manager-owned services, with
+   server-first activation and exact rollback on either side if health checks
+   fail. Do not use Bubblewrap or a separate disposable Core process. Production
+   deployment is not part of this staging acceptance test.
 
 Existing automated unit and regression checks remain in CI to prevent code
 regressions. The deferral applies to live cutover testing; it is not permission to deploy
