@@ -59,13 +59,13 @@ from waterwall_manager.agents.noise_pairing import (
     NoisePairingError,
     serve_noise_pairing_session,
 )
-from waterwall_manager.agents.protocol import PROTOCOL_VERSION
 from waterwall_manager.agents.peer_profiles import (
     AgentPeerProfileError,
     list_outbound_agent_peer_profiles,
     load_outbound_agent_peer_profile,
     public_outbound_agent_peer_profile,
 )
+from waterwall_manager.agents.protocol import PROTOCOL_VERSION
 from waterwall_manager.agents.registry import (
     AgentRegistryError,
     approve_agent,
