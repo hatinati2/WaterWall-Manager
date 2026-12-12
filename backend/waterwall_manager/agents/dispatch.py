@@ -144,6 +144,11 @@ def dispatch_authenticated_agent_request(
         "operation": request.operation,
         "result": result,
     }
+    if isinstance(request, WaterwallRuntimeProbeRequest):
+        # The authenticated peer row is scoped to this Manager's registry, so
+        # its manager_id identifies the responding Manager without creating
+        # or mutating any registry state.
+        response["manager_id"] = authenticated.peer.manager_id
     _check_response_size(response)
     return response
 
