@@ -18,6 +18,7 @@ type GraphReport = {
   message?: string;
   errors?: ValidationIssue[];
   warnings?: ValidationIssue[];
+  capability_report?: Record<string, unknown>;
 };
 type GeneratedConfigs = { client: EndpointConfig; server: EndpointConfig };
 type BuilderReport = {
@@ -25,6 +26,7 @@ type BuilderReport = {
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
   keyVerification: "browser" | "operator";
+  capability_reports: GraphReport[];
 };
 type Cidr = { address: string; prefix: number; network: number; broadcast: number };
 
@@ -404,6 +406,7 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
         errors,
         warnings,
         keyVerification,
+        capability_reports: [clientReport, serverReport],
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The WireGuard endpoint configs could not be validated.");
@@ -564,6 +567,7 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
 
           {report && generated && (
             <div className="datagram-builder-result">
+              <InstalledCoreCapabilityNotice validation={report.capability_reports} />
               <InstalledCoreCapabilityNotice validation={report} />
               <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
                 {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
