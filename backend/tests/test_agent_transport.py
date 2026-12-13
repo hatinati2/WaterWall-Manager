@@ -35,6 +35,7 @@ from waterwall_manager.agents.transport import (
     authenticate_agent_certificate,
     authenticate_agent_multi_tunnel_deployment_request,
     authenticate_agent_request,
+    authenticate_agent_tunnel_transfer_request,
     build_client_tls_context,
     build_server_tls_context,
 )
@@ -984,3 +985,165 @@ def test_mtls_listener_routes_explicitly_granted_prepare_to_local_manager_only(
     assert response["receipt"]["prepare_token"] == "A" * 43
     assert calls[0]["role"] == "client"
     assert calls[0]["deployment_id"] == deployment_id
+
+
+def test_authenticated_mtls_client_tunnel_transfer_request_is_replay_checked(tmp_path):
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    peer_certificate = _handshake(server_context, client_context)
+    payload = {
+        "tunnel_transfer_protocol_version": 1,
+        "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "transfer_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.tunnel.client.transfer",
+        "local_role": "client",
+        "name": "Office tunnel",
+        "client_config": {"nodes": []},
+        "listen_address": "127.0.0.1",
+        "listen_port": 7589,
+    }
+    raw = json.dumps(payload).encode("utf-8")
+
+    authenticated = authenticate_agent_tunnel_transfer_request(
+        database,
+        peer_certificate_der=peer_certificate,
+        raw_message=raw,
+        now_epoch=NOW,
+    )
+    assert authenticated.peer.agent_id == approved.agent_id
+    assert authenticated.request.operation == "waterwall.tunnel.client.transfer"
+    assert authenticated.request.local_role == "client"
+
+    with pytest.raises(AgentTransportError, match="replay"):
+        authenticate_agent_tunnel_transfer_request(
+            database,
+            peer_certificate_der=peer_certificate,
+            raw_message=raw,
+            now_epoch=NOW,
+        )
+
+
+def test_mtls_listener_dispatches_scoped_client_tunnel_transfer(tmp_path, monkeypatch):
+    from waterwall_manager import core_lifecycle, graph_validator
+
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    database = state_directory / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    set_agent_deployment_permission(database, approved.agent_id, enabled=True, local_role="client")
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
+    monkeypatch.setattr(
+        core_lifecycle,
+        "check_core_config_ports",
+        lambda _config, role: {"status": "clear", "conflicts": []},
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "register_core_tunnel",
+        lambda tunnel_id, name, _config, role: {
+            "saved": True,
+            "mode": "multi",
+            "config_ready": True,
+            "service_state": "stopped",
+            "active_tunnel_count": 1,
+            "tunnel": {"tunnel_id": tunnel_id, "name": name, "role": role},
+        },
+    )
+
+    client_graph = {
+        "name": "client",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "core-minimum-version": 0,
+        "nodes": [
+            {
+                "name": "local-entry",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True},
+                "next": "remote-transport",
+            },
+            {
+                "name": "remote-transport",
+                "type": "TcpConnector",
+                "settings": {"address": "203.0.113.20", "port": 24787, "nodelay": True},
+            },
+        ],
+    }
+
+    async def exchange(server, port: int, request_payload: bytes) -> dict:
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=client_context,
+            server_hostname="localhost",
+        )
+        writer.write(struct.pack("!I", len(request_payload)) + request_payload)
+        await writer.drain()
+        header = await asyncio.wait_for(reader.readexactly(4), timeout=5)
+        response_size = struct.unpack("!I", header)[0]
+        response_payload = await asyncio.wait_for(reader.readexactly(response_size), timeout=5)
+        writer.close()
+        await writer.wait_closed()
+        return json.loads(response_payload)
+
+    async def exercise() -> dict:
+        server = await start_agent_listener(
+            state_directory,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            port = server.sockets[0].getsockname()[1]
+            now = int(time.time())
+            payload = {
+                "tunnel_transfer_protocol_version": 1,
+                "request_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+                "transfer_id": "a41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+                "issued_at": now,
+                "expires_at": now + 30,
+                "operation": "waterwall.tunnel.client.transfer",
+                "local_role": "client",
+                "name": "Office tunnel",
+                "client_config": client_graph,
+                "listen_address": "127.0.0.1",
+                "listen_port": 7589,
+            }
+            return await exchange(server, port, json.dumps(payload).encode("utf-8"))
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    response = asyncio.run(exercise())
+    assert response["operation"] == "waterwall.tunnel.client.transferred"
+    assert response["registered"] is True
+    assert response["service_state"] == "stopped"
+    assert response["core_service_changed"] is False
+    assert "client_config" not in response
+    assert "server_config" not in response

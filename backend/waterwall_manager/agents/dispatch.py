@@ -6,7 +6,11 @@ request replay protection before invoking the dispatcher.
 """
 from __future__ import annotations
 
+import fcntl
 import json
+import os
+import stat
+from pathlib import Path
 from typing import Any
 
 from waterwall_manager.agents.deployment_protocol import (
@@ -30,11 +34,16 @@ from waterwall_manager.agents.protocol import (
     WaterwallServicePortsObserveRequest,
     WaterwallServicesDiscoverRequest,
 )
-from waterwall_manager.agents.registry import AgentRegistryError
+from waterwall_manager.agents.registry import (
+    AgentRegistryError,
+    get_or_create_manager_id,
+    has_agent_deployment_permission,
+)
 from waterwall_manager.agents.transport import (
     AuthenticatedAgentDeploymentRequest,
     AuthenticatedAgentMultiTunnelDeploymentRequest,
     AuthenticatedAgentRequest,
+    AuthenticatedAgentTunnelTransferRequest,
 )
 from waterwall_manager.config_inspector import inspect_service_config
 from waterwall_manager.host_metrics import collect_host_metrics
@@ -532,5 +541,159 @@ def dispatch_authenticated_agent_multi_tunnel_deployment_request(
     else:
         raise AgentDispatchError("The Agent multi-tunnel operation is not supported.")
 
+    _check_response_size(response)
+    return response
+
+
+def _acquire_client_tunnel_transfer_lock(database_path: str) -> int:
+    """Serialize Client transfers and reject a busy or unsafe lock file."""
+    database = Path(database_path)
+    state_root = database.parent
+    lock_path = state_root / ".agent-client-tunnel-transfer.lock"
+    try:
+        root_info = state_root.stat(follow_symlinks=False)
+        if (
+            not database.is_absolute()
+            or state_root.resolve(strict=True) != state_root
+            or not stat.S_ISDIR(root_info.st_mode)
+            or root_info.st_uid != os.geteuid()
+            or root_info.st_mode & 0o077
+        ):
+            raise AgentDispatchError("The receiving Manager transfer lock directory is unsafe.")
+        descriptor = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+        info = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+            or lock_path.resolve(strict=True) != lock_path
+        ):
+            os.close(descriptor)
+            raise AgentDispatchError("The receiving Manager transfer lock file is unsafe.")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(descriptor)
+            raise AgentDispatchError("Another Client tunnel transfer is currently being processed.") from None
+        return descriptor
+    except AgentDispatchError:
+        raise
+    except (OSError, RuntimeError):
+        raise AgentDispatchError("The receiving Manager transfer lock is unavailable.") from None
+
+
+def _release_client_tunnel_transfer_lock(descriptor: int) -> None:
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
+def dispatch_authenticated_agent_tunnel_transfer_request(
+    authenticated: AuthenticatedAgentTunnelTransferRequest,
+    *,
+    database_path: str,
+) -> dict[str, Any]:
+    """Register only the received Client tunnel in this Manager's stopped Core generation."""
+    if not isinstance(authenticated, AuthenticatedAgentTunnelTransferRequest):
+        raise AgentDispatchError("An authenticated Agent tunnel-transfer request is required.")
+    peer = authenticated.peer
+    if peer.status != "approved":
+        raise AgentDispatchError("The Agent peer is not approved.")
+
+    request = authenticated.request
+    if request.local_role != "client":
+        raise AgentDispatchError("Only the Client endpoint transfer operation is supported.")
+    from waterwall_manager.core_lifecycle import (
+        CoreLifecycleError,
+        check_core_config_ports,
+        list_core_tunnels,
+        register_core_tunnel,
+    )
+    from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
+    from waterwall_manager.tunnel_bundle import (
+        TunnelBundleError,
+        set_client_listener,
+        validate_client_endpoint_config,
+    )
+
+    lock_descriptor = _acquire_client_tunnel_transfer_lock(database_path)
+    try:
+        if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
+            raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
+        manager_id = get_or_create_manager_id(database_path)
+        inventory = list_core_tunnels()
+        existing_items = inventory.get("items") if isinstance(inventory, dict) else None
+        if not isinstance(existing_items, list):
+            raise AgentDispatchError("The receiving Manager tunnel inventory is unavailable; no tunnel was registered.")
+        if any(
+            isinstance(item, dict) and item.get("tunnel_id") == request.transfer_id
+            for item in existing_items
+        ):
+            raise AgentDispatchError("The transfer ID already belongs to a registered local tunnel; no existing tunnel was replaced.")
+
+        validate_client_endpoint_config(request.client_config)
+        client_config = set_client_listener(
+            request.client_config,
+            request.listen_address,
+            request.listen_port,
+        )
+        graph = validate_config_graph(client_config)
+        if graph.get("valid") is not True:
+            raise AgentDispatchError("The received Client graph failed local schema and graph validation.")
+
+        port_report = check_core_config_ports(client_config, "client")
+        if not isinstance(port_report, dict) or port_report.get("status") != "clear":
+            raise AgentDispatchError("The selected local Client listener could not be confirmed conflict-free; no tunnel was registered.")
+
+        registration = register_core_tunnel(
+            request.transfer_id,
+            request.name,
+            client_config,
+            "client",
+        )
+    except AgentDispatchError:
+        raise
+    except (AgentRegistryError, CoreLifecycleError, TunnelBundleError, GraphValidationError, ValueError, OSError):
+        raise AgentDispatchError("The receiving Manager rejected the Client tunnel transfer; no unrelated tunnel was changed.") from None
+    finally:
+        _release_client_tunnel_transfer_lock(lock_descriptor)
+
+    tunnel = registration.get("tunnel") if isinstance(registration, dict) else None
+    if (
+        not isinstance(tunnel, dict)
+        or tunnel.get("tunnel_id") != request.transfer_id
+        or tunnel.get("name") != request.name
+        or tunnel.get("role") != "client"
+        or registration.get("saved") is not True
+        or registration.get("service_state") != "stopped"
+        or type(registration.get("active_tunnel_count")) is not int
+    ):
+        raise AgentDispatchError("The receiving Manager returned an incomplete tunnel-registration receipt.")
+
+    response = {
+        "tunnel_transfer_protocol_version": 1,
+        "manager_id": manager_id,
+        "request_id": request.request_id,
+        "transfer_id": request.transfer_id,
+        "operation": "waterwall.tunnel.client.transferred",
+        "local_role": "client",
+        "registered": True,
+        "service_state": "stopped",
+        "core_service_changed": False,
+        "active_tunnel_count": registration["active_tunnel_count"],
+        "tunnel": {
+            "tunnel_id": request.transfer_id,
+            "name": request.name,
+            "role": "client",
+        },
+    }
     _check_response_size(response)
     return response
