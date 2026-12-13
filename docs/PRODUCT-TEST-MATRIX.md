@@ -71,10 +71,10 @@ A focused source/test review of `backend/waterwall_manager/service_discovery.py`
 
 | New test | Expected safety property | Status |
 |---|---|---|
-| `test_discovery_fails_closed_when_ownership_record_cannot_be_verified` | Ownership-marker verification error returns unavailable, exposes no raw helper error, and does not query systemd. | Awaiting CI |
-| `test_discovery_fails_closed_when_no_trusted_systemctl_exists` | Missing trusted systemctl returns unavailable; no fallback command is attempted. | Awaiting CI |
-| `test_discovery_rejects_manager_unit_metadata_outside_owned_contract` | Both a replaced unit fragment path and a redirected Core config path are rejected; the service is not adopted. | Awaiting CI |
-| `test_discovery_fails_closed_when_systemctl_query_times_out` | A timed-out read-only systemd metadata query returns unavailable with no alternate command or service mutation. | Awaiting CI |
+| `test_discovery_fails_closed_when_ownership_record_cannot_be_verified` | Ownership-marker verification error returns unavailable, exposes no raw helper error, and does not query systemd. | Automated — CI (PR #227) |
+| `test_discovery_fails_closed_when_no_trusted_systemctl_exists` | Missing trusted systemctl returns unavailable; no fallback command is attempted. | Automated — CI (PR #227) |
+| `test_discovery_rejects_manager_unit_metadata_outside_owned_contract` | Both a replaced unit fragment path and a redirected Core config path are rejected; the service is not adopted. | Automated — CI (PR #227) |
+| `test_discovery_fails_closed_when_systemctl_query_times_out` | A timed-out read-only systemd metadata query returns unavailable with no alternate command or service mutation. | Automated — CI (PR #227) |
 
 The existing tests already cover absence of a Manager-owned installation, querying only the fixed unit, rejection of an unexpected ownership-record unit name, and rejection of an unexpected executable path. The new cases close the direct-assertion gaps above. They are mocked/unit-level tests and do not query or change a real host.
 
@@ -91,7 +91,7 @@ Additional negative browser checks have now been added for:
 - Oversized code input.
 - No validation API request and no API mutation for any of the rejected inputs.
 
-**Status:** Awaiting CI for the new negative cases. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
+**Status:** Automated — CI on PR #228. The Frontend job completed **72 Playwright tests successfully**, including these malformed-input checks; Backend completed 1,373 tests, Shell completed 73 helper tests, Uninstall Integration passed, all three CodeQL analyses passed, and Dependency Review passed. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
 
 ## 3. Evidence that is explicitly not yet available
 
