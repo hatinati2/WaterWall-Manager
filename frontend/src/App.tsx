@@ -348,6 +348,34 @@ type HostMetrics = {
   limitations?: string[];
 };
 
+type NetworkMetricsInterface = {
+  name: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bytes_per_second: number | null;
+  tx_bytes_per_second: number | null;
+  rate_status: string;
+};
+
+type NetworkMetrics = {
+  status: string;
+  available: boolean;
+  history_persisted: boolean;
+  sampled_at: number;
+  sample_interval_seconds: number | null;
+  interfaces: NetworkMetricsInterface[];
+  history: Array<{
+    sampled_at: number;
+    interfaces: Array<{ name: string; rx_bytes: number; tx_bytes: number }>;
+  }>;
+  history_count: number;
+  history_limit: number;
+  history_max_samples: number;
+  retention_seconds: number;
+  truncated?: boolean;
+  warnings: string[];
+};
+
 function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
   if (bytes < 1024) return `${bytes} B`;
@@ -359,6 +387,34 @@ function formatBytes(bytes: number | null | undefined): string {
     unitIndex += 1;
   } while (value >= 1024 && unitIndex < units.length - 1);
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
+}
+
+function formatBytesPerSecond(bytesPerSecond: number | null | undefined): string {
+  return bytesPerSecond == null ? "—" : `${formatBytes(bytesPerSecond)}/s`;
+}
+
+function getRecentNetworkRates(history: NetworkMetrics["history"], interfaceName: string) {
+  const rates: Array<{
+    sampled_at: number;
+    rx_bytes_per_second: number;
+    tx_bytes_per_second: number;
+  }> = [];
+  for (let index = 1; index < history.length; index += 1) {
+    const previousSample = history[index - 1];
+    const currentSample = history[index];
+    const interval = currentSample.sampled_at - previousSample.sampled_at;
+    if (interval <= 0 || interval > 300) continue;
+    const previous = previousSample.interfaces.find((item) => item.name === interfaceName);
+    const current = currentSample.interfaces.find((item) => item.name === interfaceName);
+    if (!previous || !current) continue;
+    if (current.rx_bytes < previous.rx_bytes || current.tx_bytes < previous.tx_bytes) continue;
+    rates.push({
+      sampled_at: currentSample.sampled_at,
+      rx_bytes_per_second: (current.rx_bytes - previous.rx_bytes) / interval,
+      tx_bytes_per_second: (current.tx_bytes - previous.tx_bytes) / interval,
+    });
+  }
+  return rates.slice(-5).reverse();
 }
 
 function formatUptime(seconds: number | null | undefined): string {
@@ -1688,6 +1744,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState("");
   const [runtimeHostMetrics, setRuntimeHostMetrics] = useState<HostMetrics | null>(null);
+  const [runtimeNetworkMetrics, setRuntimeNetworkMetrics] = useState<NetworkMetrics | null>(null);
+  const [runtimeNetworkMetricsError, setRuntimeNetworkMetricsError] = useState("");
   const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
   const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
@@ -1858,11 +1916,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   async function refreshRuntimeMetrics() {
     setRuntimeMetricsLoading(true);
     setRuntimeMetricsError("");
+    setRuntimeNetworkMetricsError("");
     try {
-      const [hostResponse, serviceResponse] = await Promise.all([
+      const networkSamplePromise = panelFetch(
+        "/api/runtime/network-metrics/sample",
+        { method: "POST" },
+      ).catch((error) => {
+        setRuntimeNetworkMetricsError(
+          error instanceof Error ? error.message : "Manager-visible network traffic history is unavailable",
+        );
+        return null;
+      });
+      const [hostResponse, serviceResponse, networkResponse] = await Promise.all([
         panelFetch("/api/runtime/host-metrics"),
         panelFetch("/api/runtime/services"),
+        networkSamplePromise,
       ]);
+      if (networkResponse) {
+        try {
+          const networkPayload = await networkResponse.json() as NetworkMetrics & { detail?: string };
+          if (!networkResponse.ok) {
+            setRuntimeNetworkMetricsError(
+              networkPayload.detail ?? `Network counter sample returned ${networkResponse.status}`,
+            );
+          } else {
+            setRuntimeNetworkMetrics(networkPayload);
+            setRuntimeNetworkMetricsError("");
+          }
+        } catch (error) {
+          setRuntimeNetworkMetricsError(
+            error instanceof Error ? error.message : "Manager-visible network traffic history is unavailable",
+          );
+        }
+      }
       const hostPayload = await hostResponse.json() as HostMetrics & { detail?: string };
       if (!hostResponse.ok) {
         throw new Error(hostPayload.detail ?? `Host metrics returned ${hostResponse.status}`);
@@ -4700,12 +4786,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
           {activePage === "Monitoring & Logs" && (
             <>
-            <section className="monitoring-runtime-view" aria-label="Read-only runtime metrics">
+            <section className="monitoring-runtime-view" aria-label="Runtime resource metrics">
               <div className="monitoring-runtime-heading">
                 <div>
-                  <span className="section-title">READ-ONLY RUNTIME SNAPSHOT</span>
+                  <span className="section-title">RUNTIME RESOURCE SNAPSHOT</span>
                   <h2>Host and WaterWall Core resources</h2>
-                  <p>Live point-in-time resource readings. This page only reads host procfs/cgroup data and the Core service owned by this Manager.</p>
+                  <p>Live host and Manager-owned Core observations. Network interface byte counters are also recorded in a bounded private Manager history; no service or network settings are changed.</p>
                 </div>
                 <div className="monitoring-runtime-actions">
                   <span>{runtimeMetricsUpdatedAt ? `Updated ${new Date(runtimeMetricsUpdatedAt).toLocaleTimeString()}` : "No snapshot yet"}</span>
@@ -4763,6 +4849,64 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       </article>
                     </div>
                     {!runtimeHostMetrics.available && <p className="monitoring-runtime-note">{runtimeHostMetrics.reason ?? "Host resource metrics are unavailable."}</p>}
+                  </section>
+
+                  <section className="monitoring-resource-section" aria-label="Network interface traffic history">
+                    <div className="monitoring-resource-heading">
+                      <div>
+                        <h3>Network interface traffic</h3>
+                        <p>Receive and transmit rates from counters visible in the Manager process's current network namespace.</p>
+                      </div>
+                      <span className={`monitoring-metric-state ${runtimeNetworkMetrics?.status === "complete" ? "complete" : "partial"}`}>
+                        {runtimeNetworkMetrics?.status ?? "unavailable"}
+                      </span>
+                    </div>
+                    {runtimeNetworkMetricsError ? (
+                      <p className="monitoring-runtime-note">{runtimeNetworkMetricsError}</p>
+                    ) : !runtimeNetworkMetrics ? (
+                      <div className="monitoring-runtime-empty">Waiting for the first network counter sample…</div>
+                    ) : !runtimeNetworkMetrics.available ? (
+                      <div className="monitoring-runtime-empty">Interface counters visible to the Manager are unavailable in this environment.</div>
+                    ) : runtimeNetworkMetrics.interfaces.length === 0 ? (
+                      <div className="monitoring-runtime-empty">No readable network interface counters were reported.</div>
+                    ) : (
+                      <>
+                        <div className="monitoring-resource-grid">
+                          {runtimeNetworkMetrics.interfaces.map((item) => (
+                            <article className="monitoring-resource-card" key={item.name}>
+                              <span>{item.name}</span>
+                              <strong>RX {formatBytesPerSecond(item.rx_bytes_per_second)}</strong>
+                              <small>TX {formatBytesPerSecond(item.tx_bytes_per_second)}</small>
+                              <small>
+                                {item.rate_status === "ready"
+                                  ? `Measured over ${runtimeNetworkMetrics.sample_interval_seconds ?? "—"} s`
+                                  : `Rate ${item.rate_status.replaceAll("_", " ")} · need a valid consecutive sample`}
+                              </small>
+                              <div className="monitoring-network-history">
+                                <small>Recent persisted rates</small>
+                                {getRecentNetworkRates(runtimeNetworkMetrics.history, item.name).length === 0 ? (
+                                  <small>More consecutive samples are needed for a trend.</small>
+                                ) : getRecentNetworkRates(runtimeNetworkMetrics.history, item.name).map((sample) => (
+                                  <small key={sample.sampled_at}>
+                                    {new Date(sample.sampled_at * 1000).toLocaleTimeString()} · RX {formatBytesPerSecond(sample.rx_bytes_per_second)} · TX {formatBytesPerSecond(sample.tx_bytes_per_second)}
+                                  </small>
+                                ))}
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                        <div className="monitoring-runtime-service-meta">
+                          <span>Stored samples: <b>{runtimeNetworkMetrics.history_count} / {runtimeNetworkMetrics.history_max_samples}</b></span>
+                          <span>History response: <b>{runtimeNetworkMetrics.history.length} recent samples</b></span>
+                          <span>Latest sample: <b>{new Date(runtimeNetworkMetrics.sampled_at * 1000).toLocaleTimeString()}</b></span>
+                          <span>Retention: <b>up to 24 hours, bounded by sample cap</b></span>
+                        </div>
+                        {runtimeNetworkMetrics.status !== "complete" && (
+                          <p className="monitoring-runtime-note">Some interface rows were unavailable or omitted. Rates are not presented as complete host totals.</p>
+                        )}
+                      </>
+                    )}
+                    <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. When no previous sample is available, counters reset or sampling gaps exceed five minutes, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
 
                   <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
@@ -4857,7 +5001,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </section>
                 </>
               )}
-              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and I/O bytes are cumulative counters, not throughput or utilization rates. Network traffic rates and a persistent restart timeline are not included yet. Established TCP counts are namespace-wide local-port observations, not process attribution or application health. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. All readings are local, read-only observations.</p>
+              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and process/cgroup I/O bytes are cumulative counters; network RX/TX rates are calculated from consecutive persisted interface byte counters. Network history is stored privately, capped at 4096 samples and pruned after 24 hours. Rates and established-connection counts describe the Manager-visible network namespace and are not attributed to WaterWall Core. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. No service lifecycle, firewall or network configuration is changed.</p>
             </section>
 
             <section className="audit-view">

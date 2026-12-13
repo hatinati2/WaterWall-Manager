@@ -129,6 +129,11 @@ from waterwall_manager.multi_tunnel_generation import (
     public_multi_tunnel_resolution,
     resolve_local_multi_tunnel_manifest,
 )
+from waterwall_manager.network_metrics import (
+    NetworkMetricsError,
+    NetworkMetricsInvalid,
+    collect_network_metrics,
+)
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -290,6 +295,10 @@ def _tunnel_database_path() -> Path:
 
 def _runtime_evidence_database_path() -> Path:
     return _manager_state_directory() / "runtime-evidence.sqlite3"
+
+
+def _network_metrics_database_path() -> Path:
+    return _manager_state_directory() / "network-metrics.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -2264,6 +2273,22 @@ def runtime_validate_pair_disabled() -> None:
 def runtime_host_metrics() -> dict[str, Any]:
     """Return a read-only point-in-time host and Manager-process resource snapshot."""
     return collect_host_metrics()
+
+
+@app.post("/api/runtime/network-metrics/sample", tags=["runtime"])
+def runtime_network_metrics_sample(
+    history_limit: int = Query(default=60, ge=1, le=120),
+) -> dict[str, Any]:
+    """Persist one sanitized Manager-visible RX/TX counter sample and return best-effort rates."""
+    try:
+        return collect_network_metrics(
+            _network_metrics_database_path(),
+            history_limit=history_limit,
+        )
+    except NetworkMetricsInvalid:
+        raise HTTPException(status_code=400, detail="Network metrics sample request is invalid.") from None
+    except NetworkMetricsError:
+        raise HTTPException(status_code=503, detail="Private network metrics history is unavailable.") from None
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
