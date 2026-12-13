@@ -4383,7 +4383,7 @@ test("network family provides a pair-validated TLS Half-Duplex TCP template", as
   expect(client["peer-carrier"].settings).toMatchObject({
     address: "server.example.net",
     port: 9443,
-    "domain-strategy": "only-ipv4",
+    "dns-behaviour": { resolve: true, strategy: "only-ipv4" },
   });
 
   expect(server["peer-listener"].settings).toMatchObject({
