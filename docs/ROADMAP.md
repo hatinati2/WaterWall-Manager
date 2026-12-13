@@ -265,6 +265,17 @@ rollback gates.
 
 The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).
 
+
+## Phase 8 — structured temporary product testing
+
+- [x] Create a first-pass feature-to-test inventory and evidence-gap matrix in [Structured product test matrix](PRODUCT-TEST-MATRIX.md). This records the existing automated test modules and the CI baseline; it is not a coverage percentage or a claim that operational acceptance has passed.
+- [ ] Review actual test functions behind high-risk modules and map product requirements to named positive, negative, boundary, and recovery cases.
+- [ ] Close safe offline/CI regression gaps for Manager ownership, Agent identity/role/replay controls, transfer-format compatibility, secret redaction, idempotency, backup/restore, and exact rollback.
+- [ ] Review each supported guided template independently for schema, graph/pair rules, generated config, unknown-capability blocking, warning comprehension, and import/export.
+- [ ] Run focused and full CI suites after any test additions; record exact job names, commit SHA, and evidence level.
+- [ ] Keep two-host Core traffic/rollback acceptance separate and unexecuted until explicit written non-production authorization is granted.
+- [ ] Keep the 180-second beginner usability target unverified until the prepared protocol is run with genuinely inexperienced participants.
+
 ## Final phase — repository branch-policy hardening (deferred)
 
 Complete this repository-configuration task only at project close-out, after temporary product testing, regression/stability testing, the planned non-production acceptance review, and the beginner usability study have been assessed. It is intentionally not a blocker for the current product-testing phase.
