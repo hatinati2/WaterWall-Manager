@@ -204,7 +204,10 @@ def _project_core_status(report: object) -> dict[str, Any]:
 
 
 def _project_operations(report: object) -> dict[str, Any]:
-    if not isinstance(report, dict):
+    if (
+        not isinstance(report, dict)
+        or not {"sample_count", "retention_days", "items"}.issubset(report)
+    ):
         return {"available": False}
     items = report.get("items") if isinstance(report.get("items"), list) else []
     latest = items[0] if items and isinstance(items[0], dict) else {}
@@ -299,7 +302,10 @@ def _project_tunnel_history(report: object) -> dict[str, Any]:
 
 
 def _project_audit(report: object) -> dict[str, Any]:
-    if not isinstance(report, dict):
+    if (
+        not isinstance(report, dict)
+        or not {"total", "retention_days", "items"}.issubset(report)
+    ):
         return {"available": False, "total": 0, "counts": []}
     items = report.get("items") if isinstance(report.get("items"), list) else []
     counters: dict[tuple[str, str], int] = {}
