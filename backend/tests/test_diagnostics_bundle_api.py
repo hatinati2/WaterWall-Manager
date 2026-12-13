@@ -17,8 +17,10 @@ def _authenticated(monkeypatch) -> None:
     monkeypatch.setattr(manager_main.admin_auth, "validate_session", lambda _value: True)
 
 
-def test_diagnostics_endpoint_returns_secret_free_zip_for_verified_owned_core(monkeypatch) -> None:
+def test_diagnostics_endpoint_returns_secret_free_zip_for_verified_owned_core(monkeypatch, tmp_path) -> None:
     _authenticated(monkeypatch)
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(manager_main, "_manager_state_directory", lambda: tmp_path)
     monkeypatch.setattr(
         manager_main,
         "collect_host_metrics",
@@ -181,8 +183,10 @@ def test_diagnostics_endpoint_returns_secret_free_zip_for_verified_owned_core(mo
     assert document["manager_owned_core"]["service"]["restart_count"] == 2
 
 
-def test_diagnostics_endpoint_does_not_inspect_unowned_service_or_process(monkeypatch) -> None:
+def test_diagnostics_endpoint_does_not_inspect_unowned_service_or_process(monkeypatch, tmp_path) -> None:
     _authenticated(monkeypatch)
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(manager_main, "_manager_state_directory", lambda: tmp_path)
     monkeypatch.setattr(manager_main, "collect_host_metrics", lambda: {"available": False})
     monkeypatch.setattr(manager_main, "discover_manager_core_service", lambda: {"services": []})
     monkeypatch.setattr(
