@@ -302,7 +302,7 @@ Settings such as `RealityClient.sni`, `verify`,
 they are not incorrectly compared across peers. This check does not attempt to
 re-implement Reality, TLS, or cryptography. Each schema is
 `reference-extracted`; compatibility with the actual installed WaterWall
-build still requires its own runtime validation.
+build still requires an exact audited build-capability profile covering every node before activation; a missing or incomplete profile remains unknown and blocks activation.
 
 QUIC pair validation compares only the shared ALPN setting `protocol`.
 Both QuicClient and QuicServer default it to `h3`; configured identifiers

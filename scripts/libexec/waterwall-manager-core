@@ -75,6 +75,313 @@ COMMITTED_CANDIDATE_TOMBSTONE_TTL_SECONDS = 1800
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PREPARE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
+
+# Each profile is bound to the exact public release archive identity. The
+# installed binary SHA-256 is separately verified against this Manager's
+# root-owned installation record on every probe; it is not guessed or pinned
+# here because GitHub publishes the digest for the archive, not its extracted
+# member. The archive digest binds the exact binary payload and build recipe.
+AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
+    (
+        "v1.6.3", "amd64", "Waterwall-linux-clang-x64.zip",
+        "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+    ): {
+        "profile_id": "waterwall-v1.6.3-linux-clang-x64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.3",
+        "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
+        "build_recipe_sha256": "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
+        "configure_preset": "linux-clang-x64",
+        "target_platform": "Linux",
+        "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
+        "supported_node_types": [
+        "APIServer",
+        "AuthenticationClient",
+        "AuthenticationServer",
+        "Bgp4Client",
+        "Bgp4Server",
+        "BlackHole",
+        "Bridge",
+        "ConnectionFisherClient",
+        "ConnectionFisherServer",
+        "ConnectionStripeClient",
+        "ConnectionStripeServer",
+        "ConnectionToPackets",
+        "Disturber",
+        "DomainResolver",
+        "EncryptionClient",
+        "EncryptionServer",
+        "EnetClient",
+        "EnetServer",
+        "FakeTcpHeaderClient",
+        "FakeTcpHeaderServer",
+        "GnsClient",
+        "GnsServer",
+        "HalfDuplexClient",
+        "HalfDuplexServer",
+        "HeaderClient",
+        "HeaderServer",
+        "HttpClient",
+        "HttpProxyClient",
+        "HttpProxyServer",
+        "HttpServer",
+        "IpManipulator",
+        "IpOverrider",
+        "JunkDatagramSender",
+        "KcpClient",
+        "KcpServer",
+        "KeepAliveClient",
+        "KeepAliveServer",
+        "LoggerTunnel",
+        "MuxClient",
+        "MuxServer",
+        "ObfuscatorClient",
+        "ObfuscatorServer",
+        "PacketCounter",
+        "PacketGenerator",
+        "PacketSplitStream",
+        "PacketsToConnection",
+        "PacketsToStream",
+        "Ping6Client",
+        "Ping6Server",
+        "PingClient",
+        "PingServer",
+        "QuicClient",
+        "QuicServer",
+        "RawSocket",
+        "RealityClient",
+        "RealityServer",
+        "ReverseClient",
+        "ReverseServer",
+        "Router",
+        "RtmpClient",
+        "RtmpServer",
+        "SniffRouter",
+        "Socks5Client",
+        "Socks5Server",
+        "SoftIpLimiter",
+        "SpeedLimit",
+        "SpeedTestClient",
+        "SpeedTestServer",
+        "StreamFragmenter",
+        "StreamToPackets",
+        "SynReply",
+        "TcpConnector",
+        "TcpListener",
+        "TcpUdpConnector",
+        "TcpUdpListener",
+        "TesterClient",
+        "TesterServer",
+        "TlsClient",
+        "TlsServer",
+        "TrojanClient",
+        "TrojanServer",
+        "TunDevice",
+        "UdpConnector",
+        "UdpListener",
+        "UdpOverTcpClient",
+        "UdpOverTcpServer",
+        "UserController",
+        "VlessClient",
+        "VlessServer",
+        "VmessClient",
+        "VmessServer",
+        "WireGuardClient",
+        "WireGuardServer"
+],
+        "unsupported_node_types": [
+        "HintConnectionIN",
+        "HintPacketIN",
+        "Layer3IpRoutingTable",
+        "ProtoBufClient",
+        "ProtoBufServer",
+        "UdpStatelessSocket",
+        "WireGuardDevice"
+],
+        "unsupported_reasons":         {
+                "HintConnectionIN": "input_placeholder_not_runnable",
+                "HintPacketIN": "input_placeholder_not_runnable",
+                "Layer3IpRoutingTable": "official_cmake_option_default_off",
+                "ProtoBufClient": "official_cmake_option_default_off",
+                "ProtoBufServer": "official_cmake_option_default_off",
+                "UdpStatelessSocket": "removed_from_v1.6.3_release",
+                "WireGuardDevice": "legacy_node_replaced_by_wireguard_client_server"
+        }
+    },
+    (
+        "v1.6.3", "arm64", "Waterwall-linux-gcc-arm64.zip",
+        "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
+    ): {
+        "profile_id": "waterwall-v1.6.3-linux-gcc-arm64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.3",
+        "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316",
+        "build_recipe_sha256": "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
+        "configure_preset": "linux-gcc-arm64",
+        "target_platform": "Linux",
+        "node_capability_basis": "Official v1.6.3 CMake linkage defaults and Linux platform guards; the release workflow applies no per-node INCLUDE_* overrides.",
+        "supported_node_types": [
+        "APIServer",
+        "AuthenticationClient",
+        "AuthenticationServer",
+        "Bgp4Client",
+        "Bgp4Server",
+        "BlackHole",
+        "Bridge",
+        "ConnectionFisherClient",
+        "ConnectionFisherServer",
+        "ConnectionStripeClient",
+        "ConnectionStripeServer",
+        "ConnectionToPackets",
+        "Disturber",
+        "DomainResolver",
+        "EncryptionClient",
+        "EncryptionServer",
+        "EnetClient",
+        "EnetServer",
+        "FakeTcpHeaderClient",
+        "FakeTcpHeaderServer",
+        "GnsClient",
+        "GnsServer",
+        "HalfDuplexClient",
+        "HalfDuplexServer",
+        "HeaderClient",
+        "HeaderServer",
+        "HttpClient",
+        "HttpProxyClient",
+        "HttpProxyServer",
+        "HttpServer",
+        "IpManipulator",
+        "IpOverrider",
+        "JunkDatagramSender",
+        "KcpClient",
+        "KcpServer",
+        "KeepAliveClient",
+        "KeepAliveServer",
+        "LoggerTunnel",
+        "MuxClient",
+        "MuxServer",
+        "ObfuscatorClient",
+        "ObfuscatorServer",
+        "PacketCounter",
+        "PacketGenerator",
+        "PacketSplitStream",
+        "PacketsToConnection",
+        "PacketsToStream",
+        "Ping6Client",
+        "Ping6Server",
+        "PingClient",
+        "PingServer",
+        "QuicClient",
+        "QuicServer",
+        "RawSocket",
+        "RealityClient",
+        "RealityServer",
+        "ReverseClient",
+        "ReverseServer",
+        "Router",
+        "RtmpClient",
+        "RtmpServer",
+        "SniffRouter",
+        "Socks5Client",
+        "Socks5Server",
+        "SoftIpLimiter",
+        "SpeedLimit",
+        "SpeedTestClient",
+        "SpeedTestServer",
+        "StreamFragmenter",
+        "StreamToPackets",
+        "SynReply",
+        "TcpConnector",
+        "TcpListener",
+        "TcpUdpConnector",
+        "TcpUdpListener",
+        "TesterClient",
+        "TesterServer",
+        "TlsClient",
+        "TlsServer",
+        "TrojanClient",
+        "TrojanServer",
+        "TunDevice",
+        "UdpConnector",
+        "UdpListener",
+        "UdpOverTcpClient",
+        "UdpOverTcpServer",
+        "UserController",
+        "VlessClient",
+        "VlessServer",
+        "VmessClient",
+        "VmessServer",
+        "WireGuardClient",
+        "WireGuardServer"
+],
+        "unsupported_node_types": [
+        "HintConnectionIN",
+        "HintPacketIN",
+        "Layer3IpRoutingTable",
+        "ProtoBufClient",
+        "ProtoBufServer",
+        "UdpStatelessSocket",
+        "WireGuardDevice"
+],
+        "unsupported_reasons":         {
+                "HintConnectionIN": "input_placeholder_not_runnable",
+                "HintPacketIN": "input_placeholder_not_runnable",
+                "Layer3IpRoutingTable": "official_cmake_option_default_off",
+                "ProtoBufClient": "official_cmake_option_default_off",
+                "ProtoBufServer": "official_cmake_option_default_off",
+                "UdpStatelessSocket": "removed_from_v1.6.3_release",
+                "WireGuardDevice": "legacy_node_replaced_by_wireguard_client_server"
+        }
+    },
+}
+
+# The Manager can reach these additional v1.6.3 assets through its deterministic
+# architecture fallback when the preferred generic artifact is absent. Their
+# CPU/compiler presets change instruction targeting, not the CMake node
+# inclusion switches; all five exact archive identities are recorded in the
+# canonical manifest and remain independently digest-bound.
+_V163_LINUX_BASE_PROFILE = AUDITED_CORE_BUILD_PROFILES[
+    (
+        "v1.6.3", "amd64", "Waterwall-linux-clang-x64.zip",
+        "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+    )
+]
+for _profile_id, _architecture, _asset, _archive_sha256, _preset in (
+    (
+        "waterwall-v1.6.3-linux-gcc-x64",
+        "amd64",
+        "Waterwall-linux-gcc-x64.zip",
+        "013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d",
+        "linux-gcc-x64",
+    ),
+    (
+        "waterwall-v1.6.3-linux-gcc-x64-old-cpu",
+        "amd64",
+        "Waterwall-linux-gcc-x64-old-cpu.zip",
+        "62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d",
+        "linux-gcc-x64-old-cpu",
+    ),
+    (
+        "waterwall-v1.6.3-linux-gcc-arm64-old-cpu",
+        "arm64",
+        "Waterwall-linux-gcc-arm64-old-cpu.zip",
+        "c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31",
+        "linux-gcc-arm64-old-cpu",
+    ),
+):
+    _profile = dict(_V163_LINUX_BASE_PROFILE)
+    _profile["profile_id"] = _profile_id
+    _profile["configure_preset"] = _preset
+    _profile["node_capability_basis"] = (
+        "Official v1.6.3 CMake linkage defaults and Linux platform guards; "
+        "the exact release matrix preset changes compiler/CPU targeting only "
+        "and applies no per-node INCLUDE_* overrides."
+    )
+    AUDITED_CORE_BUILD_PROFILES[
+        ("v1.6.3", _architecture, _asset, _archive_sha256)
+    ] = _profile
+
 OWNER_FILE = STATE_ROOT / "ownership.json"
 LOG_ROOT = Path("/var/log/waterwall-manager-core")
 UNIT_NAME = "waterwall-manager-core.service"
@@ -2290,6 +2597,8 @@ def _activate_multi_tunnel_deployment(
     )
     if _systemd_properties().get("ActiveState", "unknown") not in {"inactive", "failed", "not-found"}:
         raise HelperError("The Manager-owned Core service is not stopped at activation.", 409, "core_running")
+    owned_generation = _load_multi_tunnel_state(marker)
+    _require_core_graph_capabilities(marker, owned_generation["graphs"])
     result = _systemctl(["start", UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The Manager-owned multi-tunnel Core service failed to start.", 503, "activation_failed")
@@ -2942,6 +3251,169 @@ def _verified_current_core_binary_sha256(marker: dict[str, Any]) -> str:
     if not hmac.compare_digest(actual, expected):
         raise HelperError("The installed Core binary does not match its recorded SHA-256 fingerprint.", 409, "managed_binary_unavailable")
     return actual
+
+
+def _manager_core_build_identity(marker: dict[str, Any]) -> dict[str, str]:
+    """Return exact provenance for this Manager-owned binary, never a discovered host binary."""
+    version = marker.get("current_version")
+    versions = marker.get("versions")
+    version_record = versions.get(version) if isinstance(versions, dict) and isinstance(version, str) else None
+    if not isinstance(version_record, dict):
+        raise HelperError("The Manager-owned Core release provenance is incomplete.", 409, "managed_binary_unavailable")
+    asset = version_record.get("asset")
+    archive_sha256 = version_record.get("archive_sha256")
+    if (
+        not isinstance(asset, str)
+        or not re.fullmatch(r"Waterwall-[A-Za-z0-9._-]+\.zip", asset)
+        or not isinstance(archive_sha256, str)
+        or not SHA256_PATTERN.fullmatch(archive_sha256)
+    ):
+        raise HelperError("The Manager-owned Core release provenance is incomplete.", 409, "managed_binary_unavailable")
+    return {
+        "version": version,
+        "architecture": _arch(),
+        "asset": asset,
+        "archive_sha256": archive_sha256,
+        "binary_sha256": _verified_current_core_binary_sha256(marker),
+    }
+
+
+def _graph_node_types(graphs: list[dict[str, Any]]) -> list[str]:
+    node_types: set[str] = set()
+    for graph in graphs:
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        if not isinstance(nodes, list):
+            raise HelperError("A Manager-owned Core graph has an invalid node list.", 409, "ownership_conflict")
+        for node in nodes:
+            node_type = node.get("type") if isinstance(node, dict) else None
+            if not isinstance(node_type, str) or not NODE_TYPE_PATTERN.fullmatch(node_type):
+                raise HelperError("A Manager-owned Core graph contains an invalid node type.", 409, "ownership_conflict")
+            node_types.add(node_type)
+    return sorted(node_types)
+
+
+def _core_build_capability_report_from_node_types(
+    marker: dict[str, Any],
+    node_types: list[str],
+) -> dict[str, Any]:
+    """Resolve source-audited support from node type names only; never accept config values."""
+    identity = _manager_core_build_identity(marker)
+    requested = sorted(set(node_types))
+    profile_key = (
+        identity["version"],
+        identity["architecture"],
+        identity["asset"],
+        identity["archive_sha256"],
+    )
+    profile = AUDITED_CORE_BUILD_PROFILES.get(profile_key)
+    if not requested:
+        return {
+            "status": "not_evaluated",
+            "reason": "no_manager_owned_graph_registered",
+            "build": identity,
+            "profile_id": profile.get("profile_id") if isinstance(profile, dict) else None,
+            "source_repository": profile.get("source_repository") if isinstance(profile, dict) else None,
+            "release_tag": profile.get("release_tag") if isinstance(profile, dict) else None,
+            "configure_preset": profile.get("configure_preset") if isinstance(profile, dict) else None,
+            "source_commit": profile.get("source_commit") if isinstance(profile, dict) else None,
+            "build_recipe_sha256": profile.get("build_recipe_sha256") if isinstance(profile, dict) else None,
+            "requested_node_types": [],
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unsupported_reasons": {},
+            "unknown_node_types": [],
+        }
+    if not isinstance(profile, dict):
+        return {
+            "status": "unknown",
+            "reason": "no_exact_audited_build_profile",
+            "build": identity,
+            "profile_id": None,
+            "source_commit": None,
+            "build_recipe_sha256": None,
+            "requested_node_types": requested,
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unknown_node_types": requested,
+        }
+    supported_values = profile.get("supported_node_types")
+    unsupported_values = profile.get("unsupported_node_types")
+    source_commit = profile.get("source_commit")
+    recipe_sha256 = profile.get("build_recipe_sha256")
+    profile_id = profile.get("profile_id")
+    unsupported_reasons = profile.get("unsupported_reasons", {})
+    if (
+        not isinstance(supported_values, list)
+        or not isinstance(unsupported_values, list)
+        or any(not isinstance(item, str) or not NODE_TYPE_PATTERN.fullmatch(item) for item in supported_values + unsupported_values)
+        or len(set(supported_values)) != len(supported_values)
+        or len(set(unsupported_values)) != len(unsupported_values)
+        or not set(supported_values).isdisjoint(unsupported_values)
+        or not isinstance(source_commit, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", source_commit)
+        or not isinstance(recipe_sha256, str)
+        or not SHA256_PATTERN.fullmatch(recipe_sha256)
+        or not isinstance(profile_id, str)
+        or not profile_id
+        or not isinstance(unsupported_reasons, dict)
+        or any(
+            key not in set(unsupported_values) or not isinstance(value, str) or not value
+            for key, value in unsupported_reasons.items()
+        )
+    ):
+        raise HelperError("The installed-Core capability profile is malformed or internally inconsistent.", 503, "capability_profile_invalid")
+    supported = set(supported_values)
+    unsupported = set(unsupported_values)
+    unknown = set(requested) - supported - unsupported
+    unsupported_requested = set(requested) & unsupported
+    supported_requested = set(requested) & supported
+    status = "unsupported" if unsupported_requested else "unknown" if unknown else "supported"
+    return {
+        "status": status,
+        "reason": None if status == "supported" else "node_support_not_proven",
+        "build": identity,
+        "profile_id": profile_id,
+        "source_repository": profile.get("source_repository"),
+        "release_tag": profile.get("release_tag"),
+        "configure_preset": profile.get("configure_preset"),
+        "source_commit": source_commit,
+        "build_recipe_sha256": recipe_sha256,
+        "requested_node_types": requested,
+        "supported_node_types": sorted(supported_requested),
+        "unsupported_node_types": sorted(unsupported_requested),
+        "unsupported_reasons": {
+            node_type: unsupported_reasons[node_type]
+            for node_type in sorted(unsupported_requested)
+            if node_type in unsupported_reasons
+        },
+        "unknown_node_types": sorted(unknown),
+    }
+
+
+def _core_build_capability_report(
+    marker: dict[str, Any],
+    graphs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Evaluate Manager-owned graphs using only their node type names."""
+    return _core_build_capability_report_from_node_types(marker, _graph_node_types(graphs))
+
+
+def _require_core_graph_capabilities(marker: dict[str, Any], graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    report = _core_build_capability_report(marker, graphs)
+    if report["status"] == "unknown":
+        raise HelperError(
+            "Activation is blocked because this exact Manager-owned WaterWall build has no audited node-capability profile. The service and configuration were left unchanged.",
+            409,
+            "core_capabilities_unknown",
+        )
+    if report["status"] == "unsupported":
+        nodes = ", ".join(report["unsupported_node_types"])
+        raise HelperError(
+            f"Activation is blocked because this exact WaterWall build does not support: {nodes}. The service and configuration were left unchanged.",
+            409,
+            "core_node_unsupported",
+        )
+    return report
 
 
 def _multi_candidate_generation_digests(
@@ -4331,6 +4803,7 @@ def _activate_config_deployment(
     except (OSError, json.JSONDecodeError):
         raise HelperError("The Manager-owned listener graph is unavailable; activation was blocked.", 409, "ownership_conflict") from None
     _assert_listener_ports_clear(graph)
+    _require_core_graph_capabilities(marker, [graph])
     result = _systemctl(["start", UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The dedicated Manager-owned Core service failed to start.", 503, "activation_failed")
@@ -4720,6 +5193,19 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
             "architecture": _arch(),
             "version": None,
             "install_path": None,
+            "build_provenance": None,
+            "capability_report": {
+                "status": "unavailable",
+                "reason": "core_not_installed",
+                "build": None,
+                "profile_id": None,
+                "source_commit": None,
+                "build_recipe_sha256": None,
+                "requested_node_types": [],
+                "supported_node_types": [],
+                "unsupported_node_types": [],
+                "unknown_node_types": [],
+            },
             "service": {
                 "unit": UNIT_NAME,
                 "load_state": "not-found",
@@ -4773,12 +5259,25 @@ def _status_result(marker: dict[str, Any] | None) -> dict[str, Any]:
         }
         for item in multi_state["entries"]
     ] if multi_state is not None else []
+    if config_ready and config_mode == "multi" and multi_state is not None:
+        capability_graphs = multi_state["graphs"]
+    elif config_ready:
+        try:
+            capability_graphs = [json.loads(NODES_FILE.read_text(encoding="utf-8"))]
+        except (OSError, json.JSONDecodeError):
+            raise HelperError("The Manager-owned Core graph cannot be read for capability reporting.", 409, "ownership_conflict") from None
+    else:
+        capability_graphs = []
+    build_provenance = _manager_core_build_identity(marker)
+    capability_report = _core_build_capability_report(marker, capability_graphs)
     return {
         "installed": True,
         "ownership": "manager_owned",
         "architecture": _arch(),
         "version": current_version,
         "install_path": str(CORE_ROOT / "current"),
+        "build_provenance": build_provenance,
+        "capability_report": capability_report,
         "service": {
             "unit": UNIT_NAME,
             "load_state": properties.get("LoadState", "unknown"),
@@ -4931,16 +5430,21 @@ def _service_action(action: str) -> dict[str, Any]:
             409,
             "manager_config_required",
         )
-    if action in {"start", "restart"} and _systemd_properties().get("ActiveState", "unknown") != "active":
+    if action in {"start", "restart"}:
         if marker.get("config_mode") == "multi":
             state = _load_multi_tunnel_state(marker)
-            _assert_listener_ports_clear_for_graphs(state["graphs"])
+            graphs = state["graphs"]
+            if _systemd_properties().get("ActiveState", "unknown") != "active":
+                _assert_listener_ports_clear_for_graphs(graphs)
         else:
             try:
                 graph = json.loads(NODES_FILE.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 raise HelperError("The current Manager-owned listener graph is unavailable; start was blocked.", 409, "ownership_conflict") from None
-            _assert_listener_ports_clear(graph)
+            graphs = [graph]
+            if _systemd_properties().get("ActiveState", "unknown") != "active":
+                _assert_listener_ports_clear(graph)
+        _require_core_graph_capabilities(marker, graphs)
     result = _systemctl([action, UNIT_NAME])
     if result.returncode != 0:
         raise HelperError("The dedicated Manager-owned Core service action failed. Check its status and logs.")
@@ -5444,6 +5948,49 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
         action = arguments[0]
         if action == "status" and len(arguments) == 1:
             _ok({"status": _status_result(_load_owner())})
+        elif action == "capabilities" and len(arguments) == 1:
+            raw_payload = sys.stdin.buffer.read(MAX_MULTI_TUNNEL_CANDIDATE_BYTES + 1)
+            if len(raw_payload) > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+                raise HelperError("The capability report request exceeds the 16 MiB limit.", 413, "capability_request_too_large")
+            try:
+                payload = json.loads(raw_payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("The capability report request is not valid UTF-8 JSON.", 422, "invalid_capability_request") from None
+            if not isinstance(payload, dict) or set(payload) != {"node_types"}:
+                raise HelperError("The capability report accepts only a node_types array.", 422, "invalid_capability_request")
+            node_types = payload.get("node_types")
+            if (
+                not isinstance(node_types, list)
+                or not 1 <= len(node_types) <= MAX_TUNNEL_GRAPH_NODES
+                or any(
+                    not isinstance(node_type, str)
+                    or not NODE_TYPE_PATTERN.fullmatch(node_type)
+                    for node_type in node_types
+                )
+            ):
+                raise HelperError("The capability report node types are outside the permitted bounds.", 422, "invalid_capability_request")
+            marker = _load_owner()
+            if marker is None:
+                _ok({"capability_report": {
+                    "status": "unavailable",
+                    "reason": "core_not_installed",
+                    "build": None,
+                    "profile_id": None,
+                    "source_repository": None,
+                    "release_tag": None,
+                    "configure_preset": None,
+                    "source_commit": None,
+                    "build_recipe_sha256": None,
+                    "requested_node_types": [],
+                    "supported_node_types": [],
+                    "unsupported_node_types": [],
+                    "unsupported_reasons": {},
+                    "unknown_node_types": [],
+                }})
+            else:
+                _verify_layout(marker)
+                report = _core_build_capability_report_from_node_types(marker, node_types)
+                _ok({"capability_report": report})
         elif action == "logs" and len(arguments) == 3 and arguments[1] == "--lines" and arguments[2].isdigit():
             _ok({"logs": _logs(int(arguments[2]))})
         elif action == "install" and len(arguments) == 3 and arguments[1] == "--version":

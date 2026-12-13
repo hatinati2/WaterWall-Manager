@@ -53,7 +53,7 @@ This grant is managed separately from pairing approval, is revocable, and author
 
 ## Prepare and receipt verification
 
-The initiating panel's endpoint is staged first using the same local /api/core/config/prepare validation path and root helper that enforce local ownership, existing stopped-service policy, port checks, graph/pair validation, sandbox checks and bounded staging. The active config/history and Core service state remain unchanged.
+The initiating panel's endpoint is staged first using the same local /api/core/config/prepare validation path and root helper that enforce local ownership, existing stopped-service policy, port checks, graph/pair validation, exact installed-build identity capture and bounded staging. No runtime sandbox or Core process is started. The active config/history and Core service state remain unchanged. The exact-build capability profile is enforced at the later activation boundary.
 
 It then sends one Prepare request to the selected remote profile. The receiving Manager runs the same local validation/staging path and replies with:
 
@@ -116,6 +116,6 @@ The recovery endpoint changes only the profile ID used by a later cleanup or rol
 ## Hard ownership boundary
 
 - Each Manager stages only its own locally generated graph and its own registered Core candidate.
-- Missing/invalid ownership marker, service state uncertainty, port conflict/inconclusive check, sandbox failure, peer identity mismatch, missing per-role grant or invalid receipt is a hard deny.
+- Missing/invalid ownership marker, service state uncertainty, port conflict/inconclusive check, unknown/unsupported build capability at activation, peer identity mismatch, missing per-role grant or invalid receipt is a hard deny.
 - Only the exact Manager-owned candidate config/history and that Manager's fixed Core service may change after explicit deployment authorization. Unrelated services, manual/other-Manager tunnels, arbitrary files, processes and firewall rules are never modified.
 - No shell, arbitrary path, generic command, host-wide tunnel enumeration or firewall mutation is part of the deployment workflow.

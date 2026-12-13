@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Download, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -30,6 +31,7 @@ type GraphReport = {
   errors?: ValidationIssue[];
   warnings?: ValidationIssue[];
   detail?: string;
+  capability_report?: Record<string, unknown>;
 };
 
 const REDACTED_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -405,7 +407,11 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [generated, setGenerated] = useState<GeneratedArtifacts | null>(null);
-  const [report, setReport] = useState<{ errors: ValidationIssue[]; warnings: ValidationIssue[] } | null>(null);
+  const [report, setReport] = useState<{
+    errors: ValidationIssue[];
+    warnings: ValidationIssue[];
+    capability_reports: GraphReport[];
+  } | null>(null);
 
   function clearValidation() {
     setGenerated(null);
@@ -533,11 +539,11 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
         ...(serverReport.warnings ?? []).map((item) => ({ ...item, path: "Server: " + item.path })),
       ];
       if (!clientReport.valid || !serverReport.valid || errors.length > 0) {
-        setReport({ errors, warnings });
+        setReport({ errors, warnings, capability_reports: [clientReport, serverReport] });
         throw new Error("One or both WireGuard connection-mode graphs need correction.");
       }
       setGenerated({ ...candidate, keyVerification });
-      setReport({ errors, warnings });
+      setReport({ errors, warnings, capability_reports: [clientReport, serverReport] });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The WireGuard connection-mode artifacts could not be generated.");
     } finally {
@@ -692,6 +698,7 @@ export default function WireGuardConnectionModeBuilder({ apiFetch }: { apiFetch:
 
       {generated && (
         <div className="datagram-builder-result">
+          <InstalledCoreCapabilityNotice validation={report?.capability_reports ?? []} />
           <div className="datagram-builder-result-state success">
             <CheckCircle2 size={17} />
             <strong>Client graph and account-backed Server graph passed schema/graph validation</strong>

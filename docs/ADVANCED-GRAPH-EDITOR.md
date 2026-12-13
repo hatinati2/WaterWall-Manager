@@ -20,7 +20,7 @@ The Advanced Graph Editor is a two-document authoring workspace for WaterWall \`
 
 This editor is primarily an authoring and compile-validation workspace. Saved library entries remain drafts until the administrator explicitly selects **Register on this local Core**. That action loads the saved design, recompiles both endpoint graphs and pair mappings, then registers only this Manager's selected local endpoint role in its own Manager-owned Core. The registered-tunnel list, single-tunnel removal and whole-generation rollback operate only on that local Core. Add/update/remove/rollback require the local Core service to be stopped; registration and rollback never start it automatically and never contact the peer Manager. The library stores both endpoint graphs in the Manager's owner-only state database. Those graphs may contain passwords or private keys, and Manager state backups are not encrypted.
 
-Manual Sandbox/runtime acceptance is deferred until the remaining product implementation and the temporary/permanent product test phases have finished. The existing backend runtime validator remains in the codebase for that later phase, but its manual buttons are not exposed in the active Builder workflow.
+The historical manual Sandbox/runtime-validation path is frozen and archived. No runtime validator is imported by the active backend or executed by CI; the legacy API returns HTTP 410 without launching any process. Current acceptance relies on source/schema/graph/pair validation, exact-build capability profiles and separately authorized non-production operational tests.
 
 
 

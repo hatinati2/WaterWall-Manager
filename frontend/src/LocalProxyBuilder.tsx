@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ProxyKind = "socks5" | "http";
@@ -198,6 +199,7 @@ export default function LocalProxyBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
 
       {report && config && (
         <div className="local-proxy-result">
+          <InstalledCoreCapabilityNotice validation={report} />
           <div className={report.valid ? "local-proxy-result-state success" : "local-proxy-result-state failed"}>
             {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
             <strong>{report.valid ? "Config graph is valid" : "Config needs correction"}</strong>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
 import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 import { CheckCircle2, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -252,6 +253,7 @@ export default function UdpOverTcpTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
 
       {report && generated && (
         <div className="datagram-builder-result">
+          <InstalledCoreCapabilityNotice validation={report} />
           <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
             {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
             <strong>{report.valid ? "Both UDP-over-TCP endpoint graphs are valid" : "UDP-over-TCP pair needs correction"}</strong>

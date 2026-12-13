@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type RtmpMode = "rtmp" | "rtmps";
@@ -431,6 +432,7 @@ export default function RtmpTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) 
 
           {report && generated && (
             <div className="datagram-builder-result">
+              <InstalledCoreCapabilityNotice validation={report} />
               <div className={report.valid ? "datagram-builder-result-state success" : "datagram-builder-result-state failed"}>
                 {report.valid ? <CheckCircle2 size={17} /> : <XCircle size={17} />}
                 <strong>{report.valid

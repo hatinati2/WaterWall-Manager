@@ -349,7 +349,6 @@ required_packages=(
   python3
   python3-venv
   python3-pip
-  bubblewrap
 )
 if (( NODE_RUNTIME_READY == 0 )); then
   required_packages+=(nodejs)
@@ -380,7 +379,6 @@ node --version >/dev/null 2>&1 || die "Node.js is required to build the panel fr
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' \
   || die "Node.js 18 or newer is required to build the frontend."
 npm --version >/dev/null 2>&1 || die "npm is required to build the frontend."
-command -v bwrap >/dev/null 2>&1 || die "bubblewrap installation failed."
 
 log "Existing Hiddify, WaterWall and other tunnel services are outside the install scope; only Manager-reserved paths and the explicitly selected free panel port will be used."
 log "Downloading WaterWall Manager source."

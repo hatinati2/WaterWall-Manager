@@ -7,6 +7,28 @@ type CoreStatus = {
   architecture: string;
   version: string | null;
   install_path: string | null;
+  build_provenance?: {
+    version: string;
+    architecture: string;
+    asset: string;
+    archive_sha256: string;
+    binary_sha256: string;
+  } | null;
+  capability_report?: {
+    status: "unavailable" | "not_evaluated" | "unknown" | "unsupported" | "supported";
+    reason: string | null;
+    profile_id: string | null;
+    source_repository?: string | null;
+    release_tag?: string | null;
+    configure_preset?: string | null;
+    source_commit: string | null;
+    build_recipe_sha256: string | null;
+    requested_node_types: string[];
+    supported_node_types: string[];
+    unsupported_node_types: string[];
+    unsupported_reasons?: Record<string, string>;
+    unknown_node_types: string[];
+  };
   service: {
     unit: string;
     load_state: string;
@@ -298,6 +320,58 @@ export default function CoreRuntimePanel() {
             )}
             <p className="core-runtime-fingerprint-note">
               این هش، بایت‌های فایل اجرایی را مشخص می‌کند؛ به‌تنهایی اصالت انتشار یا پشتیبانی مستقل هر Node را ثابت نمی‌کند.
+            </p>
+          </section>
+
+          <section className="core-runtime-fingerprint-card" aria-label="Installed Core node capability">
+            <div className="core-runtime-fingerprint-heading">
+              <div>
+                <strong>پشتیبانی Nodeها در همین Build نصب‌شده</strong>
+                <span>مستقل از فهرست مستندات؛ وابسته به شواهد دقیق Artifact و تنظیمات Build</span>
+              </div>
+              <strong>{
+                status.capability_report?.status === "supported" ? "تأیید compile-time" :
+                status.capability_report?.status === "unsupported" ? "دارای Node ناسازگار" :
+                status.capability_report?.status === "not_evaluated" ? "هنوز ارزیابی نشده" : "نامشخص"
+              }</strong>
+            </div>
+            {status.capability_report?.status === "supported" && (
+              <p className="core-runtime-fingerprint-message" role="status">
+                تمام Nodeهای این گراف در پروفایل Build دقیق همین Artifact از نظر کامپایل و لینک‌شدن وجود دارند.
+              </p>
+            )}
+            {status.capability_report?.status === "unsupported" && (
+              <div className="core-runtime-fingerprint-message" role="alert">
+                <p>این Build برخی Nodeهای گراف را پشتیبانی نمی‌کند: {status.capability_report.unsupported_node_types.join(", ")}.</p>
+                {status.capability_report.unsupported_node_types.map((nodeType) => (
+                  <p key={nodeType} className="core-runtime-fingerprint-note">
+                    {nodeType}: {status.capability_report?.unsupported_reasons?.[nodeType] ?? "در این Build پشتیبانی نمی‌شود"}
+                  </p>
+                ))}
+              </div>
+            )}
+            {status.capability_report?.status === "unknown" && (
+              <p className="core-runtime-fingerprint-message" role="alert">
+                برای این ترکیب دقیق نسخه، معماری، Artifact و SHA-256 پروفایل ممیزی‌شده وجود ندارد. Start، Restart و Activation جدید مسدود می‌شوند؛ سرویس در حال اجرای فعلی خودکار متوقف یا تغییر داده نمی‌شود.
+              </p>
+            )}
+            {(!status.capability_report || status.capability_report.status === "not_evaluated") && (
+              <p className="core-runtime-fingerprint-message">
+                هنوز گراف متعلق به Manager برای ارزیابی انتخاب نشده است. هنگام طراحی یا آماده‌سازی گراف می‌توان گزارش دقیق Nodeهای آن را دریافت کرد.
+              </p>
+            )}
+            {status.capability_report?.unknown_node_types?.length ? (
+              <p className="core-runtime-fingerprint-note">
+                Nodeهای بدون مدرک: {status.capability_report.unknown_node_types.join(", ")}
+              </p>
+            ) : null}
+            {status.capability_report?.profile_id && (
+              <p className="core-runtime-fingerprint-note">
+                پروفایل: {status.capability_report.profile_id} · Release: {status.capability_report.release_tag ?? "نامشخص"} · Preset: {status.capability_report.configure_preset ?? "نامشخص"} · Source: {status.capability_report.source_commit ?? "نامشخص"}
+              </p>
+            )}
+            <p className="core-runtime-fingerprint-note">
+              این گزارش فقط وجود Node در Build را از روی سورس و تنظیمات کامپایل اثبات می‌کند؛ پذیرش کانفیگ، Start موفق، Handshake، اتصال انتهابه‌انتها یا ترافیک کاربردی را ثابت نمی‌کند.
             </p>
           </section>
 

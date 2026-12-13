@@ -137,9 +137,11 @@ their own complete reliable-stream review.
 
 Mux is a stream-multiplexing protocol, not a tunnel security feature. The
 existing reverse handshake remains separate and is not encryption or peer
-authentication. Exact installed-Core support, memory behavior under the
-chosen worker/RAM profile, and end-to-end operation remain runtime release
-gates.
+authentication. Before activation, each selected Manager must have an exact
+audited installed-build capability profile covering every node in its graph.
+Memory behavior under the chosen worker/RAM profile and end-to-end operation
+remain separate non-production operational acceptance gates. No runtime
+sandbox or disposable Core startup is part of this validation path.
 
 ## Plain TCP option
 

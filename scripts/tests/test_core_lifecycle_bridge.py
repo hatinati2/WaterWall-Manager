@@ -366,6 +366,28 @@ def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
     assert "visudo -c -f \"$LEGACY_SUDOERS\"" in script
 
 
+def test_bridge_accepts_only_bounded_read_only_capability_reports() -> None:
+    payload = json.dumps({"node_types": ["TcpListener", "TcpConnector"]}, separators=(",", ":"))
+    arguments, input_text = bridge._validate_request(request(["capabilities"], payload))
+    assert arguments == ["capabilities"]
+    assert input_text == payload
+
+    invalid = [
+        request(["capabilities"]),
+        request(["capabilities", "--path", "/etc/passwd"], payload),
+        request(["capabilities"], "{\"node_types\":[\"TcpListener\"],\"command\":\"id\"}"),
+        request(["capabilities"], "{\"graphs\":[{\"nodes\":[{\"type\":\"TcpListener\"}]}]}"),
+        request(["capabilities"], "x" * (bridge.MAX_MULTI_TUNNEL_INPUT_BYTES + 1)),
+    ]
+    for raw in invalid:
+        try:
+            bridge._validate_request(raw)
+        except bridge.BridgeError:
+            pass
+        else:
+            raise AssertionError("invalid capability report requests must be rejected")
+
+
 def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token() -> None:
     candidate_id = "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44"
     deployment_id = "5a43a2e8-faf3-4312-9ee0-8d0986134e2b"
@@ -412,6 +434,7 @@ def test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_priva
 
 if __name__ == "__main__":
     test_bridge_accepts_only_fixed_core_lifecycle_actions()
+    test_bridge_accepts_only_bounded_read_only_capability_reports()
     test_bridge_accepts_only_exact_read_only_get_tunnel_command()
     test_bridge_accepts_only_fixed_multi_tunnel_v2_lifecycle_commands_with_private_token()
     test_bridge_rejects_shells_unknown_actions_and_unexpected_arguments()

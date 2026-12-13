@@ -1,0 +1,62 @@
+{
+  "capability_scope": "Compile-time node inclusion only; Linux platform guards apply. Does not establish config acceptance, startup, handshake, traffic, health, throughput, or production readiness.",
+  "configure_command_options": {
+    "BUILD_TESTING": "ON",
+    "WATERWALL_ENABLE_TUN_TCP_SPEEDTEST": "OFF",
+    "per_node_INCLUDE_overrides": "none"
+  },
+  "release_artifacts": [
+    {
+      "architecture": "amd64",
+      "archive_sha256": "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+      "asset": "Waterwall-linux-clang-x64.zip",
+      "configure_preset": "linux-clang-x64",
+      "manager_selection": "preferred",
+      "pack_runtime": "ON"
+    },
+    {
+      "architecture": "amd64",
+      "archive_sha256": "013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d",
+      "asset": "Waterwall-linux-gcc-x64.zip",
+      "configure_preset": "linux-gcc-x64",
+      "manager_selection": "preferred-fallback",
+      "pack_runtime": "ON"
+    },
+    {
+      "architecture": "amd64",
+      "archive_sha256": "62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d",
+      "asset": "Waterwall-linux-gcc-x64-old-cpu.zip",
+      "configure_preset": "linux-gcc-x64-old-cpu",
+      "manager_selection": "fallback",
+      "pack_runtime": "ON"
+    },
+    {
+      "architecture": "arm64",
+      "archive_sha256": "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
+      "asset": "Waterwall-linux-gcc-arm64.zip",
+      "configure_preset": "linux-gcc-arm64",
+      "manager_selection": "preferred",
+      "pack_runtime": "OFF"
+    },
+    {
+      "architecture": "arm64",
+      "archive_sha256": "c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31",
+      "asset": "Waterwall-linux-gcc-arm64-old-cpu.zip",
+      "configure_preset": "linux-gcc-arm64-old-cpu",
+      "manager_selection": "fallback",
+      "pack_runtime": "OFF"
+    }
+  ],
+  "release_published_at": "2026-12-11T03:44:18Z",
+  "release_tag": "v1.6.3",
+  "repository": "radkesvat/WaterWall",
+  "schema_version": 1,
+  "source_blobs": {
+    ".github/workflows/ci.yaml": "2ffe82561c80fbeeddd68a7f75da03edddd09772",
+    "CMakeLists.txt": "98f67be7a25e5551106f078e359f85f4b7aeec4e",
+    "CMakePresets.json": "557e371d369aa61e9d85b97cf35eb2afcff2fda7",
+    "ww/cmake/preset/base.json": "571e27baeabfefe5dcb25c3b5a29407c63107d78",
+    "ww/cmake/preset/linux.json": "f5fb22e5b7ac845d4a46c45cb798c97c68713d40"
+  },
+  "source_commit": "68c1046a994925e2dd80c6b7c481aa53867e3316"
+}

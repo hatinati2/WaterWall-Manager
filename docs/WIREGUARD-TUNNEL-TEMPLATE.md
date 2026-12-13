@@ -125,4 +125,4 @@ The guided template performs local input checks and API schema/graph checks on r
 - Test end-to-end network traffic or throughput.
 - Use Sandbox, Bubblewrap, namespace isolation, or isolated runtime validation.
 
-The exact installed-Core compatibility gate and any separately authorized operational acceptance remain distinct release requirements. Deferred Sandbox/Bubblewrap and isolated runtime-validation work stays shelved under RED LINE C and is not a prerequisite for this template.
+The exact installed-build capability profile and separately authorized non-production operational acceptance remain distinct release requirements. The historical Sandbox/Bubblewrap path is disabled and archived; it is not a prerequisite for this template.

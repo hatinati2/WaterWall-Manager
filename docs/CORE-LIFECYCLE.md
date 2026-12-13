@@ -79,7 +79,7 @@ helper behind a systemd-activated local Unix socket. The socket is accessible
 only to the dedicated `waterwall-manager` account; each request verifies the
 peer UID, checks the helper integrity stamp, and accepts only fixed Core
 lifecycle commands. A separate short-lived root service executes the helper
-with its own filesystem sandbox. The panel itself remains unprivileged and does
+with its filesystem access and privilege boundaries restricted. The panel itself remains unprivileged and does
 not receive a sudoers rule. The installer then installs the latest official
 Core only when this Manager has no valid Core ownership record. If download or
 integrity verification fails, the Manager panel still completes its own setup
@@ -96,7 +96,11 @@ startup fails unless its exact content hash is registered in the Manager
 ownership record.
 
 Start and Restart are rejected until a Core configuration has been generated
-by this Manager and its exact SHA-256 is registered in the ownership record.
+by this Manager, its exact SHA-256 is registered in the ownership record, and
+the exact installed build has an audited capability profile covering every
+node in the configuration. Unknown or unsupported capability evidence blocks
+the operation before systemd is called; an already-running service is not
+automatically stopped or changed.
 This lifecycle step intentionally does not import an existing config or
 create a sample tunnel. The tunnel deployment/configuration step must register
 the Manager-generated config before Start becomes available. Stop applies only
@@ -114,10 +118,12 @@ service logs are loaded on demand and do not block installation/status display.
 
 The Tunnel Builder submits its saved high-level topology blueprint, not an
 uploaded or imported Core config. The backend regenerates both endpoint graphs
-using the Manager topology builder, validates the graph and pair contracts,
-and runs both graphs against this Manager's ownership-verified Core binary in
-fresh networkless bubblewrap sandboxes. Registration is refused unless both
-graphs pass the isolated startup window for that exact installed build.
+using the Manager topology builder and validates the graph and pair contracts.
+No runtime sandbox, disposable Core startup, or Core process is used for draft
+generation, registration, or preparation. The root helper reports the exact
+Manager-owned build identity and enforces a source-audited node-capability
+profile at Start/Restart and activation. Unknown or unsupported capability
+evidence blocks activation before systemd is called.
 
 The administrator explicitly selects whether this host represents the
 client-role or server-role endpoint. Only that selected graph is staged as
@@ -225,19 +231,22 @@ on one opposite-role peer and retain both cancellation tokens in a separate
 AES-GCM encrypted record. The API exposes sanitized status and exact-generation
 cancellation. Coordinated Commit/Verify/Activate, per-tunnel remote lifecycle
 and distributed rollback remain separate planned work. These local operations
-never contact the peer Manager, start Core, or open ports/firewall rules. A
-staged multi-tunnel candidate or a paired two-host prepare receipt is not a
-runtime acceptance result; isolated validation against each exact installed
-Core build remains required before any later commit.
+never contact the peer Manager, start Core, or open ports/firewall rules. A staged multi-tunnel candidate or paired two-host prepare receipt is not
+proof of runtime traffic or application health. Each selected Manager must
+have an exact audited build-capability profile covering every requested node
+before activation. Non-production end-to-end traffic and application-level
+acceptance remain separate release gates; they must not use the frozen runtime
+sandbox or disposable Core startup procedure.
 
 ## Prepared local deployment candidate
 
 The authenticated panel also exposes a separate prepare-only operation. It
 accepts one deployment UUID, an explicit local endpoint role, a strict
-high-level Tunnel Builder blueprint and an optional candidate lifetime. The
-backend regenerates both graphs, validates their pair, checks only the selected
-local graph's listener ports and runs both graphs through the isolated
-networkless startup validator against this Manager's installed Core build.
+high-level Tunnel Builder blueprint and an optional candidate lifetime. The backend regenerates both graphs, validates their graph and pair contracts,
+and checks only the selected local graph's listener ports. It does not launch a
+Core process or invoke a runtime sandbox. The candidate remains staged and
+inactive until the exact-build capability gate permits a separately authorized
+activation.
 
 The root helper repeats the selected graph's provenance and listener checks,
 requires the Manager-owned Core service to already be stopped, then stores
@@ -264,8 +273,9 @@ Preparing writes only the separate private candidate directory. It does not
 replace `/etc/waterwall-manager-core/core.json`, the active tunnel manifest or
 registered runtime graph files, does not modify config-history, never
 starts/stops/restarts the Core service, and never changes firewall or
-unrelated host resources. The prepare receipt explicitly states that isolated
-runtime validation is still required and has not been performed by this step.
+unrelated host resources. The prepare receipt reports source/schema/pair and
+listener-check outcomes separately from exact-build capability status. A
+missing capability profile remains `unknown` and blocks later activation.
 While a candidate exists, active config registration, rollback and Core
 binary update are blocked until the candidate is cancelled or expires. The
 existing Core service must already be stopped before prepare can proceed;
@@ -342,7 +352,8 @@ step.
 - POST /api/core/tunnels/register — register or update one explicitly saved
   draft's selected local endpoint role after pair compilation and port checks.
 - POST /api/core/tunnels/resolve — read-only resolve a v2 manifest against this Manager's private saved drafts, compile every selected local endpoint graph and return only redacted digests/counts. It does not write Core files, stage a candidate, contact a peer or change the service.
-- POST /api/core/tunnels/prepare — resolve the v2 manifest and stage one complete, hash-bound local candidate; no active Core files or service state are changed. The response distinguishes candidate files staged from active Core files changed and marks runtime validation as required/not performed.
+- POST /api/core/tunnels/prepare — resolve the v2 manifest and stage one complete, hash-bound local candidate; no active Core files or service state are changed. The response distinguishes candidate files staged from active Core files changed and reports source/schema/pair checks, candidate staging, and exact-build capability
+  status separately. No runtime sandbox is invoked.
 - POST /api/core/tunnels/candidates/{candidate_id}/discard — discard only the matching staged candidate with its deployment UUID and one-time token.
 - DELETE /api/core/tunnels/{tunnel_id} — remove one entry from the stopped
   local Core generation without removing the others.
@@ -353,7 +364,8 @@ step.
   this legacy single-config operation is rejected once Core is in multi mode.
 - POST /api/core/config/prepare — validate both graphs and stage one short-lived,
   hash-bound candidate for this Manager's selected local role without changing
-  the active configuration or Core service state.
+  the active configuration or Core service state. No runtime sandbox or
+  disposable Core startup is run.
 - POST /api/core/config/prepare/cancel — discard only the matching staged
   candidate after checking its UUID and one-time prepare token.
 - POST /api/core/config/rollback — restore the immediately previous

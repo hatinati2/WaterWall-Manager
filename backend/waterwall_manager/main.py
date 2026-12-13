@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import stat
 import uuid
 from pathlib import Path
@@ -103,6 +104,7 @@ from waterwall_manager.core_lifecycle import (
     check_core_config_ports,
     discard_prepared_core_config,
     discard_prepared_core_multi_tunnel_candidate,
+    get_core_capability_report,
     get_core_logs,
     get_core_status,
     get_core_tunnel,
@@ -145,10 +147,8 @@ from waterwall_manager.runtime_evidence_store import (
     RuntimeEvidenceInvalid,
     RuntimeEvidenceStoreError,
     list_runtime_evidence,
-    record_runtime_evidence,
 )
 from waterwall_manager.runtime_probe import probe_manager_owned_waterwall_binary
-from waterwall_manager.runtime_validator import validate_runtime_pair
 from waterwall_manager.security_store import (
     SecurityStoreError,
     list_audit_events,
@@ -883,23 +883,28 @@ async def validate_node(node_type: str, body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/validate/config", tags=["validation"])
 async def validate_config(body: dict[str, Any]) -> dict[str, Any]:
-    """Validate a complete WaterWall nodes[] config graph without writing or deploying it."""
+    """Validate a graph and report compile-time inclusion from this Manager's owned Core."""
     try:
-        return validate_config_graph(body)
+        result = validate_config_graph(body)
     except GraphValidationError as exc:
         raise HTTPException(status_code=500, detail="Config graph validation is unavailable") from exc
-
-
-
+    if result.get("valid") is True:
+        result.update(_validation_capability_report([body]))
+    return result
 
 
 @app.post("/api/validate/pair", tags=["validation"])
 async def validate_pair(body: dict[str, Any]) -> dict[str, Any]:
-    """Validate two WaterWall config graphs and explicit cross-endpoint node pairs."""
+    """Validate both graphs/pairs and report inclusion on this Manager's owned Core."""
     try:
-        return validate_config_pair(body)
+        result = validate_config_pair(body)
     except PairValidationError as exc:
         raise HTTPException(status_code=500, detail="Config pair validation is unavailable") from exc
+    client_config = body.get("client_config")
+    server_config = body.get("server_config")
+    if result.get("valid") is True and isinstance(client_config, dict) and isinstance(server_config, dict):
+        result.update(_validation_capability_report([client_config, server_config]))
+    return result
 
 
 @app.post("/api/compile/pair", tags=["compiler"])
@@ -914,12 +919,17 @@ async def compile_pair(body: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/build/topology", tags=["builder"])
 async def build_tunnel_topology(body: dict[str, Any]) -> dict[str, Any]:
-    """Generate and compile two generic TCP tunnel configs from a high-level blueprint."""
+    """Generate and compile two configs and report this Manager's Core node inclusion."""
     try:
-        return build_topology(body)
+        result = build_topology(body)
     except ConfigCompileError as exc:
         raise HTTPException(status_code=500, detail="Topology compilation is unavailable") from exc
-
+    artifacts = result.get("artifacts")
+    client = artifacts.get("client", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("client"), dict) else None
+    server = artifacts.get("server", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("server"), dict) else None
+    if result.get("built") is True and isinstance(client, dict) and isinstance(server, dict):
+        result.update(_validation_capability_report([client, server]))
+    return result
 
 
 @app.get("/api/tunnels", tags=["tunnels"])
@@ -1032,6 +1042,11 @@ async def build_modular_tunnel(body: dict[str, Any]) -> dict[str, Any] | JSONRes
             status_code=503,
             content={"detail": "Modular topology compiler or node catalogue is unavailable"},
         )
+    artifacts = result.get("artifacts")
+    client = artifacts.get("client", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("client"), dict) else None
+    server = artifacts.get("server", {}).get("config") if isinstance(artifacts, dict) and isinstance(artifacts.get("server"), dict) else None
+    if result.get("built") is True and isinstance(client, dict) and isinstance(server, dict):
+        result.update(_validation_capability_report([client, server]))
     return result
 
 
@@ -1043,7 +1058,42 @@ def _core_api_call(operation, *args):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
+def _validation_capability_report(graphs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Attach a non-mutating, per-Manager compile-time capability report to graph validation."""
+    requested = sorted({
+        node["type"]
+        for graph in graphs
+        for node in graph.get("nodes", [])
+        if isinstance(node, dict) and isinstance(node.get("type"), str)
+    })
+    try:
+        report = get_core_capability_report(requested)
+    except CoreLifecycleError:
+        report = {
+            "status": "unknown",
+            "reason": "manager_owned_capability_helper_unavailable",
+            "build": None,
+            "profile_id": None,
+            "source_repository": None,
+            "release_tag": None,
+            "configure_preset": None,
+            "source_commit": None,
+            "build_recipe_sha256": None,
+            "requested_node_types": requested,
+            "supported_node_types": [],
+            "unsupported_node_types": [],
+            "unsupported_reasons": {},
+            "unknown_node_types": requested,
+        }
+    return {
+        "capability_report": report,
+        "activation_allowed": report.get("status") == "supported",
+        "operational_validation_performed": False,
+    }
+
+
 def _skip_runtime_validation_flag(body: dict[str, Any]) -> bool:
+    """Accept the legacy boolean for compatibility; isolated runtime validation is frozen off."""
     value = body.get("skip_runtime_validation", False)
     if not isinstance(value, bool):
         raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
@@ -1061,6 +1111,35 @@ def manager_core_logs(lines: int = Query(default=100, ge=1, le=200)) -> dict[str
     """Return bounded, secret-redacted logs for the dedicated Manager Core unit."""
     return _core_api_call(get_core_logs, lines)
 
+
+@app.post("/api/core/capabilities/report", tags=["core"])
+def manager_core_capability_report(body: dict[str, Any]) -> dict[str, Any]:
+    """Report source-audited node inclusion for the exact Core owned by this Manager."""
+    if set(body) != {"node_types"}:
+        raise HTTPException(status_code=422, detail="Only the node_types field is accepted.")
+    node_types = body.get("node_types")
+    if (
+        not isinstance(node_types, list)
+        or not 1 <= len(node_types) <= 256
+        or any(
+            not isinstance(node_type, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", node_type)
+            for node_type in node_types
+        )
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Provide between 1 and 256 valid WaterWall node type names.",
+        )
+    report = _core_api_call(get_core_capability_report, node_types)
+    return {
+        "capability_report": report,
+        "operational_validation_performed": False,
+        "message": (
+            "This report covers source-audited compile-time node inclusion only. "
+            "It does not prove configuration acceptance, service startup, handshake, connectivity or application traffic."
+        ),
+    }
 
 @app.post("/api/core/install", tags=["core"])
 def manager_core_install(body: dict[str, Any]) -> dict[str, Any]:
@@ -1292,9 +1371,7 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             status_code=422,
             detail="Only role, topology and optional skip_runtime_validation fields are accepted.",
         )
-    skip_runtime_validation = body.get("skip_runtime_validation", False)
-    if not isinstance(skip_runtime_validation, bool):
-        raise HTTPException(status_code=422, detail="skip_runtime_validation must be a boolean.")
+    _skip_runtime_validation_flag(body)
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
@@ -1367,18 +1444,7 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = None
-    if not skip_runtime_validation:
-        runtime = validate_runtime_pair({
-            "client_config": client_config,
-            "server_config": server_config,
-        })
-        if runtime.get("status") != "startup_window_passed":
-            raise HTTPException(
-                status_code=409,
-                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No config was registered.",
-            )
-
+    # RED LINE C: never run the frozen runtime sandbox from an API workflow.
     registration = _core_api_call(register_core_config, selected_config, role)
     service = registration.get("status", {}).get("service", {})
     return {
@@ -1388,15 +1454,15 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
         "config_sha256": registration["config_sha256"],
         "nodes_sha256": registration["nodes_sha256"],
         "node_count": registration["node_count"],
-        "waterwall_version": runtime.get("waterwall_version") if runtime else None,
-        "runtime_validation_skipped": skip_runtime_validation,
+        "waterwall_version": None,
+        "runtime_validation_skipped": True,
+        "runtime_validation_performed": False,
+        "runtime_validation_status": "disabled_by_project_policy",
         "config_ready": service.get("config_ready") is True,
         "service_active": service.get("active_state") == "active",
         "message": (
             "Only this Manager's selected endpoint config was registered after graph/pair and listener-port validation. "
-            "Isolated startup validation was explicitly skipped."
-            if skip_runtime_validation else
-            "Only this Manager's selected endpoint config was registered after isolated startup validation."
+            "No runtime sandbox or Core startup probe was run, per project policy."
         ) + " The Core service was not started and no remote host or unmanaged resource was changed.",
     }
 
@@ -1785,7 +1851,7 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             status_code=422,
             detail="Only deployment_id, role, topology, optional ttl_seconds and optional skip_runtime_validation fields are accepted.",
         )
-    skip_runtime_validation = _skip_runtime_validation_flag(body)
+    _skip_runtime_validation_flag(body)
     role = body.get("role")
     if role not in {"client", "server"}:
         raise HTTPException(status_code=422, detail="Role must be client or server.")
@@ -1860,18 +1926,8 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    runtime = None
-    if not skip_runtime_validation:
-        runtime = validate_runtime_pair({
-            "client_config": client_config,
-            "server_config": server_config,
-        })
-        if runtime.get("status") != "startup_window_passed":
-            raise HTTPException(
-                status_code=409,
-                detail="The generated endpoint pair did not pass isolated startup validation on this Manager-owned Core build. No candidate was staged.",
-            )
-
+    # RED LINE C: candidate preparation is source/schema/pair validation only.
+    # Installed-build capability evidence is checked at the activation boundary.
     candidate = _core_api_call(
         prepare_core_config_candidate,
         selected_config,
@@ -1884,11 +1940,12 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
         "prepared": True,
         "operation": "waterwall.config.prepared",
         **candidate,
-        "runtime_validation_skipped": skip_runtime_validation,
+        "runtime_validation_skipped": True,
+        "runtime_validation_performed": False,
+        "runtime_validation_status": "disabled_by_project_policy",
         "message": (
-            "Only this Manager's local endpoint candidate was staged and hash-bound. Isolated WaterWall runtime validation was explicitly skipped."
-            if skip_runtime_validation
-            else "Only this Manager's local endpoint candidate was staged and hash-bound after isolated runtime validation."
+            "Only this Manager's local endpoint candidate was staged and hash-bound after source/schema/pair and listener-port validation. "
+            "No runtime sandbox or Core startup probe was run, per project policy."
         ) + " The active config, Core service state and unmanaged host resources were not changed.",
     }
 
@@ -2195,29 +2252,12 @@ def runtime_evidence_history(
 
 
 @app.post("/api/runtime/validate-pair", tags=["runtime"])
-def runtime_validate_pair(body: dict[str, Any]) -> dict[str, Any]:
-    """Run both endpoint configs in disposable, networkless Linux sandboxes."""
-    result = validate_runtime_pair(body)
-    if isinstance(result, dict) and isinstance(result.get("core_build_fingerprint"), dict):
-        try:
-            stored = record_runtime_evidence(_runtime_evidence_database_path(), result)
-        except (RuntimeEvidenceStoreError, HTTPException):
-            result["evidence_history"] = {
-                "stored": False,
-                "message": "Runtime validation completed, but its sanitized local history could not be saved.",
-            }
-        else:
-            result["evidence_history"] = {
-                "stored": True,
-                "evidence_id": stored["evidence_id"],
-                "created_at": stored["created_at"],
-            }
-    else:
-        result["evidence_history"] = {
-            "stored": False,
-            "message": "No stable Core build fingerprint was available; this result was not added to build history.",
-        }
-    return result
+def runtime_validate_pair_disabled() -> None:
+    """Retain the legacy route shape but never invoke the frozen runtime sandbox."""
+    raise HTTPException(
+        status_code=410,
+        detail="Isolated runtime validation is disabled by the project owner's policy. No Core process or sandbox was started.",
+    )
 
 
 @app.get("/api/runtime/host-metrics", tags=["runtime"])

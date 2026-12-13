@@ -53,16 +53,17 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Enforce exclusive tunnel ownership: never discover, adopt, change or
   stop WaterWall binaries, services, configs, ports or firewall rules that
   were not created and registered by this Manager.
-- [x] Retain isolated networkless startup-window validation without invoking
-  a config against the live host or using an unsandboxed fallback.
-- [x] Return on-demand, version-bound node-type evidence for submitted graphs
-  that reach the isolated startup marker; this is not an exhaustive or
-  per-node capability inventory.
+- [deferred / dormant] Historical isolated networkless startup-window
+  validation is retained only in the deferred archive. It is not imported by
+  active API workflows, invoked during development or CI, and is not a feature
+  prerequisite. Do not revive it without explicit project-owner approval.
+- [deferred / dormant] Historical node-type observations from isolated startup
+  markers are not treated as installed-build capability evidence.
 - [x] Generate each local endpoint graph from the Manager Tunnel Builder,
-  isolated-test both endpoint graphs against the exact locally owned Core build,
-  and register only the explicitly selected role with config UUID, provenance
-  and hashes for both staged files. Registration never starts Core or deploys
-  to a remote host.
+  run source/schema/graph/pair validation plus read-only listener conflict
+  checks, and register or stage only the explicitly selected local endpoint
+  with hashes and provenance. Draft registration/preparation never starts
+  Core or deploys to a remote host.
 - [x] Add read-only TCP and UDP listener conflict diagnostics scoped to
   only the selected Manager-generated bind addresses/ports; compare only
   sockets of the same transport, fail closed when the relevant kernel tables
@@ -70,12 +71,11 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Retain the immediately previous hash-verified Manager-owned config
   generation and provide stopped-service rollback/toggle; reject corrupt or
   unowned history and re-check ports before restoring.
-- [deferred] Perform the isolated runtime acceptance procedure on a separate
-  staging host with the exact installed WaterWall build; record only the
-  tested node types and version. This is intentionally postponed until the
-  product implementation is complete and both temporary and permanent
-  product test phases have finished. Do not spend the current implementation
-  phase repeating Sandbox tests or debugging the Sandbox on production VPSs.
+- [deferred / dormant] No isolated-runtime acceptance procedure is part
+  of the current roadmap. The preserved historical implementation and notes
+  remain archived; a future alternative operational acceptance design would
+  require separate explicit project-owner approval and must not revive the
+  frozen runtime sandbox direction.
 
 ## Phase 3 — catalog and config engine\n- [x] Pin all 96 node schemas, the node inventory and Core Settings to explicit WaterWall / WaterWall-Docs commits; validate the manifest in CI and report upstream drift weekly or on manual dispatch. See [Catalog source provenance](CATALOG-PROVENANCE.md).
 - Exact settings schemas for every public documented node.
@@ -148,7 +148,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add administrator-only pairing invitation, peer listing, approval and revocation API routes with CSRF enforcement and private state storage.
 - [x] Replace manual pairing as the default with a CA-signed five-minute `WWM1.` code, direct TLS 1.3 enrollment, exact one-time bootstrap dispatch, automatic public certificate/CA exchange and retry-safe completion. Normal Agent operations remain strict mTLS; no firewall rule is modified.
 - [x] Add the one-code Servers UI with a manual recovery expander and automatically infer the complementary Client/Server role from the stored peer profile.
-- [x] Add TLS 1.3 mutual-authentication contexts, Ed25519 certificate-to-approved-peer/SAN binding, short-lived CA-signed Agent client certificates, and durable per-Agent replay checks. **RED LINE C supersedes the earlier sandbox note:** any optional sandboxed systemd/namespace-isolation wrapper and isolated runtime validation are deferred/dormant for the remainder of this project. Do not enable, expand, require, or invoke them during standard development, install, upgrade, or deployment workflows. Revisit only after project completion if the owner explicitly decides to do so. The outbound Manager connection remains on-demand.
+- [x] Add TLS 1.3 mutual-authentication contexts, Ed25519 certificate-to-approved-peer/SAN binding, short-lived CA-signed Agent client certificates, and durable per-Agent replay checks. **RED LINE C supersedes the earlier sandbox note:** any optional Core startup sandbox or namespace-isolated runtime validator is deferred/dormant for the remainder of this project. Do not enable, expand, require, or invoke them during standard development, install, upgrade, or deployment workflows. Revisit only after project completion if the owner explicitly decides to do so. The outbound Manager connection remains on-demand.
 - [x] Provision and securely store the Manager Agent CA as a single owner-only PEM bundle with idempotent, fail-closed creation.
 - [x] Provision and persist a CA-signed Manager server TLS identity from explicit DNS/IP SANs; validate its serverAuth usage, SAN set, CA signature and private file permissions.
 - [x] Stage a separate public-only Manager Agent CA trust certificate and assemble a TLS 1.3 mTLS server context requiring client certificates. Public certificate/CA transfer remains operator-controlled and out-of-band.
@@ -164,7 +164,7 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add tests for mTLS Prepare/Cancel, role and peer authorization, identity mismatch, partial preparation, cancellation recovery, profile tampering, profile destination constraints and API secret redaction.
 - [x] Add an explicit recovery-only profile rebind for known remote candidates after client-certificate renewal or operator-verified TLS server CA rotation; pin Manager/Agent identity, enrolled key, role and exact endpoint.
 - [x] Add an operator-driven Agent enrollment CLI: generate a local Ed25519 identity, prepare and accept one-use pairing proof out of band, require explicit administrator approval and exact role grant, and issue public Agent certificate/Manager CA trust files for secure manual transfer. The initiating Agent private key remains on its own host.
-- [x] Add an opt-in, sandboxed systemd service for the inbound Agent listener with a fixed private mode-0600 config file; install/upgrade preserve its prior active state, and uninstall removes only its stamped Manager-owned unit with rollback coverage. It remains disabled/inactive until an administrator configures and explicitly enables it; no firewall rule is opened.
+- [x] Add an opt-in, systemd-hardened service for the inbound Agent listener with a fixed private mode-0600 config file; install/upgrade preserve its prior active state, and uninstall removes only its stamped Manager-owned unit with rollback coverage. It remains disabled/inactive until an administrator configures and explicitly enables it; no firewall rule is opened.
 - Back up and rotate the Manager Agent CA; automate remote enrollment and trust distribution, and automate certificate renewal/recovery. The current supported bootstrap still uses secure out-of-band file transfer.
 - [x] Add an explicit two-host Commit/Verify/Activate workflow: commit both exact staged candidates while both dedicated services are stopped; verify Manager ownership and hashes on both peers; activate the server endpoint before the client; then verify the Manager-owned service, listener and TCP target on both hosts.
 - [x] Add compensating cross-host rollback on any Commit/Verify/Activate/Health failure. Rollback stops only each exact Manager-owned Core unit, restores only its immediately previous Manager-owned config generation (or removes the first newly committed generation), and leaves the services stopped. A disconnected peer is reported as rollback_required with an explicit same-deployment retry endpoint; distributed all-or-nothing guarantees cannot be made across a network partition.
@@ -183,15 +183,15 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add an authenticated, read-only Monitoring & Logs resource snapshot for host load, memory, uptime, Manager process usage and the locally Manager-owned Core's cgroup/MainPID CPU, memory, thread and cumulative I/O counters.
 - [x] Refresh live resource snapshots only while the Monitoring & Logs page is open; explicitly distinguish cumulative counters from throughput/utilization rates and host-wide metrics from the Core service cgroup.
 - Throughput rates, established connection counts, persistent utilization/uptime/restart history, config history/diff, alerts and diagnostic bundles.
-- [deferred] Run integration/stress tests against the actual Manager-owned Core services during an explicitly approved maintenance window; do not launch separate disposable Core processes.
+- [deferred] Run integration/stress tests against the actual Manager-owned Core services on disposable, non-production staging hosts only, with explicit staging authorization; do not launch separate disposable Core processes and do not use production as a test environment.
 
 ## Release gate
 
-A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Production runtime acceptance remains a separate release gate. For multi-tunnel v2, it will be performed through explicit Manager-owned service activation, health checks and exact-generation rollback; no Bubblewrap or disposable Core process is used. Automated tests alone do not authorize deployment.
+A feature is not complete merely because a UI control exists. During implementation, it needs a documented schema, compatibility validation, generated-config tests, and failure/rollback tests for any live-service changes. Operational acceptance remains a separate release gate and must first be performed on disposable, non-production staging hosts. For multi-tunnel v2, staging uses explicit Manager-owned service activation, health checks and exact-generation rollback; no Bubblewrap or disposable Core process is used. Production deployment is a later, separate owner-authorized operation. Automated tests alone do not authorize deployment.
 
 - [x] Extract the combined TCP/UDP wrapper schemas (`TcpUdpConnector` and `TcpUdpListener`) against the pinned core C implementations and official references.
 
-- [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate installed-build probe.
+- [x] Complete source-derived JSON Schemas for all 96 public inventory nodes, with explicit C-source provenance and Manager semantic validation; runtime support remains a separate exact installed-build capability-profile gate.
 
 ## Deferred validation phase (after product completion)
 
@@ -202,10 +202,11 @@ to the final host-level deployment and recovery checks.
    graph editor, multi-tunnel-per-host management, and monitoring/operations.
 2. Run the planned temporary product tests.
 3. Run the planned permanent/stability tests.
-4. Only after those phases, run an explicitly approved two-host cutover test
-   using the Manager-owned services, with server-first activation and exact
-   rollback on either side if health checks fail. Do not use Bubblewrap or a
-   separate disposable Core process.
+4. Only after those phases, run an explicitly approved two-host staging test
+   on disposable, non-production hosts using the Manager-owned services, with
+   server-first activation and exact rollback on either side if health checks
+   fail. Do not use Bubblewrap or a separate disposable Core process. Production
+   deployment is not part of this staging acceptance test.
 
 Existing automated unit and regression checks remain in CI to prevent code
 regressions. The deferral applies to live cutover testing; it is not permission to deploy
@@ -232,7 +233,7 @@ rollback gates.
   - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
   - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
 - [x] Add paired Client endpoint transfer for all five UDP/datagram templates. Each template has a strict topology validator; UDP-over-TCP receiver listener checks the local UDP bind separately from TCP sockets. Only the Client endpoint is sent via the existing authenticated Agent mTLS channel, and the receiving Core remains stopped. See [Secure Client endpoint transfer](SECURE-AGENT-CLIENT-TRANSFER.md). Arbitrary Advanced Graph layouts remain excluded.
-- [x] Add a guided TCP ReverseClient/ReverseServer template using reciprocal Bridge branches, strict direct-adjacency validation, a required Server peer-listener IPv4 allowlist, and matching reverse-handshake settings. Add a verified TLS peer carrier by default (TlsClient after ReverseClient; TlsServer before ReverseServer), retain plain TCP only for trusted/private networks, and statically validate both graphs plus the TLS/Reverse node pairs. Exact-Core certificate/runtime validation remains a release prerequisite. See [TCP Reverse tunnel template](REVERSE-TUNNEL-TEMPLATE.md).
+- [x] Add a guided TCP ReverseClient/ReverseServer template using reciprocal Bridge branches, strict direct-adjacency validation, a required Server peer-listener IPv4 allowlist, and matching reverse-handshake settings. Add a verified TLS peer carrier by default (TlsClient after ReverseClient; TlsServer before ReverseServer), retain plain TCP only for trusted/private networks, and statically validate both graphs plus the TLS/Reverse node pairs. An exact audited installed-build capability profile is required before activation; certificate-file checks, end-to-end traffic and application-level health remain separate non-production operational acceptance gates. No runtime sandbox is used. See [TCP Reverse tunnel template](REVERSE-TUNNEL-TEMPLATE.md).
 - [x] Add protected TLS and Reality V2 reverse carrier variants. Reality uses a separate Server visitor destination, a shared short secret, a verified Client TLS cover handshake and strict Bridge/Reverse adjacency validation. Exact installed-Core support remains a release prerequisite.
 - [x] Add an optional MuxClient/MuxServer reverse carrier over the guided TCP, TLS and Reality parent streams. Keep Mux separate from encryption, preserve Reverse/Bridge adjacency, and statically validate its paired ordered-stream path. Exact installed-Core support remains a release prerequisite.
 - [x] Add a dedicated Multi-Path TCP template using paired ConnectionStripeClient/ConnectionStripeServer nodes over independently established reliable TCP members, with optional per-member TLS, a bounded member count, IPv4 peer allowlisting, strict pair validation and separate endpoint downloads. This remains a fixed-service stream template, not a generic Router or packet graph.
@@ -242,8 +243,14 @@ rollback gates.
 - [x] Implement the reusable five-minute `WWM-TEMPLATE1:` Client-only transfer format and saved-design export/import flow. Export requires both endpoint graphs and their pair mappings to pass compile validation; the receiving Manager validates and atomically stores only the Client graph as a private local endpoint draft. The nonce ledger rejects reuse on that receiving Manager. The code excludes the Server graph and its final local-service destination. Import does not register/write Core config or start/stop services. Legacy `WWM1:` and full-design `WWM-ADVANCED1:` remain unchanged. The offline code is single-use per receiving Manager, not globally bound to one recipient; its SHA-256 checksum is not a signature.
 - [x] Expose the reusable `WWM-TEMPLATE1:` workflow directly from all supported paired guided templates: generic linear TCP, VLESS/TLS, VMess/TLS, VMess/WebSocket/TLS, Trojan/TLS, QUIC, KCP, UDP-over-TCP, ENet, GNS, RTMP/RTMPS, TCP Reverse and ConnectionStripe multi-path. Each template keeps import available before local generation and enables issuance only after its own paired graph validation; import stores a local Client draft and offers its JSON for download without Core registration or activation. Static-peer WireGuard is explicitly excluded until a browser-only Client transfer can keep private key and PSK material out of Manager APIs/storage; single-host proxy and packet-gateway templates are not paired endpoints. See [Guided Client endpoint transfer](GUIDED-TEMPLATE-ENDPOINT-TRANSFER.md).
 - [x] Add a browser-only `WWM-WGCLIENT1:` static-peer WireGuard Client handoff. The Client private key and optional PSK remain in browser memory and the transfer code; the receiving Manager API receives only a redacted Client graph, and the imported full config is never persisted in Manager storage. See [Browser-only WireGuard Client handoff](WIREGUARD-CLIENT-TRANSFER.md).
-- [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
+- [x] Expose the exact Manager-owned Core release identity from the root ownership record: version, architecture, official asset name, published archive SHA-256 and verified installed-binary SHA-256. Add a root-helper capability gate to manual Start/Restart and single-/multi-tunnel activation; unknown or unsupported node evidence fails closed before systemd is called. Existing running services are not stopped or modified by this gate. No runtime sandbox is invoked.
+- [x] Audit the official WaterWall v1.6.3 Linux release workflow, exact Linux configure presets, CMake node-inclusion defaults/platform guards and published archive digests. Add exact artifact-bound profiles for the Manager-selected amd64 Clang and arm64 GCC assets: 93 compile-included node types and 7 explicitly unsupported, removed, legacy or placeholder types. See [Installed Core capability profiles](INSTALLED-CORE-CAPABILITY-PROFILES.md).
+- [x] Add a bounded read-only per-Manager capability report. The privileged helper accepts node type labels only (never full graphs/settings/credentials), is bound to the exact Manager-owned Core artifact and returns source/build provenance plus supported, unsupported and unknown node sets.
+- [x] Bind generic graph/pair and guided builder validation responses to the local Manager's compile-time profile; show the result in TCP, UDP, Reverse, WireGuard, packet adapter, local proxy and Advanced Graph Builder views. Keep structural validation available when no owned Core exists, but report capability as unknown/unavailable and block activation.
+- [x] Expand the v1.6.3 exact artifact-bound Linux capability matrix to all five assets the current Manager selector can choose: Clang x64, GCC x64, GCC x64 old-CPU, GCC arm64 and GCC arm64 old-CPU. Verify each published archive digest, exact CMake preset, release matrix packaging option and old-CPU-only instruction flags; all five profiles retain the same source-derived node inclusion set. Record the canonical audit inputs in [the v1.6.3 build-profile manifest](CORE-BUILD-PROFILE-MANIFEST-v1.6.3.json).
+- [ ] Add separately audited profiles for future supported Core releases or newly introduced/selected assets. Never inherit a profile across a different artifact, archive digest or build recipe; any absent or mismatched profile remains unknown and blocks activation.
+- [ ] Design and execute separately authorized non-production operational acceptance for exact installed Core configuration acceptance, service startup, handshakes, end-to-end traffic, rollback and performance. Do not revive the frozen runtime sandbox; this gate remains separate from compile-time evidence.
 - [ ] Test the three-minute target with first-time operators and record timing, completion rate and common failure points.
-- [ ] Keep advanced graph editing and the preserved runtime-validation procedures available for uncommon designs and engineering acceptance.
+- [ ] Keep Advanced Graph Editor available for uncommon designs. Historical isolated-runtime procedures remain archived/dormant and must not be reintroduced into normal development, CI, or deployment flows.
 
 The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).

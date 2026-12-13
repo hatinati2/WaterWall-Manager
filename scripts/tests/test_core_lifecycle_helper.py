@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
@@ -73,6 +74,14 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         ]
         self.assertEqual(helper._select_arch_asset(assets, "amd64"), "Waterwall-linux-clang-x64.zip")
         self.assertEqual(helper._select_arch_asset(assets, "arm64"), "Waterwall-linux-gcc-arm64.zip")
+        self.assertEqual(
+            helper._select_arch_asset([{"name": "Waterwall-linux-gcc-x64-old-cpu.zip"}], "amd64"),
+            "Waterwall-linux-gcc-x64-old-cpu.zip",
+        )
+        self.assertEqual(
+            helper._select_arch_asset([{"name": "Waterwall-linux-gcc-arm64-old-cpu.zip"}], "arm64"),
+            "Waterwall-linux-gcc-arm64-old-cpu.zip",
+        )
 
     def test_arm_asset_selection_accepts_aarch64_alias(self) -> None:
         assets = [{"name": "Waterwall-linux-clang-aarch64.zip"}]
@@ -767,6 +776,245 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertFalse((runtime_root / "nodes.json").exists())
 
 
+    def test_core_capability_report_fails_closed_without_an_exact_audited_build_profile(self) -> None:
+        marker = {
+            "current_version": "v1.6.96",
+            "versions": {
+                "v1.6.96": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "a" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "unknown")
+        self.assertEqual(report["reason"], "no_exact_audited_build_profile")
+        self.assertEqual(report["unknown_node_types"], ["TcpConnector", "TcpListener"])
+        self.assertEqual(report["supported_node_types"], [])
+
+    def test_core_capability_profile_must_match_every_build_identity_field(self) -> None:
+        marker = {
+            "current_version": "v1.6.96",
+            "versions": {
+                "v1.6.96": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "a" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        key = (
+            "v1.6.96", "amd64", "Waterwall-linux-clang-x64.zip",
+            "a" * 64,
+        )
+        profile = {
+            "profile_id": "synthetic-ci-profile",
+            "source_commit": "c" * 40,
+            "build_recipe_sha256": "d" * 64,
+            "supported_node_types": ["TcpListener", "TcpConnector"],
+            "unsupported_node_types": [],
+        }
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {key: profile}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "supported")
+        self.assertEqual(report["profile_id"], "synthetic-ci-profile")
+        self.assertEqual(report["unknown_node_types"], [])
+
+        mismatched_key = (*key[:-1], "e" * 64)
+        with (
+            patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {mismatched_key: profile}),
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            mismatch = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(mismatch["status"], "unknown")
+
+    def test_audited_v163_linux_release_profiles_match_the_exact_published_artifacts(self) -> None:
+        cases = [
+            (
+                "amd64",
+                "Waterwall-linux-clang-x64.zip",
+                "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+                "waterwall-v1.6.3-linux-clang-x64",
+            ),
+            (
+                "amd64",
+                "Waterwall-linux-gcc-x64.zip",
+                "013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d",
+                "waterwall-v1.6.3-linux-gcc-x64",
+            ),
+            (
+                "amd64",
+                "Waterwall-linux-gcc-x64-old-cpu.zip",
+                "62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d",
+                "waterwall-v1.6.3-linux-gcc-x64-old-cpu",
+            ),
+            (
+                "arm64",
+                "Waterwall-linux-gcc-arm64.zip",
+                "d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1",
+                "waterwall-v1.6.3-linux-gcc-arm64",
+            ),
+            (
+                "arm64",
+                "Waterwall-linux-gcc-arm64-old-cpu.zip",
+                "c2f713bdf08c39473a08de9faba52b528ac8b2d1497e3d59a36c8833607fdc31",
+                "waterwall-v1.6.3-linux-gcc-arm64-old-cpu",
+            ),
+        ]
+        for architecture, asset, archive_sha256, profile_id in cases:
+            marker = {
+                "current_version": "v1.6.3",
+                "versions": {
+                    "v1.6.3": {
+                        "asset": asset,
+                        "archive_sha256": archive_sha256,
+                        "binary_sha256": "b" * 64,
+                    }
+                },
+            }
+            with (
+                patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+                patch.object(helper, "_arch", return_value=architecture),
+            ):
+                report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+            self.assertEqual(report["status"], "supported")
+            self.assertEqual(report["profile_id"], profile_id)
+            self.assertEqual(report["source_commit"], "68c1046a994925e2dd80c6b7c481aa53867e3316")
+            self.assertEqual(
+                report["build_recipe_sha256"],
+                "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
+            )
+            self.assertEqual(report["build"]["binary_sha256"], "b" * 64)
+            self.assertEqual(report["unknown_node_types"], [])
+
+    def test_v163_profile_manifest_digest_and_artifact_matrix_match_runtime_profiles(self) -> None:
+        manifest_path = Path(__file__).parents[2] / "docs" / "CORE-BUILD-PROFILE-MANIFEST-v1.6.3.json"
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        self.assertEqual(
+            manifest_sha256,
+            "469379dd5f9da3222ebdcf41e3ccf6fdbe239ae3eaf7d35eedb6c0e3290ab9cf",
+        )
+
+        expected = {}
+        for artifact in manifest["release_artifacts"]:
+            key = (
+                manifest["release_tag"],
+                artifact["architecture"],
+                artifact["asset"],
+                artifact["archive_sha256"],
+            )
+            expected[key] = artifact["configure_preset"]
+        actual = {
+            key: profile["configure_preset"]
+            for key, profile in helper.AUDITED_CORE_BUILD_PROFILES.items()
+            if key[0] == manifest["release_tag"]
+        }
+        self.assertEqual(actual, expected)
+        for key in expected:
+            self.assertEqual(
+                helper.AUDITED_CORE_BUILD_PROFILES[key]["build_recipe_sha256"],
+                manifest_sha256,
+            )
+
+    def test_audited_v163_profile_blocks_disabled_removed_and_placeholder_nodes(self) -> None:
+        marker = {
+            "current_version": "v1.6.3",
+            "versions": {
+                "v1.6.3": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "e9f4e87414934b333838e0a8890c40511f08f859ba9dfb24964f86d08ab90aa7",
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        graph = {
+            "nodes": [
+                {"type": "UdpStatelessSocket"},
+                {"type": "HintPacketIN"},
+                {"type": "Layer3IpRoutingTable"},
+                {"type": "ProtoBufClient"},
+                {"type": "ProtoBufServer"},
+            ]
+        }
+        with (
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [graph])
+        self.assertEqual(report["status"], "unsupported")
+        self.assertEqual(
+            report["unsupported_node_types"],
+            ["HintPacketIN", "Layer3IpRoutingTable", "ProtoBufClient", "ProtoBufServer", "UdpStatelessSocket"],
+        )
+        self.assertEqual(report["unsupported_reasons"]["HintPacketIN"], "input_placeholder_not_runnable")
+        self.assertEqual(report["unsupported_reasons"]["Layer3IpRoutingTable"], "official_cmake_option_default_off")
+        self.assertEqual(report["unknown_node_types"], [])
+
+    def test_audited_v163_profile_rejects_an_archive_digest_or_asset_mismatch(self) -> None:
+        marker = {
+            "current_version": "v1.6.3",
+            "versions": {
+                "v1.6.3": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "f" * 64,
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        with (
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report(marker, [self._prepare_graph("client")])
+        self.assertEqual(report["status"], "unknown")
+        self.assertEqual(report["reason"], "no_exact_audited_build_profile")
+
+    def test_service_start_is_blocked_when_installed_build_capabilities_are_unknown(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            nodes_path = Path(temporary) / "nodes.json"
+            nodes_path.write_text(json.dumps(self._prepare_graph("client")), encoding="utf-8")
+            marker = {
+                "current_version": "v1.6.96",
+                "versions": {
+                    "v1.6.96": {
+                        "asset": "Waterwall-linux-clang-x64.zip",
+                        "archive_sha256": "a" * 64,
+                        "binary_sha256": "b" * 64,
+                    }
+                },
+            }
+            systemctl = unittest.mock.Mock()
+            with (
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(helper, "_load_owner", return_value=marker),
+                patch.object(helper, "_verify_layout"),
+                patch.object(helper, "_expire_staged_multi_tunnel_candidate"),
+                patch.object(helper, "_config_is_manager_owned", return_value=True),
+                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
+                patch.object(helper, "_assert_listener_ports_clear"),
+                patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+                patch.object(helper, "_arch", return_value="amd64"),
+                patch.object(helper, "AUDITED_CORE_BUILD_PROFILES", {}),
+                patch.object(helper, "_systemctl", systemctl),
+            ):
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._service_action("start")
+            self.assertEqual(raised.exception.code, "core_capabilities_unknown")
+            systemctl.assert_not_called()
+
     def test_service_start_rechecks_listener_conflict_before_systemctl(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             nodes_path = Path(temporary) / "nodes.json"
@@ -1154,6 +1402,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     return_value=subprocess.CompletedProcess(["systemctl", "start", helper.UNIT_NAME], 0, "", ""),
                 ))
                 stack.enter_context(patch.object(helper, "_assert_listener_ports_clear"))
+                stack.enter_context(patch.object(helper, "_require_core_graph_capabilities", return_value={"status": "supported"}))
                 activated = helper._activate_config_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"]
                 )
@@ -2205,6 +2454,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 ]
                 stack.enter_context(patch.object(helper, "_systemd_properties", side_effect=properties))
                 stack.enter_context(patch.object(helper, "_systemctl", return_value=type("Result", (), {"returncode": 0})()))
+                stack.enter_context(patch.object(helper, "_require_core_graph_capabilities", return_value={"status": "supported"}))
                 activated = helper._activate_multi_tunnel_deployment(
                     prepared["candidate_id"], deployment_id, "client", prepared["prepare_token"],
                     **expected_generation,

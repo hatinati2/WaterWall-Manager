@@ -109,30 +109,20 @@ The WaterWall service discovery view includes an allowlist-only projection of se
 The panel reports the values exposed by systemd as enabled, disabled, or unknown. Unknown/missing values are not guessed. It does not expose raw unit files, arbitrary `ExecStart` arguments, environment variables, or capability lists, and it does not execute `systemd-analyze security` or change the unit. This is a property summary only, not a security score, audit certification, or proof that a setting is effective for every runtime path. Whether a setting is appropriate depends on the WaterWall deployment's requirements.
 
 
-## Isolated runtime validation
+## Historical runtime-validation feature (disabled)
 
-The local WaterWall version-probe and isolated pair-validation endpoints are
-private API operations. Both are served only below the installer-generated
-secret URL path and require a valid single-admin session; POST requests also
-require the session CSRF token. They do not accept a browser-supplied executable
-path, arbitrary command, working directory or host filesystem path.
+The previous Bubblewrap-based `POST /api/runtime/validate-pair` implementation
+is frozen and archived. The active route returns HTTP 410 without launching a
+Core process, Bubblewrap, a namespace, or a disposable validator. Its source,
+tests and procedures are retained only under
+[archive/deferred-runtime-validation](../archive/deferred-runtime-validation/README.md).
 
-`POST /api/runtime/validate-pair` runs the two submitted endpoint graphs in
-separate disposable bubblewrap namespaces with no host network interfaces or
-routes, dropped capabilities, read-only staged configs and temporary logs. If
-bubblewrap or the required namespaces are unavailable, the operation fails
-closed and does not launch WaterWall outside the sandbox. The process is stopped
-after the startup observation window; no config is deployed and no WaterWall
-systemd unit is restarted.
-
-This check is not an end-to-end tunnel test. It cannot verify peer reachability,
-DNS, host port ownership, firewall behavior, TUN devices, throughput or
-production readiness. A passing result applies only to the node types included
-in the submitted endpoint configs and must not be used to mark all catalog
-schemas runtime-verified. Use a disposable staging host and the procedure in
-[Staging runtime acceptance](STAGING-RUNTIME-ACCEPTANCE.md). The panel remains
-HTTP-only, so access it over loopback or a trusted VPN.
-
+The Manager does not install or require Bubblewrap. Development and CI use
+source inspection, official schema/graph/pair validation, exact-build
+capability profiles, and ordinary test suites. Unknown or unsupported installed
+build capabilities block Start/Restart and activation at the root-helper
+boundary. Future non-production end-to-end operational acceptance is separate
+and must not revive the frozen runtime sandbox.
 
 ## Repository source and dependency scanning
 

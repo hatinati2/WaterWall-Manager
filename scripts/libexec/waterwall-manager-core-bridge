@@ -33,10 +33,12 @@ AGENT_SERVICE_STAMP_PATH = Path("/usr/local/libexec/waterwall-manager-agent.serv
 AGENT_SERVICE_NAME = "waterwall-manager-agent.service"
 VERSION_PATTERN = re.compile(r"^(?:latest|v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+NODE_TYPE_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
 TUNNEL_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 ACTIONS = {
     "status",
+    "capabilities",
     "logs",
     "install",
     "prepare-config",
@@ -76,7 +78,7 @@ DEPLOYMENT_ACTIONS = {
     "probe-multi-tunnel-deployment-health",
     "rollback-multi-tunnel-deployment",
 }
-CONFIG_INPUT_ACTIONS = {"prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
+CONFIG_INPUT_ACTIONS = {"capabilities", "prepare-config", "check-config-ports", "register-config", "register-tunnel", "prepare-multi-tunnel"}
 TOKEN_INPUT_ACTIONS = {"discard-prepared-config", "discard-prepared-multi-tunnel", *DEPLOYMENT_ACTIONS}
 
 
@@ -110,7 +112,7 @@ def _validate_arguments(arguments: Any) -> list[str]:
         raise BridgeError("The requested Core helper action is not allowed.", "invalid_helper_action", 403)
 
     valid = False
-    if action in {"status", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
+    if action in {"status", "capabilities", "rollback-config", "list-tunnels", "rollback-tunnel-generation"}:
         valid = len(arguments) == 1
     elif action == "get-tunnel":
         valid = (
@@ -256,9 +258,27 @@ def _validate_request(raw: bytes) -> tuple[list[str], str | None]:
         if not isinstance(input_text, str):
             raise BridgeError("The Core helper request is missing its private input payload.", "invalid_helper_request", 422)
         input_size = len(input_text.encode("utf-8"))
-        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action == "prepare-multi-tunnel" else MAX_INPUT_BYTES
+        maximum = 128 if action in TOKEN_INPUT_ACTIONS else MAX_MULTI_TUNNEL_INPUT_BYTES if action in {"prepare-multi-tunnel", "capabilities"} else MAX_INPUT_BYTES
         if input_size > maximum:
             raise BridgeError("The Core helper input payload is too large.", "invalid_helper_request", 422)
+        if action == "capabilities":
+            try:
+                capability_request = json.loads(input_text)
+            except json.JSONDecodeError:
+                raise BridgeError("The capability request is not valid JSON.", "invalid_helper_request", 422) from None
+            node_types = capability_request.get("node_types") if isinstance(capability_request, dict) else None
+            if (
+                not isinstance(capability_request, dict)
+                or set(capability_request) != {"node_types"}
+                or not isinstance(node_types, list)
+                or not 1 <= len(node_types) <= 256
+                or any(
+                    not isinstance(node_type, str)
+                    or not NODE_TYPE_PATTERN.fullmatch(node_type)
+                    for node_type in node_types
+                )
+            ):
+                raise BridgeError("The capability request must contain only 1 to 256 node type names.", "invalid_helper_request", 422)
     elif input_text is not None:
         raise BridgeError("This Core helper command does not accept an input payload.", "invalid_helper_request", 422)
     return arguments, input_text

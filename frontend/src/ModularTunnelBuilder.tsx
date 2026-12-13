@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 import type { RemoteExitGeneratedConfigs } from "./remoteExitDraft";
+import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
@@ -658,7 +659,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                 </div>
                 {mode === "advanced" && <div className="modular-schema-note">
                   <a href={definition.documentation_url} target="_blank" rel="noreferrer">Official node reference</a>
-                  <span>Schema: {definition.client_schema_status} · Runtime: must probe installed build</span>
+                  <span>Schema: {definition.client_schema_status} · Installed Core support: shown after build validation</span>
                 </div>}
               </article>
             );
@@ -689,6 +690,7 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
         {buildError && <div className="modular-error"><XCircle size={16} />{buildError}</div>}
         {result && <div className="modular-result">
+          <InstalledCoreCapabilityNotice validation={result} />
           <div className={"modular-result-state " + (result.built ? "success" : "failed")}>
             {result.built ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
             <strong>{result.built ? "Both endpoint configs compiled" : "Build needs correction"}</strong>
