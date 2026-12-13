@@ -4666,6 +4666,37 @@ test("network family provides a browser-only WireGuard Client handoff without se
     presharedkey: presharedKey,
   })]);
 
+  // This format is deliberately unsigned and has no expiry or replay protection.
+  // Validate its strict envelope and graph contract without pretending it authenticates a sender.
+  const encodeTestEnvelope = (value: unknown) =>
+    `WWM-WGCLIENT1:${Buffer.from(JSON.stringify(value), "utf8").toString("base64url")}`;
+  const unsupportedVersion = { ...envelope, version: 2 };
+  const unexpectedEnvelopeField = { ...envelope, unexpected: true };
+  const invalidGraphEnvelope = JSON.parse(JSON.stringify(envelope)) as typeof envelope;
+  invalidGraphEnvelope.client_config.nodes.pop();
+  const invalidKeyEnvelope = JSON.parse(JSON.stringify(envelope)) as typeof envelope;
+  const invalidWireGuardNode = invalidKeyEnvelope.client_config.nodes.find((node) => node.type === "WireGuardClient");
+  if (!invalidWireGuardNode?.settings) throw new Error("Generated WireGuard Client node is missing settings.");
+  invalidWireGuardNode.settings.privatekey = "not-a-valid-WireGuard-key";
+  const malformedCodes = [
+    encodeTestEnvelope(unsupportedVersion),
+    encodeTestEnvelope(unexpectedEnvelopeField),
+    encodeTestEnvelope(invalidGraphEnvelope),
+    encodeTestEnvelope(invalidKeyEnvelope),
+    `${code}=`,
+    `WWM-WGCLIENT1:${Buffer.from("{", "utf8").toString("base64url")}`,
+    `WWM-WGCLIENT1:${Buffer.from([0xff, 0xff]).toString("base64url")}`,
+    `WWM-WGCLIENT1:${"A".repeat(64 * 1024)}`,
+  ];
+  for (const malformedCode of malformedCodes) {
+    await importField.fill(malformedCode);
+    await transfer.getByRole("button", { name: "Validate and import Client code" }).click();
+    await expect(transfer.getByRole("alert")).toBeVisible();
+  }
+  expect(submitted).toHaveLength(2);
+  expect(apiPostPaths).toHaveLength(2);
+  expect(apiMutations).toHaveLength(2);
+
   await importField.fill(code);
   await transfer.getByRole("button", { name: "Validate and import Client code" }).click();
   await expect(transfer.locator(".modular-message").filter({ hasText: "no Manager-side draft or Core configuration was created" })).toBeVisible();
