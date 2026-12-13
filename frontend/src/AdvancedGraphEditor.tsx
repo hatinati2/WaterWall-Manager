@@ -498,7 +498,11 @@ function schemaConditionDescription(condition: SchemaLogic): string {
   return parts.length ? parts.join(" and ") : "the selected settings";
 }
 
-function conditionalFieldState(schema: SchemaField | undefined, value: JsonObject): ConditionalFieldState {
+function conditionalFieldState(
+  schema: SchemaField | undefined,
+  value: JsonObject,
+  includeRootValueConstraints = false,
+): ConditionalFieldState {
   const required = new Set(schema?.required ?? []);
   const prohibitedReasons = new Map<string, string>();
   const requiredReasons = new Map<string, string>();
@@ -583,11 +587,14 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
   }
 
   // A selected oneOf object branch can declare its discriminator with root-level
-  // const/enum constraints (for example resolve: true/false). Surface those
-  // constraints exactly like constraints nested under allOf/if/then/else.
-  for (const [name, constraint] of Object.entries(schema?.properties ?? {})) {
-    if (constraint.const !== undefined || constraint.enum?.length) {
-      valueConstraints.set(name, { ...constraint, reason: "the selected schema branch" });
+  // const/enum constraints (for example resolve: true/false). Apply these only
+  // when the caller is rendering a selected union branch; ordinary object forms
+  // retain their established field behavior.
+  if (includeRootValueConstraints) {
+    for (const [name, constraint] of Object.entries(schema?.properties ?? {})) {
+      if (constraint.const !== undefined || constraint.enum?.length) {
+        valueConstraints.set(name, { ...constraint, reason: "the selected schema branch" });
+      }
     }
   }
 
@@ -774,7 +781,7 @@ function OneOfObjectSchemaFieldEditor({
   const properties = selected.properties ?? {};
   const isObject = value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
   const objectValue: JsonObject = isObject ? value as JsonObject : {};
-  const nestedState = conditionalFieldState(selected, objectValue);
+  const nestedState = conditionalFieldState(selected, objectValue, true);
   const additionalNames = Object.keys(objectValue).filter((key) => !Object.prototype.hasOwnProperty.call(properties, key));
   const disallowAdditional = selected.additionalProperties === false;
 
