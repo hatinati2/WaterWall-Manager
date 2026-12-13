@@ -65,6 +65,19 @@ The references below are an initial file-level mapping based on the test modules
 | Monitoring, operation history, and diagnostics | `test_health.py`, `test_host_metrics.py`, `test_network_metrics.py`, `test_port_observer.py`, `test_runtime_*_metrics_api.py`, `test_service_*metrics.py`, `test_operations_history*.py`, `test_diagnostics_bundle_api.py` | Read-only and API test modules exist; review attribution limits, unavailable/partial states, and secret redaction. |
 | Frontend workflows | `frontend/e2e/panel.spec.ts`, `frontend/e2e/test_server.py` | One large Playwright spec runs against a temporary local Manager API and a production-built SPA. Browser tests do not establish live Core traffic. |
 
+### 2.2 First focused regression review — Manager-owned Core discovery
+
+A focused source/test review of `backend/waterwall_manager/service_discovery.py` found four fail-closed branches that were implemented but not directly asserted by the original four-test module. Four new test functions (one parametrized across two metadata-tampering variants) have been added to `backend/tests/test_manager_owned_discovery.py`:
+
+| New test | Expected safety property | Status |
+|---|---|---|
+| `test_discovery_fails_closed_when_ownership_record_cannot_be_verified` | Ownership-marker verification error returns unavailable, exposes no raw helper error, and does not query systemd. | Awaiting CI |
+| `test_discovery_fails_closed_when_no_trusted_systemctl_exists` | Missing trusted systemctl returns unavailable; no fallback command is attempted. | Awaiting CI |
+| `test_discovery_rejects_manager_unit_metadata_outside_owned_contract` | Both a replaced unit fragment path and a redirected Core config path are rejected; the service is not adopted. | Awaiting CI |
+| `test_discovery_fails_closed_when_systemctl_query_times_out` | A timed-out read-only systemd metadata query returns unavailable with no alternate command or service mutation. | Awaiting CI |
+
+The existing tests already cover absence of a Manager-owned installation, querying only the fixed unit, rejection of an unexpected ownership-record unit name, and rejection of an unexpected executable path. The new cases close the direct-assertion gaps above. They are mocked/unit-level tests and do not query or change a real host.
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:
