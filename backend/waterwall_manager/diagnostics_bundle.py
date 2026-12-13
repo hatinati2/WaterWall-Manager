@@ -4,12 +4,18 @@ from __future__ import annotations
 import io
 import json
 import math
+import re
 import zipfile
 from typing import Any
 
 MAX_BUNDLE_BYTES = 512 * 1024
 MAX_HISTORY_ITEMS = 30
 MAX_EVENT_ITEMS = 30
+VERSION_PATTERN = re.compile(r"^v?[0-9]{1,3}(?:\.[0-9]{1,3}){1,2}(?:[-+][A-Za-z0-9.-]{1,16})?$")
+DURATION_PATTERN = re.compile(
+    r"(?:[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d)"
+    r"(?:\s+[0-9]+(?:\.[0-9]+)?(?:us|ms|s|min|h|d))*)|infinity"
+)
 
 
 class DiagnosticBundleError(RuntimeError):
@@ -33,15 +39,16 @@ def _text(value: object, allowed: set[str], *, maximum: int = 64) -> str | None:
     return value
 
 
-def _counter_map(values: object, allowed: set[str]) -> dict[str, int]:
-    if not isinstance(values, dict):
-        return {}
-    result: dict[str, int] = {}
-    for key in allowed:
-        value = values.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2**63 - 1:
-            result[key] = value
-    return result
+def _safe_version(value: object) -> str | None:
+    if isinstance(value, str) and len(value) <= 32 and VERSION_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
+def _safe_duration(value: object) -> str | None:
+    if isinstance(value, str) and len(value) <= 64 and DURATION_PATTERN.fullmatch(value):
+        return value
+    return None
 
 
 def _project_host(report: object) -> dict[str, Any]:
@@ -107,7 +114,7 @@ def _project_service(service: object) -> dict[str, Any]:
                 restart_policy.get("mode"),
                 {"no", "on-success", "on-failure", "on-abnormal", "on-watchdog", "on-abort", "always"},
             ),
-            "delay": _text(restart_policy.get("delay"), {"infinity", "0", "100ms", "250ms", "500ms", "1s", "2s", "5s", "10s", "30s"}, maximum=64),
+            "delay": _safe_duration(restart_policy.get("delay")),
         },
         "last_exit": {
             "result": _text(
@@ -184,7 +191,7 @@ def _project_core_status(report: object) -> dict[str, Any]:
     return {
         "installed": report.get("installed") is True,
         "ownership": _text(report.get("ownership"), {"manager_owned", "not_installed", "unknown"}),
-        "version": _text(report.get("version"), set(), maximum=32),
+        "version": _safe_version(report.get("version")),
         "architecture": _text(report.get("architecture"), {"amd64", "arm64", "x86_64", "aarch64"}),
         "capability_status": _text(capability.get("status"), {"unavailable", "unknown", "not_evaluated", "unsupported", "supported"}),
         "active_tunnel_count": _number(service.get("active_tunnel_count"), maximum=32),
