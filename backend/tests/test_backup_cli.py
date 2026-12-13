@@ -740,9 +740,11 @@ def _rewrite_backup_archive(
     replacement_type: bytes | None = None,
     replacement_link: str = "",
 ) -> None:
-    with tarfile.open(source_path, "r:gz") as source:
-        with tarfile.open(destination_path, "w:gz") as destination:
-            for member in source.getmembers():
+    with (
+        tarfile.open(source_path, "r:gz") as source,
+        tarfile.open(destination_path, "w:gz") as destination,
+    ):
+        for member in source.getmembers():
                 if member.name == replace_member:
                     replacement = tarfile.TarInfo(member.name)
                     replacement.type = replacement_type or tarfile.SYMTYPE
