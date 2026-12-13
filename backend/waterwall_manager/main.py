@@ -134,6 +134,12 @@ from waterwall_manager.network_metrics import (
     NetworkMetricsInvalid,
     collect_network_metrics,
 )
+from waterwall_manager.operations_history import (
+    OperationsHistoryError,
+    OperationsHistoryInvalid,
+    list_operations_history,
+    record_operations_sample,
+)
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
@@ -299,6 +305,10 @@ def _runtime_evidence_database_path() -> Path:
 
 def _network_metrics_database_path() -> Path:
     return _manager_state_directory() / "network-metrics.sqlite3"
+
+
+def _operations_history_database_path() -> Path:
+    return _manager_state_directory() / "operations-metrics.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -2289,6 +2299,84 @@ def runtime_network_metrics_sample(
         raise HTTPException(status_code=400, detail="Network metrics sample request is invalid.") from None
     except NetworkMetricsError:
         raise HTTPException(status_code=503, detail="Private network metrics history is unavailable.") from None
+
+
+
+@app.post("/api/runtime/operations/sample", tags=["runtime"])
+def runtime_operations_sample(
+    history_limit: int = Query(default=60, ge=1, le=120),
+) -> dict[str, Any]:
+    """Record a private, sanitized operational sample for this Manager and its owned Core only."""
+    host_report = collect_host_metrics()
+    host = host_report.get("host") if isinstance(host_report, dict) else None
+
+    service_report = discover_manager_core_service()
+    services = service_report.get("services", []) if isinstance(service_report, dict) else []
+    owned_service = next(
+        (
+            item for item in services
+            if isinstance(item, dict)
+            and item.get("unit") == "waterwall-manager-core.service"
+            and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+
+    cgroup_report: dict[str, Any] = {}
+    if owned_service is not None:
+        cgroup_report = collect_service_cgroup_metrics(owned_service.get("control_group"))
+
+    sample = {
+        "host": {
+            "uptime_seconds": host.get("uptime_seconds") if isinstance(host, dict) else None,
+            "memory_used_percent": host.get("memory_used_percent") if isinstance(host, dict) else None,
+        },
+        "service": {
+            "active_state": owned_service.get("active_state") if owned_service is not None else None,
+            "restart_count": owned_service.get("restart_count") if owned_service is not None else None,
+        },
+        "core": {
+            "cpu_usage_usec": (
+                cgroup_report.get("cpu", {}).get("usage_usec")
+                if isinstance(cgroup_report.get("cpu"), dict) else None
+            ),
+            "cpu_quota_cores": (
+                cgroup_report.get("cpu", {}).get("quota_cores")
+                if isinstance(cgroup_report.get("cpu"), dict) else None
+            ),
+            "memory_usage_percent": (
+                cgroup_report.get("memory", {}).get("usage_percent")
+                if isinstance(cgroup_report.get("memory"), dict) else None
+            ),
+            "memory_current_bytes": (
+                cgroup_report.get("memory", {}).get("current_bytes")
+                if isinstance(cgroup_report.get("memory"), dict) else None
+            ),
+        },
+    }
+    try:
+        return record_operations_sample(
+            _operations_history_database_path(),
+            sample,
+            limit=history_limit,
+        )
+    except OperationsHistoryInvalid:
+        raise HTTPException(status_code=400, detail="Operational history sample is invalid.") from None
+    except OperationsHistoryError:
+        raise HTTPException(status_code=503, detail="Private operational history is unavailable.") from None
+
+
+@app.get("/api/runtime/operations/history", tags=["runtime"])
+def runtime_operations_history(
+    limit: int = Query(default=60, ge=1, le=120),
+) -> dict[str, Any]:
+    """Return bounded Manager-local operations history and active read-only alerts."""
+    try:
+        return list_operations_history(_operations_history_database_path(), limit=limit)
+    except OperationsHistoryInvalid:
+        raise HTTPException(status_code=400, detail="Operational history query is invalid.") from None
+    except OperationsHistoryError:
+        raise HTTPException(status_code=503, detail="Private operational history is unavailable.") from None
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
