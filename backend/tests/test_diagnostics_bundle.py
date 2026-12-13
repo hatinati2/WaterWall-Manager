@@ -65,6 +65,7 @@ def test_diagnostics_bundle_skips_unhashable_audit_fields_and_oversized_timestam
     assert audit["total"] == 4
     assert audit["latest_event_at"] == 1_800_000_003
     assert audit["counts"] == [
+        {"event_type": "login.failed", "outcome": "failure", "count": 1},
         {"event_type": "login.succeeded", "outcome": "success", "count": 1},
     ]
     assert "sensitive-client-reference" not in repr(document)
@@ -188,3 +189,18 @@ def test_diagnostics_bundle_bounds_history_events_and_alerts_and_drops_unknown_f
         "must-not-be-exported", "private_note", "raw_message", "raw_database_dump",
     ):
         assert secret not in serialized
+
+
+
+def test_empty_fallback_reports_are_marked_unavailable() -> None:
+    document = unpack_bundle(build_bundle(
+        operations_report={},
+        audit_report={},
+    ))["document"]
+
+    assert document["operations_history"] == {"available": False}
+    assert document["administrator_audit_summary"] == {
+        "available": False,
+        "total": 0,
+        "counts": [],
+    }
