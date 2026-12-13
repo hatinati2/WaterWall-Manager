@@ -78,6 +78,21 @@ A focused source/test review of `backend/waterwall_manager/service_discovery.py`
 
 The existing tests already cover absence of a Manager-owned installation, querying only the fixed unit, rejection of an unexpected ownership-record unit name, and rejection of an unexpected executable path. The new cases close the direct-assertion gaps above. They are mocked/unit-level tests and do not query or change a real host.
 
+### 2.3 Browser-only WireGuard Client handoff — format-specific security contract
+
+The `WWM-WGCLIENT1` code is intentionally different from the other transfer formats. Its full Client config, private key, and optional PSK live in browser memory and in the user-carried code. The receiver sends only a redacted Client graph to `/api/validate/config`; the real private key and PSK are not sent to Manager APIs or saved in Manager storage. The UI explicitly warns that this code is not encrypted, has no signature or sender authentication, and has no expiry or replay protection. These are documented properties of this format, not missing controls to silently infer.
+
+The existing Playwright scenario already checks a successful export/import/download round trip, presence of the Client private key/PSK in the user-held code, absence of the Server private key, redaction of the validation request, absence of Manager-side persistence, and one malformed-prefix rejection.
+
+Additional negative browser checks have now been added for:
+- Unsupported envelope version and unexpected envelope fields.
+- Invalid Client graph node count and malformed WireGuard private key.
+- Non-canonical Base64URL, valid Base64URL containing invalid JSON, and invalid UTF-8.
+- Oversized code input.
+- No validation API request and no API mutation for any of the rejected inputs.
+
+**Status:** Awaiting CI for the new negative cases. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:
