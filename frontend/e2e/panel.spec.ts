@@ -10,6 +10,25 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
   expectedHttpFailures.set(page, new Set());
+  await page.route("**/api/runtime/network-metrics/sample", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "unavailable",
+        available: false,
+        host_configuration_changed: false,
+        history_persisted: false,
+        sampled_at: 1800000000,
+        interfaces: [],
+        history: [],
+        history_count: 0,
+        history_limit: 60,
+        retention_seconds: 86400,
+        warnings: ["No network counter table in this test fixture."],
+      },
+    });
+  });
   await page.route("**/api/core/tunnels", async (route) => {
     await route.fulfill({
       status: 200,
