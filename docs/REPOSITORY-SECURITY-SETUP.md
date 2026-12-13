@@ -10,7 +10,7 @@ This document distinguishes security workflows stored in the repository from Git
 - **CI:** backend, frontend, shell, and uninstall-integration jobs run through GitHub Actions.
 - **Code scanning:** the CodeQL workflow analyzes Python, JavaScript/TypeScript, and GitHub Actions.
 - **Dependabot version updates:** `.github/dependabot.yml` schedules weekly updates for backend pip dependencies, frontend npm dependencies, and GitHub Actions.
-- **Dependency Review:** `.github/workflows/dependency-review.yml` is configured for Pull Requests to `main` and is intended to fail on newly introduced moderate-or-higher dependency vulnerabilities. Its initial live run failed because GitHub reported that Dependency Review was not supported while the Dependency Graph prerequisite was unavailable. The workflow must be rerun successfully before this control is treated as operational or required.
+- **Dependency Review:** `.github/workflows/dependency-review.yml` is configured for Pull Requests to `main` and is intended to fail on newly introduced moderate-or-higher dependency vulnerabilities. Its initial live run failed because the Dependency Graph prerequisite was unavailable. A subsequent run completed successfully on PR #224 (run [49175258211](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175258211)) on 14 December 2026. This confirms that the workflow can execute successfully for that PR; it is not yet a required status check.
 
 A configured workflow is not proof that its prerequisites are enabled or that it has completed successfully.
 
@@ -59,30 +59,29 @@ References:
 - [Last verified CodeQL run](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49170575235)
 - [Edit repository Rulesets](https://github.com/hatinati2/WaterWall-Manager/settings/rules)
 
-## 3. Dependency Graph and Dependabot settings — exact states unverified
+## 3. Dependency Graph and Dependabot settings
 
-The repository owner reported during the 14 December 2026 setup that two related security checkboxes were already selected and manually enabled the remaining one. The conversation did not record the exact mapping from those checkboxes to:
+The Dependency Review workflow completed successfully on PR #224 on 14 December 2026. This is functional evidence that the workflow could access the repository's dependency data for that Pull Request.
 
-- Dependency Graph
+The owner reported during setup that two related security checkboxes were already selected and manually enabled the remaining one, but the conversation did not record the exact mapping to the individual UI controls. The exact states of these two settings therefore remain unverified:
+
 - Dependabot alerts
 - Dependabot security updates
 
-The connected GitHub integration cannot independently read all of these repository security-and-analysis settings. Do not infer their individual live states. In particular:
+The connected GitHub integration cannot independently read all repository security-and-analysis settings. Do not infer the alert or security-update states from the successful Dependency Review run. In particular:
 
 - Weekly Dependabot version updates in `.github/dependabot.yml` are not the same thing as Dependabot security updates.
-- The existence of a Dependency Review workflow is not proof that Dependency Graph is available.
+- A successful Dependency Review run does not prove that Dependabot alerts or security updates are enabled.
 - A configured CodeQL workflow is not proof that every repository security feature is enabled.
 
-Open [Repository Security / Advanced Security settings](https://github.com/hatinati2/WaterWall-Manager/settings/security_analysis) in the GitHub UI and verify each control by its exact label. Then rerun the Dependency Review workflow and inspect its result.
+Open [Repository Security / Advanced Security settings](https://github.com/hatinati2/WaterWall-Manager/settings/security_analysis) in the GitHub UI and verify the two remaining controls by their exact labels.
 
 ## 4. Remaining actions
 
-- [ ] Confirm the exact live state of Dependency Graph.
 - [ ] Confirm the exact live state of Dependabot alerts.
 - [ ] Confirm the exact live state of Dependabot security updates.
-- [ ] Rerun Dependency Review and verify that it succeeds.
 - [ ] Add the four CI checks and three CodeQL checks to the `main` Ruleset, selecting only exact names actually offered by GitHub.
-- [ ] Add Dependency Review as a required check only after it succeeds.
+- [ ] Decide whether to add the now-successful Dependency Review job as a required check.
 - [ ] Decide whether to enable the up-to-date requirement at the same time as required checks; it is currently off.
 
 ## 5. Operating notes
