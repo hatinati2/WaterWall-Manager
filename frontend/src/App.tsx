@@ -10,6 +10,7 @@ import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
 import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import ReverseTunnelBuilder from "./ReverseTunnelBuilder";
 import MultiPathTunnelBuilder from "./MultiPathTunnelBuilder";
+import HalfDuplexTunnelBuilder from "./HalfDuplexTunnelBuilder";
 import WireGuardTunnelBuilder from "./WireGuardTunnelBuilder";
 import PacketAdapterRouterBuilder from "./PacketAdapterRouterBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
@@ -3859,7 +3860,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
                     <Network size={20} />
-                    <span><strong>Reverse tunnel and network links</strong><small>Guided TCP Reverse tunnel and a dedicated ConnectionStripe Multi-Path TCP template. WireGuard, TUN and packet/Router graphs remain in Advanced graphs.</small></span>
+                    <span><strong>Reverse tunnel and network links</strong><small>Guided TCP Reverse, Half-Duplex and ConnectionStripe Multi-Path templates. WireGuard, TUN and packet/Router graphs remain in Advanced graphs.</small></span>
                     <em>Guided reverse + advanced</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "custom" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "custom"} onClick={() => selectTunnelFamily("custom")}>
@@ -3873,14 +3874,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
                     {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/VMess/Trojan TLS exit or the VMess over WebSocket/TLS option. Remote templates keep unauthenticated SOCKS5 input on loopback and use protocol-specific credentials.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
-                    {selectedTunnelFamily === "network" && <><strong>Guided TCP Reverse and Multi-Path TCP setup are available below.</strong> WireGuard, TUN/raw-socket and packet/Router topologies remain in Advanced Graph Editor.</>}
+                    {selectedTunnelFamily === "network" && <><strong>Guided TCP Reverse, Half-Duplex and Multi-Path setup are available below.</strong> WireGuard, TUN/raw-socket and packet/Router topologies remain in Advanced Graph Editor.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
                 )}
               </section>
               {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
-              {selectedTunnelFamily === "network" && <><ReverseTunnelBuilder apiFetch={panelFetch} /><MultiPathTunnelBuilder apiFetch={panelFetch} /><WireGuardTunnelBuilder apiFetch={panelFetch} /><PacketAdapterRouterBuilder apiFetch={panelFetch} /></>}
+              {selectedTunnelFamily === "network" && <><ReverseTunnelBuilder apiFetch={panelFetch} /><HalfDuplexTunnelBuilder apiFetch={panelFetch} /><MultiPathTunnelBuilder apiFetch={panelFetch} /><WireGuardTunnelBuilder apiFetch={panelFetch} /><PacketAdapterRouterBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />
