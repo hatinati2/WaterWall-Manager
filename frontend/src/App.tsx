@@ -11,6 +11,7 @@ import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
 import ReverseTunnelBuilder from "./ReverseTunnelBuilder";
 import MultiPathTunnelBuilder from "./MultiPathTunnelBuilder";
 import WireGuardTunnelBuilder from "./WireGuardTunnelBuilder";
+import PacketAdapterRouterBuilder from "./PacketAdapterRouterBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -3770,7 +3771,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
               </section>
               {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
-              {selectedTunnelFamily === "network" && <><ReverseTunnelBuilder apiFetch={panelFetch} /><MultiPathTunnelBuilder apiFetch={panelFetch} /><WireGuardTunnelBuilder apiFetch={panelFetch} /></>}
+              {selectedTunnelFamily === "network" && <><ReverseTunnelBuilder apiFetch={panelFetch} /><MultiPathTunnelBuilder apiFetch={panelFetch} /><WireGuardTunnelBuilder apiFetch={panelFetch} /><PacketAdapterRouterBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />

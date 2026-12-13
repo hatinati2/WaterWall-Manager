@@ -1,0 +1,55 @@
+{
+  "name": "guided-packet-gateway-tun-router",
+  "nodes": [
+    {
+      "name": "packet-ingress",
+      "type": "TunDevice",
+      "settings": {
+        "device-name": "ww-packet",
+        "device-ip": "10.77.0.1/24",
+        "device-mtu": 1380,
+        "gso": false,
+        "route-table": "off",
+        "system-route": false,
+        "fragment-policy": "reassemble"
+      },
+      "next": "packet-bridge"
+    },
+    {
+      "name": "packet-bridge",
+      "type": "PacketsToConnection",
+      "settings": {},
+      "next": "connection-router"
+    },
+    {
+      "name": "connection-router",
+      "type": "Router",
+      "settings": {
+        "rules": [
+          {
+            "network": "tcp",
+            "destination-port": 443,
+            "target": "matched-egress"
+          }
+        ]
+      },
+      "next": "default-egress"
+    },
+    {
+      "name": "default-egress",
+      "type": "TcpUdpConnector",
+      "settings": {
+        "address": "dest_context->address",
+        "port": "dest_context->port"
+      }
+    },
+    {
+      "name": "matched-egress",
+      "type": "TcpUdpConnector",
+      "settings": {
+        "address": "127.0.0.1",
+        "port": 8443
+      }
+    }
+  ]
+}

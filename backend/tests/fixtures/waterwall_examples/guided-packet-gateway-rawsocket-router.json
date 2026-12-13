@@ -1,0 +1,61 @@
+{
+  "name": "guided-packet-gateway-rawsocket-router",
+  "nodes": [
+    {
+      "name": "packet-ingress",
+      "type": "RawSocket",
+      "settings": {
+        "capture-device-name": "ww-raw-capture",
+        "raw-device-name": "ww-raw-output",
+        "capture-filter-mode": "source-ip",
+        "capture-ips": [
+          "198.51.100.10/32"
+        ],
+        "capture-protocols": [
+          6,
+          17
+        ],
+        "skip-sysctl": true,
+        "kernel-queue-tune": false,
+        "fragment-policy": "reassemble"
+      },
+      "next": "packet-bridge"
+    },
+    {
+      "name": "packet-bridge",
+      "type": "PacketsToConnection",
+      "settings": {},
+      "next": "connection-router"
+    },
+    {
+      "name": "connection-router",
+      "type": "Router",
+      "settings": {
+        "rules": [
+          {
+            "network": "udp",
+            "destination-port": 53,
+            "target": "matched-egress"
+          }
+        ]
+      },
+      "next": "default-egress"
+    },
+    {
+      "name": "default-egress",
+      "type": "TcpUdpConnector",
+      "settings": {
+        "address": "dest_context->address",
+        "port": "dest_context->port"
+      }
+    },
+    {
+      "name": "matched-egress",
+      "type": "TcpUdpConnector",
+      "settings": {
+        "address": "127.0.0.1",
+        "port": 5353
+      }
+    }
+  ]
+}
