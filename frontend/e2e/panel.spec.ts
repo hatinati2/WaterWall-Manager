@@ -3284,8 +3284,8 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("Core MainPID I/O · cumulative");
   await expect(monitoring).toContainText("Host network traffic");
   await expect(monitoring).toContainText("eth0");
-  await expect(monitoring).toContainText("100.00 KiB/s");
-  await expect(monitoring).toContainText("50.00 KiB/s");
+  await expect(monitoring).toContainText("100.0 KiB/s");
+  await expect(monitoring).toContainText("50.0 KiB/s");
   await expect(monitoring).toContainText("Stored samples:");
   await expect(monitoring).toContainText("Established TCP connections");
   await expect(monitoring).toContainText("TcpListener · port 8443");
