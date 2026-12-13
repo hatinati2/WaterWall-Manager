@@ -183,7 +183,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add an authenticated, read-only Monitoring & Logs resource snapshot for host load, memory, uptime, Manager process usage and the locally Manager-owned Core's cgroup/MainPID CPU, memory, thread and cumulative I/O counters.
 - [x] Refresh live resource snapshots only while the Monitoring & Logs page is open; explicitly distinguish cumulative counters from throughput/utilization rates and host-wide metrics from the Core service cgroup.
 - [x] Add best-effort established TCP connection counts grouped by configured listener local port. Counts remain namespace-wide and explicitly un-attributed; partial socket-table reads remain partial.
-- Remaining Phase 6 work: network throughput rates, persistent utilization/uptime/restart history, config history/diff, alerts and diagnostic bundles.
+- [x] Add bounded private network-interface RX/TX byte-counter history and derive per-interface receive/transmit rates from consecutive procfs samples. Retain at most 4096 samples for up to 24 hours; mark first, stale and reset samples as unavailable. Metrics are scoped to the Manager process's current network namespace and are not attributed to WaterWall Core.
+- Remaining Phase 6 work: persistent utilization/uptime/restart history, config history/diff, alerts and diagnostic bundles.
 - [deferred] Run integration/stress tests against the actual Manager-owned Core services on disposable, non-production staging hosts only, with explicit staging authorization; do not launch separate disposable Core processes and do not use production as a test environment.
 
 ## Release gate
