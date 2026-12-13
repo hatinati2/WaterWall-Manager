@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import io
 import json
@@ -727,3 +728,95 @@ def test_restore_lock_rejects_a_symlink_without_touching_its_target(tmp_path):
 
     assert target.read_bytes() == b"must remain unchanged"
     assert lock_path.is_symlink()
+
+
+
+def _rewrite_backup_archive(
+    source_path: Path,
+    destination_path: Path,
+    *,
+    duplicate_member: str | None = None,
+    replace_member: str | None = None,
+    replacement_type: bytes | None = None,
+    replacement_link: str = "",
+) -> None:
+    with (
+        tarfile.open(source_path, "r:gz") as source,
+        tarfile.open(destination_path, "w:gz") as destination,
+    ):
+        for member in source.getmembers():
+                if member.name == replace_member:
+                    replacement = tarfile.TarInfo(member.name)
+                    replacement.type = replacement_type or tarfile.SYMTYPE
+                    replacement.mode = member.mode
+                    replacement.linkname = replacement_link
+                    destination.addfile(replacement)
+                    continue
+
+                stream = source.extractfile(member) if member.isreg() else None
+                data = stream.read() if stream is not None else None
+                destination.addfile(
+                    copy.copy(member),
+                    io.BytesIO(data) if data is not None else None,
+                )
+                if member.name == duplicate_member:
+                    destination.addfile(
+                        copy.copy(member),
+                        io.BytesIO(data) if data is not None else None,
+                    )
+    os.chmod(destination_path, 0o600)
+
+
+@pytest.mark.parametrize("link_type", ["symlink", "hardlink"])
+def test_verify_rejects_symlink_or_hardlinked_archive_path(tmp_path, link_type):
+    state, env_file, output_dir = build_sources(tmp_path)
+    original = output_dir / "original.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=original)
+    linked_archive = output_dir / f"{link_type}-archive.tar.gz"
+
+    if link_type == "symlink":
+        linked_archive.symlink_to(original)
+    else:
+        os.link(original, linked_archive)
+
+    with pytest.raises(BackupError, match="symlink|unsafe permissions or size"):
+        verify_backup(linked_archive)
+
+
+def test_verify_rejects_duplicate_archive_members(tmp_path):
+    state, env_file, output_dir = build_sources(tmp_path)
+    original = output_dir / "original.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=original)
+    duplicate = output_dir / "duplicate-member.tar.gz"
+    _rewrite_backup_archive(
+        original,
+        duplicate,
+        duplicate_member="manager.env",
+    )
+
+    with pytest.raises(BackupError, match="duplicate or undeclared entry"):
+        verify_backup(duplicate)
+
+
+@pytest.mark.parametrize(
+    ("member_type", "linkname"),
+    [
+        (tarfile.SYMTYPE, "/etc/passwd"),
+        (tarfile.LNKTYPE, "manager.env"),
+    ],
+)
+def test_verify_rejects_non_regular_archive_members(tmp_path, member_type, linkname):
+    state, env_file, output_dir = build_sources(tmp_path)
+    original = output_dir / "original.tar.gz"
+    create_backup(state_dir=state, env_file=env_file, output=original)
+    modified = output_dir / "non-regular-member.tar.gz"
+    _rewrite_backup_archive(
+        original,
+        modified,
+        replace_member="state/agents.sqlite3",
+        replacement_type=member_type,
+        replacement_link=linkname,
+    )
+
+    with pytest.raises(BackupError, match="invalid type or size"):
+        verify_backup(modified)

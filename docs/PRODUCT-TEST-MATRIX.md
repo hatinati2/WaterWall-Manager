@@ -129,6 +129,20 @@ Four regression tests have been added to `backend/tests/test_backup_cli.py`:
 
 These are temporary-directory unit tests using the host's file-lock primitive. They do not stop services, write Manager state, or operate on a real host.
 
+### 2.6 Backup archive path and TAR member validation
+
+The current verifier rejects symlink archive paths, hard-linked archive files, duplicate archive members, and non-regular TAR members. A focused regression gap remained: these checks existed in `verify_backup`, but had no direct test cases.
+
+Additional tests added to `backend/tests/test_backup_cli.py`:
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_verify_rejects_symlink_or_hardlinked_archive_path` | Rejects an archive path that resolves through a symlink or has more than one hard link. | Awaiting CI |
+| `test_verify_rejects_duplicate_archive_members` | Rejects a repeated member name even when the member's content and manifest otherwise match. | Awaiting CI |
+| `test_verify_rejects_non_regular_archive_members` | Rejects both symbolic-link and hard-link TAR entries in place of a declared regular file. | Awaiting CI |
+
+The archive fixtures are created in a private temporary directory and are never extracted to a host path. No restore is performed by these tests.
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:
@@ -158,7 +172,7 @@ For each family record: canonical Client/Server graph, node schemas, pair constr
 
 ### P2 — recovery and observability regression
 
-Backup/restore currently has 28 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshot, partial-swap rollback and rechecks. Diagnostics now has 7 endpoint/module tests in PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and unavailable-state reporting for failed history reads. Run CI for the new cases, then inspect remaining operations-history, metrics and recovery gaps. Do not infer service-level correctness from API-level tests.
+Backup/restore now has 32 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshots, partial-swap rollback, restore lock integrity/concurrency, and exact rollback. PR #231 adds three more archive-verifier test functions (with four parametrized variants) for linked paths, duplicate members, and non-regular TAR entries. Diagnostics now has 7 endpoint/module tests in PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and unavailable-state reporting for failed history reads. Run CI for the new cases, then inspect remaining operations-history, metrics and recovery gaps. Do not infer service-level correctness from API-level tests.
 
 ### P3 — separately authorized non-production operational acceptance
 
