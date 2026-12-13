@@ -389,7 +389,7 @@ def collect_network_metrics(
             DELETE FROM network_samples
             WHERE sample_id NOT IN (
                 SELECT sample_id FROM network_samples
-                ORDER BY observed_at_ns DESC, sample_id DESC
+                ORDER BY sample_id DESC
                 LIMIT ?
             )
             """,
@@ -421,7 +421,7 @@ def collect_network_metrics(
 
     warnings = list(observed["warnings"])
     warnings.extend([
-        "Interface counters and rates describe the Manager host network namespace, not WaterWall Core alone.",
+        "Interface counters and rates describe the network namespace visible to the Manager process, not WaterWall Core alone.",
         "Traffic from other local processes sharing an interface is included; process and service attribution is not attempted.",
         "Rates use the previous persisted sample. After a restart, long sampling gap or counter reset, rates remain unavailable until valid consecutive samples exist.",
         "Only RX/TX byte counters are stored; interface addresses, packet contents, socket peers, PIDs and process identities are not collected.",
