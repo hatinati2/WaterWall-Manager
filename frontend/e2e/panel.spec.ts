@@ -2398,7 +2398,7 @@ test("Advanced Graph Editor renders nested DNS oneOf object branches and preserv
   const servers = dns.getByRole("group", { name: "servers items" });
   await expect(servers).toBeVisible();
   await servers.getByRole("button", { name: "Add item to servers" }).click();
-  await servers.getByLabel(/servers item 1/).fill("1.1.1.1:53");
+  await servers.getByRole("textbox", { name: /servers item 1/ }).fill("1.1.1.1:53");
 
   const dnsNext = dns.getByRole("textbox", { name: /dns-next/ });
   await dnsNext.fill("dns-branch");
