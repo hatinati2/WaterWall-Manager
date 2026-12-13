@@ -382,7 +382,6 @@ def _report(connection: sqlite3.Connection, *, limit: int) -> dict[str, Any]:
         """,
         (limit + 1,),
     ).fetchall()
-    visible_rows = list(sample_rows[:limit])
     points = _sample_payload(list(sample_rows))
     visible_points = points[:limit]
     latest_time = visible_points[0]["sampled_at"] if visible_points else None
