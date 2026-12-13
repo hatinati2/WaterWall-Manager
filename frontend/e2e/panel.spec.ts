@@ -2291,7 +2291,11 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   const domainNode = page.locator(".advanced-graph-node-card").filter({ hasText: "DomainResolver" }).last();
   await expect(domainNode).toBeVisible();
   await domainNode.click();
-  const settingsGrid = page.locator(".advanced-graph-fields-grid");
+  await expect(domainNode).toHaveClass(/selected/);
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  await expect(nodeEditor.locator(".advanced-graph-editor-head span")).toHaveText("DomainResolver");
+  await expect(nodeEditor).toContainText("Reference schema loaded.");
+  const settingsGrid = nodeEditor.locator(".advanced-graph-fields-grid");
   await expect(settingsGrid).toBeVisible();
 
   const resolve = settingsGrid.getByLabel("resolve", { exact: true });

@@ -1679,7 +1679,13 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
   const settingsState = conditionalFieldState(settingsSchema, selectedNode?.settings ?? {});
 
   async function ensureSchema(nodeType: string): Promise<NodeSchema | null> {
-    if (schemaCacheRef.current[nodeType]) return schemaCacheRef.current[nodeType];
+    const cached = schemaCacheRef.current[nodeType];
+    if (cached) {
+      // Keep the render state synchronized with the shared cache when a node is
+      // selected from an imported/existing graph after another async operation.
+      setSchemaCache((current) => current[nodeType] ? current : { ...current, [nodeType]: cached });
+      return cached;
+    }
     setLoadingSchema(nodeType);
     try {
       const response = await apiFetch("/api/catalog/schemas/" + encodeURIComponent(nodeType));
@@ -3067,6 +3073,7 @@ export default function AdvancedGraphEditor({ apiFetch }: { apiFetch: ApiFetch }
                             setConnectionSource(null);
                             return;
                           }
+                          void ensureSchema(node.type);
                           setSelectedNames((current) => ({ ...current, [side]: node.name }));
                         }}
                       >
