@@ -2371,6 +2371,55 @@ test("Advanced Graph Editor renders oneOf presets and custom string formats", as
   await expect(cachePreset).toHaveValue(JSON.stringify("builtin"));
 });
 
+test("Advanced Graph Editor renders nested DNS oneOf object branches and preserves values across explicit variant changes", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("ConnectionToPackets");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const dns = nodeEditor.getByRole("group", { name: "dns-behaviour object alternatives" });
+  await expect(dns).toBeVisible();
+  const format = dns.getByLabel("dns-behaviour format");
+  await expect(format.locator("option")).toContainText(["resolve: false", "resolve: true"]);
+
+  await format.selectOption("1");
+  await dns.getByRole("button", { name: "Add object dns-behaviour" }).click();
+
+  const resolve = dns.getByRole("combobox", { name: /resolve/ });
+  await expect(resolve).toHaveValue("true");
+  const mode = dns.getByRole("combobox", { name: /^mode/ });
+  await expect(mode).toHaveValue(JSON.stringify("native"));
+  await mode.selectOption(JSON.stringify("chain"));
+
+  const servers = dns.getByRole("group", { name: "servers items" });
+  await expect(servers).toBeVisible();
+  await servers.getByRole("button", { name: "Add item to servers" }).click();
+  await servers.getByLabel(/servers item 1/).fill("1.1.1.1:53");
+
+  const dnsNext = dns.getByRole("textbox", { name: /dns-next/ });
+  await dnsNext.fill("dns-branch");
+  await mode.selectOption(JSON.stringify("direct"));
+  await expect(dns.getByRole("alert").filter({ hasText: "dns-next is not allowed for the selected settings" })).toBeVisible();
+  await expect(dns.getByRole("alert").filter({ hasText: "existing value is preserved" })).toBeVisible();
+  await dns.getByRole("button", { name: "Remove conflicting dns-next" }).click();
+
+  await format.selectOption("0");
+  const modeConflict = dns.getByRole("alert").filter({ hasText: "mode is not allowed in the selected dns-behaviour form" });
+  await expect(modeConflict).toBeVisible();
+  await expect(modeConflict).toContainText("existing value is preserved");
+  await modeConflict.getByRole("button", { name: "Remove conflicting mode" }).click();
+  await expect(modeConflict).toHaveCount(0);
+
+  const resolveConflict = dns.getByRole("alert").filter({ hasText: "resolve must be false for the selected settings" });
+  await expect(resolveConflict).toBeVisible();
+  await resolveConflict.getByRole("button", { name: "Set resolve to false" }).click();
+  await expect(format).toHaveValue("0");
+});
+
 test("Advanced Graph Editor switches numeric oneOf values to a two-bound range form", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

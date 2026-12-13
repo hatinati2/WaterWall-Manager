@@ -48,6 +48,7 @@ type SchemaField = {
   items?: SchemaField;
   prefixItems?: SchemaField[];
   allOf?: SchemaConditionalRule[];
+  additionalProperties?: boolean | SchemaField;
   "x-waterwall-defaults"?: Record<string, unknown>;
 };
 type NodeSchema = { properties?: Record<string, SchemaField>; required?: string[] };
@@ -350,6 +351,10 @@ function rewriteReferences(value: unknown, oldName: string, newName: string, key
 
 function schemaInitialValue(field: SchemaField, depth = 0): unknown {
   if (depth > 8) return undefined;
+  if (Object.prototype.hasOwnProperty.call(field, "const")) {
+    try { return JSON.parse(JSON.stringify(field.const)) as unknown; }
+    catch { return undefined; }
+  }
   if (field.default !== undefined) {
     try { return JSON.parse(JSON.stringify(field.default)) as unknown; }
     catch { return undefined; }
@@ -642,6 +647,74 @@ function simpleOneOfVariants(field: SchemaField): SchemaField[] | null {
   return null;
 }
 
+function objectOneOfVariants(field: SchemaField): SchemaField[] | null {
+  const variants = field.oneOf ?? [];
+  if (variants.length < 2) return null;
+  return variants.every((variant) => (
+    (variant.type === "object" || Boolean(variant.properties))
+    && Boolean(variant.properties)
+  )) ? variants : null;
+}
+
+function objectOneOfVariantMatch(variant: SchemaField, value: JsonObject): boolean | null {
+  const properties = variant.properties ?? {};
+  for (const name of variant.required ?? []) {
+    if (value[name] === undefined) return false;
+  }
+
+  let discriminators = 0;
+  for (const [name, field] of Object.entries(properties)) {
+    const hasConst = Object.prototype.hasOwnProperty.call(field, "const");
+    const hasEnum = Boolean(field.enum?.length);
+    if (!hasConst && !hasEnum) continue;
+    discriminators += 1;
+    const actual = value[name];
+    if (actual === undefined) {
+      if ((variant.required ?? []).includes(name)) return false;
+      continue;
+    }
+    if (hasConst && !Object.is(actual, field.const)) return false;
+    if (hasEnum && !field.enum!.some((candidate) => Object.is(candidate, actual))) return false;
+  }
+  return discriminators > 0 ? true : null;
+}
+
+function inferObjectOneOfIndex(variants: SchemaField[], value: unknown): number | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const objectValue = value as JsonObject;
+  const matches = variants.flatMap((variant, index) => (
+    objectOneOfVariantMatch(variant, objectValue) === true ? [index] : []
+  ));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function oneOfObjectVariantLabel(variant: SchemaField, index: number): string {
+  const properties = variant.properties ?? {};
+  for (const [name, field] of Object.entries(properties)) {
+    if (Object.prototype.hasOwnProperty.call(field, "const")) {
+      return `${name}: ${String(field.const)}`;
+    }
+    if (field.enum?.length && (variant.required ?? []).includes(name)) {
+      return `${name}: ${field.enum.map(String).join(" / ")}`;
+    }
+  }
+  const description = variant.title ?? variant.description;
+  return description ? description.split(/[.!?]/, 1)[0].slice(0, 100) : `Option ${index + 1}`;
+}
+
+function seedOneOfObjectVariant(variant: SchemaField, depth = 0): JsonObject {
+  if (depth > 8) return {};
+  const result: JsonObject = {};
+  const required = new Set(variant.required ?? []);
+  for (const [name, field] of Object.entries(variant.properties ?? {})) {
+    if (!required.has(name) && field.default === undefined
+      && !Object.prototype.hasOwnProperty.call(field, "const")) continue;
+    const value = schemaInitialValue(field, depth + 1);
+    if (value !== undefined) result[name] = value;
+  }
+  return result;
+}
+
 function inferOneOfIndex(variants: SchemaField[], value: unknown): number {
   if (Array.isArray(value)) {
     const index = variants.findIndex((item) => simpleOneOfKind(item) === "numeric-range");
@@ -674,6 +747,144 @@ function oneOfVariantLabel(option: SchemaField): string {
   if (kind === "number") return "Number";
   if (kind === "boolean") return "True / false";
   return "Text";
+}
+
+function OneOfObjectSchemaFieldEditor({
+  name, field, required, value, onChange, variants,
+}: {
+  name: string;
+  field: SchemaField;
+  required: boolean;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  variants: SchemaField[];
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(() => inferObjectOneOfIndex(variants, value) ?? 0);
+  const manualSelection = useRef(false);
+  const selected = variants[selectedIndex] ?? variants[0];
+  const properties = selected.properties ?? {};
+  const isObject = value !== undefined && value !== null && typeof value === "object" && !Array.isArray(value);
+  const objectValue: JsonObject = isObject ? value as JsonObject : {};
+  const nestedState = conditionalFieldState(selected, objectValue);
+  const additionalNames = Object.keys(objectValue).filter((key) => !Object.prototype.hasOwnProperty.call(properties, key));
+  const disallowAdditional = selected.additionalProperties === false;
+
+  useEffect(() => {
+    if (manualSelection.current) {
+      if (objectOneOfVariantMatch(selected, objectValue) === true) manualSelection.current = false;
+      return;
+    }
+    const inferred = inferObjectOneOfIndex(variants, value);
+    if (inferred !== null) setSelectedIndex(inferred);
+  }, [value, variants, selectedIndex]);
+
+  function updateProperty(propertyName: string, nextValue: unknown) {
+    const next = { ...objectValue };
+    if (nextValue === undefined) delete next[propertyName];
+    else next[propertyName] = nextValue;
+    onChange(next);
+  }
+
+  function removeAdditionalProperty(propertyName: string) {
+    const next = { ...objectValue };
+    delete next[propertyName];
+    onChange(next);
+  }
+
+  return (
+    <div className="advanced-graph-schema-union" role="group" aria-label={name + " object alternatives"}>
+      <div className="advanced-graph-schema-group-heading">
+        <div>
+          <span>{name}{required ? " *" : ""}</span>
+          {field.description && <small>{field.description}</small>}
+        </div>
+        {isObject && !required && (
+          <button type="button" className="advanced-graph-small-button" onClick={() => onChange(undefined)}>
+            Remove object
+          </button>
+        )}
+      </div>
+      <label className="advanced-graph-field">
+        <span>Object form</span>
+        <select
+          aria-label={name + " format"}
+          value={String(selectedIndex)}
+          onChange={(event) => {
+            manualSelection.current = true;
+            setSelectedIndex(Number(event.target.value));
+          }}
+        >
+          {variants.map((variant, index) => (
+            <option value={String(index)} key={index}>{oneOfObjectVariantLabel(variant, index)}</option>
+          ))}
+        </select>
+      </label>
+      {!isObject && !required ? (
+        <button
+          type="button"
+          className="advanced-graph-small-button"
+          aria-label={"Add object " + name}
+          onClick={() => onChange(seedOneOfObjectVariant(selected))}
+        >
+          <Plus size={12} /> Add object
+        </button>
+      ) : (
+        <>
+          <div className="advanced-graph-schema-nested-grid">
+            {Object.entries(properties).map(([childName, childField]) => (
+              <ConditionalSchemaFieldEditor
+                key={childName}
+                name={childName}
+                field={childField}
+                required={nestedState.required.has(childName)}
+                requiredReason={nestedState.requiredReasons.get(childName)}
+                prohibitedReason={nestedState.prohibitedReasons.get(childName)}
+                valueConstraint={nestedState.valueConstraints.get(childName)}
+                value={objectValue[childName]}
+                depth={1}
+                onChange={(nextValue) => updateProperty(childName, nextValue)}
+              />
+            ))}
+          </div>
+          {additionalNames.length > 0 && disallowAdditional && (
+            <div className="advanced-graph-schema-conflicts">
+              {additionalNames.map((propertyName) => (
+                <div className="advanced-graph-conditional-conflict" role="alert" key={propertyName}>
+                  <div>
+                    <strong>{propertyName} is not allowed in the selected {name} form</strong>
+                    <small>The existing value is preserved until you explicitly remove it.</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="advanced-graph-small-button"
+                    aria-label={"Remove conflicting " + propertyName}
+                    onClick={() => removeAdditionalProperty(propertyName)}
+                  >Remove conflicting value</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {additionalNames.length > 0 && !disallowAdditional && (
+            <div className="advanced-graph-schema-group">
+              <strong>Additional existing values</strong>
+              <small>These values are outside the visible fields of this variant and remain preserved.</small>
+              <JsonValueEditor
+                value={Object.fromEntries(additionalNames.map((propertyName) => [propertyName, objectValue[propertyName]]))}
+                onChange={(nextExtras) => {
+                  if (!nextExtras || typeof nextExtras !== "object" || Array.isArray(nextExtras)) return;
+                  const next = { ...objectValue };
+                  for (const propertyName of additionalNames) delete next[propertyName];
+                  Object.assign(next, nextExtras as JsonObject);
+                  onChange(next);
+                }}
+              />
+            </div>
+          )}
+        </>
+      )}
+      {field.deprecated && <small className="advanced-graph-schema-deprecated">Deprecated field</small>}
+    </div>
+  );
 }
 
 function OneOfSchemaFieldEditor({
@@ -887,7 +1098,21 @@ function SchemaFieldEditor({
   ) || field.const !== undefined;
   const password = isSensitiveSettingName(name);
   const tooDeep = depth >= 8;
+  const objectVariants = objectOneOfVariants(field);
   const oneOfVariants = simpleOneOfVariants(field);
+
+  if (!tooDeep && objectVariants) {
+    return (
+      <OneOfObjectSchemaFieldEditor
+        name={name}
+        field={field}
+        required={required}
+        value={value}
+        onChange={onChange}
+        variants={objectVariants}
+      />
+    );
+  }
 
   if (!tooDeep && oneOfVariants) {
     return (
