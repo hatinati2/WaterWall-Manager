@@ -1742,27 +1742,26 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     "conflicts": [{"port": ports[0]}] if conflicts else [],
                 }
 
-            with (
-                patch.object(helper, "RUNTIME_ROOT", runtime_root),
-                patch.object(helper, "TUNNELS_ROOT", tunnels_root),
-                patch.object(helper, "TUNNEL_MANIFEST_FILE", manifest_path),
-                patch.object(helper, "CONFIG_ROOT", config_root),
-                patch.object(helper, "CONFIG_FILE", core_path),
-                patch.object(helper, "NODES_FILE", legacy_nodes_path),
-                patch.object(helper, "STATE_ROOT", state_root),
-                patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root),
-                patch.object(helper, "LOG_ROOT", logs_root),
-                patch.object(helper, "_load_owner", return_value=marker),
-                patch.object(helper, "_save_owner"),
-                patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}),
-                patch.object(helper, "_verify_layout"),
-                patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}),
-                patch.object(helper, "_private_directory"),
-                patch.object(helper, "_private_regular_file", side_effect=read_private_file),
-                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
-                patch.object(helper.os, "chown"),
-                patch.object(helper, "_check_listener_conflicts", side_effect=check_listener_conflicts),
-            ):
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(helper, "RUNTIME_ROOT", runtime_root))
+                stack.enter_context(patch.object(helper, "TUNNELS_ROOT", tunnels_root))
+                stack.enter_context(patch.object(helper, "TUNNEL_MANIFEST_FILE", manifest_path))
+                stack.enter_context(patch.object(helper, "CONFIG_ROOT", config_root))
+                stack.enter_context(patch.object(helper, "CONFIG_FILE", core_path))
+                stack.enter_context(patch.object(helper, "NODES_FILE", legacy_nodes_path))
+                stack.enter_context(patch.object(helper, "STATE_ROOT", state_root))
+                stack.enter_context(patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root))
+                stack.enter_context(patch.object(helper, "LOG_ROOT", logs_root))
+                stack.enter_context(patch.object(helper, "_load_owner", return_value=marker))
+                stack.enter_context(patch.object(helper, "_save_owner"))
+                stack.enter_context(patch.object(helper, "_status_result", return_value={"service": {"config_ready": True}}))
+                stack.enter_context(patch.object(helper, "_verify_layout"))
+                stack.enter_context(patch.object(helper, "_systemd_properties", return_value={"ActiveState": "inactive"}))
+                stack.enter_context(patch.object(helper, "_private_directory"))
+                stack.enter_context(patch.object(helper, "_private_regular_file", side_effect=read_private_file))
+                stack.enter_context(patch.object(helper, "_atomic_write", side_effect=fake_atomic_write))
+                stack.enter_context(patch.object(helper.os, "chown"))
+                stack.enter_context(patch.object(helper, "_check_listener_conflicts", side_effect=check_listener_conflicts))
                 first = helper._put_multi_tunnel_config(first_id, "client", "Tunnel one", first_graph)
                 second = helper._put_multi_tunnel_config(second_id, "client", "Tunnel two", second_graph)
                 self.assertEqual(first["active_tunnel_count"], 1)
@@ -1861,35 +1860,24 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                     raise helper.HelperError("test hash mismatch", 409, "ownership_conflict")
                 return payload
 
-            with (
-                patch.object(helper, "RUNTIME_ROOT", runtime_root),
-                patch.object(helper, "TUNNELS_ROOT", tunnels_root),
-                patch.object(helper, "CONFIG_ROOT", config_root),
-                patch.object(helper, "CONFIG_FILE", config_path),
-                patch.object(helper, "NODES_FILE", nodes_path),
-                patch.object(helper, "STATE_ROOT", state_root),
-                patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root),
-                patch.object(helper, "LOG_ROOT", logs_root),
-                patch.object(helper, "_load_owner", return_value=marker_record),
-                patch.object(helper, "_save_owner"),
-                patch.object(
-                    helper,
-                    "_config_is_manager_owned",
-                    side_effect=lambda record: (
-                        record.get("config_id") == tunnel_id
-                        and config_path.is_file()
-                        and nodes_path.is_file()
-                        and helper._sha256(config_path.read_bytes()) == record.get("config_sha256")
-                        and helper._sha256(nodes_path.read_bytes()) == record.get("nodes_sha256")
-                    ),
-                ),
-                patch.object(helper, "_status_result", return_value={"service": {"config_ready": False}}),
-                patch.object(helper, "_verify_layout"),
-                patch.object(helper, "_private_directory"),
-                patch.object(helper, "_private_regular_file", side_effect=read_private_file),
-                patch.object(helper, "_atomic_write", side_effect=fake_atomic_write),
-                patch.object(helper.os, "chown"),
-            ):
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(helper, "RUNTIME_ROOT", runtime_root))
+                stack.enter_context(patch.object(helper, "TUNNELS_ROOT", tunnels_root))
+                stack.enter_context(patch.object(helper, "CONFIG_ROOT", config_root))
+                stack.enter_context(patch.object(helper, "CONFIG_FILE", config_path))
+                stack.enter_context(patch.object(helper, "NODES_FILE", nodes_path))
+                stack.enter_context(patch.object(helper, "STATE_ROOT", state_root))
+                stack.enter_context(patch.object(helper, "TUNNEL_HISTORY_ROOT", history_root))
+                stack.enter_context(patch.object(helper, "LOG_ROOT", logs_root))
+                stack.enter_context(patch.object(helper, "_load_owner", return_value=marker_record))
+                stack.enter_context(patch.object(helper, "_save_owner"))
+                stack.enter_context(patch.object(helper, "_config_is_manager_owned", side_effect=lambda record: (record.get("config_id") == tunnel_id and config_path.is_file() and nodes_path.is_file() and helper._sha256(config_path.read_bytes()) == record.get("config_sha256") and helper._sha256(nodes_path.read_bytes()) == record.get("nodes_sha256"))))
+                stack.enter_context(patch.object(helper, "_status_result", return_value={"service": {"config_ready": False}}))
+                stack.enter_context(patch.object(helper, "_verify_layout"))
+                stack.enter_context(patch.object(helper, "_private_directory"))
+                stack.enter_context(patch.object(helper, "_private_regular_file", side_effect=read_private_file))
+                stack.enter_context(patch.object(helper, "_atomic_write", side_effect=fake_atomic_write))
+                stack.enter_context(patch.object(helper.os, "chown"))
                 detail = helper._get_multi_tunnel_config(tunnel_id)
                 self.assertEqual(detail["tunnel"]["status"], "registered-legacy")
                 self.assertEqual(detail["tunnel"]["role"], "server")
