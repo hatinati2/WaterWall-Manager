@@ -36,6 +36,96 @@ Network interface counters include all traffic visible on that interface, includ
 
 The service's latest systemd exit result and restart policy are point-in-time metadata, not a restart-history timeline.
 
+
+## Persistent operations history and read-only alerts
+
+The same page also records a second, bounded Manager-local history in
+operations-metrics.sqlite3 (file mode 0600). It stores only numeric host
+metrics, Manager-owned Core cgroup counters, the fixed Core service state and
+the systemd NRestarts counter. It does not store configs, credentials,
+addresses, process identifiers, command lines or raw logs.
+
+Sampling is requested by the authenticated page on entry, manual refresh and
+the existing 15-second while-open refresh. There is no background sampler or
+system service. History contains at most 8192 samples for seven days and
+at most 2000 event records for 90 days. An API response is limited to 120
+samples.
+
+Core CPU usage in logical cores is derived only from two consecutive
+Manager-owned Core cgroup usage_usec counters. One fully used CPU core is
+1.0. Quota percentage is calculated only when a valid positive cgroup CPU
+quota exists. A gap longer than five minutes, a counter decrease or a missing
+sample produces no derived rate; gaps are never interpolated. Host uptime and
+memory are host-visible values and include workloads outside WaterWall.
+
+Restart history is observational rather than an independent service monitor.
+The fixed Manager-owned Core unit's allowlisted systemd NRestarts property
+is sampled. An increase between samples produces an observed-restart event;
+a decrease is recorded as a counter reset, not counted as a restart. Events
+cannot reconstruct restarts that occurred between missed samples, while the
+Monitoring page was closed.
+
+The current alert rules are read-only:
+- Critical: waterwall-manager-core.service is in failed state.
+- Warning: the Manager-owned Core is not active (including inactive).
+- Warning: sampled host memory usage is at least 90%.
+- Warning: sampled Manager-owned Core cgroup memory usage is at least 90%.
+
+Alerts are updated only when an operations sample is recorded. They do not
+restart, stop, reconfigure or otherwise control any service.
+
+## Manager-owned configuration history and diffs
+
+GET /api/core/tunnels includes an optional history field when the
+Manager-owned generation snapshots are present and verify successfully. It
+contains the currently registered generation and up to eight retained prior
+generations. Each entry contains generation ID, mode, timestamp, tunnel IDs,
+names, endpoint roles, node counts and aggregate counts. Diffs report counts
+of tunnels added, removed or changed relative to the next older generation.
+
+The root helper verifies the owner-bound snapshot descriptor and the exact
+hashes of the snapshot files before deriving history. Hashes are used
+internally for comparison and are never returned. Full graph JSON, settings,
+credentials, keys, filesystem paths and file hashes are not included in the
+history response. Missing, malformed or unverifiable history fails closed
+rather than inventing a diff. The view is generation-based, not a continuous
+file watcher; only Manager-controlled generation changes are represented.
+
+## Sanitized diagnostic bundle
+
+The authenticated endpoint GET /api/diagnostics/bundle downloads
+waterwall-manager-diagnostics.zip. It contains only diagnostic.json and a
+README describing scope and limitations. The JSON is produced from explicit
+allowlists and is capped at 512 KiB.
+
+The bundle may include bounded numeric host/Manager/Core counters, selected
+systemd status fields, capability status, generation counts/diff counts,
+read-only alert/event codes and aggregate administrator login-event counts.
+It excludes configuration JSON, credentials, private keys, transfer codes,
+raw logs, raw IP addresses, socket peers, PIDs, command lines, environment
+variables, private filesystem paths, generation file hashes and arbitrary
+service descriptions. It is not a full system inventory or a raw support
+archive. Review its contents before sharing it outside the administrator's
+trusted support boundary.
+
+The diagnostic output does not prove tunnel reachability, application health,
+actual traffic, failover, throughput, staging acceptance or production
+readiness.
+
+## Additional API sources
+
+- POST /api/runtime/operations/sample?history_limit=60 — record one
+  sanitized operations sample and refresh read-only alerts; limit 1–120.
+- GET /api/runtime/operations/history?limit=60 — bounded recent operations
+  samples, observed state/restart/uptime events and active alerts.
+- GET /api/diagnostics/bundle — download the bounded sanitized diagnostic ZIP.
+- GET /api/core/tunnels — includes optional verified Manager-owned
+  generation metadata and tunnel-level diff counts.
+
+Operations sampling is performed only while the authenticated Monitoring &
+Logs page requests it. All API routes remain behind the normal authenticated
+panel session; POST routes also require the panel's CSRF token.
+
 ## API sources
 
 - `GET /api/runtime/host-metrics` — host and Manager-process snapshot.
