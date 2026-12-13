@@ -266,7 +266,7 @@ The following broad areas are implemented in the repository and have associated 
 - CI for backend, frontend, shell, and uninstall integration.
 - CodeQL analysis for Python, JavaScript/TypeScript, and GitHub Actions.
 - Weekly Dependabot version-update configuration.
-- Dependency Review workflow configuration; its prerequisite and successful operation still require verification.
+- Dependency Review workflow configuration; it completed successfully for PR #224 (run `49175258211`) on 14 December 2026. It is not yet a required status check.
 
 ### Catalog, schemas, and validation
 - Pinned public WaterWall node inventory and extracted schemas.
@@ -349,11 +349,11 @@ Seven job names were present and successful in the last inspected main CI/CodeQL
 - CI: `backend`, `frontend`, `shell`, `uninstall-integration`.
 - CodeQL: `Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`.
 
-Add exact names from GitHub's status-check picker when that task is resumed. Add Dependency Review only after its prerequisite is verified and the workflow succeeds.
+Add exact names from GitHub's status-check picker when that task is resumed. Dependency Review succeeded on PR #224 (run `49175258211`) but is not yet a required status check.
 
 ### Dependency Graph and Dependabot settings
 
-The owner reported that two related security checkboxes were already selected and manually enabled the remaining one during the 14 December 2026 setup. The exact mapping to Dependency Graph, Dependabot alerts, and Dependabot security updates was not recorded. Do not assume which individual controls are enabled. Verify each by its exact label in GitHub's repository settings and rerun Dependency Review.
+Dependency Review completed successfully on PR #224 (run `49175258211`) on 14 December 2026, providing functional evidence that the workflow could access dependency data for that PR. The owner reported that two related security checkboxes were already selected and manually enabled the remaining one, but the exact mapping to individual settings was not recorded. Do not infer the live states of Dependabot alerts or Dependabot security updates; verify those controls by their exact GitHub UI labels.
 
 ## 8. Remaining roadmap and release gates
 
