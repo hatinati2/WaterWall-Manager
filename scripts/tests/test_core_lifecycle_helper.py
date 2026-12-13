@@ -2580,6 +2580,32 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, serialized)
 
+    def test_tunnel_generation_diff_detects_name_changes_without_config_changes(self) -> None:
+        tunnel_id = "00000000-0000-4000-8000-000000000001"
+        newer = {
+            "tunnels": [{
+                "tunnel_id": tunnel_id,
+                "name": "Renamed tunnel",
+                "role": "server",
+                "node_count": 2,
+                "_content_fingerprint": "a" * 64,
+            }],
+        }
+        older = {
+            "tunnels": [{
+                "tunnel_id": tunnel_id,
+                "name": "Original tunnel",
+                "role": "server",
+                "node_count": 2,
+                "_content_fingerprint": "a" * 64,
+            }],
+        }
+
+        diff = helper._tunnel_history_diff(newer, older)
+
+        self.assertEqual(diff["changed_tunnel_ids"], [tunnel_id])
+        self.assertEqual(diff["changed_count"], 1)
+
     def test_tunnel_generation_history_rejects_more_than_bounded_snapshots(self) -> None:
         pointers = [
             {
