@@ -2960,6 +2960,7 @@ def _tunnel_history_diff(newer: dict[str, Any], older: dict[str, Any] | None) ->
         for tunnel_id in set(newer_items) & set(older_items)
         if newer_items[tunnel_id]["_content_fingerprint"] != older_items[tunnel_id]["_content_fingerprint"]
         or newer_items[tunnel_id]["role"] != older_items[tunnel_id]["role"]
+        or newer_items[tunnel_id]["name"] != older_items[tunnel_id]["name"]
     )
     return {
         "added_tunnel_ids": added,
