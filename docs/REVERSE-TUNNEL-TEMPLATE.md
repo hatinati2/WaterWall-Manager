@@ -62,6 +62,40 @@ The private key file stays on the Server host. The generated JSON contains
 only its configured file path; the Manager does not read, upload, copy, or
 display the private-key contents.
 
+## Reality V2 peer carrier
+
+The guided template also offers an opt-in WaterWall Reality V2 peer carrier.
+It preserves the required Reverse topology rather than treating Reality as a
+TLS node pair:
+
+- Client: `Bridge -> ReverseClient -> RealityClient -> TcpConnector`.
+- Server protected path: `TcpListener -> RealityServer -> ReverseServer -> Bridge`.
+- The Server's `RealityServer.destination` is a separate visitor branch:
+  a `TcpConnector` to the selected public cover-site DNS name on TCP 443.
+  It is not the peer Manager address and is not the protected `next` branch.
+- The Client uses the same cover-site DNS name as `RealityClient.sni` with
+  certificate verification enabled. The Server must be able to reach the
+  cover website. Do not select a destination that resolves back to the
+  Manager's own reverse-peer listener.
+
+The wizard generates a 24-byte cryptographically random Reality password and
+encodes it as a 32-character Base64URL string. The Client and Server share
+exactly that password, `algorithm: chacha20-poly1305`, the default
+`waterwall-reality` salt and `kdf-iterations: 12000`. The password is not
+shown in the panel, but is present in both downloaded endpoint configs; keep
+those files private. The reverse handshake secret remains separate from the
+Reality password.
+
+This is WaterWall's own Reality V2 protocol, not an Xray Reality profile and
+not mutual TLS. Static validation checks the shared settings, visitor-target
+reference and direct TCP visitor hostname/SNI match. It cannot verify the
+actual visitor site's certificate, the Server's outbound reachability, the
+installed Core implementation/version, or end-to-end operation. The exact
+installed WaterWall build on both Managers must support the same Reality V2
+implementation before deployment. See the [RealityClient](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityClient)
+and [RealityServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer)
+references.
+
 ## Plain TCP option
 
 Plain TCP is retained only for an operator-controlled trusted/private network
