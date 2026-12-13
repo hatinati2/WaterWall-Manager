@@ -35,7 +35,7 @@ PROPERTY_NAMES = (
     "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality",
     "MemoryDenyWriteExecute", "PrivateNetwork", "RestrictAddressFamilies",
     "Requires", "Wants", "After", "Before", "PartOf", "Restart",
-    "RestartUSec", "Result", "ExecMainStatus",
+    "RestartUSec", "Result", "ExecMainStatus", "NRestarts",
 )
 SYSTEMD_DEPENDENCY_UNIT_PATTERN = re.compile(
     r"^[A-Za-z0-9_](?:[A-Za-z0-9_.@:-]|\\x[0-9A-Fa-f]{2}){0,254}\."
@@ -408,10 +408,18 @@ def _systemd_service_diagnostics(properties: Mapping[str, str]) -> dict[str, Any
         if -(2**31) <= parsed_status <= (2**31 - 1):
             exit_status = parsed_status
 
+    raw_restart_count = (properties.get("NRestarts") or "").strip()
+    restart_count: int | None = None
+    if re.fullmatch(r"[0-9]{1,19}", raw_restart_count):
+        parsed_restart_count = int(raw_restart_count)
+        if parsed_restart_count <= 2**63 - 1:
+            restart_count = parsed_restart_count
+
     return {
         "dependencies": dependencies,
         "restart_policy": {"mode": restart_mode, "delay": restart_delay},
         "last_exit": {"result": last_result, "status": exit_status},
+        "restart_count": restart_count,
     }
 
 
