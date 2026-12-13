@@ -109,6 +109,26 @@ Additional tests added:
 
 The existing endpoint tests continue to cover a successful secret-free ZIP for a verified Manager-owned Core and complete exclusion of unowned service/process inspection. All added fixtures are pure unit or monkeypatched API tests; they do not call systemd or inspect a real host.
 
+### 2.5 Backup/Restore lock integrity and concurrency
+
+The current Backup/Restore suite covers archive integrity, traversal, permissions, stopped-service checks, pre-restore snapshots, second-target swap rollback, and service-state rechecks. A targeted review of `_restore_lock` found that its most important guarantees were implemented but not directly asserted:
+
+- A second restore cannot acquire the same lock while one restore holds it.
+- The lock must be a private, regular, single-link file owned by the expected UID.
+- A pre-existing permissive or hard-linked lock is rejected.
+- A symlink at the lock path is not followed and its target is not changed.
+
+Four regression tests have been added to `backend/tests/test_backup_cli.py`:
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_restore_lock_refuses_a_second_active_restore_and_releases_cleanly` | Exclusive non-blocking lock rejects a concurrent restore and is released after the owner exits. | Awaiting CI |
+| `test_restore_lock_rejects_a_permissive_preexisting_lock_file` | Existing lock permissions are verified; unsafe mode is not silently repaired or accepted. | Awaiting CI |
+| `test_restore_lock_rejects_a_hardlinked_lock_file` | Lock must have exactly one hard link. | Awaiting CI |
+| `test_restore_lock_rejects_a_symlink_without_touching_its_target` | `O_NOFOLLOW`/fail-closed behavior preserves the symlink target. | Awaiting CI |
+
+These are temporary-directory unit tests using the host's file-lock primitive. They do not stop services, write Manager state, or operate on a real host.
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:
