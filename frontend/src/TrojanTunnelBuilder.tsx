@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -437,6 +438,7 @@ export default function TrojanTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }
               {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
             </div>
           )}
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"Remote Trojan over TLS"} generated={generated} valid={report?.valid ?? false} />
         </section>
       )}
     </section>

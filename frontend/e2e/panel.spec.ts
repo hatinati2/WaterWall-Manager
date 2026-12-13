@@ -370,6 +370,149 @@ test("Remote VLESS over TLS builds a SOCKS5 TCP/UDP exit with paired Client and 
   expect((await serverDownload).suggestedFilename()).toBe("waterwall-vless-server.json");
 });
 
+test("guided VLESS template creates and imports a Client-only code without Core mutation", async ({ page }) => {
+  const savedDesigns: Array<Record<string, unknown>> = [];
+  const code = "WWM-TEMPLATE1:mock-guided-vless-client-code";
+  const importedConfig = {
+    name: "received-vless-client",
+    author: "waterwall-manager",
+    "config-version": 1,
+    nodes: [
+      { name: "local-entry", type: "TcpUdpListener", settings: { address: "127.0.0.1", port: 1080 }, next: "socks" },
+      { name: "socks", type: "Socks5Server", settings: { "no-auth": true, connect: true, udp: true }, next: "vless" },
+      { name: "vless", type: "VlessClient", settings: { uuid: "00000000-0000-4000-8000-000000000001" }, next: "tls" },
+      { name: "tls", type: "TlsClient", settings: { sni: "tunnel.example.test", verify: true }, next: "server" },
+      { name: "server", type: "TcpConnector", settings: { address: "198.51.100.20", port: 443 } },
+    ],
+  };
+  const coreMutations: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/(core\/|core\?|deploy|deployment|tunnel\/register)/i.test(new URL(request.url()).pathname)) {
+      if (!["GET", "HEAD"].includes(request.method())) coreMutations.push(request.url());
+    }
+  });
+  await page.route("**/api/tunnels", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { items: [], total: 0 },
+      });
+      return;
+    }
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBeTruthy();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    savedDesigns.push(body);
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      json: {
+        saved: true,
+        tunnel: {
+          tunnel_id: "00000000-0000-4000-8000-000000000901",
+          name: "Remote VLESS over TLS",
+          local_role: "server",
+          status: "draft",
+        },
+      },
+    });
+  });
+  await page.route("**/api/tunnel-bundle/template/export", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ draft_id: "00000000-0000-4000-8000-000000000901" });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        code,
+        expires_in_seconds: 300,
+        message: "Client-only endpoint code created.",
+        security_note: "Base64URL is not encryption; the declared expiry is not tamper-proof.",
+      },
+    });
+  });
+  await page.route("**/api/tunnel-bundle/template/import", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ code });
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      json: {
+        imported: true,
+        endpoint_draft: {
+          endpoint_id: "00000000-0000-4000-8000-000000000902",
+          name: "Received VLESS endpoint",
+          local_role: "client",
+          status: "draft",
+        },
+        message: "Only the Client endpoint was stored as a local draft.",
+      },
+    });
+  });
+  await page.route("**/api/tunnel-endpoints/00000000-0000-4000-8000-000000000902", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        endpoint_id: "00000000-0000-4000-8000-000000000902",
+        name: "Received VLESS endpoint",
+        local_role: "client",
+        status: "draft",
+        config: importedConfig,
+      },
+    });
+  });
+  await page.route("**/api/validate/pair", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        valid: true,
+        pair_count: 2,
+        pair_checks: [],
+        errors: [],
+        warnings: [],
+        runtime_validation_required: true,
+        message: "Both VLESS endpoint graphs passed static pair validation.",
+      },
+    });
+  });
+
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await page.getByRole("button", { name: /Application proxy/ }).click();
+  await page.getByRole("button", { name: "Show remote VLESS / TLS setup" }).click();
+  const builder = page.locator(".vless-builder");
+  const importField = builder.getByLabel("WWM-TEMPLATE1 import code");
+  await expect(importField).toBeVisible();
+  await expect(builder.getByRole("button", { name: "Create Client-only code" })).toBeDisabled();
+
+  await builder.getByLabel("Remote VLESS Server address").fill("198.51.100.20");
+  await builder.getByLabel("TLS SNI / certificate hostname").fill("tunnel.example.test");
+  await builder.getByLabel("Server certificate-chain path").fill("/etc/waterwall/fullchain.pem");
+  await builder.getByLabel("Server private-key path").fill("/etc/waterwall/privkey.pem");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByText("Both VLESS endpoint graphs are valid")).toBeVisible();
+  await builder.getByRole("button", { name: "Create Client-only code" }).click();
+  await expect(builder.getByLabel("Generated WWM-TEMPLATE1 code")).toHaveValue(code);
+  expect(savedDesigns).toHaveLength(1);
+  expect(savedDesigns[0]).toMatchObject({ name: "Remote VLESS over TLS", local_role: "server" });
+  expect(savedDesigns[0]).toHaveProperty("design.client_config.nodes");
+  expect(savedDesigns[0]).toHaveProperty("design.server_config.nodes");
+  await expect(builder).toContainText("declared expiry is not tamper-proof");
+
+  await importField.fill(code);
+  await builder.getByRole("button", { name: "Validate and import Client endpoint" }).click();
+  await expect(builder).toContainText("Imported local Client draft: Received VLESS endpoint (5 nodes)");
+  const importedDownload = page.waitForEvent("download");
+  await builder.getByRole("button", { name: "Download imported Client config" }).click();
+  expect((await importedDownload).suggestedFilename()).toBe("waterwall-received-vless-endpoint-client.json");
+  expect(coreMutations).toEqual([]);
+});
+
+
 
 test("Remote VMess over TLS builds a SOCKS5 TCP/UDP exit with paired Client and Server configs", async ({ page }) => {
   const submitted: Array<{

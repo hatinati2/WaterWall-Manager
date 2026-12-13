@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CheckCircle2, ChevronDown, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = { name: string; type: string; settings?: Record<string, unknown>; next?: string };
@@ -424,6 +425,7 @@ export default function HttpWebSocketTunnelBuilder({ apiFetch }: { apiFetch: Api
               {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
             </div>
           )}
+          <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName={"Remote VMess WebSocket over TLS"} generated={generated} valid={report?.valid ?? false} />
         </section>
       )}
     </section>

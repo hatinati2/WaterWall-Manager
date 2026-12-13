@@ -3,6 +3,8 @@ import {
   AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Download, FileUp,
   Plus, Save, ShieldCheck, Trash2, XCircle,
 } from "lucide-react";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
+import type { RemoteExitGeneratedConfigs } from "./remoteExitDraft";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
@@ -528,6 +530,18 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
     }
   }
 
+  const generatedForTransfer = useMemo<RemoteExitGeneratedConfigs | null>(() => {
+    if (!result?.built || !result.artifacts) return null;
+    return {
+      client: result.artifacts.client.config as unknown as RemoteExitGeneratedConfigs["client"],
+      server: result.artifacts.server.config as unknown as RemoteExitGeneratedConfigs["server"],
+      pairs: result.pair_manifest.map((pair) => ({
+        client_node: pair.client_node,
+        server_node: pair.server_node,
+      })),
+    };
+  }, [result]);
+
   const graphOnly = catalog?.items.filter((item) => item.composition === "advanced-graph-only") ?? [];
 
   return (
@@ -721,6 +735,13 @@ export default function ModularTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
             <button type="button" className="modular-secondary" onClick={() => downloadText(result.artifacts!.server.file_name, safeJson(result.artifacts!.server.config))}><Download size={15} /> Download Server config</button>
           </div>}
         </div>}
+
+        <TemplateEndpointTransferPanel
+          apiFetch={apiFetch}
+          templateName={draftName}
+          generated={generatedForTransfer}
+          valid={Boolean(result?.built && result.artifacts)}
+        />
 
         {mode === "advanced" && <details className="modular-runtime-deferred"><summary>Runtime validation and acceptance notes</summary><p>The exact-build isolated startup validator and its procedures remain preserved for engineering use. They are not part of the beginner connection flow. The archived procedures are available at <a href="https://github.com/hatinati2/WaterWall-Manager/tree/main/archive/deferred-runtime-validation-2026-12-11" target="_blank" rel="noreferrer">the runtime-validation archive</a>.</p></details>}
       </>}

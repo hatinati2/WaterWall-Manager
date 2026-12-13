@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { saveRemoteExitDraft } from "./remoteExitDraft";
+import TemplateEndpointTransferPanel from "./TemplateEndpointTransferPanel";
 import { CheckCircle2, Download, ShieldCheck, XCircle } from "lucide-react";
 import KcpTunnelBuilder from "./KcpTunnelBuilder";
 import UdpOverTcpTunnelBuilder from "./UdpOverTcpTunnelBuilder";
@@ -341,6 +342,7 @@ function QuicTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch }) {
           {draftMessage && <p className="datagram-builder-result-state success" role="status">{draftMessage}</p>}
         </div>
       )}
+      <TemplateEndpointTransferPanel apiFetch={apiFetch} templateName="QUIC over UDP" generated={generated} valid={report?.valid ?? false} />
     </section>
   );
 }
