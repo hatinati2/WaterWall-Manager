@@ -2277,11 +2277,25 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   await openAdvancedTunnelTools(page);
 
   await page.getByRole("tab", { name: /Server graph/ }).click();
+  const schemaResponse = await page.request.get(
+    `${PANEL_ORIGIN}${PANEL_PATH}/api/catalog/schemas/DomainResolver`,
+  );
+  expect(schemaResponse.ok()).toBeTruthy();
+  const schema = await schemaResponse.json() as {
+    properties?: { settings?: { properties?: Record<string, unknown> } };
+  };
+  expect(schema.properties?.settings?.properties?.resolve).toBeDefined();
+
   await page.getByLabel("Add node").selectOption("DomainResolver");
   await page.getByRole("button", { name: "Add to Server" }).click();
+  const domainNode = page.locator(".advanced-graph-node-card").filter({ hasText: "DomainResolver" }).last();
+  await expect(domainNode).toBeVisible();
+  await domainNode.click();
+  const settingsGrid = page.locator(".advanced-graph-fields-grid");
+  await expect(settingsGrid).toBeVisible();
 
-  const resolve = page.getByLabel("resolve", { exact: true });
-  const mode = page.getByLabel("mode", { exact: true });
+  const resolve = settingsGrid.getByLabel("resolve", { exact: true });
+  const mode = settingsGrid.getByLabel("mode", { exact: true });
   await expect(resolve).toBeChecked();
   await expect(mode).toHaveValue("native");
 

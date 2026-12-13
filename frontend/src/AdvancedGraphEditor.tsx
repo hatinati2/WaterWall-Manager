@@ -524,7 +524,12 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     return alternatives.map((item) => item.required!);
   }
 
-  function applySchemaRule(rule: SchemaLogic | undefined, inheritedReason = "", depth = 0) {
+  function applySchemaRule(
+    rule: SchemaLogic | undefined,
+    inheritedReason = "",
+    depth = 0,
+    activeConditionalBranch = false,
+  ) {
     if (!rule || depth > 12) return;
     if (rule.required?.length) addRequired(rule.required, inheritedReason || "the selected schema branch");
 
@@ -535,22 +540,27 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     }
 
     for (const child of rule.allOf ?? []) {
-      applySchemaRule(child, inheritedReason, depth + 1);
+      applySchemaRule(child, inheritedReason, depth + 1, activeConditionalBranch);
     }
 
     if (rule.if) {
       const matches = schemaConditionMatches(rule.if, value);
       const reason = schemaConditionDescription(rule.if);
-      applySchemaRule(matches ? rule.then : rule.else, reason, depth + 1);
+      // A not.required inside an active if/then/else branch is a field-level
+      // exclusion rule, as in the existing Header/TLS/HTTP Proxy schemas.
+      applySchemaRule(matches ? rule.then : rule.else, reason, depth + 1, true);
     }
 
-    if (rule.not?.required?.length && rule.not.required.every((name) => (
-      value[name] !== undefined && value[name] !== null && value[name] !== ""
-    ))) {
-      addProhibited(
-        rule.not.required,
-        inheritedReason || `Only one of ${rule.not.required.join(" and ")} may be set at a time`,
-      );
+    if (rule.not?.required?.length) {
+      const allExcludedFieldsArePresent = rule.not.required.every((name) => (
+        value[name] !== undefined && value[name] !== null && value[name] !== ""
+      ));
+      if (activeConditionalBranch || allExcludedFieldsArePresent) {
+        addProhibited(
+          rule.not.required,
+          inheritedReason || `Only one of ${rule.not.required.join(" and ")} may be set at a time`,
+        );
+      }
     }
 
     const excludedAlternatives = rule.not ? simpleRequiredAlternatives(rule.not) : null;
