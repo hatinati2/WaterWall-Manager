@@ -244,7 +244,7 @@ export default function HalfDuplexTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
   const pairChecks = report?.pair_checks?.flatMap((item) => item.checks ?? []) ?? [];
 
   return (
-    <section className="rtmp-builder-panel multipath-builder-panel" aria-label="Half-Duplex TCP tunnel template">
+    <section className="rtmp-builder-panel multipath-builder-panel halfduplex-builder-panel" aria-label="Half-Duplex TCP tunnel template">
       <button
         type="button"
         className="rtmp-builder-toggle"
