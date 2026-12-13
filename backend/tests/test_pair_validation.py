@@ -5154,6 +5154,23 @@ def reverse_pair_request(
             "config-version": 1,
             "nodes": [
                 {
+                    "name": "bridge-local",
+                    "type": "Bridge",
+                    "settings": {"pair": "bridge-reverse"},
+                    "next": "outbound-to-core",
+                },
+                {
+                    "name": "outbound-to-core",
+                    "type": "TcpConnector",
+                    "settings": {"address": "127.0.0.1", "port": 3000, "nodelay": True},
+                },
+                {
+                    "name": "bridge-reverse",
+                    "type": "Bridge",
+                    "settings": {"pair": "bridge-local"},
+                    "next": "reverse-out",
+                },
+                {
                     "name": "reverse-out",
                     "type": "ReverseClient",
                     "settings": client_settings or {},
@@ -5162,7 +5179,7 @@ def reverse_pair_request(
                 {
                     "name": "relay",
                     "type": "TcpConnector",
-                    "settings": {"address": "reverse.example.net", "port": 9443},
+                    "settings": {"address": "reverse.example.net", "port": 9443, "nodelay": True},
                 },
             ],
         },
@@ -5171,25 +5188,44 @@ def reverse_pair_request(
             "config-version": 1,
             "nodes": [
                 {
-                    "name": "entry",
+                    "name": "users-inbound",
                     "type": "TcpListener",
-                    "settings": {"address": "0.0.0.0", "port": 9443},
-                    "next": "reverse-in",
+                    "settings": {"address": "127.0.0.1", "port": 18080, "nodelay": True},
+                    "next": "bridge-users",
+                },
+                {
+                    "name": "bridge-users",
+                    "type": "Bridge",
+                    "settings": {"pair": "bridge-reverse"},
+                },
+                {
+                    "name": "bridge-reverse",
+                    "type": "Bridge",
+                    "settings": {"pair": "bridge-users"},
                 },
                 {
                     "name": "reverse-in",
                     "type": "ReverseServer",
                     "settings": server_settings or {},
-                    "next": "application",
+                    "next": "bridge-reverse",
                 },
                 {
-                    "name": "application",
-                    "type": "TcpConnector",
-                    "settings": {"address": "127.0.0.1", "port": 8080},
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {
+                        "address": "0.0.0.0",
+                        "port": 9443,
+                        "nodelay": True,
+                        "whitelist": ["198.51.100.20/32"],
+                    },
+                    "next": "reverse-in",
                 },
             ],
         },
-        "pairs": [{"client_node": "reverse-out", "server_node": "reverse-in"}],
+        "pairs": [
+            {"client_node": "reverse-out", "server_node": "reverse-in"},
+            {"client_node": "relay", "server_node": "entry"},
+        ],
     }
 
 

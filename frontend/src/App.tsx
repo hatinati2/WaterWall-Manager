@@ -8,6 +8,7 @@ import TrojanTunnelBuilder from "./TrojanTunnelBuilder";
 import HttpWebSocketTunnelBuilder from "./HttpWebSocketTunnelBuilder";
 import DatagramTunnelBuilder from "./DatagramTunnelBuilder";
 import RtmpTunnelBuilder from "./RtmpTunnelBuilder";
+import ReverseTunnelBuilder from "./ReverseTunnelBuilder";
 import AdvancedGraphEditor from "./AdvancedGraphEditor";
 import MultiTunnelDeployment from "./MultiTunnelDeployment";
 import {
@@ -3746,8 +3747,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "network" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "network"} onClick={() => selectTunnelFamily("network")}>
                     <Network size={20} />
-                    <span><strong>Connect networks</strong><small>WireGuard, TUN, reverse paths and multi-path designs.</small></span>
-                    <em>Advanced for now</em>
+                    <span><strong>Reverse tunnel and network links</strong><small>Guided TCP Reverse tunnel with Bridge pairs; WireGuard, TUN and multi-path remain in Advanced graphs.</small></span>
+                    <em>Guided reverse + advanced</em>
                   </button>
                   <button type="button" className={`tunnel-family-card${selectedTunnelFamily === "custom" ? " selected" : ""}`} aria-pressed={selectedTunnelFamily === "custom"} onClick={() => selectTunnelFamily("custom")}>
                     <Blocks size={20} />
@@ -3760,13 +3761,14 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     {selectedTunnelFamily === "tcp-stream" && <><strong>TCP guided setup selected.</strong> Choose the guided stream composer, the separate quick encrypted TCP preset, or the RTMP / RTMPS transport template below.</>}
                     {selectedTunnelFamily === "proxy" && <><strong>Local application proxy selected.</strong> Choose SOCKS5 or HTTP/CONNECT for a local-only proxy, or create a remote VLESS/VMess/Trojan TLS exit or the VMess over WebSocket/TLS option. Remote templates keep unauthenticated SOCKS5 input on loopback and use protocol-specific credentials.</>}
                     {selectedTunnelFamily === "datagram" && <><strong>Guided UDP transport selected.</strong> Choose QUIC, KCP, UDP-over-TCP, ENet or GNS below to generate and validate a matching Client and Server pair.</>}
-                    {selectedTunnelFamily === "network" && <><strong>Network and reverse designs need dedicated graph layouts.</strong> The advanced graph editor is open for manual composition.</>}
+                    {selectedTunnelFamily === "network" && <><strong>Guided TCP Reverse setup is available below.</strong> WireGuard, TUN/raw-socket, multi-path and packet/Router topologies remain in Advanced Graph Editor.</>}
                     {selectedTunnelFamily === "custom" && <><strong>Custom graph selected.</strong> The full node catalogue and graph editor are available in Advanced tools.</>}
                   </div>
                 )}
               </section>
               {selectedTunnelFamily === "proxy" && <><LocalProxyBuilder apiFetch={panelFetch} /><VlessTunnelBuilder apiFetch={panelFetch} /><VmessTunnelBuilder apiFetch={panelFetch} /><TrojanTunnelBuilder apiFetch={panelFetch} /><HttpWebSocketTunnelBuilder apiFetch={panelFetch} /></>}
               {selectedTunnelFamily === "datagram" && <DatagramTunnelBuilder apiFetch={panelFetch} />}
+              {selectedTunnelFamily === "network" && <ReverseTunnelBuilder apiFetch={panelFetch} />}
               {selectedTunnelFamily === "tcp-stream" && (
                 <>
                   <ModularTunnelBuilder apiFetch={panelFetch} />
