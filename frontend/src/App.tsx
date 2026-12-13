@@ -1130,6 +1130,43 @@ type OperationsHistoryReport = {
   sampling_note: string;
 };
 
+type CoreTunnelHistoryGeneration = {
+  generation_id: string | null;
+  mode: "single" | "multi" | "empty";
+  created_at: number | null;
+  current: boolean;
+  tunnels: Array<{
+    tunnel_id: string;
+    name: string;
+    role: "client" | "server";
+    node_count: number;
+  }>;
+  diff_from_previous: {
+    added_tunnel_ids: string[];
+    removed_tunnel_ids: string[];
+    changed_tunnel_ids: string[];
+    added_count: number;
+    removed_count: number;
+    changed_count: number;
+  } | null;
+  tunnel_count: number;
+  node_count: number;
+};
+
+type CoreTunnelListReport = {
+  mode: "empty" | "single" | "multi";
+  generation_id?: string | null;
+  items: Array<{
+    tunnel_id: string;
+    name: string;
+    role: "client" | "server";
+    node_count: number;
+    status: string;
+  }>;
+  total: number;
+  history?: CoreTunnelHistoryGeneration[];
+};
+
 type ManagerBackup = {
   id: string;
   status: "created" | "not_verified" | "unsafe" | "verified";
@@ -1795,6 +1832,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [runtimeNetworkMetricsError, setRuntimeNetworkMetricsError] = useState("");
   const [runtimeOperationsHistory, setRuntimeOperationsHistory] = useState<OperationsHistoryReport | null>(null);
   const [runtimeOperationsError, setRuntimeOperationsError] = useState("");
+  const [coreTunnelHistory, setCoreTunnelHistory] = useState<CoreTunnelHistoryGeneration[]>([]);
+  const [coreTunnelHistoryError, setCoreTunnelHistoryError] = useState("");
   const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
   const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
@@ -1985,11 +2024,18 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         );
         return null;
       });
-      const [hostResponse, serviceResponse, networkResponse, operationsResponse] = await Promise.all([
+      const tunnelHistoryPromise = panelFetch("/api/core/tunnels").catch((error) => {
+        setCoreTunnelHistoryError(
+          error instanceof Error ? error.message : "Configuration history is unavailable",
+        );
+        return null;
+      });
+      const [hostResponse, serviceResponse, networkResponse, operationsResponse, tunnelHistoryResponse] = await Promise.all([
         panelFetch("/api/runtime/host-metrics"),
         panelFetch("/api/runtime/services"),
         networkSamplePromise,
         operationsSamplePromise,
+        tunnelHistoryPromise,
       ]);
       if (networkResponse) {
         try {
@@ -2022,6 +2068,23 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         } catch (error) {
           setRuntimeOperationsError(
             error instanceof Error ? error.message : "Operational history is unavailable",
+          );
+        }
+      }
+      if (tunnelHistoryResponse) {
+        try {
+          const tunnelHistoryPayload = await tunnelHistoryResponse.json() as CoreTunnelListReport & { detail?: string };
+          if (!tunnelHistoryResponse.ok) {
+            setCoreTunnelHistoryError(
+              tunnelHistoryPayload.detail ?? `Configuration history returned ${tunnelHistoryResponse.status}`,
+            );
+          } else {
+            setCoreTunnelHistory(tunnelHistoryPayload.history ?? []);
+            setCoreTunnelHistoryError("");
+          }
+        } catch (error) {
+          setCoreTunnelHistoryError(
+            error instanceof Error ? error.message : "Configuration history is unavailable",
           );
         }
       }
@@ -4985,6 +5048,42 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. When no previous sample is available, counters reset or sampling gaps exceed five minutes, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
 
+
+
+              <section className="monitoring-resource-section" aria-label="Manager-owned configuration generation history">
+                <div className="monitoring-resource-heading">
+                  <div>
+                    <h3>Configuration generation history</h3>
+                    <p>Metadata and tunnel-level differences from hash-verified Manager-owned generations. Configuration contents and secrets are never displayed here.</p>
+                  </div>
+                  <span className="monitoring-metric-state">{coreTunnelHistory.length} generations</span>
+                </div>
+                {coreTunnelHistoryError && <p className="monitoring-runtime-note" role="alert">{coreTunnelHistoryError}</p>}
+                {coreTunnelHistory.length === 0 ? (
+                  <div className="monitoring-runtime-empty">No Manager-owned configuration generations are available for this host.</div>
+                ) : (
+                  <div className="monitoring-resource-grid">
+                    {coreTunnelHistory.map((generation, index) => (
+                      <article className="monitoring-resource-card" key={generation.generation_id ?? `empty-${index}`}>
+                        <span>{generation.current ? "CURRENT GENERATION" : "PREVIOUS GENERATION"} · {generation.mode}</span>
+                        <strong>{generation.tunnel_count} tunnels · {generation.node_count} nodes</strong>
+                        <small>{generation.created_at == null ? "Timestamp unavailable" : new Date(generation.created_at * 1000).toLocaleString()}</small>
+                        {generation.tunnels.map((tunnel) => (
+                          <small key={tunnel.tunnel_id}>
+                            {tunnel.name} · {tunnel.role} · {tunnel.node_count} nodes
+                          </small>
+                        ))}
+                        {generation.diff_from_previous && (
+                          <small>
+                            Since previous: +{generation.diff_from_previous.added_count} added · −{generation.diff_from_previous.removed_count} removed · {generation.diff_from_previous.changed_count} changed
+                          </small>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+                <p className="monitoring-runtime-note">History is limited to the currently registered generation and up to eight retained prior generations. It is not a continuous file watcher; snapshots exist only at Manager-controlled generation changes.</p>
+              </section>
 
               <section className="monitoring-resource-section" aria-label="Persistent operations history and alerts">
                 <div className="monitoring-resource-heading">
