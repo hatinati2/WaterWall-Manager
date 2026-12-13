@@ -191,17 +191,19 @@ def test_invalid_history_limit_is_rejected_before_sampling(tmp_path: Path) -> No
 
 def test_database_symlinks_and_non_private_directories_are_rejected(tmp_path: Path) -> None:
     private = private_database(tmp_path)
+    proc_file = tmp_path / "net-dev"
+    write_proc_net_dev(proc_file, ("eth0", 10, 20))
     target = tmp_path / "target.sqlite3"
     target.write_bytes(b"")
     link = tmp_path / "link.sqlite3"
     link.symlink_to(target)
 
     with pytest.raises(NetworkMetricsUnavailable):
-        collect_network_metrics(link)
+        collect_network_metrics(link, proc_net_dev_path=proc_file)
 
     tmp_path.chmod(0o755)
     with pytest.raises(NetworkMetricsUnavailable):
-        collect_network_metrics(private)
+        collect_network_metrics(private, proc_net_dev_path=proc_file)
 
 
 def test_partial_interface_rows_are_exposed_as_partial_not_silently_complete() -> None:
@@ -211,4 +213,21 @@ def test_partial_interface_rows_are_exposed_as_partial_not_silently_complete() -
     assert result["status"] == "partial"
     assert result["available"] is True
     assert result["counters"] == {"eth0": {"rx_bytes": 10, "tx_bytes": 20}}
+    assert result["warnings"]
+
+
+
+def test_interface_limit_is_bounded_and_reported_as_partial(monkeypatch) -> None:
+    monkeypatch.setattr(network_metrics, "MAX_NETWORK_INTERFACES", 1)
+    result = parse_proc_net_dev(
+        proc_net_dev_content(
+            ("eth0", 10, 20),
+            ("ens5", 30, 40),
+        )
+    )
+
+    assert result["status"] == "partial"
+    assert result["truncated"] is True
+    assert result["interface_count"] == 1
+    assert list(result["counters"]) == ["eth0"]
     assert result["warnings"]
