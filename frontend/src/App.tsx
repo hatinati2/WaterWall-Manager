@@ -1834,6 +1834,9 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [runtimeOperationsError, setRuntimeOperationsError] = useState("");
   const [coreTunnelHistory, setCoreTunnelHistory] = useState<CoreTunnelHistoryGeneration[]>([]);
   const [coreTunnelHistoryError, setCoreTunnelHistoryError] = useState("");
+  const [diagnosticsDownloading, setDiagnosticsDownloading] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState("");
+  const [diagnosticsNotice, setDiagnosticsNotice] = useState("");
   const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
   const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
@@ -1981,6 +1984,40 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
       setBackupError(error instanceof Error ? error.message : "Manager backup verification failed");
     } finally {
       setBackupVerifyingId("");
+    }
+  }
+
+
+  async function downloadDiagnosticsBundle() {
+    setDiagnosticsDownloading(true);
+    setDiagnosticsError("");
+    setDiagnosticsNotice("");
+    try {
+      const response = await panelFetch("/api/diagnostics/bundle");
+      if (!response.ok) {
+        let detail = `Diagnostic bundle returned ${response.status}`;
+        try {
+          const payload = await response.json() as { detail?: string };
+          detail = payload.detail ?? detail;
+        } catch {
+          // Keep the generic HTTP status when the server does not return JSON.
+        }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = "waterwall-manager-diagnostics.zip";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(objectUrl);
+      setDiagnosticsNotice("Sanitized diagnostic bundle prepared.");
+    } catch (error) {
+      setDiagnosticsError(error instanceof Error ? error.message : "Diagnostic bundle is unavailable");
+    } finally {
+      setDiagnosticsDownloading(false);
     }
   }
 
@@ -4938,10 +4975,16 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     <RefreshCw size={13} className={runtimeMetricsLoading ? "spin" : ""} />
                     {runtimeMetricsLoading ? "Refreshing…" : "Refresh snapshot"}
                   </button>
+                  <button className="secondary-button" onClick={() => void downloadDiagnosticsBundle()} disabled={diagnosticsDownloading}>
+                    <Download size={13} />
+                    {diagnosticsDownloading ? "Preparing bundle…" : "Download diagnostic bundle"}
+                  </button>
                 </div>
               </div>
 
               {runtimeMetricsError && <div className="agent-error" role="alert"><AlertTriangle size={14} /><span>{runtimeMetricsError}</span></div>}
+              {diagnosticsError && <div className="agent-error" role="alert"><AlertTriangle size={14} /><span>{diagnosticsError}</span></div>}
+              {diagnosticsNotice && <p className="monitoring-runtime-note" role="status">{diagnosticsNotice}</p>}
               {runtimeMetricsLoading && !runtimeHostMetrics ? (
                 <div className="monitoring-runtime-empty">Reading host and Manager-owned Core metrics…</div>
               ) : !runtimeHostMetrics ? (
