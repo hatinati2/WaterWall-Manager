@@ -96,6 +96,7 @@ type RuntimeServiceSummary = {
   };
   restart_policy?: { mode: string | null; delay: string | null };
   last_exit?: { result: string | null; status: number | null };
+  restart_count?: number | null;
   inspection_status: string;
   match_reason?: string;
 };
@@ -1084,6 +1085,51 @@ type AuditLogReport = {
   retention_days: number;
 };
 
+type OperationsHistoryItem = {
+  sampled_at: number;
+  host_uptime_seconds: number | null;
+  host_memory_used_percent: number | null;
+  core_active_state: string | null;
+  core_restart_count: number | null;
+  core_cpu_cores_used: number | null;
+  core_cpu_quota_percent: number | null;
+  core_memory_usage_percent: number | null;
+  core_memory_current_bytes: number | null;
+};
+
+type OperationsHistoryEvent = {
+  event_id: number;
+  occurred_at: number;
+  code: string;
+  severity: string;
+  message: string;
+  numeric_value: number | null;
+};
+
+type OperationsAlert = {
+  code: string;
+  severity: string;
+  message: string;
+  first_seen: number;
+  last_seen: number;
+  active: boolean;
+  numeric_value: number | null;
+};
+
+type OperationsHistoryReport = {
+  status: string;
+  sample_count: number;
+  sample_limit: number;
+  retention_days: number;
+  items: OperationsHistoryItem[];
+  events: OperationsHistoryEvent[];
+  alerts: OperationsAlert[];
+  latest_sample_at: number | null;
+  previous_sample_at: number | null;
+  cpu_metric_note: string;
+  sampling_note: string;
+};
+
 type ManagerBackup = {
   id: string;
   status: "created" | "not_verified" | "unsafe" | "verified";
@@ -1747,6 +1793,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [runtimeHostMetrics, setRuntimeHostMetrics] = useState<HostMetrics | null>(null);
   const [runtimeNetworkMetrics, setRuntimeNetworkMetrics] = useState<NetworkMetrics | null>(null);
   const [runtimeNetworkMetricsError, setRuntimeNetworkMetricsError] = useState("");
+  const [runtimeOperationsHistory, setRuntimeOperationsHistory] = useState<OperationsHistoryReport | null>(null);
+  const [runtimeOperationsError, setRuntimeOperationsError] = useState("");
   const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
   const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
@@ -1928,10 +1976,20 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         );
         return null;
       });
-      const [hostResponse, serviceResponse, networkResponse] = await Promise.all([
+      const operationsSamplePromise = panelFetch(
+        "/api/runtime/operations/sample",
+        { method: "POST" },
+      ).catch((error) => {
+        setRuntimeOperationsError(
+          error instanceof Error ? error.message : "Operational history is unavailable",
+        );
+        return null;
+      });
+      const [hostResponse, serviceResponse, networkResponse, operationsResponse] = await Promise.all([
         panelFetch("/api/runtime/host-metrics"),
         panelFetch("/api/runtime/services"),
         networkSamplePromise,
+        operationsSamplePromise,
       ]);
       if (networkResponse) {
         try {
@@ -1947,6 +2005,23 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         } catch (error) {
           setRuntimeNetworkMetricsError(
             error instanceof Error ? error.message : "Manager-visible network traffic history is unavailable",
+          );
+        }
+      }
+      if (operationsResponse) {
+        try {
+          const operationsPayload = await operationsResponse.json() as OperationsHistoryReport & { detail?: string };
+          if (!operationsResponse.ok) {
+            setRuntimeOperationsError(
+              operationsPayload.detail ?? `Operations history returned ${operationsResponse.status}`,
+            );
+          } else {
+            setRuntimeOperationsHistory(operationsPayload);
+            setRuntimeOperationsError("");
+          }
+        } catch (error) {
+          setRuntimeOperationsError(
+            error instanceof Error ? error.message : "Operational history is unavailable",
           );
         }
       }
@@ -4909,6 +4984,96 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     )}
                     <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. When no previous sample is available, counters reset or sampling gaps exceed five minutes, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
+
+
+              <section className="monitoring-resource-section" aria-label="Persistent operations history and alerts">
+                <div className="monitoring-resource-heading">
+                  <div>
+                    <h3>Operations history and alerts</h3>
+                    <p>Bounded history from samples collected while this page is open; no background monitor is installed.</p>
+                  </div>
+                  <span className={`monitoring-metric-state ${runtimeOperationsHistory?.status === "available" ? "complete" : "partial"}`}>
+                    {runtimeOperationsHistory?.status ?? "unavailable"}
+                  </span>
+                </div>
+                {runtimeOperationsError && <p className="monitoring-runtime-note" role="alert">{runtimeOperationsError}</p>}
+                {!runtimeOperationsHistory || runtimeOperationsHistory.items.length === 0 ? (
+                  <div className="monitoring-runtime-empty">No operational samples have been recorded yet. Keep Monitoring &amp; Logs open to build a history.</div>
+                ) : (
+                  <>
+                    {runtimeOperationsHistory.alerts.length === 0 ? (
+                      <div className="monitoring-runtime-empty"><ShieldCheck size={18} /> No active monitoring alerts.</div>
+                    ) : (
+                      <div className="monitoring-resource-grid">
+                        {runtimeOperationsHistory.alerts.map((alert) => (
+                          <article className="monitoring-resource-card" key={alert.code}>
+                            <span>{alert.severity.toUpperCase()} · {alert.code.replaceAll("_", " ")}</span>
+                            <strong>{alert.message}</strong>
+                            <small>First observed {new Date(alert.first_seen * 1000).toLocaleString()}</small>
+                            {alert.numeric_value != null && <small>Observed value: {alert.numeric_value.toFixed(1)}%</small>}
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    <div className="monitoring-resource-grid">
+                      <article className="monitoring-resource-card">
+                        <span>Core CPU · derived usage</span>
+                        <strong>{runtimeOperationsHistory.items[0].core_cpu_cores_used == null ? "—" : `${runtimeOperationsHistory.items[0].core_cpu_cores_used.toFixed(2)} cores`}</strong>
+                        <small>One fully used logical CPU core = 1.0</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Core CPU quota usage</span>
+                        <strong>{runtimeOperationsHistory.items[0].core_cpu_quota_percent == null ? "—" : `${runtimeOperationsHistory.items[0].core_cpu_quota_percent.toFixed(1)}%`}</strong>
+                        <small>Only shown when a valid cgroup quota exists</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Host uptime at sample</span>
+                        <strong>{formatUptime(runtimeOperationsHistory.items[0].host_uptime_seconds)}</strong>
+                        <small>{new Date(runtimeOperationsHistory.items[0].sampled_at * 1000).toLocaleTimeString()}</small>
+                      </article>
+                      <article className="monitoring-resource-card">
+                        <span>Core restart counter</span>
+                        <strong>{runtimeOperationsHistory.items[0].core_restart_count ?? "—"}</strong>
+                        <small>systemd NRestarts for this Manager-owned unit</small>
+                      </article>
+                    </div>
+                    <div className="monitoring-runtime-service-meta">
+                      <span>Samples retained: <b>{runtimeOperationsHistory.sample_count} / 8192</b></span>
+                      <span>Retention: <b>{runtimeOperationsHistory.retention_days} days</b></span>
+                      <span>Recent event records: <b>{runtimeOperationsHistory.events.length}</b></span>
+                    </div>
+                    <div className="audit-table-wrap">
+                      <table className="audit-table">
+                        <thead><tr><th>Time</th><th>Core state</th><th>Host memory</th><th>Core CPU</th><th>Restarts</th></tr></thead>
+                        <tbody>
+                          {runtimeOperationsHistory.items.slice(0, 8).map((item) => (
+                            <tr key={item.sampled_at}>
+                              <td>{new Date(item.sampled_at * 1000).toLocaleTimeString()}</td>
+                              <td>{item.core_active_state ?? "not installed / unavailable"}</td>
+                              <td>{item.host_memory_used_percent == null ? "—" : `${item.host_memory_used_percent.toFixed(1)}%`}</td>
+                              <td>{item.core_cpu_cores_used == null ? "—" : `${item.core_cpu_cores_used.toFixed(2)} cores`}</td>
+                              <td>{item.core_restart_count ?? "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="monitoring-runtime-note">
+                      {runtimeOperationsHistory.cpu_metric_note} {runtimeOperationsHistory.sampling_note}
+                    </div>
+                    {runtimeOperationsHistory.events.length > 0 && (
+                      <div className="monitoring-network-history">
+                        <strong>Recent operational events</strong>
+                        {runtimeOperationsHistory.events.slice(0, 8).map((event) => (
+                          <small key={event.event_id}>
+                            {new Date(event.occurred_at * 1000).toLocaleTimeString()} · {event.severity} · {event.message}
+                          </small>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
 
                   <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
                     <div className="monitoring-resource-heading">
