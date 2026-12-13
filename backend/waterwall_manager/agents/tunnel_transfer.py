@@ -109,7 +109,7 @@ async def transfer_saved_client_tunnel(
         validate_transferable_client_endpoint_config(client_config)
     except TunnelBundleError:
         raise AgentTunnelTransferError(
-            "Secure transfer supports only the generated TCP-forward and remote-exit proxy Client templates. Arbitrary advanced graphs are not enabled."
+            "Secure transfer supports only the generated TCP-forward, remote-exit proxy and UDP/datagram Client templates. Arbitrary advanced graphs are not enabled."
         ) from None
 
     now = int(time.time())

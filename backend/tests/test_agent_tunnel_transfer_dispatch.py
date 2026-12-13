@@ -199,6 +199,74 @@ def test_registers_only_loopback_client_tunnel_and_returns_no_secret(monkeypatch
     assert "0123456789abcdef0123456789abcdef" not in str(response)
 
 
+def _udp_over_tcp_client_graph() -> dict:
+    return {
+        "name": "udp-over-tcp-client",
+        "config-version": 1,
+        "nodes": [
+            {
+                "name": "udp-application",
+                "type": "UdpListener",
+                "settings": {"address": "127.0.0.1", "port": 5353},
+                "next": "udp-over-tcp",
+            },
+            {"name": "udp-over-tcp", "type": "UdpOverTcpClient", "next": "tcp-carrier"},
+            {
+                "name": "tcp-carrier",
+                "type": "TcpConnector",
+                "settings": {"address": "203.0.113.20", "port": 4433},
+            },
+        ],
+    }
+
+
+def test_registers_udp_over_tcp_client_after_udp_port_preflight(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
+    from waterwall_manager import core_lifecycle, graph_validator
+
+    monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *args: args[-1] == "client")
+    monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
+    monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
+    checked: list[tuple[dict, str]] = []
+    registered: list[tuple[str, str, dict, str]] = []
+
+    def check_ports(config, role):
+        checked.append((config, role))
+        return {"status": "clear", "conflicts": []}
+
+    def register(tunnel_id, name, config, role):
+        registered.append((tunnel_id, name, config, role))
+        return {
+            "saved": True,
+            "mode": "multi",
+            "config_ready": True,
+            "service_state": "stopped",
+            "active_tunnel_count": 1,
+            "tunnel": {"tunnel_id": tunnel_id, "name": name, "role": role},
+        }
+
+    monkeypatch.setattr(core_lifecycle, "check_core_config_ports", check_ports)
+    monkeypatch.setattr(core_lifecycle, "register_core_tunnel", register)
+
+    response = dispatch.dispatch_authenticated_agent_tunnel_transfer_request(
+        _authenticated(_udp_over_tcp_client_graph()),
+        database_path="/unused/agents.sqlite3",
+    )
+
+    assert response["registered"] is True
+    assert response["service_state"] == "stopped"
+    assert checked[0][1] == "client"
+    transferred = checked[0][0]
+    assert transferred["author"] == "waterwall-manager"
+    assert transferred["core-minimum-version"] == 0
+    assert transferred["nodes"][0]["type"] == "UdpListener"
+    assert transferred["nodes"][0]["settings"] == {"address": "127.0.0.1", "port": 7589}
+    assert transferred["nodes"][1]["settings"] == {}
+    assert registered[0][2] == transferred
+    assert registered[0][3] == "client"
+
+
 def test_listener_port_conflict_prevents_tunnel_registration(monkeypatch) -> None:
     _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle, graph_validator

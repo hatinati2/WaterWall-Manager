@@ -7,7 +7,9 @@ export type RemoteExitNode = {
 
 export type RemoteExitEndpointConfig = {
   name: string;
-  "config-version": number;
+  "config-version"?: number;
+  author?: string;
+  "core-minimum-version"?: number;
   nodes: RemoteExitNode[];
 };
 
@@ -39,15 +41,15 @@ export async function saveRemoteExitDraft(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       name: cleanName,
-      // These proxy builders create the Server-side design. Only the Client
-      // endpoint is later sent to the paired Manager by the mTLS transfer.
+      // Guided builders save the full local pair. Only the exact validated
+      // Client endpoint is later sent over the existing authenticated mTLS channel.
       local_role: "server",
       design: {
         format: "WWM-ADVANCED-GRAPH",
         version: 1,
         endpoints: {
-          client: { id: "client-endpoint", label: "Remote-exit Client" },
-          server: { id: "server-endpoint", label: "Remote-exit Server" },
+          client: { id: "client-endpoint", label: "Client" },
+          server: { id: "server-endpoint", label: "Server" },
         },
         client_config: generated.client,
         server_config: generated.server,
@@ -65,7 +67,7 @@ export async function saveRemoteExitDraft(
     || typeof payload.tunnel.tunnel_id !== "string"
     || payload.tunnel.local_role !== "server"
   ) {
-    throw new Error(payload.detail ?? "The remote-exit design could not be saved to the local tunnel library.");
+    throw new Error(payload.detail ?? "The paired tunnel design could not be saved to the local tunnel library.");
   }
   return payload.tunnel;
 }

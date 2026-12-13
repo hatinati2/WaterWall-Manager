@@ -63,10 +63,10 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
   and register only the explicitly selected role with config UUID, provenance
   and hashes for both staged files. Registration never starts Core or deploys
   to a remote host.
-- [x] Add read-only TCP listener conflict diagnostics scoped to only the
-  selected Manager-generated bind addresses/ports; fail closed when the
-  listener tables or bind addresses cannot be verified. Recheck in the
-  systemd ExecStartPre guard.
+- [x] Add read-only TCP and UDP listener conflict diagnostics scoped to
+  only the selected Manager-generated bind addresses/ports; compare only
+  sockets of the same transport, fail closed when the relevant kernel tables
+  or bind addresses cannot be verified, and recheck in the systemd guard.
 - [x] Retain the immediately previous hash-verified Manager-owned config
   generation and provide stopped-service rollback/toggle; reject corrupt or
   unowned history and re-check ports before restoring.
@@ -224,13 +224,14 @@ rollback gates.
 - [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add a Trojan-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, a generated high-entropy shared raw password, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add an HTTP/1.1 WebSocket + TLS remote-exit template using the official VMess-over-WebSocket example, loopback SOCKS5 TCP/UDP ingress, matching Host/path/ALPN, shared UUID and separate Client/Server configs.
-- [x] Add paired endpoint transfer/import flows for the generated VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS remote-exit templates. Each builder can save a private Server-side draft for transfer; the existing authenticated Agent mTLS path sends only the exact allowlisted Client graph, and the receiving Manager registers it stopped after role, graph and port checks. See [Secure Client endpoint transfer](SECURE-AGENT-CLIENT-TRANSFER.md). Arbitrary graphs and other protocol families remain excluded.
-- [ ] Add dedicated, topology-correct UDP/datagram templates:
+- [x] Add paired endpoint transfer/import flows for the generated VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS remote-exit templates. Each builder saves a private Server-side draft; the existing authenticated Agent mTLS path sends only the exact allowlisted Client graph and the receiver registers it stopped after role, graph and port checks.
+- [x] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
   - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
   - [x] UDP-over-TCP with paired Client/Server configs, fixed-framing pair validation and separate endpoint downloads.
   - [x] ENet over UDP with paired Client/Server configs, schema defaults and static graph/pair validation.
   - [x] GNS over UDP with paired Client/Server configs, independent per-side send-rate controls and static graph/pair validation.
+- [x] Add paired Client endpoint transfer for all five UDP/datagram templates. Each template has a strict topology validator; UDP-over-TCP receiver listener checks the local UDP bind separately from TCP sockets. Only the Client endpoint is sent via the existing authenticated Agent mTLS channel, and the receiving Core remains stopped. See [Secure Client endpoint transfer](SECURE-AGENT-CLIENT-TRANSFER.md). Arbitrary Advanced Graph layouts remain excluded.
 - [ ] Add dedicated reverse, multipath, WireGuard, TUN/raw-socket and packet/Router graph templates. Never force them into the linear TCP composer.
 - [ ] Generate a single short-lived transfer code for each supported template, with a second-panel import flow that writes only the selected local endpoint.
 - [ ] Bind every template to schema/pair checks and the exact installed Core version on each selected Manager; block unknown support before activation.
