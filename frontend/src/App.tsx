@@ -1923,7 +1923,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
         { method: "POST" },
       ).catch((error) => {
         setRuntimeNetworkMetricsError(
-          error instanceof Error ? error.message : "Host network traffic history is unavailable",
+          error instanceof Error ? error.message : "Manager-visible network traffic history is unavailable",
         );
         return null;
       });
@@ -1937,7 +1937,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           const networkPayload = await networkResponse.json() as NetworkMetrics & { detail?: string };
           if (!networkResponse.ok) {
             setRuntimeNetworkMetricsError(
-              networkPayload.detail ?? `Host network metrics returned ${networkResponse.status}`,
+              networkPayload.detail ?? `Network counter sample returned ${networkResponse.status}`,
             );
           } else {
             setRuntimeNetworkMetrics(networkPayload);
@@ -1945,7 +1945,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
           }
         } catch (error) {
           setRuntimeNetworkMetricsError(
-            error instanceof Error ? error.message : "Host network traffic history is unavailable",
+            error instanceof Error ? error.message : "Manager-visible network traffic history is unavailable",
           );
         }
       }
