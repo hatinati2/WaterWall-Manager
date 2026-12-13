@@ -314,6 +314,9 @@ def test_multi_tunnel_prepare_api_returns_receipt_without_graphs_or_side_effects
     assert payload["active_core_files_changed"] is False
     assert payload["runtime_validation_required"] is True
     assert payload["runtime_validation_performed"] is False
+    assert "explicitly authorized non-production operational acceptance gate" in payload["message"]
+    assert "no runtime sandbox" in payload["message"].lower()
+    assert "isolated runtime validation is still required" not in payload["message"].lower()
     assert payload["core_service_changed"] is False
     assert payload["peer_contacted"] is False
     assert '"config":' not in response.text
