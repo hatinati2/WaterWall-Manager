@@ -32,7 +32,13 @@ function validPeerAddress(value: string): boolean {
   const host = value.trim();
   // The generated Server listener binds 0.0.0.0 and uses an IPv4 allowlist.
   // Do not generate an IPv6-literal Client destination for that IPv4-only peer.
-  return !(host.startsWith("[") && host.endsWith("]")) && validHost(host);
+  if (host.startsWith("[") && host.endsWith("]")) return false;
+  if (!validHost(host)) return false;
+  // Do not let an out-of-range dotted quad slip through as a numeric hostname.
+  if (/^\\d+(?:\\.\\d+){3}$/.test(host)) {
+    return host.split(".").every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
+  }
+  return true;
 }
 
 function validTlsName(value: string): boolean {
