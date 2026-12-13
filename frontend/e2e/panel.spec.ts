@@ -3053,6 +3053,40 @@ test("Advanced Graph Editor registers, edits, removes and rolls back only local 
 
 test("Monitoring & Logs shows read-only host and Manager-owned Core resource snapshots", async ({ page }) => {
   const requests: string[] = [];
+  await page.route("**/api/runtime/network-metrics/sample", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    requests.push("network");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "complete",
+        available: true,
+        history_persisted: true,
+        sampled_at: 1800000000,
+        previous_sampled_at: 1799999985,
+        sample_interval_seconds: 15,
+        interfaces: [{
+          name: "eth0",
+          rx_bytes: 4096000,
+          tx_bytes: 2048000,
+          rx_bytes_per_second: 102400,
+          tx_bytes_per_second: 51200,
+          rate_status: "ready",
+        }],
+        history: [{
+          sampled_at: 1799999985,
+          interfaces: [{ name: "eth0", rx_bytes: 2560000, tx_bytes: 1280000 }],
+        }],
+        history_count: 12,
+        history_limit: 60,
+        history_max_samples: 4096,
+        retention_seconds: 86400,
+        truncated: false,
+        warnings: ["Host-wide interface counters; not Core-specific."],
+      },
+    });
+  });
   await page.route("**/api/runtime/host-metrics", async (route) => {
     expect(route.request().method()).toBe("GET");
     requests.push("host");
@@ -3248,16 +3282,40 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("Core cgroup processes");
   await expect(monitoring).toContainText("Core MainPID CPU time");
   await expect(monitoring).toContainText("Core MainPID I/O · cumulative");
+  await expect(monitoring).toContainText("Host network traffic");
+  await expect(monitoring).toContainText("eth0");
+  await expect(monitoring).toContainText("100.00 KiB/s");
+  await expect(monitoring).toContainText("50.00 KiB/s");
+  await expect(monitoring).toContainText("Stored samples:");
   await expect(monitoring).toContainText("Established TCP connections");
   await expect(monitoring).toContainText("TcpListener · port 8443");
   await expect(monitoring).toContainText("3");
   await expect(monitoring).toContainText("Restart policy:");
   await expect(monitoring).toContainText("cumulative counters, not throughput or utilization rates");
-  expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "ports", "process"]);
+  expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "network", "ports", "process"]);
 });
 
 test("Monitoring & Logs does not query Core process metrics when no Manager-owned Core is discovered", async ({ page }) => {
   let processMetricsRequested = false;
+  await page.route("**/api/runtime/network-metrics/sample", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "complete", available: true, history_persisted: true,
+        sampled_at: 1800000000, sample_interval_seconds: null,
+        interfaces: [{
+          name: "lo", rx_bytes: 10, tx_bytes: 20,
+          rx_bytes_per_second: null, tx_bytes_per_second: null,
+          rate_status: "warming_up",
+        }],
+        history: [{ sampled_at: 1800000000, interfaces: [{ name: "lo", rx_bytes: 10, tx_bytes: 20 }] }],
+        history_count: 1, history_limit: 60, history_max_samples: 4096,
+        retention_seconds: 86400, warnings: [],
+      },
+    });
+  });
   await page.route("**/api/runtime/host-metrics", async (route) => {
     await route.fulfill({
       status: 200,
@@ -3296,6 +3354,8 @@ test("Monitoring & Logs does not query Core process metrics when no Manager-owne
   const monitoring = page.locator(".monitoring-runtime-view");
   await expect(monitoring).toContainText("No verified Manager-owned Core service was discovered.");
   await expect(monitoring).toContainText("Unmanaged services are intentionally not inspected.");
+  await expect(monitoring).toContainText("Host network traffic");
+  await expect(monitoring).toContainText("lo");
   expect(processMetricsRequested).toBe(false);
 });
 
