@@ -104,7 +104,7 @@ function makeHalfDuplexConfigs(
           address: socketAddress(peerAddress),
           port: peerPort,
           nodelay: true,
-          "domain-strategy": "only-ipv4",
+          "dns-behaviour": { resolve: true, strategy: "only-ipv4" },
         },
       },
     ],
