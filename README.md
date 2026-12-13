@@ -17,6 +17,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 ## Documentation
 
 - [Product scope and capability requirements](docs/PRODUCT-SCOPE.md)
+- [Master project handoff and operating brief](docs/MASTER-PROJECT-HANDOFF.md)
 - [Safe WaterWall runtime discovery](docs/RUNTIME-DISCOVERY.md)
 - [Manager-owned Core installation and service lifecycle](docs/CORE-LIFECYCLE.md)
 - [Archived / disabled historical runtime validation](docs/ISOLATED-RUNTIME-VALIDATION.md)
