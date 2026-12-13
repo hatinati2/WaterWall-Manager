@@ -947,6 +947,87 @@ def list_core_tunnels() -> dict[str, Any]:
         or tunnels["total"] > 32
     ):
         raise CoreLifecycleError("The multi-tunnel Core manifest response is incomplete.")
+
+    if "history" in tunnels:
+        history = tunnels["history"]
+        if not isinstance(history, list) or len(history) > 9:
+            raise CoreLifecycleError("The Manager tunnel-generation history is invalid.")
+        for generation in history:
+            if (
+                not isinstance(generation, dict)
+                or set(generation) != {
+                    "generation_id", "mode", "created_at", "current", "tunnels",
+                    "diff_from_previous", "tunnel_count", "node_count",
+                }
+                or generation.get("mode") not in {"single", "multi", "empty"}
+                or type(generation.get("current")) is not bool
+                or (generation.get("created_at") is not None and (
+                    type(generation["created_at"]) is not int or generation["created_at"] < 0
+                ))
+                or not isinstance(generation.get("tunnels"), list)
+                or len(generation["tunnels"]) > 32
+                or type(generation.get("tunnel_count")) is not int
+                or generation["tunnel_count"] != len(generation["tunnels"])
+                or type(generation.get("node_count")) is not int
+                or generation["node_count"] < 0
+            ):
+                raise CoreLifecycleError("A Manager tunnel-generation history entry is malformed.")
+            generation_id = generation.get("generation_id")
+            if generation_id is not None:
+                _validate_tunnel_id(generation_id)
+            elif generation.get("mode") != "empty":
+                raise CoreLifecycleError("A Manager tunnel-generation history identity is missing.")
+
+            seen_tunnel_ids: set[str] = set()
+            calculated_nodes = 0
+            for item in generation["tunnels"]:
+                if (
+                    not isinstance(item, dict)
+                    or set(item) != {"tunnel_id", "name", "role", "node_count"}
+                    or item.get("role") not in {"client", "server"}
+                    or not isinstance(item.get("name"), str)
+                    or not item["name"]
+                    or item["name"] != item["name"].strip()
+                    or len(item["name"]) > 80
+                    or any(ord(char) < 32 or ord(char) == 127 for char in item["name"])
+                    or type(item.get("node_count")) is not int
+                    or not 1 <= item["node_count"] <= 256
+                ):
+                    raise CoreLifecycleError("A tunnel-generation history item is malformed.")
+                tunnel_id = _validate_tunnel_id(item.get("tunnel_id"))
+                if tunnel_id in seen_tunnel_ids:
+                    raise CoreLifecycleError("A tunnel-generation history contains duplicate tunnel IDs.")
+                seen_tunnel_ids.add(tunnel_id)
+                calculated_nodes += item["node_count"]
+            if calculated_nodes != generation["node_count"]:
+                raise CoreLifecycleError("A tunnel-generation history node count is inconsistent.")
+
+            diff = generation.get("diff_from_previous")
+            if diff is not None:
+                if (
+                    not isinstance(diff, dict)
+                    or set(diff) != {
+                        "added_tunnel_ids", "removed_tunnel_ids", "changed_tunnel_ids",
+                        "added_count", "removed_count", "changed_count",
+                    }
+                ):
+                    raise CoreLifecycleError("A tunnel-generation history diff is malformed.")
+                for field, count_field in (
+                    ("added_tunnel_ids", "added_count"),
+                    ("removed_tunnel_ids", "removed_count"),
+                    ("changed_tunnel_ids", "changed_count"),
+                ):
+                    values = diff.get(field)
+                    if (
+                        not isinstance(values, list)
+                        or len(values) > 32
+                        or type(diff.get(count_field)) is not int
+                        or diff[count_field] != len(values)
+                    ):
+                        raise CoreLifecycleError("A tunnel-generation history diff count is inconsistent.")
+                    validated_ids = [_validate_tunnel_id(value) for value in values]
+                    if len(set(validated_ids)) != len(validated_ids):
+                        raise CoreLifecycleError("A tunnel-generation history diff contains duplicate tunnel IDs.")
     return tunnels
 
 
