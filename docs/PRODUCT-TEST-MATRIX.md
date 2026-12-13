@@ -93,6 +93,21 @@ Additional negative browser checks have now been added for:
 
 **Status:** Automated — CI on PR #228. The Frontend job completed **72 Playwright tests successfully**, including these malformed-input checks; Backend completed 1,373 tests, Shell completed 73 helper tests, Uninstall Integration passed, all three CodeQL analyses passed, and Dependency Review passed. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
 
+### 2.4 Diagnostics bundle projection and failure handling
+
+The initial review found only two endpoint-level Diagnostics tests. The bundle builder uses an explicit allowlist, but two malformed-input cases were not safe: extremely large integers could raise during numeric conversion, and non-string Audit event fields could raise during set membership. These are now normalized/ignored without exposing source values or failing the whole bundle.
+
+Additional tests added:
+
+| Test | Safety / correctness property | Status |
+|---|---|---|
+| `test_diagnostics_bundle_skips_unhashable_audit_fields_and_oversized_timestamps` | Unhashable event/outcome values are ignored; oversized timestamps are omitted; valid allowlisted audit summaries remain. | Awaiting CI |
+| `test_diagnostics_bundle_sanitizes_huge_and_non_finite_numeric_inputs` | Huge integers, NaN and infinities become null rather than raising or leaking raw values. | Awaiting CI |
+| `test_diagnostics_bundle_bounds_history_events_and_alerts_and_drops_unknown_fields` | Tunnel history, alerts, events and audit aggregation remain bounded; unknown fields and secret sentinels are omitted. | Awaiting CI |
+| `test_diagnostics_endpoint_degrades_safely_when_dependencies_fail_and_foreign_service_is_seen` | Core/history/audit read failures produce sanitized unavailable sections; foreign service paths and PIDs are never inspected. | Awaiting CI |
+
+The existing endpoint tests continue to cover a successful secret-free ZIP for a verified Manager-owned Core and complete exclusion of unowned service/process inspection. All added fixtures are pure unit or monkeypatched API tests; they do not call systemd or inspect a real host.
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:
@@ -122,7 +137,7 @@ For each family record: canonical Client/Server graph, node schemas, pair constr
 
 ### P2 — recovery and observability regression
 
-Run targeted backup/restore, upgrade/uninstall, operations-history, metrics, and diagnostics groups. Inspect failure injection and sanitization; do not infer service-level correctness from API-level tests.
+Backup/restore currently has 28 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshot, partial-swap rollback and rechecks. Diagnostics now has 5 endpoint/module tests after PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and dependency-failure fallback. Run CI for the new cases, then inspect remaining operations-history, metrics and recovery gaps. Do not infer service-level correctness from API-level tests.
 
 ### P3 — separately authorized non-production operational acceptance
 
