@@ -165,7 +165,7 @@ def test_diagnostics_endpoint_returns_secret_free_zip_for_verified_owned_core(mo
 
     response = client.get("/api/diagnostics/bundle")
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/zip"
     assert cgroup_calls == ["/system.slice/waterwall-manager-core.service"]
     with zipfile.ZipFile(BytesIO(response.content)) as archive:
@@ -202,7 +202,7 @@ def test_diagnostics_endpoint_does_not_inspect_unowned_service_or_process(monkey
 
     response = client.get("/api/diagnostics/bundle")
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     with zipfile.ZipFile(BytesIO(response.content)) as archive:
         document = json.loads(archive.read("diagnostic.json"))
     assert document["manager_owned_core"]["service"]["available"] is False
