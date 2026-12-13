@@ -393,6 +393,30 @@ function formatBytesPerSecond(bytesPerSecond: number | null | undefined): string
   return bytesPerSecond == null ? "—" : `${formatBytes(bytesPerSecond)}/s`;
 }
 
+function getRecentNetworkRates(history: NetworkMetrics["history"], interfaceName: string) {
+  const rates: Array<{
+    sampled_at: number;
+    rx_bytes_per_second: number;
+    tx_bytes_per_second: number;
+  }> = [];
+  for (let index = 1; index < history.length; index += 1) {
+    const previousSample = history[index - 1];
+    const currentSample = history[index];
+    const interval = currentSample.sampled_at - previousSample.sampled_at;
+    if (interval <= 0 || interval > 300) continue;
+    const previous = previousSample.interfaces.find((item) => item.name === interfaceName);
+    const current = currentSample.interfaces.find((item) => item.name === interfaceName);
+    if (!previous || !current) continue;
+    if (current.rx_bytes < previous.rx_bytes || current.tx_bytes < previous.tx_bytes) continue;
+    rates.push({
+      sampled_at: currentSample.sampled_at,
+      rx_bytes_per_second: (current.rx_bytes - previous.rx_bytes) / interval,
+      tx_bytes_per_second: (current.tx_bytes - previous.tx_bytes) / interval,
+    });
+  }
+  return rates.slice(-5).reverse();
+}
+
 function formatUptime(seconds: number | null | undefined): string {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return "—";
   const total = Math.floor(seconds);
@@ -4827,11 +4851,11 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     {!runtimeHostMetrics.available && <p className="monitoring-runtime-note">{runtimeHostMetrics.reason ?? "Host resource metrics are unavailable."}</p>}
                   </section>
 
-                  <section className="monitoring-resource-section" aria-label="Host network traffic history">
+                  <section className="monitoring-resource-section" aria-label="Network interface traffic history">
                     <div className="monitoring-resource-heading">
                       <div>
-                        <h3>Host network traffic</h3>
-                        <p>Receive and transmit rates derived from persisted interface byte counters.</p>
+                        <h3>Network interface traffic</h3>
+                        <p>Receive and transmit rates from counters visible in the Manager process's current network namespace.</p>
                       </div>
                       <span className={`monitoring-metric-state ${runtimeNetworkMetrics?.status === "complete" ? "complete" : "partial"}`}>
                         {runtimeNetworkMetrics?.status ?? "unavailable"}
@@ -4858,6 +4882,16 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                                   ? `Measured over ${runtimeNetworkMetrics.sample_interval_seconds ?? "—"} s`
                                   : `Rate ${item.rate_status.replaceAll("_", " ")} · need a valid consecutive sample`}
                               </small>
+                              <div className="monitoring-network-history">
+                                <small>Recent persisted rates</small>
+                                {getRecentNetworkRates(runtimeNetworkMetrics.history, item.name).length === 0 ? (
+                                  <small>More consecutive samples are needed for a trend.</small>
+                                ) : getRecentNetworkRates(runtimeNetworkMetrics.history, item.name).map((sample) => (
+                                  <small key={sample.sampled_at}>
+                                    {new Date(sample.sampled_at * 1000).toLocaleTimeString()} · RX {formatBytesPerSecond(sample.rx_bytes_per_second)} · TX {formatBytesPerSecond(sample.tx_bytes_per_second)}
+                                  </small>
+                                ))}
+                              </div>
                             </article>
                           ))}
                         </div>
@@ -4872,7 +4906,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         )}
                       </>
                     )}
-                    <p className="monitoring-runtime-note">These are host network-namespace counters grouped by interface. They include traffic from other programs sharing the interfaces and are not WaterWall Core-specific throughput. After restart, long gaps or counter resets, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
+                    <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. After restart, long gaps or counter resets, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
 
                   <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
