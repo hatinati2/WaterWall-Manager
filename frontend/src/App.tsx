@@ -4786,12 +4786,12 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
 
           {activePage === "Monitoring & Logs" && (
             <>
-            <section className="monitoring-runtime-view" aria-label="Read-only runtime metrics">
+            <section className="monitoring-runtime-view" aria-label="Runtime resource metrics">
               <div className="monitoring-runtime-heading">
                 <div>
-                  <span className="section-title">READ-ONLY RUNTIME SNAPSHOT</span>
+                  <span className="section-title">RUNTIME RESOURCE SNAPSHOT</span>
                   <h2>Host and WaterWall Core resources</h2>
-                  <p>Live point-in-time resource readings. This page only reads host procfs/cgroup data and the Core service owned by this Manager.</p>
+                  <p>Live host and Manager-owned Core observations. Network interface byte counters are also recorded in a bounded private Manager history; no service or network settings are changed.</p>
                 </div>
                 <div className="monitoring-runtime-actions">
                   <span>{runtimeMetricsUpdatedAt ? `Updated ${new Date(runtimeMetricsUpdatedAt).toLocaleTimeString()}` : "No snapshot yet"}</span>
@@ -4866,7 +4866,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     ) : !runtimeNetworkMetrics ? (
                       <div className="monitoring-runtime-empty">Waiting for the first network counter sample…</div>
                     ) : !runtimeNetworkMetrics.available ? (
-                      <div className="monitoring-runtime-empty">Host network interface counters are unavailable in this environment.</div>
+                      <div className="monitoring-runtime-empty">Network interface counters visible to the Manager are unavailable in this environment.</div>
                     ) : runtimeNetworkMetrics.interfaces.length === 0 ? (
                       <div className="monitoring-runtime-empty">No readable network interface counters were reported.</div>
                     ) : (
@@ -5001,7 +5001,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                   </section>
                 </>
               )}
-              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and I/O bytes are cumulative counters, not throughput or utilization rates. Network traffic rates and a persistent restart timeline are not included yet. Established TCP counts are namespace-wide local-port observations, not process attribution or application health. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. All readings are local, read-only observations.</p>
+              <p className="monitoring-runtime-footnote">Snapshots refresh every 15 seconds while this page is open. CPU time and process/cgroup I/O bytes are cumulative counters; network RX/TX rates are calculated from consecutive persisted interface byte counters. Network history is stored privately, capped at 4096 samples and pruned after 24 hours. Rates and established-connection counts describe the Manager-visible network namespace and are not attributed to WaterWall Core. Host memory/load includes other host workloads; Core cgroup metrics cover its service tree, while MainPID metrics cover only the verified systemd main process. No service lifecycle, firewall or network configuration is changed.</p>
             </section>
 
             <section className="audit-view">
