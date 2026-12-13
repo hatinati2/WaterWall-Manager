@@ -3394,6 +3394,102 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
     });
   });
 
+  await page.route("**/api/runtime/operations/sample", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        status: "available",
+        sample_count: 2,
+        sample_limit: 60,
+        retention_days: 7,
+        items: [{
+          sampled_at: 1800000000,
+          host_uptime_seconds: 90061,
+          host_memory_used_percent: 92,
+          core_active_state: "active",
+          core_restart_count: 4,
+          core_cpu_cores_used: 0.5,
+          core_cpu_quota_percent: 25,
+          core_memory_usage_percent: 34,
+          core_memory_current_bytes: 536870912,
+        }],
+        events: [{
+          event_id: 1,
+          occurred_at: 1800000000,
+          code: "core_restart_observed",
+          severity: "warning",
+          message: "A Core service restart was observed between monitoring samples.",
+          numeric_value: 1,
+        }],
+        alerts: [{
+          code: "host_memory_high",
+          severity: "warning",
+          message: "Host memory usage is at or above the 90% warning threshold.",
+          first_seen: 1799999985,
+          last_seen: 1800000000,
+          active: true,
+          numeric_value: 92,
+        }],
+        latest_sample_at: 1800000000,
+        previous_sample_at: 1799999985,
+        cpu_metric_note: "CPU cores used is derived from consecutive Manager-owned Core cgroup CPU counters.",
+        sampling_note: "History records only while the authenticated Monitoring & Logs page requests a sample.",
+      },
+    });
+  });
+  await page.route("**/api/core/tunnels", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        mode: "multi",
+        generation_id: "00000000-0000-4000-8000-000000000001",
+        items: [{
+          tunnel_id: "00000000-0000-4000-8000-000000000002",
+          name: "Staging tunnel",
+          role: "server",
+          node_count: 3,
+          status: "registered",
+        }],
+        total: 1,
+        history: [{
+          generation_id: "00000000-0000-4000-8000-000000000001",
+          mode: "multi",
+          created_at: 1800000000,
+          current: true,
+          tunnels: [{
+            tunnel_id: "00000000-0000-4000-8000-000000000002",
+            name: "Staging tunnel",
+            role: "server",
+            node_count: 3,
+          }],
+          diff_from_previous: {
+            added_tunnel_ids: [],
+            removed_tunnel_ids: [],
+            changed_tunnel_ids: [],
+            added_count: 0,
+            removed_count: 0,
+            changed_count: 0,
+          },
+          tunnel_count: 1,
+          node_count: 3,
+        }],
+      },
+    });
+  });
+  await page.route("**/api/diagnostics/bundle", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/zip",
+      headers: { "content-disposition": 'attachment; filename="waterwall-manager-diagnostics.zip"' },
+      body: "sanitized-test-zip",
+    });
+  });
+
   await signIn(page);
   await navigate(page, "Monitoring & Logs");
 
@@ -3418,6 +3514,17 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("3");
   await expect(monitoring).toContainText("Restart policy:");
   await expect(monitoring).toContainText("CPU time and process/cgroup I/O bytes are cumulative counters");
+  await expect(monitoring.getByRole("heading", { name: "Operations history and alerts" })).toBeVisible();
+  await expect(monitoring).toContainText("Host memory usage is at or above the 90% warning threshold.");
+  await expect(monitoring).toContainText("Core restart counter");
+  await expect(monitoring).toContainText("0.50 cores");
+  await expect(monitoring.getByRole("heading", { name: "Configuration generation history" })).toBeVisible();
+  await expect(monitoring).toContainText("Staging tunnel · server · 3 nodes");
+  await expect(monitoring).toContainText("Samples retained:");
+  const diagnosticsDownload = page.waitForEvent("download");
+  await monitoring.getByRole("button", { name: "Download diagnostic bundle" }).click();
+  const diagnostics = await diagnosticsDownload;
+  expect(diagnostics.suggestedFilename()).toBe("waterwall-manager-diagnostics.zip");
   expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "network", "ports", "process"]);
 });
 
