@@ -14,7 +14,7 @@ The repository currently contains:
 |---|---:|---|
 | Backend tests | 100 Python test modules under `backend/tests` | Backend job installs the package, checks catalog provenance, runs `python -m pytest -q`, then Ruff. |
 | Installer / lifecycle script tests | 9 Python test modules under `scripts/tests` | Shell job runs Bash syntax validation and 8 script test modules; the uninstall integration module is run separately. |
-| Browser end-to-end | 1 Playwright spec: `frontend/e2e/panel.spec.ts` plus its test server and constants | Frontend job builds the production frontend, installs Chromium, then runs `npm run test:e2e`. |
+| Browser end-to-end | 1 Playwright spec file, containing 70 named test cases: `frontend/e2e/panel.spec.ts`, plus its test server and constants | Frontend job builds the production frontend, installs Chromium, then runs `npm run test:e2e`. |
 | Uninstall integration | `scripts/tests/test_uninstall_integration.py` | Separate `ubuntu-24.04` GitHub-hosted disposable runner; uses real absolute install paths only inside that disposable VM. |
 | Static analysis | CodeQL for Python, JavaScript/TypeScript, and GitHub Actions | Separate CodeQL workflow. |
 
@@ -25,6 +25,25 @@ Latest verified post-merge runs for this inventory baseline:
 These results confirm that the configured repository checks passed for the baseline commit. They are not code-coverage measurements, do not prove every feature path has a test, and do not provide live-host or production acceptance evidence.
 
 ## 2. Feature-to-test inventory
+
+### 2.1 High-risk test cases inspected by name
+
+The following source files were opened and their test functions enumerated during this first case-level review. Counts below are for the named test functions/cases in the listed file only; they are not a suite-wide coverage metric.
+
+| Risk area | File-level count | Representative named cases observed |
+|---|---:|---|
+| Authentication and browser boundary | 14 | `test_api_requires_session_and_csrf_for_mutations`, `test_session_signature_and_expiry_are_checked`, `test_panel_rejects_unlisted_hostnames_and_wrong_ports`, `test_login_rejects_foreign_null_and_https_origins`, `test_cross_site_fetch_metadata_and_referer_are_rejected` |
+| Manager-owned service discovery | 4 | `test_discovery_queries_only_the_fixed_manager_owned_unit`, `test_discovery_refuses_an_unexpected_service_name`, `test_discovery_does_not_adopt_unexpected_execstart` |
+| Core lifecycle boundary | 21 | `test_register_core_config_rejects_unknown_role_before_helper`, `test_discard_prepared_config_keeps_token_out_of_command_arguments`, `test_rollback_core_config_invokes_only_fixed_rollback_command`, `test_list_core_tunnels_rejects_malformed_or_secret_bearing_history` |
+| Agent deployment coordination | 34 | `test_wrong_remote_manager_identity_is_untrusted_and_local_candidate_is_cancelled`, `test_remote_prepare_outage_cancels_only_local_candidate_and_marks_remote_unknown`, `test_activation_failure_automatically_rolls_back_both_exact_candidates`, `test_incomplete_automatic_rollback_can_be_retried_without_reverting_new_candidates` |
+| Agent TLS / transport | 17 | `test_tls_contexts_enforce_tls13_and_both_certificate_directions`, `test_agent_certificate_uri_must_match_the_approved_registry_peer`, `test_authenticated_agent_request_is_durable_and_replay_is_rejected`, `test_revoked_agent_certificate_is_rejected_on_next_request` |
+| Client endpoint transfer constraints | 12 | `test_rejects_remote_exit_graphs_that_break_security_contract`, `test_rejects_unrecognized_or_non_linear_remote_exit_graph`, `test_rejects_datagram_graphs_outside_generated_security_contract`, `test_rejects_extra_nodes_and_broken_datagram_chain` |
+| Backup and restore | 28 | `test_verify_rejects_modified_archive_content`, `test_verify_rejects_path_traversal_archive`, `test_restore_rolls_back_both_targets_if_second_swap_fails`, `test_restore_cli_fails_closed_when_systemctl_cannot_confirm_state` |
+| Uninstall integration on disposable CI VM | 27 | `test_dry_runs_are_read_only`, `test_apply_keep_state_preserves_core_runtime_and_unmanaged_resources`, `test_full_uninstall_core_preflight_failure_is_non_destructive`, `test_mid_uninstall_failure_rolls_back_application_and_service_state` |
+| Browser workflows | 70 | `installer-provisioned login, session and CSRF protection, and logout`, `Advanced Graph Editor reports compatible, ambiguous, unknown and incompatible endpoint connections`, `Multi-Tunnel v2 keeps incomplete rollback visible and offers an exact-generation retry`, `network family provides a browser-only WireGuard Client handoff without sending Client private keys or PSK to Manager APIs` |
+
+This spot review confirms that several important negative and recovery paths are explicitly represented in tests. It does not establish that all feature requirements are covered, nor that all fixtures behave like live hosts. In particular, the coordinator's simulated/two-manager code-path tests and browser tests do not replace the separately authorized operational acceptance on two non-production Managers.
+
 
 The references below are an initial file-level mapping based on the test modules present in the repository. They are starting points for case-level review, not a claim that every behavior or edge case in a feature is covered.
 
