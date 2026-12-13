@@ -582,6 +582,15 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     }
   }
 
+  // A selected oneOf object branch can declare its discriminator with root-level
+  // const/enum constraints (for example resolve: true/false). Surface those
+  // constraints exactly like constraints nested under allOf/if/then/else.
+  for (const [name, constraint] of Object.entries(schema?.properties ?? {})) {
+    if (constraint.const !== undefined || constraint.enum?.length) {
+      valueConstraints.set(name, { ...constraint, reason: "the selected schema branch" });
+    }
+  }
+
   for (const rule of schema?.allOf ?? []) applySchemaRule(rule);
 
   // Required wins if a source schema accidentally describes the same field in both sets.
