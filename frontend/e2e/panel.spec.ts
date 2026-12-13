@@ -2271,6 +2271,58 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
 });
 
 
+test("Advanced Graph Editor evaluates nested DomainResolver schema conditions without dropping existing values", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  const schemaResponse = await page.request.get(
+    `${PANEL_ORIGIN}${PANEL_PATH}/api/catalog/schemas/DomainResolver`,
+  );
+  expect(schemaResponse.ok()).toBeTruthy();
+  const schema = await schemaResponse.json() as {
+    properties?: { settings?: { properties?: Record<string, unknown> } };
+  };
+  expect(schema.properties?.settings?.properties?.resolve).toBeDefined();
+
+  await page.getByLabel("Add node").selectOption("DomainResolver");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+  const domainNode = page.locator(".advanced-graph-node-card").filter({ hasText: "DomainResolver" }).last();
+  await expect(domainNode).toBeVisible();
+  await domainNode.click();
+  await expect(domainNode).toHaveClass(/selected/);
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  await expect(nodeEditor.locator(".advanced-graph-editor-head span")).toHaveText("DomainResolver");
+  await expect(nodeEditor).toContainText("Reference schema loaded.");
+  const settingsGrid = nodeEditor.locator(".advanced-graph-fields-grid");
+  await expect(settingsGrid).toBeVisible();
+
+  const resolve = settingsGrid.getByRole("checkbox", { name: /resolve/ });
+  const mode = settingsGrid.getByRole("combobox", { name: /mode/ });
+  await expect(resolve).toBeChecked();
+  await expect(mode).toHaveValue('"native"');
+
+  await mode.selectOption('"chain"');
+  const servers = page.getByRole("group", { name: "servers items" });
+  await expect(servers).toBeVisible();
+  await expect(servers).toContainText("servers *");
+  const dnsNext = settingsGrid.getByRole("textbox", { name: /dns-next/ });
+  await expect(dnsNext).toBeVisible();
+  await dnsNext.fill("dns-branch");
+
+  await mode.selectOption('"direct"');
+  const dnsConflict = page.getByRole("alert").filter({ hasText: "dns-next is not allowed for the selected settings" });
+  await expect(dnsConflict).toBeVisible();
+  await dnsConflict.getByRole("button", { name: "Remove conflicting dns-next" }).click();
+  await expect(dnsConflict).toHaveCount(0);
+
+  await resolve.uncheck();
+  await expect(page.getByRole("alert").filter({ hasText: "mode is not allowed for the selected settings" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "strategy is not allowed for the selected settings" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "verbose is not allowed for the selected settings" })).toBeVisible();
+});
+
 test("Advanced Graph Editor renders nested arrays of objects as schema-backed peer forms", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");
@@ -2317,6 +2369,55 @@ test("Advanced Graph Editor renders oneOf presets and custom string formats", as
   const cachePreset = page.getByLabel("session-cache preset");
   await cachePreset.selectOption(JSON.stringify("builtin"));
   await expect(cachePreset).toHaveValue(JSON.stringify("builtin"));
+});
+
+test("Advanced Graph Editor renders nested DNS oneOf object branches and preserves values across explicit variant changes", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("ConnectionToPackets");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const nodeEditor = page.locator(".advanced-graph-node-editor");
+  const dns = nodeEditor.getByRole("group", { name: "dns-behaviour object alternatives" });
+  await expect(dns).toBeVisible();
+  const format = dns.getByLabel("dns-behaviour format");
+  await expect(format.locator("option")).toContainText(["resolve: false", "resolve: true"]);
+
+  await format.selectOption("1");
+  await dns.getByRole("button", { name: "Add object dns-behaviour" }).click();
+
+  const resolve = dns.getByRole("combobox", { name: /resolve/ });
+  await expect(resolve).toHaveValue("true");
+  const mode = dns.getByRole("combobox", { name: /^mode/ });
+  await expect(mode).toHaveValue(JSON.stringify("native"));
+  await mode.selectOption(JSON.stringify("chain"));
+
+  const servers = dns.getByRole("group", { name: "servers items" });
+  await expect(servers).toBeVisible();
+  await servers.getByRole("button", { name: "Add item to servers" }).click();
+  await servers.getByRole("textbox", { name: /servers item 1/ }).fill("1.1.1.1:53");
+
+  const dnsNext = dns.getByRole("textbox", { name: /dns-next/ });
+  await dnsNext.fill("dns-branch");
+  await mode.selectOption(JSON.stringify("direct"));
+  await expect(dns.getByRole("alert").filter({ hasText: "dns-next is not allowed for the selected settings" })).toBeVisible();
+  await expect(dns.getByRole("alert").filter({ hasText: "existing value is preserved" })).toBeVisible();
+  await dns.getByRole("button", { name: "Remove conflicting dns-next" }).click();
+
+  await format.selectOption("0");
+  const modeConflict = dns.getByRole("alert").filter({ hasText: "mode is not allowed in the selected dns-behaviour form" });
+  await expect(modeConflict).toBeVisible();
+  await expect(modeConflict).toContainText("existing value is preserved");
+  await modeConflict.getByRole("button", { name: "Remove conflicting mode" }).click();
+  await expect(modeConflict).toHaveCount(0);
+
+  const resolveConflict = dns.getByRole("alert").filter({ hasText: "resolve must be false for the selected settings" });
+  await expect(resolveConflict).toBeVisible();
+  await resolveConflict.getByRole("button", { name: "Set resolve to false" }).click();
+  await expect(format).toHaveValue("0");
 });
 
 test("Advanced Graph Editor switches numeric oneOf values to a two-bound range form", async ({ page }) => {
