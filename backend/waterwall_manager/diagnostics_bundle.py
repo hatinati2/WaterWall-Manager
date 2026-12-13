@@ -385,7 +385,7 @@ def build_diagnostics_bundle(
         "IP addresses, socket peers, process IDs, command lines, environment variables and private paths.\n\n"
         "Metrics are point-in-time or sample-derived. They do not prove working tunnel traffic,\n"
         "application-level health, throughput, failover or production readiness.\n"
-    ).encode("utf-8")
+    )
 
     buffer = io.BytesIO()
     try:
