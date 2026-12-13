@@ -4429,6 +4429,11 @@ test("Half-Duplex TCP template rejects unsafe or incomplete endpoint inputs befo
   await expect(builder.getByRole("alert")).toContainText("IPv4-only Server peer listener");
   expect(submitted).toHaveLength(0);
 
+  await peerAddress.fill("999.999.999.999");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByRole("alert")).toContainText("IPv4-only Server peer listener");
+  expect(submitted).toHaveLength(0);
+
   await peerAddress.fill("server.example.net");
   await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
   await expect(builder.getByRole("alert")).toContainText("Client host's public IPv4 address or CIDR");
