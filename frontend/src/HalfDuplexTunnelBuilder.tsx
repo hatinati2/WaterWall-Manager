@@ -35,7 +35,7 @@ function validPeerAddress(value: string): boolean {
   if (host.startsWith("[") && host.endsWith("]")) return false;
   if (!validHost(host)) return false;
   // Do not let an out-of-range dotted quad slip through as a numeric hostname.
-  if (/^\\d+(?:\\.\\d+){3}$/.test(host)) {
+  if (/^\d+(?:\.\d+){3}$/.test(host)) {
     return host.split(".").every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
   }
   return true;
