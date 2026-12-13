@@ -7,22 +7,24 @@ import { InstalledCoreCapabilityNotice } from "./InstalledCoreCapabilityNotice";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type JsonObject = Record<string, unknown>;
-type SchemaCondition = {
+type SchemaValueCondition = {
+  const?: unknown;
+  enum?: unknown[];
+};
+type SchemaLogic = {
   required?: string[];
-  properties?: Record<string, { const?: unknown; enum?: unknown[] }>;
+  properties?: Record<string, SchemaValueCondition>;
+  allOf?: SchemaLogic[];
+  anyOf?: SchemaLogic[];
+  oneOf?: SchemaLogic[];
+  not?: SchemaLogic;
+  if?: SchemaLogic;
+  then?: SchemaLogic;
+  else?: SchemaLogic;
 };
-type SchemaConditionalBranch = {
-  required?: string[];
-  not?: { required?: string[] };
-  properties?: Record<string, { const?: unknown; enum?: unknown[] }>;
-};
-type SchemaConditionalRule = {
-  if?: SchemaCondition;
-  then?: SchemaConditionalBranch;
-  else?: SchemaConditionalBranch;
-  not?: { required?: string[] };
-  anyOf?: Array<{ required?: string[] }>;
-};
+type SchemaCondition = SchemaLogic;
+type SchemaConditionalBranch = SchemaLogic;
+type SchemaConditionalRule = SchemaLogic;
 type SchemaField = {
   type?: string;
   title?: string;
@@ -432,7 +434,12 @@ type ConditionalFieldState = {
   alternativeGroups: ConditionalAlternativeGroup[];
 };
 
-function schemaConditionMatches(condition: SchemaCondition, value: JsonObject): boolean {
+function schemaConditionMatches(
+  condition: SchemaLogic,
+  value: JsonObject,
+  depth = 0,
+): boolean {
+  if (depth > 12) return false;
   for (const requiredName of condition.required ?? []) {
     if (value[requiredName] === undefined) return false;
   }
@@ -446,10 +453,29 @@ function schemaConditionMatches(condition: SchemaCondition, value: JsonObject): 
       return false;
     }
   }
+  if (condition.allOf && !condition.allOf.every((item) => schemaConditionMatches(item, value, depth + 1))) {
+    return false;
+  }
+  if (condition.anyOf && !condition.anyOf.some((item) => schemaConditionMatches(item, value, depth + 1))) {
+    return false;
+  }
+  if (condition.oneOf) {
+    const matches = condition.oneOf.filter((item) => schemaConditionMatches(item, value, depth + 1)).length;
+    if (matches !== 1) return false;
+  }
+  if (condition.not && schemaConditionMatches(condition.not, value, depth + 1)) {
+    return false;
+  }
+  if (condition.if) {
+    const branch = schemaConditionMatches(condition.if, value, depth + 1)
+      ? condition.then
+      : condition.else;
+    if (branch && !schemaConditionMatches(branch, value, depth + 1)) return false;
+  }
   return true;
 }
 
-function schemaConditionDescription(condition: SchemaCondition): string {
+function schemaConditionDescription(condition: SchemaLogic): string {
   const parts: string[] = [];
   const described = new Set<string>();
   for (const [name, rule] of Object.entries(condition.properties ?? {})) {
@@ -481,49 +507,67 @@ function conditionalFieldState(schema: SchemaField | undefined, value: JsonObjec
     }
   }
 
-  function applyBranch(branch: SchemaConditionalBranch | undefined, reason: string) {
-    if (!branch) return;
-    for (const name of branch.required ?? []) {
+  function addRequired(fields: string[], reason: string) {
+    for (const name of fields) {
       required.add(name);
       const previous = requiredReasons.get(name);
       requiredReasons.set(name, previous ? `${previous}; ${reason}` : reason);
     }
-    if (branch.not?.required?.length) {
-      addProhibited(branch.not.required, reason);
-    }
-    for (const [name, constraint] of Object.entries(branch.properties ?? {})) {
-      if (constraint.const !== undefined || constraint.enum?.length) {
-        valueConstraints.set(name, { ...constraint, reason });
-      }
-    }
   }
 
-  for (const rule of schema?.allOf ?? []) {
+  function simpleRequiredAlternatives(logic: SchemaLogic): string[][] | null {
+    const alternatives = logic.anyOf ?? [];
+    if (!alternatives.length || !alternatives.every((item) => (
+      item.required?.length === 1
+      && Object.keys(item).every((key) => key === "required")
+    ))) return null;
+    return alternatives.map((item) => item.required!);
+  }
+
+  function applySchemaRule(rule: SchemaLogic | undefined, inheritedReason = "", depth = 0) {
+    if (!rule || depth > 12) return;
+    if (rule.required?.length) addRequired(rule.required, inheritedReason || "the selected schema branch");
+
+    for (const [name, constraint] of Object.entries(rule.properties ?? {})) {
+      if (constraint.const !== undefined || constraint.enum?.length) {
+        valueConstraints.set(name, { ...constraint, reason: inheritedReason || "the selected schema branch" });
+      }
+    }
+
+    for (const child of rule.allOf ?? []) {
+      applySchemaRule(child, inheritedReason, depth + 1);
+    }
+
     if (rule.if) {
       const matches = schemaConditionMatches(rule.if, value);
       const reason = schemaConditionDescription(rule.if);
-      applyBranch(matches ? rule.then : rule.else, reason);
+      applySchemaRule(matches ? rule.then : rule.else, reason, depth + 1);
     }
 
-    // Simple source schemas use not.required to prevent simultaneous legacy aliases.
     if (rule.not?.required?.length && rule.not.required.every((name) => (
       value[name] !== undefined && value[name] !== null && value[name] !== ""
     ))) {
       addProhibited(
         rule.not.required,
-        `Only one of ${rule.not.required.join(" and ")} may be set at a time`,
+        inheritedReason || `Only one of ${rule.not.required.join(" and ")} may be set at a time`,
       );
     }
 
-    // Render only simple anyOf groups made entirely from required-field alternatives.
+    const excludedAlternatives = rule.not ? simpleRequiredAlternatives(rule.not) : null;
+    if (excludedAlternatives) {
+      addProhibited(
+        excludedAlternatives.flat(),
+        inheritedReason || "these fields are excluded by the active schema condition",
+      );
+    }
+
     const alternatives = rule.anyOf?.map((item) => item.required ?? []) ?? [];
-    if (
-      alternatives.length > 1
-      && alternatives.every((fields) => fields.length > 0)
-    ) {
+    if (alternatives.length > 1 && alternatives.every((fields) => fields.length > 0)) {
       alternativeGroups.push({ alternatives });
     }
   }
+
+  for (const rule of schema?.allOf ?? []) applySchemaRule(rule);
 
   // Required wins if a source schema accidentally describes the same field in both sets.
   for (const name of required) prohibitedReasons.delete(name);

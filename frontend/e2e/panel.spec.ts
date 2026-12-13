@@ -2271,6 +2271,39 @@ test("Advanced Graph Editor loads the full palette and adds nodes to both endpoi
 });
 
 
+test("Advanced Graph Editor evaluates nested DomainResolver schema conditions without dropping existing values", async ({ page }) => {
+  await signIn(page);
+  await navigate(page, "Tunnel Builder");
+  await openAdvancedTunnelTools(page);
+
+  await page.getByRole("tab", { name: /Server graph/ }).click();
+  await page.getByLabel("Add node").selectOption("DomainResolver");
+  await page.getByRole("button", { name: "Add to Server" }).click();
+
+  const resolve = page.getByLabel("resolve", { exact: true });
+  const mode = page.getByLabel("mode", { exact: true });
+  await expect(resolve).toBeChecked();
+  await expect(mode).toHaveValue("native");
+
+  await mode.selectOption("chain");
+  const servers = page.getByRole("group", { name: "servers items" });
+  await expect(servers).toBeVisible();
+  await expect(servers).toContainText("servers *");
+  await expect(page.getByLabel("dns-next", { exact: true })).toBeVisible();
+  await page.getByLabel("dns-next", { exact: true }).fill("dns-branch");
+
+  await mode.selectOption("direct");
+  const dnsConflict = page.getByRole("alert").filter({ hasText: "dns-next is not allowed for the selected settings" });
+  await expect(dnsConflict).toBeVisible();
+  await dnsConflict.getByRole("button", { name: "Remove conflicting dns-next" }).click();
+  await expect(dnsConflict).toHaveCount(0);
+
+  await resolve.uncheck();
+  await expect(page.getByRole("alert").filter({ hasText: "mode is not allowed for the selected settings" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "strategy is not allowed for the selected settings" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "verbose is not allowed for the selected settings" })).toBeVisible();
+});
+
 test("Advanced Graph Editor renders nested arrays of objects as schema-backed peer forms", async ({ page }) => {
   await signIn(page);
   await navigate(page, "Tunnel Builder");

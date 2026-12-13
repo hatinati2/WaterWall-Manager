@@ -137,7 +137,8 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Display every available Client and Server connection/layer check with compatible, incompatible, ambiguous or needs-review status, explanations, graph paths and suggested bridges where available.
 - [x] Add schema-derived controls for common scalar/enumerated/object settings.
 - [x] Add conditional-form support for MuxClient, HeaderClient, nested TLS fragment settings, SOCKS5 target alternatives/credential aliases, and HTTP Proxy body-mode/content-length/HEAD constraints.
-- More complex nested DNS `oneOf` objects and broader JSON Schema boolean conditions remain planned.
+- [x] Evaluate nested JSON Schema `if`/`then`/`else`, `allOf`, `anyOf` and `not` conditions in schema-backed Advanced Graph settings, including the official DomainResolver native/direct/chain/resolve=false rules. Preserve conflicting existing values and require explicit removal.
+- More complex nested DNS `oneOf` object editors remain planned.
 - Simple/Advanced modes and raw JSON editor.
 - [x] Two-sided config compiler and custom-node support with validation.
 - [x] Generic high-level TCP topology blueprint: simple forwarding and AEAD-encrypted forwarding.
