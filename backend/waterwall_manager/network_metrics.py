@@ -113,6 +113,9 @@ def parse_proc_net_dev(content: str) -> dict[str, Any]:
         if len(fields) < 16:
             malformed_rows += 1
             continue
+        if not fields[0].isdigit() or not fields[8].isdigit():
+            malformed_rows += 1
+            continue
         try:
             rx_bytes = int(fields[0], 10)
             tx_bytes = int(fields[8], 10)
@@ -423,7 +426,7 @@ def collect_network_metrics(
     warnings.extend([
         "Interface counters and rates describe the network namespace visible to the Manager process, not WaterWall Core alone.",
         "Traffic from other local processes sharing an interface is included; process and service attribution is not attempted.",
-        "Rates use the previous persisted sample. After a restart, long sampling gap or counter reset, rates remain unavailable until valid consecutive samples exist.",
+        "Rates use the previous persisted sample. When no prior sample is available, a counter resets or a sampling gap exceeds five minutes, rates remain unavailable until valid consecutive samples exist.",
         "Only RX/TX byte counters are stored; interface addresses, packet contents, socket peers, PIDs and process identities are not collected.",
     ])
 
