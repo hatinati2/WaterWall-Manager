@@ -135,17 +135,17 @@ from waterwall_manager.network_metrics import (
     NetworkMetricsInvalid,
     collect_network_metrics,
 )
-from waterwall_manager.operations_history import (
-    OperationsHistoryError,
-    OperationsHistoryInvalid,
-    list_operations_history,
-    record_operations_sample,
-)
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
     get_node_schema,
     list_node_schemas,
     validate_node_config,
+)
+from waterwall_manager.operations_history import (
+    OperationsHistoryError,
+    OperationsHistoryInvalid,
+    list_operations_history,
+    record_operations_sample,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.port_observer import observe_listener_ports
@@ -2384,7 +2384,7 @@ def runtime_operations_history(
 @app.get("/api/diagnostics/bundle", tags=["diagnostics"])
 def manager_diagnostics_bundle() -> Response:
     """Download a bounded diagnostic ZIP containing allowlisted metadata only."""
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
 
     host_metrics = collect_host_metrics()
     service_report = discover_manager_core_service()
@@ -2430,7 +2430,7 @@ def manager_diagnostics_bundle() -> Response:
     try:
         archive = build_diagnostics_bundle(
             app_version=__version__,
-            generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
             host_metrics=host_metrics,
             manager_service=owned_service,
             core_cgroup_metrics=cgroup_report,
