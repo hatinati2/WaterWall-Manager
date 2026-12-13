@@ -4976,7 +4976,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     {runtimeMetricsLoading ? "Refreshing…" : "Refresh snapshot"}
                   </button>
                   <button className="secondary-button" onClick={() => void downloadDiagnosticsBundle()} disabled={diagnosticsDownloading}>
-                    <Download size={13} />
+                    <FileDown size={13} />
                     {diagnosticsDownloading ? "Preparing bundle…" : "Download diagnostic bundle"}
                   </button>
                 </div>
