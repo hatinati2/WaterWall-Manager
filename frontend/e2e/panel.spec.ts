@@ -2301,9 +2301,9 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   const resolve = settingsGrid.getByRole("checkbox", { name: /resolve/ });
   const mode = settingsGrid.getByRole("combobox", { name: /mode/ });
   await expect(resolve).toBeChecked();
-  await expect(mode).toHaveValue("native");
+  await expect(mode).toHaveValue('"native"');
 
-  await mode.selectOption("chain");
+  await mode.selectOption('"chain"');
   const servers = page.getByRole("group", { name: "servers items" });
   await expect(servers).toBeVisible();
   await expect(servers).toContainText("servers *");
@@ -2311,7 +2311,7 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   await expect(dnsNext).toBeVisible();
   await dnsNext.fill("dns-branch");
 
-  await mode.selectOption("direct");
+  await mode.selectOption('"direct"');
   const dnsConflict = page.getByRole("alert").filter({ hasText: "dns-next is not allowed for the selected settings" });
   await expect(dnsConflict).toBeVisible();
   await dnsConflict.getByRole("button", { name: "Remove conflicting dns-next" }).click();
