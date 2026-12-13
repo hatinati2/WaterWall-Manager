@@ -3316,7 +3316,7 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("TcpListener · port 8443");
   await expect(monitoring).toContainText("3");
   await expect(monitoring).toContainText("Restart policy:");
-  await expect(monitoring).toContainText("cumulative counters, not throughput or utilization rates");
+  await expect(monitoring).toContainText("CPU time and process/cgroup I/O bytes are cumulative counters");
   expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "network", "ports", "process"]);
 });
 
