@@ -1854,11 +1854,14 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 path.write_bytes(payload)
                 path.chmod(mode)
 
-            def read_private_file(path: Path, expected_sha256: str | None = None) -> bytes:
-                payload = Path(path).read_bytes()
-                if expected_sha256 is not None and helper._sha256(payload) != expected_sha256:
-                    raise helper.HelperError("test hash mismatch", 409, "ownership_conflict")
-                return payload
+            def is_manager_owned(record: dict) -> bool:
+                return (
+                    record.get("config_id") == tunnel_id
+                    and config_path.is_file()
+                    and nodes_path.is_file()
+                    and helper._sha256(config_path.read_bytes()) == record.get("config_sha256")
+                    and helper._sha256(nodes_path.read_bytes()) == record.get("nodes_sha256")
+                )
 
             with ExitStack() as stack:
                 stack.enter_context(patch.object(helper, "RUNTIME_ROOT", runtime_root))
@@ -1871,7 +1874,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 stack.enter_context(patch.object(helper, "LOG_ROOT", logs_root))
                 stack.enter_context(patch.object(helper, "_load_owner", return_value=marker_record))
                 stack.enter_context(patch.object(helper, "_save_owner"))
-                stack.enter_context(patch.object(helper, "_config_is_manager_owned", side_effect=lambda record: (record.get("config_id") == tunnel_id and config_path.is_file() and nodes_path.is_file() and helper._sha256(config_path.read_bytes()) == record.get("config_sha256") and helper._sha256(nodes_path.read_bytes()) == record.get("nodes_sha256"))))
+                stack.enter_context(patch.object(helper, "_config_is_manager_owned", side_effect=is_manager_owned))
                 stack.enter_context(patch.object(helper, "_status_result", return_value={"service": {"config_ready": False}}))
                 stack.enter_context(patch.object(helper, "_verify_layout"))
                 stack.enter_context(patch.object(helper, "_private_directory"))
