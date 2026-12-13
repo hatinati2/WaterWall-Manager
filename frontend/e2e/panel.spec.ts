@@ -4380,7 +4380,11 @@ test("network family provides a pair-validated TLS Half-Duplex TCP template", as
     sni: "tunnel.example.net", verify: true, alpns: ["http/1.1"],
   });
   expect(client["tls-client"].next).toBe("peer-carrier");
-  expect(client["peer-carrier"].settings).toMatchObject({ address: "server.example.net", port: 9443 });
+  expect(client["peer-carrier"].settings).toMatchObject({
+    address: "server.example.net",
+    port: 9443,
+    "dns-behaviour": { resolve: true, strategy: "only-ipv4" },
+  });
 
   expect(server["peer-listener"].settings).toMatchObject({
     address: "0.0.0.0", port: 9443, whitelist: ["198.51.100.20/32"],
@@ -4419,7 +4423,13 @@ test("Half-Duplex TCP template rejects unsafe or incomplete endpoint inputs befo
   const panel = page.locator(".halfduplex-builder-panel");
   await panel.getByRole("button", { name: "Show Half-Duplex TCP setup" }).click();
   const builder = panel.locator(".halfduplex-builder");
-  await builder.getByLabel("Reachable Server address (peer)").fill("server.example.net");
+  const peerAddress = builder.getByLabel("Reachable Server address (peer)");
+  await peerAddress.fill("[2001:db8::1]");
+  await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
+  await expect(builder.getByRole("alert")).toContainText("IPv4-only Server peer listener");
+  expect(submitted).toHaveLength(0);
+
+  await peerAddress.fill("server.example.net");
   await builder.getByRole("button", { name: "Validate and generate both configs" }).click();
   await expect(builder.getByRole("alert")).toContainText("Client host's public IPv4 address or CIDR");
   expect(submitted).toHaveLength(0);
