@@ -25,7 +25,10 @@ class DiagnosticBundleError(RuntimeError):
 def _number(value: object, *, maximum: float = 2**63 - 1) -> int | float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    parsed = float(value)
+    try:
+        parsed = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
     if not math.isfinite(parsed) or abs(parsed) > maximum:
         return None
     if isinstance(value, int):
@@ -310,11 +313,17 @@ def _project_audit(report: object) -> dict[str, Any]:
         event_type = item.get("event_type")
         outcome = item.get("outcome")
         occurred_at = item.get("occurred_at")
-        if event_type not in allowed_types or outcome not in {"success", "failure", "blocked"}:
+        if (
+            not isinstance(event_type, str)
+            or event_type not in allowed_types
+            or not isinstance(outcome, str)
+            or outcome not in {"success", "failure", "blocked"}
+        ):
             continue
         counters[(event_type, outcome)] = counters.get((event_type, outcome), 0) + 1
-        if isinstance(occurred_at, int) and not isinstance(occurred_at, bool):
-            latest_at = max(latest_at or occurred_at, occurred_at)
+        safe_occurred_at = _number(occurred_at, maximum=2**63 - 1)
+        if isinstance(safe_occurred_at, int):
+            latest_at = max(latest_at or safe_occurred_at, safe_occurred_at)
     return {
         "available": True,
         "total": _number(report.get("total"), maximum=2**63 - 1),
