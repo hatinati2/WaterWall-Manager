@@ -4866,7 +4866,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                     ) : !runtimeNetworkMetrics ? (
                       <div className="monitoring-runtime-empty">Waiting for the first network counter sample…</div>
                     ) : !runtimeNetworkMetrics.available ? (
-                      <div className="monitoring-runtime-empty">Network interface counters visible to the Manager are unavailable in this environment.</div>
+                      <div className="monitoring-runtime-empty">Interface counters visible to the Manager are unavailable in this environment.</div>
                     ) : runtimeNetworkMetrics.interfaces.length === 0 ? (
                       <div className="monitoring-runtime-empty">No readable network interface counters were reported.</div>
                     ) : (
@@ -4906,7 +4906,7 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                         )}
                       </>
                     )}
-                    <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. After restart, long gaps or counter resets, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
+                    <p className="monitoring-runtime-note">These are counters from the network namespace visible to the Manager, grouped by interface. They include traffic from other programs sharing those interfaces and are not WaterWall Core-specific throughput or a guaranteed view of the physical host. When no previous sample is available, counters reset or sampling gaps exceed five minutes, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
 
                   <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
