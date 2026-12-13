@@ -62,13 +62,30 @@ def test_parse_socket_table_counts_only_tcp_listeners_and_bound_udp_ports() -> N
     assert _parse_socket_table(udp, "udp") == {5353}
 
 
+def test_established_tcp_parser_counts_only_established_rows_by_local_port() -> None:
+    tcp = (
+        "sl local_address rem_address st tx_queue rx_queue\n"
+        "0: 00000000:20FB 00000000:0000 0A 00000000:00000000\n"
+        "1: 00000000:20FB 0100007F:1234 01 00000000:00000000\n"
+        "2: 00000000:20FB 0100007F:1235 01 00000000:00000000\n"
+        "3: 00000000:20FC 0100007F:1236 02 00000000:00000000\n"
+    )
+
+    from waterwall_manager.port_observer import _parse_established_tcp_by_local_port
+
+    assert _parse_established_tcp_by_local_port(tcp) == {8443: 2}
+
+
 def test_observer_matches_tcp_and_udp_listener_ports_without_attributing_owners(tmp_path) -> None:
     empty_tables(tmp_path)
     write_table(
         tmp_path,
         "tcp",
         "sl local_address rem_address st tx_queue rx_queue\n"
-        "0: 00000000:20FB 00000000:0000 0A 00000000:00000000\n",
+        "0: 00000000:20FB 00000000:0000 0A 00000000:00000000\n"
+        "1: 00000000:20FB 0100007F:1234 01 00000000:00000000\n"
+        "2: 00000000:20FB 0100007F:1235 01 00000000:00000000\n"
+        "3: 00000000:20FC 0100007F:1236 02 00000000:00000000\n",
     )
     write_table(
         tmp_path,
@@ -101,6 +118,15 @@ def test_observer_matches_tcp_and_udp_listener_ports_without_attributing_owners(
     assert result["listeners"][1]["presence"] == "present"
     assert result["listeners"][0]["observed_ports"] == [8443]
     assert result["listeners"][1]["observed_ports"] == [5353]
+    assert result["listeners"][0]["established_connections"] == {
+        "status": "complete",
+        "observed_count": 2,
+        "complete": True,
+        "scope": "network_namespace_local_port",
+        "owner_attribution": "not_attempted",
+    }
+    assert result["listeners"][1]["established_connections"]["status"] == "not_applicable"
+    assert result["listeners"][1]["established_connections"]["observed_count"] is None
     assert result["owner_attribution"] == "not_attempted"
     assert "pid" not in serialized.casefold()
     assert "commandline" not in serialized.casefold()
@@ -207,3 +233,33 @@ def test_invalid_socket_table_header_is_unavailable_not_empty(tmp_path) -> None:
 
     assert snapshot["tcp"]["status"] == "unavailable"
     assert snapshot["tcp"]["ports"] == set()
+
+
+
+def test_established_tcp_count_is_partial_when_one_address_family_is_unavailable(tmp_path) -> None:
+    write_table(
+        tmp_path,
+        "tcp",
+        "sl local_address rem_address st tx_queue rx_queue\n"
+        "0: 00000000:20FB 0100007F:1234 01 00000000:00000000\n",
+    )
+    write_table(
+        tmp_path,
+        "udp",
+        "sl local_address rem_address st tx_queue rx_queue\n",
+    )
+    write_table(
+        tmp_path,
+        "udp6",
+        "sl local_address rem_address st tx_queue rx_queue\n",
+    )
+
+    result = observe_listener_ports(
+        config_report(listener(1, "TcpListener", "port", {"port": 8443})),
+        tmp_path,
+    )
+    connection_report = result["listeners"][0]["established_connections"]
+
+    assert connection_report["status"] == "partial"
+    assert connection_report["observed_count"] == 1
+    assert connection_report["complete"] is False

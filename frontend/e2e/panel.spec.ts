@@ -3122,6 +3122,60 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
       },
     });
   });
+  await page.route("**/api/runtime/services/ports**", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    requests.push("ports");
+    expect(new URL(route.request().url()).searchParams.get("unit")).toBe("waterwall-manager-core.service");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: {
+        unit: "waterwall-manager-core.service",
+        status: "complete",
+        available: true,
+        read_only: true,
+        owner_attribution: "not_attempted",
+        listeners: [{
+          node_index: 1,
+          node_type: "TcpListener",
+          protocol: "tcp",
+          bind_addresses: ["0.0.0.0"],
+          port_field: "port",
+          port_kind: "single",
+          configured_port: 8443,
+          configured_ports: null,
+          configured_range: null,
+          configured_port_count: 1,
+          presence: "present",
+          observed_port_count: 1,
+          observed_ports: [8443],
+          socket_table_status: "complete",
+          socket_table_families: { ipv4: true, ipv6: true },
+          established_connections: {
+            status: "complete",
+            observed_count: 3,
+            complete: true,
+            scope: "network_namespace_local_port",
+            owner_attribution: "not_attempted",
+          },
+        }],
+        summary: {
+          listeners_checked: 1,
+          listeners_with_observed_ports: 1,
+          listeners_without_observed_ports: 0,
+          listeners_partial: 0,
+          listeners_unavailable: 0,
+        },
+        socket_tables: {
+          tcp: { status: "complete", families: { ipv4: true, ipv6: true } },
+          udp: { status: "complete", families: { ipv4: true, ipv6: true } },
+        },
+        config_complete: true,
+        truncated: false,
+        warnings: ["Namespace-wide local-port match; owner attribution not attempted."],
+      },
+    });
+  });
   await page.route("**/api/runtime/services/metrics**", async (route) => {
     expect(route.request().method()).toBe("GET");
     requests.push("cgroup");
@@ -3194,9 +3248,12 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("Core cgroup processes");
   await expect(monitoring).toContainText("Core MainPID CPU time");
   await expect(monitoring).toContainText("Core MainPID I/O · cumulative");
+  await expect(monitoring).toContainText("Established TCP connections");
+  await expect(monitoring).toContainText("TcpListener · port 8443");
+  await expect(monitoring).toContainText("3");
   await expect(monitoring).toContainText("Restart policy:");
   await expect(monitoring).toContainText("cumulative counters, not throughput or utilization rates");
-  expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "process"]);
+  expect(requests.sort()).toEqual(["cgroup", "discovery", "host", "ports", "process"]);
 });
 
 test("Monitoring & Logs does not query Core process metrics when no Manager-owned Core is discovered", async ({ page }) => {
