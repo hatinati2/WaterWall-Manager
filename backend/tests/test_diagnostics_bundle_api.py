@@ -211,3 +211,80 @@ def test_diagnostics_endpoint_does_not_inspect_unowned_service_or_process(monkey
         document = json.loads(archive.read("diagnostic.json"))
     assert document["manager_owned_core"]["service"]["available"] is False
     assert document["manager_owned_core"]["identity"]["installed"] is False
+
+
+
+def test_diagnostics_endpoint_degrades_safely_when_dependencies_fail_and_foreign_service_is_seen(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    _authenticated(monkeypatch)
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(manager_main, "_manager_state_directory", lambda: tmp_path)
+    monkeypatch.setattr(manager_main, "collect_host_metrics", lambda: {"available": False})
+    monkeypatch.setattr(
+        manager_main,
+        "discover_manager_core_service",
+        lambda: {
+            "services": [{
+                "unit": "waterwall-foreign.service",
+                "inspection_status": "read",
+                "control_group": "/system.slice/waterwall-foreign.service",
+                "description": "foreign-service-secret",
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        manager_main,
+        "collect_service_cgroup_metrics",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("A foreign service cgroup must never be inspected")
+        ),
+    )
+    monkeypatch.setattr(
+        manager_main,
+        "resolve_waterwall_service_main_pid",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("A foreign service PID must never be queried")
+        ),
+    )
+
+    def unavailable_core_status():
+        raise manager_main.CoreLifecycleError("private core status details")
+
+    def unavailable_tunnels():
+        raise manager_main.CoreLifecycleError("private tunnel history details")
+
+    def unavailable_operations(*_args, **_kwargs):
+        raise manager_main.OperationsHistoryError("private operations database details")
+
+    def unavailable_audit(*_args, **_kwargs):
+        raise manager_main.SecurityStoreError("private audit database details")
+
+    monkeypatch.setattr(manager_main, "get_core_status", unavailable_core_status)
+    monkeypatch.setattr(manager_main, "list_core_tunnels", unavailable_tunnels)
+    monkeypatch.setattr(manager_main, "list_operations_history", unavailable_operations)
+    monkeypatch.setattr(manager_main, "list_audit_events", unavailable_audit)
+
+    response = client.get("/api/diagnostics/bundle")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(BytesIO(response.content)) as archive:
+        document = json.loads(archive.read("diagnostic.json"))
+        readme = archive.read("README.txt")
+    assert document["manager_owned_core"]["identity"]["ownership"] == "unknown"
+    assert document["manager_owned_core"]["service"]["available"] is False
+    assert document["configuration_history"]["generation_count"] == 0
+    assert document["operations_history"]["available"] is False
+    assert document["administrator_audit_summary"]["available"] is False
+    exported = json.dumps(document) + readme.decode("utf-8")
+    for secret in (
+        "foreign-service-secret",
+        "/system.slice/waterwall-foreign.service",
+        "private core status details",
+        "private tunnel history details",
+        "private operations database details",
+        "private audit database details",
+    ):
+        assert secret not in exported
