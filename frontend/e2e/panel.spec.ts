@@ -3093,10 +3093,16 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
           tx_bytes_per_second: 51200,
           rate_status: "ready",
         }],
-        history: [{
-          sampled_at: 1799999985,
-          interfaces: [{ name: "eth0", rx_bytes: 2560000, tx_bytes: 1280000 }],
-        }],
+        history: [
+          {
+            sampled_at: 1799999985,
+            interfaces: [{ name: "eth0", rx_bytes: 2560000, tx_bytes: 1280000 }],
+          },
+          {
+            sampled_at: 1800000000,
+            interfaces: [{ name: "eth0", rx_bytes: 4096000, tx_bytes: 2048000 }],
+          },
+        ],
         history_count: 12,
         history_limit: 60,
         history_max_samples: 4096,
@@ -3301,7 +3307,7 @@ test("Monitoring & Logs shows read-only host and Manager-owned Core resource sna
   await expect(monitoring).toContainText("Core cgroup processes");
   await expect(monitoring).toContainText("Core MainPID CPU time");
   await expect(monitoring).toContainText("Core MainPID I/O · cumulative");
-  await expect(monitoring).toContainText("Host network traffic");
+  await expect(monitoring).toContainText("Network interface traffic");
   await expect(monitoring).toContainText("eth0");
   await expect(monitoring).toContainText("100.0 KiB/s");
   await expect(monitoring).toContainText("50.0 KiB/s");
@@ -3373,7 +3379,7 @@ test("Monitoring & Logs does not query Core process metrics when no Manager-owne
   const monitoring = page.locator(".monitoring-runtime-view");
   await expect(monitoring).toContainText("No verified Manager-owned Core service was discovered.");
   await expect(monitoring).toContainText("Unmanaged services are intentionally not inspected.");
-  await expect(monitoring).toContainText("Host network traffic");
+  await expect(monitoring).toContainText("Network interface traffic");
   await expect(monitoring).toContainText("lo");
   expect(processMetricsRequested).toBe(false);
 });
