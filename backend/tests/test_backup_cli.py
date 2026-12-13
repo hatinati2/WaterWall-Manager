@@ -652,3 +652,70 @@ def test_restore_cli_never_starts_restore_when_pre_restore_snapshot_fails(
         "snapshot-failed",
     ]
     assert "pre-restore safety snapshot could not be verified" in capsys.readouterr().err
+
+
+
+def test_restore_lock_refuses_a_second_active_restore_and_releases_cleanly(tmp_path):
+    parent = private_dir(tmp_path / "restore-parent")
+    lock_path = parent / ".waterwall-manager-restore.lock"
+
+    with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+        info = lock_path.stat(follow_symlinks=False)
+        assert stat.S_ISREG(info.st_mode)
+        assert info.st_uid == os.geteuid()
+        assert info.st_nlink == 1
+        assert stat.S_IMODE(info.st_mode) == 0o600
+
+        with pytest.raises(BackupError, match="Another Manager restore operation is already running"):
+            with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+                raise AssertionError("A second restore lock must not be granted")
+
+    # The lock file is deliberately persistent, but its advisory lock is released.
+    with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+        assert lock_path.is_file()
+
+
+def test_restore_lock_rejects_a_permissive_preexisting_lock_file(tmp_path):
+    parent = private_dir(tmp_path / "restore-parent")
+    lock_path = parent / ".waterwall-manager-restore.lock"
+    lock_path.write_bytes(b"existing lock")
+    os.chmod(lock_path, 0o644)
+
+    with pytest.raises(BackupError, match="unsafe metadata"):
+        with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+            raise AssertionError("A permissive lock must never be accepted")
+
+    assert lock_path.read_bytes() == b"existing lock"
+    assert stat.S_IMODE(lock_path.stat().st_mode) == 0o644
+
+
+def test_restore_lock_rejects_a_hardlinked_lock_file(tmp_path):
+    parent = private_dir(tmp_path / "restore-parent")
+    lock_path = parent / ".waterwall-manager-restore.lock"
+    linked_path = parent / "second-name"
+    lock_path.write_bytes(b"single-owner lock")
+    os.chmod(lock_path, 0o600)
+    os.link(lock_path, linked_path)
+
+    with pytest.raises(BackupError, match="unsafe metadata"):
+        with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+            raise AssertionError("A hardlinked lock must never be accepted")
+
+    assert lock_path.stat().st_nlink == 2
+    assert lock_path.read_bytes() == b"single-owner lock"
+
+
+def test_restore_lock_rejects_a_symlink_without_touching_its_target(tmp_path):
+    parent = private_dir(tmp_path / "restore-parent")
+    target = parent / "unrelated-target"
+    target.write_bytes(b"must remain unchanged")
+    os.chmod(target, 0o600)
+    lock_path = parent / ".waterwall-manager-restore.lock"
+    lock_path.symlink_to(target)
+
+    with pytest.raises(BackupError, match="restore lock is unavailable"):
+        with backup_cli._restore_lock(parent, owner_uid=os.geteuid()):
+            raise AssertionError("A symlink lock must never be followed")
+
+    assert target.read_bytes() == b"must remain unchanged"
+    assert lock_path.is_symlink()
