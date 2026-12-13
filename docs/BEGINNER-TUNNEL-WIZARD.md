@@ -78,6 +78,10 @@ A release is not complete until:
 - A failed activation yields an explicit failed/recovery state and a verifiable rollback path; it is never reported as a successful connection.
 - Users can still open the full graph editor for uncommon or custom WaterWall designs.
 
+
+
+For the actual timed study, use the [Beginner Tunnel Builder timed usability test protocol](BEGINNER-USABILITY-TEST-PROTOCOL.md). The protocol is prepared; first-time-operator testing has not been performed.
+
 ## Preserved engineering archive
 
 Runtime-isolation and staging-acceptance procedures are retained in the repository archive, with their contents preserved for later retrieval:
