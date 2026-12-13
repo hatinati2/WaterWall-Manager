@@ -438,11 +438,14 @@ def record_operations_sample(
             "SELECT * FROM operations_samples ORDER BY sampled_at DESC, sample_id DESC LIMIT 1"
         ).fetchone()
         if previous is not None:
-            if normalized["core_active_state"] is not None and previous["core_active_state"] is not None:
-                if normalized["core_active_state"] != previous["core_active_state"]:
-                    state = normalized["core_active_state"]
-                    severity = "critical" if state == "failed" else "warning" if state == "inactive" else "info"
-                    _append_event(connection, now=now, code="core_state_changed", severity=severity)
+            if (
+                normalized["core_active_state"] is not None
+                and previous["core_active_state"] is not None
+                and normalized["core_active_state"] != previous["core_active_state"]
+            ):
+                state = normalized["core_active_state"]
+                severity = "critical" if state == "failed" else "warning" if state == "inactive" else "info"
+                _append_event(connection, now=now, code="core_state_changed", severity=severity)
             old_restarts = previous["core_restart_count"]
             new_restarts = normalized["core_restart_count"]
             if old_restarts is not None and new_restarts is not None:
