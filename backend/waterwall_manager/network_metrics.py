@@ -430,7 +430,7 @@ def collect_network_metrics(
     return {
         "status": observed["status"],
         "available": True,
-        "read_only_observation": True,
+        "host_configuration_changed": False,
         "history_persisted": True,
         "sampled_at": now / 1_000_000_000,
         "previous_sampled_at": (
