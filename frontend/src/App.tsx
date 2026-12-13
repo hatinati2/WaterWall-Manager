@@ -348,6 +348,34 @@ type HostMetrics = {
   limitations?: string[];
 };
 
+type NetworkMetricsInterface = {
+  name: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bytes_per_second: number | null;
+  tx_bytes_per_second: number | null;
+  rate_status: string;
+};
+
+type NetworkMetrics = {
+  status: string;
+  available: boolean;
+  history_persisted: boolean;
+  sampled_at: number;
+  sample_interval_seconds: number | null;
+  interfaces: NetworkMetricsInterface[];
+  history: Array<{
+    sampled_at: number;
+    interfaces: Array<{ name: string; rx_bytes: number; tx_bytes: number }>;
+  }>;
+  history_count: number;
+  history_limit: number;
+  history_max_samples: number;
+  retention_seconds: number;
+  truncated?: boolean;
+  warnings: string[];
+};
+
 function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
   if (bytes < 1024) return `${bytes} B`;
@@ -359,6 +387,10 @@ function formatBytes(bytes: number | null | undefined): string {
     unitIndex += 1;
   } while (value >= 1024 && unitIndex < units.length - 1);
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
+}
+
+function formatBytesPerSecond(bytesPerSecond: number | null | undefined): string {
+  return bytesPerSecond == null ? "—" : `${formatBytes(bytesPerSecond)}/s`;
 }
 
 function formatUptime(seconds: number | null | undefined): string {
@@ -1688,6 +1720,8 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState("");
   const [runtimeHostMetrics, setRuntimeHostMetrics] = useState<HostMetrics | null>(null);
+  const [runtimeNetworkMetrics, setRuntimeNetworkMetrics] = useState<NetworkMetrics | null>(null);
+  const [runtimeNetworkMetricsError, setRuntimeNetworkMetricsError] = useState("");
   const [runtimeServiceDiscovery, setRuntimeServiceDiscovery] = useState<RuntimeServiceDiscovery | null>(null);
   const [runtimeCoreCgroupMetrics, setRuntimeCoreCgroupMetrics] = useState<ServiceCgroupMetrics | null>(null);
   const [runtimeCoreProcessMetrics, setRuntimeCoreProcessMetrics] = useState<ServiceProcessMetrics | null>(null);
@@ -1858,11 +1892,39 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
   async function refreshRuntimeMetrics() {
     setRuntimeMetricsLoading(true);
     setRuntimeMetricsError("");
+    setRuntimeNetworkMetricsError("");
     try {
-      const [hostResponse, serviceResponse] = await Promise.all([
+      const networkSamplePromise = panelFetch(
+        "/api/runtime/network-metrics/sample",
+        { method: "POST" },
+      ).catch((error) => {
+        setRuntimeNetworkMetricsError(
+          error instanceof Error ? error.message : "Host network traffic history is unavailable",
+        );
+        return null;
+      });
+      const [hostResponse, serviceResponse, networkResponse] = await Promise.all([
         panelFetch("/api/runtime/host-metrics"),
         panelFetch("/api/runtime/services"),
+        networkSamplePromise,
       ]);
+      if (networkResponse) {
+        try {
+          const networkPayload = await networkResponse.json() as NetworkMetrics & { detail?: string };
+          if (!networkResponse.ok) {
+            setRuntimeNetworkMetricsError(
+              networkPayload.detail ?? `Host network metrics returned ${networkResponse.status}`,
+            );
+          } else {
+            setRuntimeNetworkMetrics(networkPayload);
+            setRuntimeNetworkMetricsError("");
+          }
+        } catch (error) {
+          setRuntimeNetworkMetricsError(
+            error instanceof Error ? error.message : "Host network traffic history is unavailable",
+          );
+        }
+      }
       const hostPayload = await hostResponse.json() as HostMetrics & { detail?: string };
       if (!hostResponse.ok) {
         throw new Error(hostPayload.detail ?? `Host metrics returned ${hostResponse.status}`);
@@ -4763,6 +4825,54 @@ function DashboardApp({ onLogout, loggingOut, logoutError }: { onLogout: () => v
                       </article>
                     </div>
                     {!runtimeHostMetrics.available && <p className="monitoring-runtime-note">{runtimeHostMetrics.reason ?? "Host resource metrics are unavailable."}</p>}
+                  </section>
+
+                  <section className="monitoring-resource-section" aria-label="Host network traffic history">
+                    <div className="monitoring-resource-heading">
+                      <div>
+                        <h3>Host network traffic</h3>
+                        <p>Receive and transmit rates derived from persisted interface byte counters.</p>
+                      </div>
+                      <span className={`monitoring-metric-state ${runtimeNetworkMetrics?.status === "complete" ? "complete" : "partial"}`}>
+                        {runtimeNetworkMetrics?.status ?? "unavailable"}
+                      </span>
+                    </div>
+                    {runtimeNetworkMetricsError ? (
+                      <p className="monitoring-runtime-note">{runtimeNetworkMetricsError}</p>
+                    ) : !runtimeNetworkMetrics ? (
+                      <div className="monitoring-runtime-empty">Waiting for the first network counter sample…</div>
+                    ) : !runtimeNetworkMetrics.available ? (
+                      <div className="monitoring-runtime-empty">Host network interface counters are unavailable in this environment.</div>
+                    ) : runtimeNetworkMetrics.interfaces.length === 0 ? (
+                      <div className="monitoring-runtime-empty">No readable network interface counters were reported.</div>
+                    ) : (
+                      <>
+                        <div className="monitoring-resource-grid">
+                          {runtimeNetworkMetrics.interfaces.map((item) => (
+                            <article className="monitoring-resource-card" key={item.name}>
+                              <span>{item.name}</span>
+                              <strong>RX {formatBytesPerSecond(item.rx_bytes_per_second)}</strong>
+                              <small>TX {formatBytesPerSecond(item.tx_bytes_per_second)}</small>
+                              <small>
+                                {item.rate_status === "ready"
+                                  ? `Measured over ${runtimeNetworkMetrics.sample_interval_seconds ?? "—"} s`
+                                  : `Rate ${item.rate_status.replaceAll("_", " ")} · need a valid consecutive sample`}
+                              </small>
+                            </article>
+                          ))}
+                        </div>
+                        <div className="monitoring-runtime-service-meta">
+                          <span>Stored samples: <b>{runtimeNetworkMetrics.history_count} / {runtimeNetworkMetrics.history_max_samples}</b></span>
+                          <span>History response: <b>{runtimeNetworkMetrics.history.length} recent samples</b></span>
+                          <span>Latest sample: <b>{new Date(runtimeNetworkMetrics.sampled_at * 1000).toLocaleTimeString()}</b></span>
+                          <span>Retention: <b>up to 24 hours, bounded by sample cap</b></span>
+                        </div>
+                        {runtimeNetworkMetrics.status !== "complete" && (
+                          <p className="monitoring-runtime-note">Some interface rows were unavailable or omitted. Rates are not presented as complete host totals.</p>
+                        )}
+                      </>
+                    )}
+                    <p className="monitoring-runtime-note">These are host network-namespace counters grouped by interface. They include traffic from other programs sharing the interfaces and are not WaterWall Core-specific throughput. After restart, long gaps or counter resets, rates remain unavailable until valid consecutive samples exist. Only interface labels and RX/TX byte counters are persisted; addresses, payloads, socket peers and process identities are not collected.</p>
                   </section>
 
                   <section className="monitoring-resource-section" aria-label="Manager-owned WaterWall Core resource snapshot">
