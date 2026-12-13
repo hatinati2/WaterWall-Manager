@@ -28,6 +28,13 @@ function validHost(value: string): boolean {
   return !host.startsWith(".") && !host.endsWith(".") && !host.includes("..");
 }
 
+function validPeerAddress(value: string): boolean {
+  const host = value.trim();
+  // The generated Server listener binds 0.0.0.0 and uses an IPv4 allowlist.
+  // Do not generate an IPv6-literal Client destination for that IPv4-only peer.
+  return !(host.startsWith("[") && host.endsWith("]")) && validHost(host);
+}
+
 function validTlsName(value: string): boolean {
   const host = value.trim();
   const labels = host.split(".");
@@ -93,7 +100,12 @@ function makeHalfDuplexConfigs(
       {
         name: "peer-carrier",
         type: "TcpConnector",
-        settings: { address: socketAddress(peerAddress), port: peerPort, nodelay: true },
+        settings: {
+          address: socketAddress(peerAddress),
+          port: peerPort,
+          nodelay: true,
+          "dns-behaviour": { resolve: true, strategy: "only-ipv4" },
+        },
       },
     ],
   };
@@ -181,8 +193,8 @@ export default function HalfDuplexTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
   async function validateAndGenerate() {
     clearValidation();
     const whitelist = normalizePeerWhitelist(peerWhitelistInput);
-    if (!validHost(peerAddress)) {
-      setError("Enter the reachable Server address as a hostname, IPv4 address or bracketed IPv6 address, without a scheme or port.");
+    if (!validPeerAddress(peerAddress)) {
+      setError("Enter the reachable Server address as an IPv4 address or a hostname with an IPv4 address record, without a scheme or port. This template uses an IPv4-only Server peer listener.");
       return;
     }
     if (!whitelist) {
@@ -297,7 +309,7 @@ export default function HalfDuplexTunnelBuilder({ apiFetch }: { apiFetch: ApiFet
                 placeholder="gateway.example.net"
                 autoComplete="off"
               />
-              <small>Address the Client can dial to reach the Server peer listener. Host/IP only, no scheme or port.</small>
+              <small>IPv4 address or hostname with an IPv4 address record; no scheme or port. The Server peer listener and allowlist are IPv4-only.</small>
             </label>
             <label className="datagram-builder-field">
               <span>Server peer TCP port</span>
