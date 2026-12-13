@@ -40,6 +40,7 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Agent pairing and identity](docs/AGENT-PAIRING.md)
 - [Two-server tunnel quickstart (Persian)](docs/TWO-SERVER-QUICKSTART.md)
 - [Guided WireGuard packet tunnel template](docs/WIREGUARD-TUNNEL-TEMPLATE.md)
+- [Guided WireGuard account-backed connection mode](docs/WIREGUARD-CONNECTION-MODE-TEMPLATE.md)
 - [Browser-only WireGuard Client handoff](docs/WIREGUARD-CLIENT-TRANSFER.md)
 - [Short-lived Client endpoint transfer codes](docs/SHORT-LIVED-CLIENT-ENDPOINT-CODES.md)
 - [Guided Client endpoint transfer in paired templates](docs/GUIDED-TEMPLATE-ENDPOINT-TRANSFER.md)
