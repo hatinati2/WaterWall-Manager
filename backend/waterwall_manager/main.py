@@ -2440,8 +2440,8 @@ def manager_diagnostics_bundle() -> Response:
             operations_report=operations_report,
             audit_report=audit_report,
         )
-    except DiagnosticBundleError:
-        raise HTTPException(status_code=503, detail="A sanitized diagnostic bundle could not be created.") from None
+    except DiagnosticBundleError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
     return Response(
         content=archive,
