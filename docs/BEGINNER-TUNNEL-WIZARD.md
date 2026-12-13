@@ -12,7 +12,7 @@ This document is a product target and implementation plan. It does not claim tha
 2. **Choose the actual protocol/model:** show the supported models for that goal with a short plain-language explanation, typical use and compatibility warnings.
 3. **Enter only essential information:** the Server address, local destination, client-side local bind and any protocol-specific credentials. Generate shared random secrets automatically where appropriate. Keep expert-only fields collapsed and prefilled with validated defaults.
 4. **Build both sides together:** generate the Client and Server graphs from one design, select matching protocol counterparts automatically, and run schema, graph, pair and local port checks.
-5. **Transfer one setup code:** produce one short-lived, integrity-checked, private transfer code that contains exactly the data required by the receiving endpoint. It must not contain host-private service destinations, Manager private keys, or credentials unrelated to the selected tunnel.
+5. **Transfer one setup code:** issue a five-minute `WWM-TEMPLATE1:` Client-only code after the source Manager validates both endpoint graphs and pair mappings. The receiving Manager validates and saves only the Client endpoint draft. The code must not contain the Server graph, its final local-service destination, Manager private keys, or unrelated credentials. The code may contain Client-side tunnel credentials and must be treated as a secret; Base64URL is not encryption.
 6. **Import on the other panel:** the second operator pastes the code, confirms only the local values that cannot be known remotely, and the Manager validates and prepares its own endpoint.
 7. **Finish with a clear result:** show whether the local endpoint is prepared, active and healthy. Do not equate a successful local start request with end-to-end traffic.
 
@@ -71,7 +71,7 @@ A release is not complete until:
 - A first-time operator completes each supported beginner template in three minutes or less in a timed usability test, without help or terminal access.
 - Every advertised protocol has a version-bound template, valid paired graphs, generated-config tests, exact-build capability evidence and documented limitations.
 - A template that is not supported by either installed Core is blocked before activation with a specific, beginner-readable reason.
-- Importing a transfer code on the second Manager creates only that Manager's local endpoint and never reveals or overwrites the first host's private destination.
+- Importing `WWM-TEMPLATE1:` on the second Manager creates only that Manager's private local Client endpoint draft; it does not write Core config or start/stop a service. The code expires after five minutes and is single-use on each receiving Manager. The legacy `WWM1:` flow remains a separate TCP preset, and `WWM-ADVANCED1:` remains a full two-endpoint design transfer.
 - A failed activation yields an explicit failed/recovery state and a verifiable rollback path; it is never reported as a successful connection.
 - Users can still open the full graph editor for uncommon or custom WaterWall designs.
 

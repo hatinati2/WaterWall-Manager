@@ -299,3 +299,124 @@ def test_tunnel_design_sha256_rejects_invalid_designs():
 
     with pytest.raises(TunnelStoreError):
         tunnel_design_sha256(invalid)
+
+
+
+def endpoint_config(secret: str = "imported-private-key-sentinel") -> dict:
+    return {
+        "name": "imported-client",
+        "author": "waterwall-manager",
+        "config-version": 1,
+        "nodes": [
+            {
+                "name": "local-listener",
+                "type": "TcpListener",
+                "settings": {"address": "127.0.0.1", "port": 1080},
+                "next": "remote-connector",
+            },
+            {
+                "name": "remote-connector",
+                "type": "EncryptionClient",
+                "settings": {"password": secret},
+            },
+        ],
+    }
+
+
+def test_imported_client_endpoint_is_saved_privately_and_listing_never_exposes_secrets(tmp_path):
+    from waterwall_manager.tunnel_store import create_imported_endpoint_draft, get_endpoint_draft
+
+    database = private_database(tmp_path)
+    saved = create_imported_endpoint_draft(
+        database,
+        name="Imported Client",
+        config=endpoint_config(),
+        nonce="A" * 32,
+        code_sha256="b" * 64,
+        expires_at=1300,
+        now_epoch=1000,
+    )
+
+    assert saved["local_role"] == "client"
+    assert saved["status"] == "draft"
+    assert saved["config"] == endpoint_config()
+    assert saved["node_count"] == 2
+
+    listing = list_tunnel_designs(database)
+    assert listing["total"] == 0
+    endpoint_listing = tunnel_store.list_endpoint_drafts(database)
+    assert endpoint_listing["total"] == 1
+    assert endpoint_listing["items"][0]["endpoint_id"] == saved["endpoint_id"]
+    assert "config" not in endpoint_listing["items"][0]
+    assert "imported-private-key-sentinel" not in str(endpoint_listing)
+    assert (tmp_path / "tunnels.sqlite3").stat().st_mode & 0o777 == 0o600
+
+    loaded = get_endpoint_draft(database, saved["endpoint_id"])
+    assert loaded["config"] == endpoint_config()
+    assert loaded["source_code_sha256"] == "b" * 64
+
+
+def test_imported_endpoint_consumes_transfer_code_once_per_receiving_manager(tmp_path):
+    from waterwall_manager.tunnel_store import (
+        TemplateCodeAlreadyUsed,
+        create_imported_endpoint_draft,
+    )
+
+    database = private_database(tmp_path)
+    arguments = {
+        "name": "One use",
+        "config": endpoint_config(),
+        "nonce": "C" * 32,
+        "code_sha256": "d" * 64,
+        "expires_at": 2000,
+        "now_epoch": 1500,
+    }
+    create_imported_endpoint_draft(database, **arguments)
+
+    with pytest.raises(TemplateCodeAlreadyUsed, match="already been imported"):
+        create_imported_endpoint_draft(database, **arguments)
+
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
+
+
+def test_expired_endpoint_code_cannot_be_consumed_or_saved(tmp_path):
+    from waterwall_manager.tunnel_store import create_imported_endpoint_draft
+
+    database = private_database(tmp_path)
+    with pytest.raises(TunnelStoreError, match="expired"):
+        create_imported_endpoint_draft(
+            database,
+            name="Expired",
+            config=endpoint_config(),
+            nonce="E" * 32,
+            code_sha256="f" * 64,
+            expires_at=1000,
+            now_epoch=1000,
+        )
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 0
+
+
+def test_delete_imported_endpoint_removes_only_selected_draft(tmp_path):
+    from waterwall_manager.tunnel_store import (
+        EndpointDraftNotFound,
+        create_imported_endpoint_draft,
+        delete_endpoint_draft,
+        get_endpoint_draft,
+    )
+
+    database = private_database(tmp_path)
+    first = create_imported_endpoint_draft(
+        database, name="First", config=endpoint_config("first-secret"),
+        nonce="1" * 32, code_sha256="1" * 64, expires_at=2000, now_epoch=1000,
+    )
+    second = create_imported_endpoint_draft(
+        database, name="Second", config=endpoint_config("second-secret"),
+        nonce="2" * 32, code_sha256="2" * 64, expires_at=2000, now_epoch=1000,
+    )
+
+    delete_endpoint_draft(database, first["endpoint_id"])
+
+    with pytest.raises(EndpointDraftNotFound):
+        get_endpoint_draft(database, first["endpoint_id"])
+    assert get_endpoint_draft(database, second["endpoint_id"])["name"] == "Second"
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
