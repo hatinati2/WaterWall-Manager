@@ -1233,7 +1233,7 @@ def manager_core_tunnels_prepare(body: dict[str, Any]) -> dict[str, Any]:
         "peer_contacted": False,
         "runtime_validation_required": True,
         "runtime_validation_performed": False,
-        "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed; isolated runtime validation is still required.",
+        "message": "A complete hash-bound multi-tunnel candidate was staged locally. Active Core files and service state were not changed. Exact-build configuration acceptance, service startup, protocol/application traffic, health and rollback remain a separate, explicitly authorized non-production operational acceptance gate; no runtime sandbox or separate Core startup probe was run.",
     }
 
 
@@ -1453,7 +1453,7 @@ def manager_core_register_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    # RED LINE C: never run the frozen runtime sandbox from an API workflow.
+    # RED LINE D: never invoke the frozen runtime sandbox from an API workflow.
     registration = _core_api_call(register_core_config, selected_config, role)
     service = registration.get("status", {}).get("service", {})
     return {
@@ -1935,8 +1935,8 @@ def manager_core_prepare_config(body: dict[str, Any]) -> dict[str, Any]:
             },
         )
 
-    # RED LINE C: candidate preparation is source/schema/pair validation only.
-    # Installed-build capability evidence is checked at the activation boundary.
+    # RED LINE D: Prepare must not launch an isolated Core process or runtime sandbox.
+    # Exact installed-build capability evidence is checked at the activation boundary.
     candidate = _core_api_call(
         prepare_core_config_candidate,
         selected_config,

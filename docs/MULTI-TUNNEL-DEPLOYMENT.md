@@ -17,10 +17,15 @@ also exposes candidate cancellation, status refresh and exact rollback retry.
 
 This is not a claim of application-level connectivity. Current health coverage
 is limited to the Manager-owned Core service and configured TCP listener and
-connector reachability; it sends no application payload. UDP-specific health,
-per-node runtime support evidence, isolated startup acceptance and real
-end-to-end Telegram/application validation remain separate work. The existing
-protocol v1 and WWM1 workflows remain independent.
+connector reachability; it sends no application payload. UDP-specific health, exact-build capability evidence, authorized non-production
+operational acceptance and real end-to-end Telegram/application validation
+remain separate work. Candidate Prepare does not launch a Core process or
+runtime sandbox. Backward-compatible response fields
+`runtime_validation_required` and `runtime_validation_performed` remain
+available to existing clients: `required=true` means the separate operational
+acceptance gate is outstanding, not that the frozen runtime sandbox should be
+run; `performed=false` confirms that no sandbox or Core startup probe was
+performed. The existing protocol v1 and WWM1 workflows remain independent.
 
 ## Why the request carries fingerprints, not graphs
 
