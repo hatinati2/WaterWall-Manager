@@ -30,7 +30,7 @@ The repository Ruleset named `main` was read directly from the GitHub Rulesets A
 
 The zero-approval setting is intentional for the current single-administrator operating model. Requiring another human approval could prevent the sole administrator from merging routine maintenance Pull Requests. This does not remove the Pull Request requirement.
 
-### Required status checks — not yet complete
+### Required status checks — deferred until final project close-out
 
 The Ruleset contains a required-status-check rule, but its required-check list is currently empty:
 
@@ -39,7 +39,7 @@ The Ruleset contains a required-status-check rule, but its required-check list i
 
 Therefore, PR-based changes and basic branch lifecycle protection are active, but successful CI and CodeQL jobs are **not yet mandatory merge conditions**.
 
-The following job names were present and successful in the last inspected CI and CodeQL runs for the current main commit:
+The following job names were present and successful in the post-merge CI and CodeQL runs for `main` commit `c90a5793341467397b8542aa6fed4d55c39742e9`:
 
 **CI**
 - `backend`
@@ -52,11 +52,13 @@ The following job names were present and successful in the last inspected CI and
 - `Analyze (javascript-typescript)`
 - `Analyze (python)`
 
-Select exact names from GitHub's actual required-check picker when this task is resumed. Do not add a name that GitHub does not offer. Add `Dependency Review` only after that workflow has a successful run and its prerequisite is verified.
+This configuration work is intentionally postponed until final project close-out, after product testing, regression/stability testing, the planned non-production acceptance review, and beginner usability testing have been assessed. It is not a blocker for the current product-testing phase.
+
+When resumed, select exact names from GitHub's actual required-check picker; do not add a name GitHub does not offer. Consider `Dependency Review` only after its prerequisite and a fresh successful run are verified. Strict up-to-date enforcement is also deferred to that same final review.
 
 References:
-- [Last verified CI run](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49170575232)
-- [Last verified CodeQL run](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49170575235)
+- [Latest verified post-merge CI run](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851342)
+- [Latest verified post-merge CodeQL run](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851341)
 - [Edit repository Rulesets](https://github.com/hatinati2/WaterWall-Manager/settings/rules)
 
 ## 3. Dependency Graph and Dependabot settings
@@ -80,9 +82,16 @@ Open [Repository Security / Advanced Security settings](https://github.com/hatin
 
 - [ ] Confirm the exact live state of Dependabot alerts.
 - [ ] Confirm the exact live state of Dependabot security updates.
+
+### Final project close-out — intentionally deferred
+
+After product testing and the other planned acceptance work have been assessed:
+
 - [ ] Add the four CI checks and three CodeQL checks to the `main` Ruleset, selecting only exact names actually offered by GitHub.
-- [ ] Decide whether to add the now-successful Dependency Review job as a required check.
-- [ ] Decide whether to enable the up-to-date requirement at the same time as required checks; it is currently off.
+- [ ] Consider adding `Dependency Review` only after its prerequisite and a fresh successful run are verified.
+- [ ] Enable strict up-to-date enforcement at the same time, then re-read the Ruleset to verify the saved settings.
+
+These are final repository-hardening tasks, not prerequisites for the current product-testing phase.
 
 ## 5. Operating notes
 

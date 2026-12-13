@@ -13,7 +13,6 @@ Items are planned unless implemented code and tests demonstrate otherwise. The i
 - [x] Add a Dependency Review workflow for pull requests to `main`, failing on newly introduced moderate-or-higher vulnerabilities. Its initial live run failed on the Dependency Graph prerequisite; a subsequent run succeeded on PR #224 (run `49175258211`). The workflow is now operational for that run, but it is not yet a required status check.
 - [ ] Verify the individual live states of Dependabot alerts and Dependabot security updates in repository Settings. The connected integration cannot read these controls; do not assume they are enabled based on the weekly version-update configuration or on the owner's report that security checkboxes were changed.
 - [x] Configure and verify the repository Ruleset named `main` on 2026-12-14. The Ruleset is `active`, targets exactly `refs/heads/main`, has an empty bypass list, requires Pull Requests with zero mandatory human approvals, blocks deletions and force pushes, and permits merge, squash, and rebase methods. See [Repository security settings](REPOSITORY-SECURITY-SETUP.md).
-- [ ] Add and verify required status checks for the `main` Ruleset. The current required-check list is empty and strict up-to-date enforcement is off. Add the actual CI jobs (`backend`, `frontend`, `shell`, `uninstall-integration`) and CodeQL jobs (`Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`) after confirming they appear in GitHub's picker. Add `Dependency Review` only after its prerequisite is verified and its workflow passes.
 - [x] Add global core.json settings reference and machine-readable inventory.
 - [x] Add read-only backend APIs for node/core catalogs, summary, family filtering and node lookup.
 - [x] Connect the frontend Node Catalog page to the backend API instead of a static JSON import.
@@ -265,3 +264,13 @@ rollback gates.
 - [x] Keep Advanced Graph Editor available for uncommon designs. It remains accessible under Tunnel Builder's expandable Advanced tools section; Playwright verifies the editor heading, full 96-node palette, and adding nodes to Client and Server graphs. Historical isolated-runtime procedures remain archived/dormant and must not be reintroduced into normal development, CI, or deployment flows.
 
 The protocol-family coverage matrix and safety requirements are maintained in [Beginner-first multi-protocol tunnel setup](BEGINNER-TUNNEL-WIZARD.md). The runtime-validation procedures are preserved under [the deferred engineering archive](../archive/deferred-runtime-validation-2026-12-11/README.md).
+
+## Final phase — repository branch-policy hardening (deferred)
+
+Complete this repository-configuration task only at project close-out, after temporary product testing, regression/stability testing, the planned non-production acceptance review, and the beginner usability study have been assessed. It is intentionally not a blocker for the current product-testing phase.
+
+Until then, the active `main` Ruleset continues to require Pull Requests and block branch deletion and force pushes. CI and CodeQL continue to run, but their passing results are not yet mandatory merge conditions.
+
+- [ ] Populate and verify the `main` Ruleset required status checks using the exact names offered by GitHub: CI (`backend`, `frontend`, `shell`, `uninstall-integration`) and CodeQL (`Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`).
+- [ ] Consider adding `Dependency Review` only after its prerequisite and a fresh successful run are verified.
+- [ ] Enable strict up-to-date enforcement for `main` in the same final Ruleset review, then verify the saved live configuration.

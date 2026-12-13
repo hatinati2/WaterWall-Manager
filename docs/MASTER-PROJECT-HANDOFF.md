@@ -4,7 +4,7 @@
 **Repository:** https://github.com/hatinati2/WaterWall-Manager  
 **Official WaterWall Core:** https://github.com/radkesvat/WaterWall  
 **Primary branch:** `main`  
-**Current known main commit:** `27395330a60806daf650c5fc9a81b2cf000cecec`
+**Current verified main commit:** `c90a5793341467397b8542aa6fed4d55c39742e9`
 
 This document consolidates project context, product purpose, technical boundaries, non-negotiable safety rules, current status, and continuation instructions. An assistant receiving it must treat these rules as established context. Do not ask the owner to repeat the background. If a new request conflicts with a red line below, preserve the red line and explain the conflict.
 
@@ -319,11 +319,10 @@ These are implementation categories, not a blanket claim that every end-to-end o
 
 Repository: `hatinati2/WaterWall-Manager`
 
-- PRs #197 through #223 were merged into `main` as a sequential chain.
-- No open Pull Requests were found during the latest repository review.
-- Current known `main` SHA: `27395330a60806daf650c5fc9a81b2cf000cecec`.
-- The last verified main CI run succeeded for `backend`, `frontend`, `shell`, and `uninstall-integration`.
-- The last verified main CodeQL run succeeded for `Analyze (python)`, `Analyze (javascript-typescript)`, and `Analyze (actions)`.
+- PR #224, a documentation-only change, was merged successfully into `main`.
+- Current verified `main` SHA: `c90a5793341467397b8542aa6fed4d55c39742e9`.
+- Post-merge CI run [49175851342](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851342) completed successfully for `backend`, `frontend`, `shell`, and `uninstall-integration`.
+- Post-merge CodeQL run [49175851341](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851341) completed successfully for `Analyze (python)`, `Analyze (javascript-typescript)`, and `Analyze (actions)`.
 - These are automated repository checks. They do not prove live tunnel traffic, deployment acceptance, or production readiness.
 
 ### Current main Ruleset
@@ -349,7 +348,7 @@ Seven job names were present and successful in the last inspected main CI/CodeQL
 - CI: `backend`, `frontend`, `shell`, `uninstall-integration`.
 - CodeQL: `Analyze (actions)`, `Analyze (javascript-typescript)`, `Analyze (python)`.
 
-Add exact names from GitHub's status-check picker when that task is resumed. Dependency Review succeeded on PR #224 (run `49175258211`) but is not yet a required status check.
+Configuring required checks and strict up-to-date enforcement is intentionally deferred to the **final project close-out**. Do not treat this repository-hardening task as a prerequisite for the current product-testing phase. When resumed, use exact names from GitHub's status-check picker; consider Dependency Review only after its prerequisite and a fresh successful run are verified.
 
 ### Dependency Graph and Dependabot settings
 
@@ -359,9 +358,9 @@ Dependency Review completed successfully on PR #224 (run `49175258211`) on 14 De
 
 ### Immediate repository maintenance
 1. Keep roadmap and security setup documentation synchronized with the active `main` Ruleset.
-2. Keep the empty required-check list explicitly documented until it is populated.
-3. Verify Dependency Graph, Dependabot alerts, and Dependabot security updates individually.
-4. Rerun Dependency Review and confirm a successful result before requiring that check.
+2. Verify Dependency Graph, Dependabot alerts, and Dependabot security updates individually.
+3. Keep the current empty required-check list and disabled strict up-to-date policy accurately documented; do not change them during the product-testing phase.
+4. Preserve the successful Dependency Review evidence and obtain a fresh successful run before considering it as a required check at project close-out.
 
 ### Temporary product testing
 Run structured non-production tests for existing features, including beginner tunnel creation, Advanced Graph Editor and legacy-format compatibility, schema/graph/pair and installed-build gates, Client-only transfers, multi-tunnel workflows, backup/restore/upgrade/uninstall, monitoring/history/diffs/diagnostics, failure handling, and exact rollback.
@@ -392,6 +391,16 @@ The timed protocol is prepared, but human first-time-operator testing has not be
 ### Future Core releases
 
 Every new WaterWall release or selected binary asset requires a separate source/build audit and exact artifact-bound capability profile. Never infer support from a version number alone.
+
+### Final project close-out — repository branch-policy hardening (deferred)
+
+Perform these repository-administration tasks only after the product-testing, regression/stability, authorized non-production acceptance, and beginner-usability work has been reviewed. They are deliberately postponed and are **not blockers** for the current testing phase.
+
+- [ ] Add and verify the exact CI required checks on the `main` Ruleset: `backend`, `frontend`, `shell`, and `uninstall-integration`.
+- [ ] Add and verify the exact CodeQL required checks: `Analyze (actions)`, `Analyze (javascript-typescript)`, and `Analyze (python)`.
+- [ ] Consider `Dependency Review` only after its prerequisite and a fresh successful run are verified.
+- [ ] Enable strict up-to-date enforcement for `main` and verify the persisted Ruleset.
+
 
 ## 9. Repository collaboration and change-management rules
 
