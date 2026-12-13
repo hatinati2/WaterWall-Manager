@@ -4,7 +4,7 @@
 **Repository:** https://github.com/hatinati2/WaterWall-Manager  
 **Official WaterWall Core:** https://github.com/radkesvat/WaterWall  
 **Primary branch:** `main`  
-**Current verified main commit:** `c90a5793341467397b8542aa6fed4d55c39742e9`
+**Live main branch:** [`main`](https://github.com/hatinati2/WaterWall-Manager/tree/main). Resolve its current tip from GitHub before acting; the test-matrix baseline for this update is recorded separately in `PRODUCT-TEST-MATRIX.md`.
 
 This document consolidates project context, product purpose, technical boundaries, non-negotiable safety rules, current status, and continuation instructions. An assistant receiving it must treat these rules as established context. Do not ask the owner to repeat the background. If a new request conflicts with a red line below, preserve the red line and explain the conflict.
 
@@ -319,10 +319,11 @@ These are implementation categories, not a blanket claim that every end-to-end o
 
 Repository: `hatinati2/WaterWall-Manager`
 
-- PR #224, a documentation-only change, was merged successfully into `main`.
-- Current verified `main` SHA: `c90a5793341467397b8542aa6fed4d55c39742e9`.
-- Post-merge CI run [49175851342](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851342) completed successfully for `backend`, `frontend`, `shell`, and `uninstall-integration`.
-- Post-merge CodeQL run [49175851341](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49175851341) completed successfully for `Analyze (python)`, `Analyze (javascript-typescript)`, and `Analyze (actions)`.
+- PR #224 (master handoff/security status) and PR #225 (deferral of branch-policy hardening) were merged successfully into `main`.
+- Live `main` tip: resolve from the [main branch page](https://github.com/hatinati2/WaterWall-Manager/tree/main). The product-test matrix records the exact pre-PR baseline SHA used for its evidence so that a later documentation merge does not make this handoff's live-tip claim stale.
+- Post-merge CI run [49177226840](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49177226840) completed successfully for `backend`, `frontend`, `shell`, and `uninstall-integration`.
+- Post-merge CodeQL run [49177226798](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49177226798) completed successfully for `Analyze (python)`, `Analyze (javascript-typescript)`, and `Analyze (actions)`.
+- Dependency Review also completed successfully on PR #225 (run [49176828497](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49176828497)).
 - These are automated repository checks. They do not prove live tunnel traffic, deployment acceptance, or production readiness.
 
 ### Current main Ruleset
@@ -363,9 +364,11 @@ Dependency Review completed successfully on PR #224 (run `49175258211`) on 14 De
 4. Preserve the successful Dependency Review evidence and obtain a fresh successful run before considering it as a required check at project close-out.
 
 ### Temporary product testing
-Run structured non-production tests for existing features, including beginner tunnel creation, Advanced Graph Editor and legacy-format compatibility, schema/graph/pair and installed-build gates, Client-only transfers, multi-tunnel workflows, backup/restore/upgrade/uninstall, monitoring/history/diffs/diagnostics, failure handling, and exact rollback.
+The first-pass feature-to-test inventory and prioritized evidence gaps are maintained in [Structured product test matrix](PRODUCT-TEST-MATRIX.md). The repository currently has 100 backend test modules, 9 script-test modules, and one Playwright spec; the configured CI jobs pass on the current main baseline. This is an inventory, not a measured coverage percentage or proof that every feature path is covered.
 
-Do not use production hosts. Tests that start or alter a live Manager-owned Core require an appropriately authorized non-production environment.
+Next, review the actual test functions for high-risk positive/negative paths, then run and extend focused offline/CI tests for templates, ownership boundaries, transfer compatibility, failure handling, redaction, and rollback. Keep real Core configuration acceptance, service startup, tunnel traffic, and two-host rollback separate: the operational acceptance plan is designed but not executed.
+
+Do not use production hosts. Tests that start or alter a live Manager-owned Core require separate written authorization for the exact non-production hosts and operations.
 
 ### Permanent/stability and regression testing
 - Identify regressions across the previously merged PR chain.
