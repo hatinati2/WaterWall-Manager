@@ -344,7 +344,7 @@ def collect_network_metrics(
         return {
             "status": "unavailable",
             "available": False,
-            "read_only_observation": True,
+            "host_configuration_changed": False,
             "history_persisted": False,
             "sampled_at": now / 1_000_000_000,
             "interfaces": [],
@@ -364,7 +364,7 @@ def collect_network_metrics(
             """
             SELECT observed_at_ns, counters_json
             FROM network_samples
-            ORDER BY observed_at_ns DESC, sample_id DESC
+            ORDER BY sample_id DESC
             LIMIT 1
             """
         ).fetchone()
@@ -400,7 +400,7 @@ def collect_network_metrics(
             """
             SELECT observed_at_ns, counters_json
             FROM network_samples
-            ORDER BY observed_at_ns DESC, sample_id DESC
+            ORDER BY sample_id DESC
             LIMIT ?
             """,
             (history_limit,),
