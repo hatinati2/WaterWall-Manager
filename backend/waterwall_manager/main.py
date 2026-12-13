@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
@@ -121,6 +121,7 @@ from waterwall_manager.core_lifecycle import (
     update_core_tunnel,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.diagnostics_bundle import DiagnosticBundleError, build_diagnostics_bundle
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
@@ -2377,6 +2378,76 @@ def runtime_operations_history(
         raise HTTPException(status_code=400, detail="Operational history query is invalid.") from None
     except OperationsHistoryError:
         raise HTTPException(status_code=503, detail="Private operational history is unavailable.") from None
+
+
+
+@app.get("/api/diagnostics/bundle", tags=["diagnostics"])
+def manager_diagnostics_bundle() -> Response:
+    """Download a bounded diagnostic ZIP containing allowlisted metadata only."""
+    from datetime import datetime, timezone
+
+    host_metrics = collect_host_metrics()
+    service_report = discover_manager_core_service()
+    services = service_report.get("services", []) if isinstance(service_report, dict) else []
+    owned_service = next(
+        (
+            item for item in services
+            if isinstance(item, dict)
+            and item.get("unit") == "waterwall-manager-core.service"
+            and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+
+    cgroup_report: dict[str, Any] = {}
+    process_report: dict[str, Any] = {}
+    if owned_service is not None:
+        cgroup_report = collect_service_cgroup_metrics(owned_service.get("control_group"))
+        pid, reason, verified = resolve_waterwall_service_main_pid("waterwall-manager-core.service")
+        if verified:
+            process_report = collect_service_process_metrics(pid, unavailable_reason=reason)
+
+    try:
+        core_status = get_core_status()
+    except CoreLifecycleError:
+        core_status = {"installed": False, "ownership": "unknown"}
+
+    try:
+        tunnel_report = list_core_tunnels()
+    except CoreLifecycleError:
+        tunnel_report = {"mode": "empty", "items": [], "total": 0, "history": []}
+
+    try:
+        operations_report = list_operations_history(_operations_history_database_path(), limit=30)
+    except OperationsHistoryError:
+        operations_report = {}
+
+    try:
+        audit_report = list_audit_events(_security_database_path(), limit=100)
+    except SecurityStoreError:
+        audit_report = {}
+
+    try:
+        archive = build_diagnostics_bundle(
+            app_version=__version__,
+            generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            host_metrics=host_metrics,
+            manager_service=owned_service,
+            core_cgroup_metrics=cgroup_report,
+            core_process_metrics=process_report,
+            core_status=core_status,
+            tunnel_report=tunnel_report,
+            operations_report=operations_report,
+            audit_report=audit_report,
+        )
+    except DiagnosticBundleError:
+        raise HTTPException(status_code=503, detail="A sanitized diagnostic bundle could not be created.") from None
+
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="waterwall-manager-diagnostics.zip"'},
+    )
 
 
 @app.get("/api/runtime/services", tags=["runtime"])
