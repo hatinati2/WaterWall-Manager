@@ -47,34 +47,43 @@ def _draft() -> dict:
 
 def _client_graph() -> dict:
     return {
-        "name": "client",
-        "author": "waterwall-manager",
+        "name": "vless-socks5-client",
         "config-version": 1,
-        "core-minimum-version": 0,
         "nodes": [
             {
-                "name": "local-entry",
-                "type": "TcpListener",
-                "settings": {"address": "127.0.0.1", "port": 1080, "nodelay": True},
-                "next": "encrypt-out",
+                "name": "local-socks",
+                "type": "TcpUdpListener",
+                "settings": {"address": "127.0.0.1", "port": 1080},
+                "next": "socks",
             },
             {
-                "name": "encrypt-out",
-                "type": "EncryptionClient",
+                "name": "socks",
+                "type": "Socks5Server",
+                "settings": {"no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"},
+                "next": "vless",
+            },
+            {
+                "name": "vless",
+                "type": "VlessClient",
                 "settings": {
-                    "algorithm": "chacha20-poly1305",
-                    "password": "shared-secret-test-value",
-                    "salt": "unique-salt",
-                    "kdf-iterations": 12000,
-                    "packet-mode": False,
-                    "max-frame-size": 16356,
+                    "uuid": "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a",
+                    "address": "dest_context->address",
+                    "port": "dest_context->port",
+                    "protocol": "dest_context->protocol",
+                    "dns-behaviour": {"resolve": False},
                 },
-                "next": "remote-transport",
+                "next": "tls",
             },
             {
-                "name": "remote-transport",
+                "name": "tls",
+                "type": "TlsClient",
+                "settings": {"sni": "proxy.example.com", "verify": True},
+                "next": "server",
+            },
+            {
+                "name": "server",
                 "type": "TcpConnector",
-                "settings": {"address": "203.0.113.20", "port": 24787, "nodelay": True},
+                "settings": {"address": "203.0.113.20", "port": 443},
             },
         ],
     }
@@ -114,7 +123,6 @@ def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch
             },
         },
     )
-    monkeypatch.setattr(tunnel_transfer, "validate_client_endpoint_config", lambda _config: {"address": "203.0.113.20", "port": 24787})
 
     async def exchange(_profile, payload, *, timeout_seconds):
         sent.append(payload)
@@ -156,8 +164,8 @@ def test_transfer_sends_only_compiled_client_endpoint_over_peer_mtls(monkeypatch
     assert sent[0]["client_config"] == client_graph
     assert "server_config" not in sent[0]
     assert "192.0.2.99" not in str(sent[0])
-    assert "shared-secret-test-value" in str(sent[0])
-    assert "shared-secret-test-value" not in str(result)
+    assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" in str(sent[0])
+    assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" not in str(result)
 
 
 def test_transfer_rejects_profile_without_remote_client_role(monkeypatch) -> None:

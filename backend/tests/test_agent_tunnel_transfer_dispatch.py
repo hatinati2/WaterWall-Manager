@@ -47,12 +47,56 @@ def _client_graph() -> dict:
     }
 
 
+def _remote_exit_client_graph() -> dict:
+    return {
+        "name": "vless-socks5-client",
+        "config-version": 1,
+        "nodes": [
+            {
+                "name": "local-socks",
+                "type": "TcpUdpListener",
+                "settings": {"address": "127.0.0.1", "port": 1080},
+                "next": "socks",
+            },
+            {
+                "name": "socks",
+                "type": "Socks5Server",
+                "settings": {"no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"},
+                "next": "vless",
+            },
+            {
+                "name": "vless",
+                "type": "VlessClient",
+                "settings": {
+                    "uuid": "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a",
+                    "address": "dest_context->address",
+                    "port": "dest_context->port",
+                    "protocol": "dest_context->protocol",
+                    "dns-behaviour": {"resolve": False},
+                },
+                "next": "tls",
+            },
+            {
+                "name": "tls",
+                "type": "TlsClient",
+                "settings": {"sni": "proxy.example.com", "verify": True},
+                "next": "server",
+            },
+            {
+                "name": "server",
+                "type": "TcpConnector",
+                "settings": {"address": "203.0.113.20", "port": 443},
+            },
+        ],
+    }
+
+
 def _patch_transfer_lock(monkeypatch) -> None:
     monkeypatch.setattr(dispatch, "_acquire_client_tunnel_transfer_lock", lambda _path: 7)
     monkeypatch.setattr(dispatch, "_release_client_tunnel_transfer_lock", lambda _descriptor: None)
 
 
-def _authenticated() -> AuthenticatedAgentTunnelTransferRequest:
+def _authenticated(client_config: dict | None = None) -> AuthenticatedAgentTunnelTransferRequest:
     request = parse_transfer_client_tunnel_request(
         __import__("json").dumps({
             "tunnel_transfer_protocol_version": 1,
@@ -63,7 +107,7 @@ def _authenticated() -> AuthenticatedAgentTunnelTransferRequest:
             "operation": "waterwall.tunnel.client.transfer",
             "local_role": "client",
             "name": "Office tunnel",
-            "client_config": _client_graph(),
+            "client_config": client_config if client_config is not None else _client_graph(),
             "listen_address": "127.0.0.1",
             "listen_port": 7589,
         }).encode(),
@@ -216,3 +260,52 @@ def test_transfer_id_cannot_replace_an_existing_local_tunnel(monkeypatch) -> Non
         assert "already belongs" in str(exc)
     else:
         raise AssertionError("A transfer must not overwrite an existing local tunnel")
+
+
+def test_registers_generated_vless_remote_exit_client_without_server_private_data(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
+    from waterwall_manager import core_lifecycle, graph_validator
+
+    monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *args: args[-1] == "client")
+    monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
+    monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(core_lifecycle, "list_core_tunnels", lambda: {"mode": "empty", "items": [], "total": 0})
+    monkeypatch.setattr(
+        core_lifecycle,
+        "check_core_config_ports",
+        lambda _config, role: {"status": "clear", "conflicts": []},
+    )
+    captured: list[dict] = []
+
+    def register(tunnel_id, name, config, role):
+        captured.append(config)
+        return {
+            "saved": True,
+            "mode": "multi",
+            "config_ready": True,
+            "service_state": "stopped",
+            "active_tunnel_count": 1,
+            "tunnel": {"tunnel_id": tunnel_id, "name": name, "role": role},
+        }
+
+    monkeypatch.setattr(core_lifecycle, "register_core_tunnel", register)
+
+    response = dispatch.dispatch_authenticated_agent_tunnel_transfer_request(
+        _authenticated(_remote_exit_client_graph()),
+        database_path="/unused/agents.sqlite3",
+    )
+
+    assert response["registered"] is True
+    assert response["service_state"] == "stopped"
+    assert response["core_service_changed"] is False
+    nodes = captured[0]["nodes"]
+    assert [node["type"] for node in nodes] == [
+        "TcpUdpListener", "Socks5Server", "VlessClient", "TlsClient", "TcpConnector"
+    ]
+    assert nodes[0]["settings"] == {"address": "127.0.0.1", "port": 7589}
+    assert nodes[2]["settings"]["uuid"] == "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a"
+    assert nodes[-1]["settings"] == {"address": "203.0.113.20", "port": 443}
+    assert "server_config" not in response
+    assert "client_config" not in response
+    assert "192.0.2.99" not in str(response)
+    assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" not in str(response)

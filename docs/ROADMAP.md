@@ -224,7 +224,7 @@ rollback gates.
 - [x] Add a VMess-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, modern VMess AEAD (`aes-128-gcm`), shared UUID authentication, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add a Trojan-over-TLS remote-exit template with loopback SOCKS5 TCP/UDP ingress, a generated high-entropy shared raw password, verified TLS, paired Client/Server validation and separate endpoint downloads.
 - [x] Add an HTTP/1.1 WebSocket + TLS remote-exit template using the official VMess-over-WebSocket example, loopback SOCKS5 TCP/UDP ingress, matching Host/path/ALPN, shared UUID and separate Client/Server configs.
-- [ ] Add paired endpoint transfer/import flows for supported remote-exit proxy templates.
+- [x] Add paired endpoint transfer/import flows for the generated VLESS/TLS, VMess/TLS, Trojan/TLS and VMess/WebSocket/TLS remote-exit templates. Each builder can save a private Server-side draft for transfer; the existing authenticated Agent mTLS path sends only the exact allowlisted Client graph, and the receiving Manager registers it stopped after role, graph and port checks. See [Secure Client endpoint transfer](SECURE-AGENT-CLIENT-TRANSFER.md). Arbitrary graphs and other protocol families remain excluded.
 - [ ] Add dedicated, topology-correct UDP/datagram templates:
   - [x] QUIC over UDP with paired Client/Server configs, TLS verification fields and static graph/pair validation.
   - [x] KCP over UDP with paired Client/Server configs, optional matching FEC settings and static graph/pair validation.
