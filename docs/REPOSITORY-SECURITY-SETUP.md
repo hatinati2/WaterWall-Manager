@@ -69,11 +69,24 @@ No approval requirement is proposed: the project is operated by a single
 administrator, and requiring another person's approval could make normal
 maintenance impossible. The required checks still run for pull requests.
 
-The branch-protection read endpoint returned HTTP 403 to the connected
-integration during this session, and the repository ruleset list was empty.
-Therefore the current branch-protection state could not be verified and no
-claim is made that the rule above has been applied. The branch settings page
-is the authoritative place to apply and verify it.
+Verification on 2026-12-14 found that the repository's `main`
+branch reports `protected=false` from the branch metadata endpoint. The
+detailed branch-protection endpoint returned HTTP 403 to the connected
+integration, and the repository ruleset list was empty. Therefore branch
+protection is not currently enabled on `main`; the detailed rule state
+cannot be read by this integration.
+
+The repository metadata response did not expose a `security_and_analysis`
+status, and the connected integration could not read the repository's
+vulnerability-alerts or automated-security-fixes endpoints. The prior
+Dependency Review run failed with the missing/unavailable Dependency Graph
+prerequisite. Dependency Graph, Dependabot alerts and Dependabot security
+updates therefore remain unverified and must not be reported as enabled.
+
+The connected integration cannot write these repository-administration
+settings. Apply them in the GitHub settings pages above, then verify the
+result there and rerun Dependency Review. No claim is made that the rules
+or security toggles have been applied.
 
 ## Verification checklist
 
