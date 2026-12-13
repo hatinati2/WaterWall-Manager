@@ -73,6 +73,10 @@ The browser:
 
 The API therefore validates each **redacted** endpoint schema and graph. The wizard does not claim that the backend ran the WireGuard cross-endpoint private/public derivation check. If the browser lacks X25519 support, the keypair match is an operator attestation, not a cryptographic browser check.
 
+## Browser-only Client handoff
+
+The packet-mode builder exposes a separate `WWM-WGCLIENT1:` browser-only code. It carries only the Client graph, including the Client private key and optional PSK; it excludes the Server graph and Server private key. Code generation and in-memory import do not save a Manager design or call a secret-bearing API. The receiving Manager sees only the redacted Client graph for schema/graph validation, with the private key replaced and PSK removed. The imported full config remains in browser memory until it is downloaded or the page is closed/refreshed. The code is readable, unsigned, reusable and has no expiry/replay protection. See [Browser-only WireGuard Client handoff](WIREGUARD-CLIENT-TRANSFER.md) for the exact envelope and security boundaries.
+
 **HTTP warning:** RED LINE A keeps the existing panel HTTP-only. HTTP does not encrypt browser traffic; the secret URL path does not provide encryption. Although the validation API receives redacted configs, private keys are entered into the panel page and appear in the generated files. Use the existing panel only over a trusted/private network path. This feature does not change the panel's HTTP configuration or require HTTPS.
 
 Generate each endpoint keypair separately with trusted local WireGuard tooling, for example:

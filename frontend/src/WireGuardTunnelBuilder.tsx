@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Download, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import WireGuardClientTransferPanel from "./WireGuardClientTransferPanel";
 
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 type ConfigNode = {
@@ -609,6 +610,11 @@ export default function WireGuardTunnelBuilder({ apiFetch }: { apiFetch: ApiFetc
               </div>
             </div>
           )}
+          <WireGuardClientTransferPanel
+            apiFetch={apiFetch}
+            clientConfig={generated?.client ?? null}
+            valid={Boolean(report?.valid)}
+          />
         </>
       )}
     </section>

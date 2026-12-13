@@ -4080,10 +4080,17 @@ test("Multi-Path template keeps plain TCP separate and rejects member counts out
 });
 
 
-test("network family provides a dedicated WireGuard packet-mode template without sending private keys to the Manager API", async ({ page }) => {
+test("network family provides a browser-only WireGuard Client handoff without sending Client private keys or PSK to Manager APIs", async ({ page }) => {
   type TestNode = { name: string; type: string; next?: string; settings?: Record<string, unknown> };
   type RequestBody = { name: string; nodes: TestNode[] };
   const submitted: RequestBody[] = [];
+  const apiPostPaths: string[] = [];
+  const apiMutations: string[] = [];
+  const clientPrivateKey = "OifMN24K7a2acdnkULTG5pAypdiSdqmTAHlbjlRi+tk=";
+  const clientPublicKey = "lOJxqZ1QQqyACY38LcAckO2CitX+sdc1laPmDZOhrRg=";
+  const serverPrivateKey = "EBJOHctLU2w8uteyTE+WU0hruB09Ub0vwVS+Gt9wAls=";
+  const serverPublicKey = "GnRcOavdc180YrXak138cZxWlMoEUZL0Mg/ZyWhLBgo=";
+  const presharedKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
   await page.route("**/api/validate/config", async (route) => {
     submitted.push(route.request().postDataJSON() as RequestBody);
     await route.fulfill({
@@ -4093,17 +4100,40 @@ test("network family provides a dedicated WireGuard packet-mode template without
     });
   });
   await signIn(page);
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === "POST" && pathname.startsWith(PANEL_PATH + "/api/")) {
+      apiPostPaths.push(pathname);
+    }
+    if (!["GET", "HEAD"].includes(request.method()) && pathname.startsWith(PANEL_PATH + "/api/")) {
+      apiMutations.push(request.method() + " " + pathname);
+    }
+  });
   await navigate(page, "Tunnel Builder");
   await page.getByRole("button", { name: /Reverse tunnel and network links/ }).click();
   const builder = page.locator(".wireguard-builder");
   await expect(builder).toBeVisible();
   await expect(builder).toContainText("Layer-3 packet path");
   await expect(builder).toContainText("real private keys and the optional PSK remain in this browser");
+
+  const transfer = builder.locator(".wireguard-client-transfer");
+  await expect(transfer.getByRole("heading", { name: "Browser-only WireGuard Client handoff" })).toBeVisible();
+  const importField = transfer.getByLabel("WWM-WGCLIENT1 code to import");
+  await importField.fill("WWM-WGCLIENT1:not-a-valid-payload");
+  await transfer.getByRole("button", { name: "Validate and import Client code" }).click();
+  await expect(transfer.getByRole("alert")).toBeVisible();
+  expect(submitted).toHaveLength(0);
+  expect(apiPostPaths).toEqual([]);
+  expect(apiMutations).toEqual([]);
+  await importField.fill("");
+
   await builder.getByLabel("Server hostname or IPv4 address").fill("server.example.net");
-  await builder.getByLabel("Client WireGuard private key (Base64)").fill("OifMN24K7a2acdnkULTG5pAypdiSdqmTAHlbjlRi+tk=");
-  await builder.getByLabel("Client WireGuard public key (Base64)").fill("lOJxqZ1QQqyACY38LcAckO2CitX+sdc1laPmDZOhrRg=");
-  await builder.getByLabel("Server WireGuard private key (Base64)").fill("EBJOHctLU2w8uteyTE+WU0hruB09Ub0vwVS+Gt9wAls=");
-  await builder.getByLabel("Server WireGuard public key (Base64)").fill("GnRcOavdc180YrXak138cZxWlMoEUZL0Mg/ZyWhLBgo=");
+  await builder.getByLabel("Client WireGuard private key (Base64)").fill(clientPrivateKey);
+  await builder.getByLabel("Client WireGuard public key (Base64)").fill(clientPublicKey);
+  await builder.getByLabel("Server WireGuard private key (Base64)").fill(serverPrivateKey);
+  await builder.getByLabel("Server WireGuard public key (Base64)").fill(serverPublicKey);
+  await builder.getByRole("checkbox", { name: /Use an additional shared preshared key/ }).check();
+  await builder.getByLabel("Shared WireGuard preshared key (Base64)").fill(presharedKey);
   await builder.getByLabel(/I have independently verified both private\/public key pairs/).check();
   await builder.getByRole("button", { name: "Validate and generate WireGuard configs" }).click();
   await expect(builder.getByText("Both WireGuard packet graphs passed structural validation")).toBeVisible();
@@ -4115,24 +4145,90 @@ test("network family provides a dedicated WireGuard packet-mode template without
   expect(clientRequest?.nodes.map((node) => node.type)).toEqual(["TunDevice", "WireGuardClient", "UdpConnector"]);
   expect(serverRequest?.nodes.map((node) => node.type)).toEqual(["UdpListener", "WireGuardServer", "TunDevice"]);
   const serializedRequests = JSON.stringify(submitted);
-  expect(serializedRequests).not.toContain("OifMN24K7a2acdnkULTG5pAypdiSdqmTAHlbjlRi+tk=");
-  expect(serializedRequests).not.toContain("EBJOHctLU2w8uteyTE+WU0hruB09Ub0vwVS+Gt9wAls=");
+  expect(serializedRequests).not.toContain(clientPrivateKey);
+  expect(serializedRequests).not.toContain(serverPrivateKey);
+  expect(serializedRequests).not.toContain(presharedKey);
   const clientNode = clientRequest?.nodes.find((node) => node.type === "WireGuardClient");
   const serverNode = serverRequest?.nodes.find((node) => node.type === "WireGuardServer");
   expect(clientNode?.settings?.privatekey).toBe("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
   expect(serverNode?.settings?.privatekey).toBe("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
   expect(clientNode?.settings?.peers).toEqual([expect.objectContaining({
-    publickey: "GnRcOavdc180YrXak138cZxWlMoEUZL0Mg/ZyWhLBgo=",
+    publickey: serverPublicKey,
     allowedips: "10.80.0.0/24",
     endpoint: "server.example.net:51820",
   })]);
   expect(serverNode?.settings).toMatchObject({
     mode: "packet",
     peers: [expect.objectContaining({
-      publickey: "lOJxqZ1QQqyACY38LcAckO2CitX+sdc1laPmDZOhrRg=",
+      publickey: clientPublicKey,
       allowedips: "10.77.0.2/32",
     })],
   });
+  expect(((clientNode?.settings?.peers as Array<Record<string, unknown>>)[0])).not.toHaveProperty("presharedkey");
+  expect(apiPostPaths).toEqual([PANEL_PATH + "/api/validate/config", PANEL_PATH + "/api/validate/config"]);
+  expect(apiMutations).toEqual(["POST " + PANEL_PATH + "/api/validate/config", "POST " + PANEL_PATH + "/api/validate/config"]);
+
+  await transfer.getByRole("button", { name: "Create browser-only Client code" }).click();
+  const code = await transfer.getByLabel("Generated WWM-WGCLIENT1 Client code").inputValue();
+  expect(code).toMatch(/^WWM-WGCLIENT1:[A-Za-z0-9_-]+$/);
+  expect(submitted).toHaveLength(2);
+  const envelope = JSON.parse(Buffer.from(code.slice("WWM-WGCLIENT1:".length), "base64url").toString("utf8")) as {
+    format: string;
+    version: number;
+    client_config: { name: string; nodes: Array<{ type: string; settings?: Record<string, unknown> }> };
+  };
+  expect(envelope).toMatchObject({ format: "WWM-WGCLIENT1", version: 1 });
+  expect(envelope.client_config.name).toBe("wireguard-packet-client");
+  expect(envelope.client_config.nodes.map((node) => node.type)).toEqual(["TunDevice", "WireGuardClient", "UdpConnector"]);
+  const exportedClientNode = envelope.client_config.nodes.find((node) => node.type === "WireGuardClient");
+  const exportedClientText = JSON.stringify(envelope.client_config);
+  expect(exportedClientText).toContain(clientPrivateKey);
+  expect(exportedClientText).toContain(presharedKey);
+  expect(exportedClientText).not.toContain(serverPrivateKey);
+  expect(exportedClientNode?.settings?.privatekey).toBe(clientPrivateKey);
+  expect(exportedClientNode?.settings?.peers).toEqual([expect.objectContaining({
+    publickey: serverPublicKey,
+    presharedkey: presharedKey,
+  })]);
+
+  await importField.fill(code);
+  await transfer.getByRole("button", { name: "Validate and import Client code" }).click();
+  await expect(transfer.locator(".modular-message").filter({ hasText: "no Manager-side draft or Core configuration was created" })).toBeVisible();
+  expect(submitted).toHaveLength(3);
+  const importedValidation = submitted[2];
+  const importedWireGuard = importedValidation.nodes.find((node) => node.type === "WireGuardClient");
+  expect(importedValidation.name).toBe("wireguard-packet-client");
+  expect(JSON.stringify(importedValidation)).not.toContain(clientPrivateKey);
+  expect(JSON.stringify(importedValidation)).not.toContain(serverPrivateKey);
+  expect(JSON.stringify(importedValidation)).not.toContain(presharedKey);
+  expect(importedWireGuard?.settings?.privatekey).toBe("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+  expect(((importedWireGuard?.settings?.peers as Array<Record<string, unknown>>)[0])).not.toHaveProperty("presharedkey");
+  expect(apiPostPaths).toEqual([
+    PANEL_PATH + "/api/validate/config",
+    PANEL_PATH + "/api/validate/config",
+    PANEL_PATH + "/api/validate/config",
+  ]);
+  expect(apiMutations).toEqual([
+    "POST " + PANEL_PATH + "/api/validate/config",
+    "POST " + PANEL_PATH + "/api/validate/config",
+    "POST " + PANEL_PATH + "/api/validate/config",
+  ]);
+
+  const importedDownloadPromise = page.waitForEvent("download");
+  await transfer.getByRole("button", { name: "Download imported Client config" }).click();
+  const importedDownload = await importedDownloadPromise;
+  expect(importedDownload.suggestedFilename()).toBe("waterwall-wireguard-client-imported.json");
+  const importedPath = await importedDownload.path();
+  expect(importedPath).toBeTruthy();
+  const importedConfig = JSON.parse(await readFile(importedPath as string, "utf8")) as {
+    name: string;
+    nodes: Array<{ type: string; settings?: Record<string, unknown> }>;
+  };
+  const downloadedWireGuard = importedConfig.nodes.find((node) => node.type === "WireGuardClient");
+  expect(importedConfig.name).toBe("wireguard-packet-client");
+  expect(downloadedWireGuard?.settings?.privatekey).toBe(clientPrivateKey);
+  expect(((downloadedWireGuard?.settings?.peers as Array<Record<string, unknown>>)[0]).presharedkey).toBe(presharedKey);
+
   const preview = builder.getByText("Show endpoint config previews (contain private keys)");
   await preview.click();
   const clientDownload = page.waitForEvent("download");
