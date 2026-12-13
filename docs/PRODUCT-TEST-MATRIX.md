@@ -104,6 +104,7 @@ Additional tests added:
 | `test_diagnostics_bundle_skips_unhashable_audit_fields_and_oversized_timestamps` | Unhashable event/outcome values are ignored; oversized timestamps are omitted; valid allowlisted audit summaries remain. | Awaiting CI |
 | `test_diagnostics_bundle_sanitizes_huge_and_non_finite_numeric_inputs` | Huge integers, NaN and infinities become null rather than raising or leaking raw values. | Awaiting CI |
 | `test_diagnostics_bundle_bounds_history_events_and_alerts_and_drops_unknown_fields` | Tunnel history, alerts, events and audit aggregation remain bounded; unknown fields and secret sentinels are omitted. | Awaiting CI |
+| `test_empty_fallback_reports_are_marked_unavailable` | Empty fallback dictionaries are not misreported as successful Operations/Audit reads. | Awaiting CI |
 | `test_diagnostics_endpoint_degrades_safely_when_dependencies_fail_and_foreign_service_is_seen` | Core/history/audit read failures produce sanitized unavailable sections; foreign service paths and PIDs are never inspected. | Awaiting CI |
 
 The existing endpoint tests continue to cover a successful secret-free ZIP for a verified Manager-owned Core and complete exclusion of unowned service/process inspection. All added fixtures are pure unit or monkeypatched API tests; they do not call systemd or inspect a real host.
@@ -137,7 +138,7 @@ For each family record: canonical Client/Server graph, node schemas, pair constr
 
 ### P2 — recovery and observability regression
 
-Backup/restore currently has 28 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshot, partial-swap rollback and rechecks. Diagnostics now has 5 endpoint/module tests after PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and dependency-failure fallback. Run CI for the new cases, then inspect remaining operations-history, metrics and recovery gaps. Do not infer service-level correctness from API-level tests.
+Backup/restore currently has 28 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshot, partial-swap rollback and rechecks. Diagnostics now has 7 endpoint/module tests in PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and unavailable-state reporting for failed history reads. Run CI for the new cases, then inspect remaining operations-history, metrics and recovery gaps. Do not infer service-level correctness from API-level tests.
 
 ### P3 — separately authorized non-production operational acceptance
 
