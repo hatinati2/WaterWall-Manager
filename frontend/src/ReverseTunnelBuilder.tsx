@@ -98,6 +98,11 @@ function makeReverseConfigs(
   activationMaxSize: number,
   reverseSecret: string,
   realityPassword: string,
+  muxEnabled: boolean,
+  muxMode: "timer" | "counter" | "fixed-connections-count",
+  muxConnectionDurationMs: number,
+  muxConnectionCapacity: number,
+  muxPerWorkerConnectionsCount: number,
   peerCarrierMode: "tls" | "reality" | "plain",
   peerSni: string,
   serverCertFile: string,
@@ -107,6 +112,23 @@ function makeReverseConfigs(
     "reverse-secret-length": 640,
     "reverse-secret": reverseSecret,
   };
+  const muxClientSettings: Record<string, unknown> = {
+    mode: muxMode,
+    keepalive: true,
+    "max-children": 10000,
+  };
+  if (muxMode === "timer") muxClientSettings["connection-duration-ms"] = muxConnectionDurationMs;
+  if (muxMode === "counter") muxClientSettings["connection-capacity"] = muxConnectionCapacity;
+  if (muxMode === "fixed-connections-count") {
+    muxClientSettings["per-worker-connections-count"] = muxPerWorkerConnectionsCount;
+  }
+  const muxServerSettings = {
+    keepalive: true,
+    "max-children": 10000,
+  };
+  const carrierClientNode = peerCarrierMode === "tls"
+    ? "tls-peer-client"
+    : peerCarrierMode === "reality" ? "reality-peer-client" : "peer-carrier";
   return {
     client: {
       name: "waterwall-reverse-client",
@@ -137,10 +159,14 @@ function makeReverseConfigs(
           name: "reverse-client",
           type: "ReverseClient",
           settings: reverseSettings,
-          next: peerCarrierMode === "tls"
-            ? "tls-peer-client"
-            : peerCarrierMode === "reality" ? "reality-peer-client" : "peer-carrier",
+          next: muxEnabled ? "mux-peer-client" : carrierClientNode,
         },
+        ...(muxEnabled ? [{
+          name: "mux-peer-client",
+          type: "MuxClient",
+          settings: muxClientSettings,
+          next: carrierClientNode,
+        }] : []),
         ...(peerCarrierMode === "tls" ? [{
           name: "tls-peer-client",
           type: "TlsClient",
@@ -208,7 +234,7 @@ function makeReverseConfigs(
             sni: peerSni,
             "select-alpns": ["http/1.1"],
           },
-          next: "reverse-server",
+          next: muxEnabled ? "mux-peer-server" : "reverse-server",
         }] : []),
         ...(peerCarrierMode === "reality" ? [{
           name: "reality-peer-server",
@@ -220,6 +246,12 @@ function makeReverseConfigs(
             salt: "waterwall-reality",
             "kdf-iterations": 12000,
           },
+          next: muxEnabled ? "mux-peer-server" : "reverse-server",
+        }] : []),
+        ...(muxEnabled ? [{
+          name: "mux-peer-server",
+          type: "MuxServer",
+          settings: muxServerSettings,
           next: "reverse-server",
         }] : []),
         {
@@ -243,7 +275,9 @@ function makeReverseConfigs(
           },
           next: peerCarrierMode === "tls"
             ? "tls-peer-server"
-            : peerCarrierMode === "reality" ? "reality-peer-server" : "reverse-server",
+            : peerCarrierMode === "reality"
+              ? "reality-peer-server"
+              : muxEnabled ? "mux-peer-server" : "reverse-server",
         },
         ...(peerCarrierMode === "reality" ? [{
           name: "reality-visitor-site",
@@ -266,6 +300,10 @@ function makeReverseConfigs(
       ...(peerCarrierMode === "reality" ? [{
         client_node: "reality-peer-client",
         server_node: "reality-peer-server",
+      }] : []),
+      ...(muxEnabled ? [{
+        client_node: "mux-peer-client",
+        server_node: "mux-peer-server",
       }] : []),
     ],
   };
@@ -298,6 +336,11 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
   const [activationMaxSize, setActivationMaxSize] = useState(1024);
   const [peerCarrierMode, setPeerCarrierMode] = useState<"tls" | "reality" | "plain">("tls");
   const [peerSni, setPeerSni] = useState("");
+  const [muxEnabled, setMuxEnabled] = useState(false);
+  const [muxMode, setMuxMode] = useState<"timer" | "counter" | "fixed-connections-count">("counter");
+  const [muxConnectionDurationMs, setMuxConnectionDurationMs] = useState(30000);
+  const [muxConnectionCapacity, setMuxConnectionCapacity] = useState(128);
+  const [muxPerWorkerConnectionsCount, setMuxPerWorkerConnectionsCount] = useState(2);
   const [serverCertFile, setServerCertFile] = useState("");
   const [serverKeyFile, setServerKeyFile] = useState("");
   const [busy, setBusy] = useState(false);
@@ -347,6 +390,18 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
         return;
       }
     }
+    if (muxEnabled) {
+      const modeValue = muxMode === "timer"
+        ? muxConnectionDurationMs
+        : muxMode === "counter" ? muxConnectionCapacity : muxPerWorkerConnectionsCount;
+      const minimum = muxMode === "timer" ? 61 : 1;
+      if (!Number.isInteger(modeValue) || modeValue < minimum || modeValue > 2147483647) {
+        setError(muxMode === "timer"
+          ? "Mux timer rotation must be an integer of at least 61 milliseconds."
+          : "Mux counter capacity and fixed per-worker connection count must be positive 32-bit integers.");
+        return;
+      }
+    }
     if (
       !Number.isInteger(activationMinSize)
       || !Number.isInteger(activationMaxSize)
@@ -388,6 +443,11 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
       activationMaxSize,
       reverseSecret,
       realityPassword,
+      muxEnabled,
+      muxMode,
+      muxConnectionDurationMs,
+      muxConnectionCapacity,
+      muxPerWorkerConnectionsCount,
       peerCarrierMode,
       peerSni.trim(),
       serverCertFile.trim(),
@@ -453,6 +513,7 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                 : peerCarrierMode === "reality"
                   ? "RealityClient uses WaterWall Reality V2 with verified TLS and a freshly generated shared Reality password. The Server's RealityServer sends ordinary/failed visitors to a separate TcpConnector for the selected public cover site on TCP 443; authenticated Reality traffic continues to ReverseServer. The visitor target is not the reverse peer address. This is not mTLS. Both endpoints must run a compatible Reality V2 Core build; exact installed-build support is not established by static validation."
                   : "Plain TCP does not encrypt peer traffic. The reverse secret only transforms the reverse-link handshake; it is not encryption or cryptographic peer authentication. Use this mode only on a trusted/private network with suitable host/network controls."}
+              {muxEnabled && " Mux only combines multiple reverse child streams over shared parent transport connections; it does not encrypt or authenticate the peer. Keep TLS or Reality enabled for cryptographic transport protection."}
               {" "}The Manager does not change firewall rules.
             </p>
           </div>
@@ -491,6 +552,49 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
                   : "TLS keeps the required Bridge/Reverse adjacency intact: it is placed after ReverseClient and before ReverseServer."}
               </small>
             </label>
+            <label className="datagram-builder-field">
+              <span>
+                <input
+                  type="checkbox"
+                  checked={muxEnabled}
+                  onChange={(event) => { setMuxEnabled(event.target.checked); clearValidation(); }}
+                />{" "}
+                Multiplex Reverse links with MuxClient / MuxServer
+              </span>
+              <small>Mux lets multiple logical Reverse links share fewer outer TCP connections. It is not encryption; TLS or Reality remains responsible for protecting the peer transport.</small>
+            </label>
+            {muxEnabled && <>
+              <label className="datagram-builder-field">
+                <span>Mux parent rotation mode</span>
+                <select value={muxMode} onChange={(event) => {
+                  setMuxMode(event.target.value as "timer" | "counter" | "fixed-connections-count");
+                  clearValidation();
+                }}>
+                  <option value="counter">Counter · rotate after a set number of child streams</option>
+                  <option value="timer">Timer · rotate by parent connection age</option>
+                  <option value="fixed-connections-count">Fixed pool · keep a set number per worker</option>
+                </select>
+                <small>The rotation mode is a Client-side policy. MuxServer does not need a matching mode.</small>
+              </label>
+              {muxMode === "counter" && <label className="datagram-builder-field">
+                <span>Mux child streams per parent connection</span>
+                <input type="number" min={1} max={2147483647} value={muxConnectionCapacity}
+                  onChange={(event) => { setMuxConnectionCapacity(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+                <small>Counter mode closes a parent to new children after this many opened logical streams. Default: 128.</small>
+              </label>}
+              {muxMode === "timer" && <label className="datagram-builder-field">
+                <span>Mux parent rotation interval (milliseconds)</span>
+                <input type="number" min={61} max={2147483647} value={muxConnectionDurationMs}
+                  onChange={(event) => { setMuxConnectionDurationMs(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+                <small>Timer mode stops attaching new child streams after this parent age. Minimum: 61 ms.</small>
+              </label>}
+              {muxMode === "fixed-connections-count" && <label className="datagram-builder-field">
+                <span>Mux parent connections per worker</span>
+                <input type="number" min={1} max={2147483647} value={muxPerWorkerConnectionsCount}
+                  onChange={(event) => { setMuxPerWorkerConnectionsCount(event.target.value === "" ? 0 : Number(event.target.value)); clearValidation(); }} />
+                <small>The total selectable pool grows with the configured WaterWall worker count. Default: 2 per worker.</small>
+              </label>}
+            </>}
             {(peerCarrierMode === "tls" || peerCarrierMode === "reality") && <>
               <label className="datagram-builder-field">
                 <span>{peerCarrierMode === "reality" ? "Reality cover-site DNS name (SNI)" : "Server TLS name (SNI)"}</span>
@@ -572,8 +676,10 @@ export default function ReverseTunnelBuilder({ apiFetch }: { apiFetch: ApiFetch 
 
           <div className="datagram-builder-checks">
             <strong>Generated topology</strong>
-            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → {peerCarrierMode === "tls" ? "TlsClient → " : peerCarrierMode === "reality" ? "RealityClient → " : ""}TcpConnector</span>
-            <span>Server: peer TcpListener → {peerCarrierMode === "tls" ? "TlsServer → " : peerCarrierMode === "reality" ? "RealityServer → " : ""}ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
+            <span>Client: Bridge(local service) ↔ Bridge(reverse) → ReverseClient → {muxEnabled ? "MuxClient → " : ""}{peerCarrierMode === "tls" ? "TlsClient → " : peerCarrierMode === "reality" ? "RealityClient → " : ""}TcpConnector</span>
+            <span>Server: peer TcpListener → {peerCarrierMode === "tls" ? "TlsServer → " : peerCarrierMode === "reality" ? "RealityServer → " : ""}{muxEnabled ? "MuxServer → " : ""}ReverseServer → Bridge(reverse) ↔ Bridge(users) ← user TcpListener</span>
+            {muxEnabled && <span>Client: ReverseClient → MuxClient ({muxMode}) → shared {peerCarrierMode === "tls" ? "TLS" : peerCarrierMode === "reality" ? "Reality" : "TCP"} parent transport</span>}
+            {muxEnabled && <span>Server: peer transport → MuxServer → ReverseServer → Bridge; MuxServer responds to Client keepalive probes.</span>}
             {peerCarrierMode === "reality" && <span>Separate Reality visitor branch: RealityServer.destination → TcpConnector({peerSni || "cover-site"}, 443)</span>}
             <span>ReverseClient and ReverseServer share the 640-byte reverse handshake setting. The optional ReverseClient minimum-unused setting is omitted so WaterWall uses its worker-derived default.</span>
           </div>

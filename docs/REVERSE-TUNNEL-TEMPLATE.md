@@ -96,6 +96,51 @@ implementation before deployment. See the [RealityClient](https://radkesvat.gith
 and [RealityServer](https://radkesvat.github.io/WaterWall-Docs/docs/noderefs/RealityServer)
 references.
 
+## Mux Reverse carrier
+
+Mux is an optional parent-transport multiplexing layer. It does not encrypt or
+authenticate the peer. Keep TLS or Reality enabled when the peer stream must be
+cryptographically protected; plain TCP plus Mux is still plain TCP.
+
+When enabled, the generated topology is:
+
+- Client: `Bridge -> ReverseClient -> MuxClient -> [TlsClient / RealityClient] -> TcpConnector`.
+- Server: `TcpListener -> [TlsServer / RealityServer] -> MuxServer -> ReverseServer -> Bridge`.
+- In plain mode, omit the TLS/Reality node and connect the peer `TcpListener`
+  directly to `MuxServer`.
+- With Reality, `RealityServer.destination` remains a separate visitor
+  `TcpConnector`; it does not pass through MuxServer and is not the reverse
+  peer transport.
+
+The direct Reverse boundaries remain unchanged:
+`Bridge -> ReverseClient` and `ReverseServer -> Bridge`. The Mux nodes are
+placed on the peer-facing side of those boundaries. `MuxClient.next` is the
+shared parent stream; `MuxServer.next` emits the reconstructed child streams
+directly to `ReverseServer`.
+
+The wizard leaves Mux disabled by default. When enabled it configures matching
+per-parent `max-children: 10000` caps and enables the MuxServer Ping/Pong
+responder. The Client-only rotation mode is configurable:
+
+- `counter`: default capacity 128 child streams per parent.
+- `timer`: default parent rotation interval 30,000 ms; minimum 61 ms.
+- `fixed-connections-count`: default two selectable parent connections per
+  worker. The total pool therefore scales with the configured worker count.
+
+The Client and Server Mux settings are intentionally not identical: rotation
+is a Client policy, while the Server's keepalive responder and admission limits
+are server-side controls. The pair validator checks keepalive compatibility,
+per-parent child limits, Reverse/Mux adjacency, the paired TCP parent endpoint,
+and the direct TCP/TLS/Reality stream path used by this guided template.
+Advanced Graph designs with other parent transport stacks remain subject to
+their own complete reliable-stream review.
+
+Mux is a stream-multiplexing protocol, not a tunnel security feature. The
+existing reverse handshake remains separate and is not encryption or peer
+authentication. Exact installed-Core support, memory behavior under the
+chosen worker/RAM profile, and end-to-end operation remain runtime release
+gates.
+
 ## Plain TCP option
 
 Plain TCP is retained only for an operator-controlled trusted/private network
