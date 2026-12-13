@@ -2299,7 +2299,7 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   await expect(settingsGrid).toBeVisible();
 
   const resolve = settingsGrid.getByRole("checkbox", { name: /resolve/ });
-  const mode = settingsGrid.getByLabel("mode", { exact: true });
+  const mode = settingsGrid.getByRole("combobox", { name: /mode/ });
   await expect(resolve).toBeChecked();
   await expect(mode).toHaveValue("native");
 
