@@ -162,6 +162,106 @@ def packet_mode_pair_request() -> dict:
 VLESS_TEST_UUID = "5783a3e7-e373-51cd-8642-c83782b807c5"
 
 
+def vless_socks5_tls_pair_request(
+    *,
+    client_uuid: str = VLESS_TEST_UUID,
+    server_uuid: str | None = None,
+) -> dict:
+    if server_uuid is None:
+        server_uuid = client_uuid
+    return {
+        "client_config": {
+            "name": "vless-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True,
+                        "connect": True,
+                        "udp": True,
+                        "ipv4": "127.0.0.1",
+                    },
+                    "next": "vless-out",
+                },
+                {
+                    "name": "vless-out",
+                    "type": "VlessClient",
+                    "settings": {
+                        "uuid": client_uuid,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "tls-client",
+                },
+                {
+                    "name": "tls-client",
+                    "type": "TlsClient",
+                    "settings": {"sni": "tunnel.example.test", "verify": True},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vless-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "tls-server",
+                },
+                {
+                    "name": "tls-server",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                    },
+                    "next": "vless-in",
+                },
+                {
+                    "name": "vless-in",
+                    "type": "VlessServer",
+                    "settings": {
+                        "uuid": server_uuid,
+                        "connect": True,
+                        "udp": True,
+                    },
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "vless-out", "server_node": "vless-in"},
+            {"client_node": "tls-client", "server_node": "tls-server"},
+        ],
+    }
+
+
 def vless_pair_request(
     *,
     client_uuid: str = VLESS_TEST_UUID,
@@ -226,6 +326,204 @@ def vless_pair_request(
         },
         "pairs": [{"client_node": "vless-out", "server_node": "vless-in"}],
     }
+
+
+
+VMESS_REMOTE_EXIT_TEST_UUID = "11111111-2222-4333-8444-555555555555"
+
+
+def vmess_socks5_tls_pair_request(
+    *, client_uuid: str = VMESS_REMOTE_EXIT_TEST_UUID,
+    server_uuid: str = VMESS_REMOTE_EXIT_TEST_UUID,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "vmess-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessClient",
+                    "settings": {
+                        "uuid": client_uuid,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "security": "aes-128-gcm",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsClient",
+                    "settings": {"sni": "tunnel.example.test", "verify": True},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vmess-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443},
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessServer",
+                    "settings": {"uuid": server_uuid, "connect": True, "udp": True},
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "vmess", "server_node": "vmess"},
+            {"client_node": "tls", "server_node": "tls"},
+        ],
+    }
+
+
+def test_guided_vmess_over_tls_remote_socks5_pair_validates_both_protocol_layers() -> None:
+    request = vmess_socks5_tls_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 2
+    assert [item["client_type"] for item in result["pair_checks"]] == ["VmessClient", "TlsClient"]
+    assert [item["server_type"] for item in result["pair_checks"]] == ["VmessServer", "TlsServer"]
+    assert any("UUIDv5/UUID identity is present" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TCP/UDP command selection" in check for check in result["pair_checks"][0]["checks"])
+    assert any("body-security mode is allowed" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TlsServer accepts any Client SNI" in check for check in result["pair_checks"][1]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "VmessClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "VmessServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["security"] == "aes-128-gcm"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[2]["settings"]["uuid"] == server_nodes[2]["settings"]["uuid"]
+    assert server_nodes[2]["settings"] == {
+        "uuid": VMESS_REMOTE_EXIT_TEST_UUID, "connect": True, "udp": True
+    }
+    assert client_nodes[3]["settings"]["verify"] is True
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[3]["settings"]
+
+
+def test_guided_vmess_over_tls_remote_socks5_pair_rejects_mismatched_uuid() -> None:
+    private_uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vmess_socks5_tls_pair_request(
+            client_uuid=private_uuid,
+            server_uuid=VMESS_REMOTE_EXIT_TEST_UUID,
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)
+
+
+def test_guided_vless_over_tls_remote_socks5_pair_validates_both_protocol_layers() -> None:
+    request = vless_socks5_tls_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 2
+    assert [item["client_type"] for item in result["pair_checks"]] == ["VlessClient", "TlsClient"]
+    assert [item["server_type"] for item in result["pair_checks"]] == ["VlessServer", "TlsServer"]
+    assert any("UUID membership" in check for check in result["pair_checks"][0]["checks"])
+    assert any("command selection" in check for check in result["pair_checks"][0]["checks"])
+    assert any("SNI" in check for check in result["pair_checks"][1]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "VlessClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "VlessServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[2]["settings"]["uuid"] == server_nodes[2]["settings"]["uuid"]
+    assert server_nodes[2]["settings"] == {
+        "uuid": VLESS_TEST_UUID, "connect": True, "udp": True
+    }
+    assert client_nodes[3]["settings"]["verify"] is True
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[3]["settings"]
+
+
+def test_guided_vless_over_tls_remote_socks5_pair_rejects_mismatched_uuid() -> None:
+    private_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vless_socks5_tls_pair_request(client_uuid=private_uuid, server_uuid=VLESS_TEST_UUID)
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)
 
 
 def test_vless_pair_accepts_matching_dashed_client_and_compact_server_uuid() -> None:
@@ -1275,6 +1573,154 @@ def test_trojan_pair_rejects_malformed_precomputed_digest() -> None:
 
     assert result["valid"] is False
     assert any("56 hexadecimal characters" in item["message"] for item in result["errors"])
+
+
+
+TROJAN_REMOTE_EXIT_TEST_PASSWORD = "waterwall-guided-trojan-test-password"
+
+
+def trojan_socks5_tls_pair_request(
+    *,
+    client_password: str = TROJAN_REMOTE_EXIT_TEST_PASSWORD,
+    server_password: str = TROJAN_REMOTE_EXIT_TEST_PASSWORD,
+) -> dict:
+    return {
+        "client_config": {
+            "name": "trojan-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+                    },
+                    "next": "trojan",
+                },
+                {
+                    "name": "trojan",
+                    "type": "TrojanClient",
+                    "settings": {
+                        "password": client_password,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsClient",
+                    "settings": {"sni": "tunnel.example.test", "verify": True},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443, "nodelay": True},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "trojan-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443, "nodelay": True},
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                    },
+                    "next": "trojan",
+                },
+                {
+                    "name": "trojan",
+                    "type": "TrojanServer",
+                    "settings": {"password": server_password, "connect": True, "udp": True},
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "nodelay": True,
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "trojan", "server_node": "trojan"},
+            {"client_node": "tls", "server_node": "tls"},
+        ],
+    }
+
+
+def test_guided_trojan_over_tls_remote_socks5_pair_validates_both_protocol_layers() -> None:
+    request = trojan_socks5_tls_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 2
+    assert [item["client_type"] for item in result["pair_checks"]] == ["TrojanClient", "TlsClient"]
+    assert [item["server_type"] for item in result["pair_checks"]] == ["TrojanServer", "TlsServer"]
+    assert any("SHA224 password membership" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TrojanClient command selection versus TrojanServer connect/udp flags" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TlsServer accepts any Client SNI" in check for check in result["pair_checks"][1]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "TrojanClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "TrojanServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[2]["settings"]["password"] == server_nodes[2]["settings"]["password"]
+    assert server_nodes[2]["settings"] == {
+        "password": TROJAN_REMOTE_EXIT_TEST_PASSWORD, "connect": True, "udp": True
+    }
+    assert client_nodes[3]["settings"]["verify"] is True
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[3]["settings"]
+
+
+def test_guided_trojan_over_tls_remote_socks5_pair_rejects_mismatched_password_without_echoing_it() -> None:
+    private_password = "private-guided-trojan-password-not-for-output"
+    result = validate_config_pair(
+        trojan_socks5_tls_pair_request(
+            client_password=private_password,
+            server_password="a-different-trojan-password",
+        )
+    )
+
+    assert result["valid"] is False
+    assert any("does not match" in item["message"] for item in result["errors"])
+    assert private_password not in str(result)
 
 
 def socks5_pair_request(
@@ -2599,10 +3045,24 @@ def test_udp_over_tcp_pair_accepts_fixed_length_prefix_framing() -> None:
     result = validate_config_pair(udp_over_tcp_pair_request())
 
     assert result["valid"] is True
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_checks"][0]["client_type"] == "UdpOverTcpClient"
+    assert result["pair_checks"][0]["server_type"] == "UdpOverTcpServer"
     assert any(
         "fixed 2-byte big-endian UDP datagram length framing" in check
         for check in result["pair_checks"][0]["checks"]
     )
+
+
+def test_udp_over_tcp_pair_accepts_well_known_server_udp_destination_port() -> None:
+    request = udp_over_tcp_pair_request()
+    request["server_config"]["nodes"][2]["settings"]["port"] = 53
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["server_graph"]["valid"] is True
 
 
 
@@ -2664,6 +3124,35 @@ def kcp_pair_request(
         },
         "pairs": [{"client_node": "kcp-out", "server_node": "kcp-in"}],
     }
+
+
+def test_guided_kcp_over_udp_template_validates_both_graphs_and_matching_fec() -> None:
+    result = validate_config_pair(
+        kcp_pair_request(
+            client_settings={
+                "fec": True,
+                "fec-data-shards": 10,
+                "fec-parity-shards": 3,
+            },
+            server_settings={
+                "fec": True,
+                "fec-data-shards": 10,
+                "fec-parity-shards": 3,
+            },
+        )
+    )
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert any(
+        "shared KCP FEC data/parity shard counts match" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
+    assert any(
+        "smaller close-drain interval (30000 ms)" in check
+        for check in result["pair_checks"][0]["checks"]
+    )
 
 
 def test_kcp_pair_accepts_defaults_with_fec_disabled() -> None:
@@ -5193,6 +5682,89 @@ def make_enet_pair_request(
     }
 
 
+def make_rtmp_pair_request(
+    *,
+    secure: bool = True,
+    client_app: str = "waterwall",
+    server_app: str = "waterwall",
+    client_stream: str = "tunnel",
+    server_stream: str = "tunnel",
+) -> dict:
+    client_nodes = [
+        {
+            "name": "app-in",
+            "type": "TcpListener",
+            "settings": {"address": "127.0.0.1", "port": 8080},
+            "next": "rtmp",
+        },
+        {
+            "name": "rtmp",
+            "type": "RtmpClient",
+            "settings": {
+                "tc-url": (
+                    "rtmps://tunnel.example.test:443/waterwall"
+                    if secure
+                    else "rtmp://tunnel.example.test:1935/waterwall"
+                ),
+                "app": client_app,
+                "stream": client_stream,
+            },
+            "next": "tls" if secure else "carrier",
+        },
+    ]
+    if secure:
+        client_nodes.append({
+            "name": "tls",
+            "type": "TlsClient",
+            "settings": {"sni": "tunnel.example.test", "verify": True, "alpns": []},
+            "next": "carrier",
+        })
+    client_nodes.append({
+        "name": "carrier",
+        "type": "TcpConnector",
+        "settings": {"address": "203.0.113.20", "port": 443 if secure else 1935},
+    })
+
+    server_nodes = [{
+        "name": "carrier",
+        "type": "TcpListener",
+        "settings": {"address": "0.0.0.0", "port": 443 if secure else 1935},
+        "next": "tls" if secure else "rtmp",
+    }]
+    if secure:
+        server_nodes.append({
+            "name": "tls",
+            "type": "TlsServer",
+            "settings": {
+                "cert-file": "/etc/waterwall/fullchain.pem",
+                "key-file": "/etc/waterwall/privkey.pem",
+                "select-alpns": [],
+            },
+            "next": "rtmp",
+        })
+    server_nodes.extend([
+        {
+            "name": "rtmp",
+            "type": "RtmpServer",
+            "settings": {"app": server_app, "stream": server_stream},
+            "next": "service",
+        },
+        {
+            "name": "service",
+            "type": "TcpConnector",
+            "settings": {"address": "127.0.0.1", "port": 8080},
+        },
+    ])
+    pairs = [{"client_node": "rtmp", "server_node": "rtmp"}]
+    if secure:
+        pairs.append({"client_node": "tls", "server_node": "tls"})
+    return {
+        "client_config": {"name": "rtmp-client-config", "config-version": 1, "nodes": client_nodes},
+        "server_config": {"name": "rtmp-server-config", "config-version": 1, "nodes": server_nodes},
+        "pairs": pairs,
+    }
+
+
 def make_gns_pair_request(
     *,
     client_settings: dict | None = None,
@@ -5397,6 +5969,19 @@ def test_ping_pair_documents_shared_frame_without_comparing_independent_icmp_con
     assert not any("icmp-type" in item["path"] for item in result["errors"])
 
 
+def test_guided_enet_over_udp_template_validates_both_endpoint_graphs() -> None:
+    result = validate_config_pair(make_enet_pair_request())
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_checks"][0]["client_type"] == "EnetClient"
+    assert result["pair_checks"][0]["server_type"] == "EnetServer"
+    checks = result["pair_checks"][0]["checks"]
+    assert any("reliable ordered channel-0 protocol" in check for check in checks)
+    assert any("one ENet connection over a datagram-preserving carrier" in check for check in checks)
+
+
 def test_enet_pair_keeps_endpoint_settings_independent() -> None:
     result = validate_config_pair(
         make_enet_pair_request(
@@ -5439,6 +6024,56 @@ def test_gns_pair_keeps_endpoint_settings_independent() -> None:
 
     assert result["valid"] is True
     checks = result["pair_checks"][0]["checks"]
+    assert any("does not negotiate WaterWall node settings" in check for check in checks)
+
+
+def test_guided_rtmp_over_tcp_template_validates_plain_and_rtmps_graphs() -> None:
+    plain = validate_config_pair(make_rtmp_pair_request(secure=False))
+    assert plain["valid"] is True, (plain["errors"], plain["warnings"])
+    assert plain["client_graph"]["valid"] is True
+    assert plain["server_graph"]["valid"] is True
+    assert plain["pair_checks"][0]["client_type"] == "RtmpClient"
+    assert plain["pair_checks"][0]["server_type"] == "RtmpServer"
+    assert plain["pair_count"] == 1
+
+    secure_request = make_rtmp_pair_request(secure=True)
+    secure = validate_config_pair(secure_request)
+    assert secure["valid"] is True, (secure["errors"], secure["warnings"])
+    assert secure["client_graph"]["valid"] is True
+    assert secure["server_graph"]["valid"] is True
+    assert [item["client_type"] for item in secure["pair_checks"]] == ["RtmpClient", "TlsClient"]
+    assert [item["server_type"] for item in secure["pair_checks"]] == ["RtmpServer", "TlsServer"]
+    client_tls = secure_request["client_config"]["nodes"][2]["settings"]
+    assert client_tls["verify"] is True
+    assert client_tls["alpns"] == []
+    server_tls = secure_request["server_config"]["nodes"][1]["settings"]
+    assert server_tls["select-alpns"] == []
+
+
+def test_rtmp_pair_rejects_mismatched_application_and_stream_names() -> None:
+    app_result = validate_config_pair(make_rtmp_pair_request(server_app="other-app"))
+    stream_result = validate_config_pair(make_rtmp_pair_request(server_stream="other-stream"))
+
+    assert any("same app name" in item["message"] for item in app_result["errors"])
+    assert any("same stream name" in item["message"] for item in stream_result["errors"])
+
+
+def test_guided_gns_over_udp_template_validates_both_endpoint_graphs() -> None:
+    request = make_gns_pair_request(
+        client_settings={"send-mtu": 1360, "send-rate": 1048576},
+        server_settings={"send-mtu": 1400, "send-rate": 4194304},
+    )
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_checks"][0]["client_type"] == "GnsClient"
+    assert result["pair_checks"][0]["server_type"] == "GnsServer"
+    assert request["client_config"]["nodes"][1]["settings"] == {"send-mtu": 1360, "send-rate": 1048576}
+    assert request["server_config"]["nodes"][1]["settings"] == {"send-mtu": 1400, "send-rate": 4194304}
+    checks = result["pair_checks"][0]["checks"]
+    assert any("each application stream uses one GNS connection" in check for check in checks)
     assert any("does not negotiate WaterWall node settings" in check for check in checks)
 
 
@@ -5509,3 +6144,191 @@ def test_wireguard_connection_pair_rejects_static_psk_and_invalid_auth_reference
         "must reference an AuthenticationClient node" in item["message"]
         for item in result["errors"]
     )
+
+VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID = "11111111-2222-4333-8444-555555555555"
+
+
+def vmess_websocket_socks5_pair_request(
+    *,
+    client_uuid: str = VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID,
+    server_uuid: str = VMESS_WEBSOCKET_REMOTE_EXIT_TEST_UUID,
+    host: str = "tunnel.example.test",
+    path: str = "/vmess",
+) -> dict:
+    return {
+        "client_config": {
+            "name": "vmess-websocket-socks5-client",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "local-socks",
+                    "type": "TcpUdpListener",
+                    "settings": {"address": "127.0.0.1", "port": 1080},
+                    "next": "socks",
+                },
+                {
+                    "name": "socks",
+                    "type": "Socks5Server",
+                    "settings": {
+                        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessClient",
+                    "settings": {
+                        "uuid": client_uuid,
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "protocol": "dest_context->protocol",
+                        "security": "aes-128-gcm",
+                        "dns-behaviour": {"resolve": False},
+                    },
+                    "next": "websocket",
+                },
+                {
+                    "name": "websocket",
+                    "type": "HttpClient",
+                    "settings": {
+                        "http-version": 1, "websocket": True, "host": host, "path": path
+                    },
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsClient",
+                    "settings": {"sni": host, "verify": True, "alpns": ["http/1.1"]},
+                    "next": "server",
+                },
+                {
+                    "name": "server",
+                    "type": "TcpConnector",
+                    "settings": {"address": "198.51.100.20", "port": 443, "nodelay": True},
+                },
+            ],
+        },
+        "server_config": {
+            "name": "vmess-websocket-socks5-server",
+            "config-version": 1,
+            "nodes": [
+                {
+                    "name": "entry",
+                    "type": "TcpListener",
+                    "settings": {"address": "0.0.0.0", "port": 443, "nodelay": True},
+                    "next": "tls",
+                },
+                {
+                    "name": "tls",
+                    "type": "TlsServer",
+                    "settings": {
+                        "cert-file": "/etc/waterwall/fullchain.pem",
+                        "key-file": "/etc/waterwall/privkey.pem",
+                        "select-alpns": ["http/1.1"],
+                    },
+                    "next": "websocket",
+                },
+                {
+                    "name": "websocket",
+                    "type": "HttpServer",
+                    "settings": {
+                        "http-version": 1, "websocket": True, "host": host, "path": path
+                    },
+                    "next": "vmess",
+                },
+                {
+                    "name": "vmess",
+                    "type": "VmessServer",
+                    "settings": {"uuid": server_uuid, "connect": True, "udp": True},
+                    "next": "outbound",
+                },
+                {
+                    "name": "outbound",
+                    "type": "TcpUdpConnector",
+                    "settings": {
+                        "address": "dest_context->address",
+                        "port": "dest_context->port",
+                        "nodelay": True,
+                    },
+                },
+            ],
+        },
+        "pairs": [
+            {"client_node": "vmess", "server_node": "vmess"},
+            {"client_node": "websocket", "server_node": "websocket"},
+            {"client_node": "tls", "server_node": "tls"},
+        ],
+    }
+
+
+def test_guided_vmess_over_websocket_tls_remote_socks5_pair_validates_all_layers() -> None:
+    request = vmess_websocket_socks5_pair_request()
+    result = validate_config_pair(request)
+
+    assert result["valid"] is True, (result["errors"], result["warnings"])
+    assert result["client_graph"]["valid"] is True
+    assert result["server_graph"]["valid"] is True
+    assert result["pair_count"] == 3
+    assert [item["client_type"] for item in result["pair_checks"]] == [
+        "VmessClient", "HttpClient", "TlsClient"
+    ]
+    assert [item["server_type"] for item in result["pair_checks"]] == [
+        "VmessServer", "HttpServer", "TlsServer"
+    ]
+    assert any("UUIDv5/UUID identity is present" in check for check in result["pair_checks"][0]["checks"])
+    assert any("TCP/UDP command selection" in check for check in result["pair_checks"][0]["checks"])
+    assert any("HTTP Host/authority match" in check for check in result["pair_checks"][1]["checks"])
+    assert any("HTTP request path match" in check for check in result["pair_checks"][1]["checks"])
+    assert any("WebSocket mode and handshake expectations" in check for check in result["pair_checks"][1]["checks"])
+    assert any("TLS ALPN intersection includes http/1.1" in check for check in result["pair_checks"][2]["checks"])
+
+    client_nodes = request["client_config"]["nodes"]
+    server_nodes = request["server_config"]["nodes"]
+    assert [node["type"] for node in client_nodes] == [
+        "TcpUdpListener", "Socks5Server", "VmessClient", "HttpClient", "TlsClient", "TcpConnector"
+    ]
+    assert [node["type"] for node in server_nodes] == [
+        "TcpListener", "TlsServer", "HttpServer", "VmessServer", "TcpUdpConnector"
+    ]
+    assert client_nodes[0]["settings"] == {"address": "127.0.0.1", "port": 1080}
+    assert client_nodes[1]["settings"] == {
+        "no-auth": True, "connect": True, "udp": True, "ipv4": "127.0.0.1"
+    }
+    assert client_nodes[2]["settings"]["uuid"] == server_nodes[3]["settings"]["uuid"]
+    assert client_nodes[2]["settings"]["protocol"] == "dest_context->protocol"
+    assert client_nodes[2]["settings"]["security"] == "aes-128-gcm"
+    assert client_nodes[2]["settings"]["dns-behaviour"] == {"resolve": False}
+    assert client_nodes[3]["settings"] == {
+        "http-version": 1, "websocket": True, "host": "tunnel.example.test", "path": "/vmess"
+    }
+    assert server_nodes[2]["settings"] == {
+        "http-version": 1, "websocket": True, "host": "tunnel.example.test", "path": "/vmess"
+    }
+    assert client_nodes[4]["settings"] == {
+        "sni": "tunnel.example.test", "verify": True, "alpns": ["http/1.1"]
+    }
+    assert server_nodes[1]["settings"]["select-alpns"] == ["http/1.1"]
+    assert server_nodes[1]["settings"]["cert-file"] == "/etc/waterwall/fullchain.pem"
+    assert server_nodes[1]["settings"]["key-file"] == "/etc/waterwall/privkey.pem"
+    assert "key-file" not in client_nodes[4]["settings"]
+
+
+def test_guided_vmess_over_websocket_pair_rejects_mismatched_http_path() -> None:
+    request = vmess_websocket_socks5_pair_request()
+    request["server_config"]["nodes"][2]["settings"]["path"] = "/wrong-path"
+
+    result = validate_config_pair(request)
+
+    assert result["valid"] is False
+    assert any("HttpClient request path must match" in item["message"] for item in result["errors"])
+
+
+def test_guided_vmess_over_websocket_pair_rejects_mismatched_uuid_without_echoing_it() -> None:
+    private_uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    result = validate_config_pair(
+        vmess_websocket_socks5_pair_request(client_uuid=private_uuid)
+    )
+
+    assert result["valid"] is False
+    assert any("not present" in item["message"] for item in result["errors"])
+    assert private_uuid not in str(result)

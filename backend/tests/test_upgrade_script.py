@@ -15,8 +15,8 @@ def test_upgrade_help_describes_manager_only_scope():
     )
 
     assert result.returncode == 0
-    assert "selected branch (main by default)" in result.stdout
-    assert "WATERWALL_MANAGER_UPGRADE_BRANCH=feature/one-time-agent-pairing" in result.stdout
+    assert "selected branch (feat/beginner-first-multiprotocol-setup by default in staging)" in result.stdout
+    assert "WATERWALL_MANAGER_UPGRADE_BRANCH=feat/beginner-first-multiprotocol-setup" in result.stdout
     assert "Only waterwall-manager.service" in result.stdout
     assert "waterwall-manager-agent.service" in result.stdout
     assert "preserving its prior enabled/active state" in result.stdout
