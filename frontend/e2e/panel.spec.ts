@@ -2298,7 +2298,7 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   const settingsGrid = nodeEditor.locator(".advanced-graph-fields-grid");
   await expect(settingsGrid).toBeVisible();
 
-  const resolve = settingsGrid.getByRole("checkbox", { name: /^resolve\\b/ });
+  const resolve = settingsGrid.getByRole("checkbox", { name: /resolve/ });
   const mode = settingsGrid.getByLabel("mode", { exact: true });
   await expect(resolve).toBeChecked();
   await expect(mode).toHaveValue("native");
@@ -2307,7 +2307,7 @@ test("Advanced Graph Editor evaluates nested DomainResolver schema conditions wi
   const servers = page.getByRole("group", { name: "servers items" });
   await expect(servers).toBeVisible();
   await expect(servers).toContainText("servers *");
-  const dnsNext = settingsGrid.getByRole("textbox", { name: /^dns-next\\b/ });
+  const dnsNext = settingsGrid.getByRole("textbox", { name: /dns-next/ });
   await expect(dnsNext).toBeVisible();
   await dnsNext.fill("dns-branch");
 
