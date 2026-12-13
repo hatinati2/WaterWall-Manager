@@ -69,7 +69,7 @@ def test_network_metrics_sample_api_reports_private_history_unavailable(monkeypa
         manager_main,
         "collect_network_metrics",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            manager_main.NetworkMetricsUnavailable("private history missing")
+            manager_main.NetworkMetricsError("private history missing")
         ),
     )
 
