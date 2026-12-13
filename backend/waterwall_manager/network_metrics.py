@@ -2,7 +2,7 @@
 
 Only RX/TX byte counters from /proc/net/dev are read. No addresses, sockets,
 PIDs, process identities, interface configuration, or service ownership are
-collected. Rates are host-network-namespace observations, not Core attribution.
+collected. Rates describe only the network namespace visible to the Manager, not Core attribution.
 """
 from __future__ import annotations
 
