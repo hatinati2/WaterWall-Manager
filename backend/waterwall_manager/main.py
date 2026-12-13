@@ -124,15 +124,15 @@ from waterwall_manager.core_validator import validate_core_config
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
-from waterwall_manager.network_metrics import (
-    NetworkMetricsError,
-    NetworkMetricsInvalid,
-    collect_network_metrics,
-)
 from waterwall_manager.multi_tunnel_generation import (
     MultiTunnelResolutionError,
     public_multi_tunnel_resolution,
     resolve_local_multi_tunnel_manifest,
+)
+from waterwall_manager.network_metrics import (
+    NetworkMetricsError,
+    NetworkMetricsInvalid,
+    collect_network_metrics,
 )
 from waterwall_manager.node_schema_service import (
     NodeSchemaError,
@@ -2279,7 +2279,7 @@ def runtime_host_metrics() -> dict[str, Any]:
 def runtime_network_metrics_sample(
     history_limit: int = Query(default=60, ge=1, le=120),
 ) -> dict[str, Any]:
-    """Persist one sanitized host RX/TX byte-counter sample and return best-effort rates."""
+    """Persist one sanitized Manager-visible RX/TX counter sample and return best-effort rates."""
     try:
         return collect_network_metrics(
             _network_metrics_database_path(),
