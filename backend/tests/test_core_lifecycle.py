@@ -587,3 +587,122 @@ def test_update_core_tunnel_preserves_the_registered_local_role_and_identity(mon
     assert result["updated"] is True
     assert result["service_state"] == "stopped"
 
+
+
+def _valid_history_generation(generation_id: str, *, current: bool, tunnel_id: str) -> dict:
+    item = {
+        "tunnel_id": tunnel_id,
+        "name": "Staging tunnel",
+        "role": "server",
+        "node_count": 3,
+    }
+    return {
+        "generation_id": generation_id,
+        "mode": "multi",
+        "created_at": 1800000000,
+        "current": current,
+        "tunnels": [item],
+        "diff_from_previous": {
+            "added_tunnel_ids": [],
+            "removed_tunnel_ids": [],
+            "changed_tunnel_ids": [],
+            "added_count": 0,
+            "removed_count": 0,
+            "changed_count": 0,
+        },
+        "tunnel_count": 1,
+        "node_count": 3,
+    }
+
+
+def test_list_core_tunnels_accepts_bounded_metadata_only_history(monkeypatch) -> None:
+    current_id = "00000000-0000-4000-8000-000000000001"
+    older_id = "00000000-0000-4000-8000-000000000002"
+    monkeypatch.setattr(core_lifecycle, "_invoke", lambda *_args, **_kwargs: {
+        "tunnels": {
+            "mode": "multi",
+            "generation_id": "00000000-0000-4000-8000-000000000010",
+            "items": [{
+                "tunnel_id": current_id,
+                "name": "Staging tunnel",
+                "role": "server",
+                "node_count": 3,
+                "status": "registered",
+            }],
+            "total": 1,
+            "previous_generation_available": True,
+            "history": [
+                _valid_history_generation(
+                    "00000000-0000-4000-8000-000000000010",
+                    current=True,
+                    tunnel_id=current_id,
+                ),
+                _valid_history_generation(
+                    "00000000-0000-4000-8000-000000000011",
+                    current=False,
+                    tunnel_id=older_id,
+                ),
+            ],
+        }
+    })
+
+    result = core_lifecycle.list_core_tunnels()
+
+    assert len(result["history"]) == 2
+    assert result["history"][0]["current"] is True
+    assert result["history"][1]["tunnels"][0]["tunnel_id"] == older_id
+
+
+def test_list_core_tunnels_rejects_malformed_or_secret_bearing_history(monkeypatch) -> None:
+    good = _valid_history_generation(
+        "00000000-0000-4000-8000-000000000010",
+        current=True,
+        tunnel_id="00000000-0000-4000-8000-000000000001",
+    )
+    cases = []
+    duplicate = dict(good)
+    duplicate["tunnels"] = [good["tunnels"][0], good["tunnels"][0]]
+    duplicate["tunnel_count"] = 2
+    duplicate["node_count"] = 6
+    cases.append(duplicate)
+
+    mismatch = dict(good)
+    mismatch["node_count"] = 99
+    cases.append(mismatch)
+
+    unsafe = {**good, "raw_config": {"password": "do-not-return"}}
+    cases.append(unsafe)
+
+    for history_item in cases:
+        monkeypatch.setattr(core_lifecycle, "_invoke", lambda *_args, _item=history_item, **_kwargs: {
+            "tunnels": {
+                "mode": "single",
+                "generation_id": "00000000-0000-4000-8000-000000000010",
+                "items": [{
+                    "tunnel_id": "00000000-0000-4000-8000-000000000001",
+                    "name": "Staging tunnel",
+                    "role": "server",
+                    "node_count": 3,
+                    "status": "registered-legacy",
+                }],
+                "total": 1,
+                "history": [_item],
+            }
+        })
+        try:
+            core_lifecycle.list_core_tunnels()
+        except core_lifecycle.CoreLifecycleError:
+            pass
+        else:
+            raise AssertionError("malformed history metadata was accepted")
+
+
+def test_list_core_tunnels_keeps_compatibility_with_older_helper_without_history(monkeypatch) -> None:
+    expected = {
+        "mode": "empty",
+        "items": [],
+        "total": 0,
+        "previous_generation_available": False,
+    }
+    monkeypatch.setattr(core_lifecycle, "_invoke", lambda *_args, **_kwargs: {"tunnels": expected})
+    assert core_lifecycle.list_core_tunnels() == expected

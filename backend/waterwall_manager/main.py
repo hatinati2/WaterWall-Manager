@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from waterwall_manager import __version__
 from waterwall_manager import auth as admin_auth
@@ -121,6 +121,7 @@ from waterwall_manager.core_lifecycle import (
     update_core_tunnel,
 )
 from waterwall_manager.core_validator import validate_core_config
+from waterwall_manager.diagnostics_bundle import DiagnosticBundleError, build_diagnostics_bundle
 from waterwall_manager.graph_validator import GraphValidationError, validate_config_graph
 from waterwall_manager.host_metrics import collect_host_metrics
 from waterwall_manager.modular_builder import build_modular_topology, list_builder_modules
@@ -139,6 +140,12 @@ from waterwall_manager.node_schema_service import (
     get_node_schema,
     list_node_schemas,
     validate_node_config,
+)
+from waterwall_manager.operations_history import (
+    OperationsHistoryError,
+    OperationsHistoryInvalid,
+    list_operations_history,
+    record_operations_sample,
 )
 from waterwall_manager.pair_validator import PairValidationError, validate_config_pair
 from waterwall_manager.port_observer import observe_listener_ports
@@ -299,6 +306,10 @@ def _runtime_evidence_database_path() -> Path:
 
 def _network_metrics_database_path() -> Path:
     return _manager_state_directory() / "network-metrics.sqlite3"
+
+
+def _operations_history_database_path() -> Path:
+    return _manager_state_directory() / "operations-metrics.sqlite3"
 
 
 def _agent_peer_payload(peer) -> dict[str, Any]:
@@ -2289,6 +2300,154 @@ def runtime_network_metrics_sample(
         raise HTTPException(status_code=400, detail="Network metrics sample request is invalid.") from None
     except NetworkMetricsError:
         raise HTTPException(status_code=503, detail="Private network metrics history is unavailable.") from None
+
+
+
+@app.post("/api/runtime/operations/sample", tags=["runtime"])
+def runtime_operations_sample(
+    history_limit: int = Query(default=60, ge=1, le=120),
+) -> dict[str, Any]:
+    """Record a private, sanitized operational sample for this Manager and its owned Core only."""
+    host_report = collect_host_metrics()
+    host = host_report.get("host") if isinstance(host_report, dict) else None
+
+    service_report = discover_manager_core_service()
+    services = service_report.get("services", []) if isinstance(service_report, dict) else []
+    owned_service = next(
+        (
+            item for item in services
+            if isinstance(item, dict)
+            and item.get("unit") == "waterwall-manager-core.service"
+            and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+
+    cgroup_report: dict[str, Any] = {}
+    if owned_service is not None:
+        cgroup_report = collect_service_cgroup_metrics(owned_service.get("control_group"))
+
+    sample = {
+        "host": {
+            "uptime_seconds": host.get("uptime_seconds") if isinstance(host, dict) else None,
+            "memory_used_percent": host.get("memory_used_percent") if isinstance(host, dict) else None,
+        },
+        "service": {
+            "active_state": owned_service.get("active_state") if owned_service is not None else None,
+            "restart_count": owned_service.get("restart_count") if owned_service is not None else None,
+        },
+        "core": {
+            "cpu_usage_usec": (
+                cgroup_report.get("cpu", {}).get("usage_usec")
+                if isinstance(cgroup_report.get("cpu"), dict) else None
+            ),
+            "cpu_quota_cores": (
+                cgroup_report.get("cpu", {}).get("quota_cores")
+                if isinstance(cgroup_report.get("cpu"), dict) else None
+            ),
+            "memory_usage_percent": (
+                cgroup_report.get("memory", {}).get("usage_percent")
+                if isinstance(cgroup_report.get("memory"), dict) else None
+            ),
+            "memory_current_bytes": (
+                cgroup_report.get("memory", {}).get("current_bytes")
+                if isinstance(cgroup_report.get("memory"), dict) else None
+            ),
+        },
+    }
+    try:
+        return record_operations_sample(
+            _operations_history_database_path(),
+            sample,
+            limit=history_limit,
+        )
+    except OperationsHistoryInvalid:
+        raise HTTPException(status_code=400, detail="Operational history sample is invalid.") from None
+    except OperationsHistoryError:
+        raise HTTPException(status_code=503, detail="Private operational history is unavailable.") from None
+
+
+@app.get("/api/runtime/operations/history", tags=["runtime"])
+def runtime_operations_history(
+    limit: int = Query(default=60, ge=1, le=120),
+) -> dict[str, Any]:
+    """Return bounded Manager-local operations history and active read-only alerts."""
+    try:
+        return list_operations_history(_operations_history_database_path(), limit=limit)
+    except OperationsHistoryInvalid:
+        raise HTTPException(status_code=400, detail="Operational history query is invalid.") from None
+    except OperationsHistoryError:
+        raise HTTPException(status_code=503, detail="Private operational history is unavailable.") from None
+
+
+
+@app.get("/api/diagnostics/bundle", tags=["diagnostics"])
+def manager_diagnostics_bundle() -> Response:
+    """Download a bounded diagnostic ZIP containing allowlisted metadata only."""
+    from datetime import UTC, datetime
+
+    host_metrics = collect_host_metrics()
+    service_report = discover_manager_core_service()
+    services = service_report.get("services", []) if isinstance(service_report, dict) else []
+    owned_service = next(
+        (
+            item for item in services
+            if isinstance(item, dict)
+            and item.get("unit") == "waterwall-manager-core.service"
+            and item.get("inspection_status") == "read"
+        ),
+        None,
+    )
+
+    cgroup_report: dict[str, Any] = {}
+    process_report: dict[str, Any] = {}
+    if owned_service is not None:
+        cgroup_report = collect_service_cgroup_metrics(owned_service.get("control_group"))
+        pid, reason, verified = resolve_waterwall_service_main_pid("waterwall-manager-core.service")
+        if verified:
+            process_report = collect_service_process_metrics(pid, unavailable_reason=reason)
+
+    try:
+        core_status = get_core_status()
+    except CoreLifecycleError:
+        core_status = {"installed": False, "ownership": "unknown"}
+
+    try:
+        tunnel_report = list_core_tunnels()
+    except CoreLifecycleError:
+        tunnel_report = {"mode": "empty", "items": [], "total": 0, "history": []}
+
+    try:
+        operations_report = list_operations_history(_operations_history_database_path(), limit=30)
+    except OperationsHistoryError:
+        operations_report = {}
+
+    try:
+        audit_report = list_audit_events(_security_database_path(), limit=100)
+    except SecurityStoreError:
+        audit_report = {}
+
+    try:
+        archive = build_diagnostics_bundle(
+            app_version=__version__,
+            generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            host_metrics=host_metrics,
+            manager_service=owned_service,
+            core_cgroup_metrics=cgroup_report,
+            core_process_metrics=process_report,
+            core_status=core_status,
+            tunnel_report=tunnel_report,
+            operations_report=operations_report,
+            audit_report=audit_report,
+        )
+    except DiagnosticBundleError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    return Response(
+        content=archive,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="waterwall-manager-diagnostics.zip"'},
+    )
 
 
 @app.get("/api/runtime/services", tags=["runtime"])

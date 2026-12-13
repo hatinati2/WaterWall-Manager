@@ -2500,5 +2500,135 @@ class CoreLifecycleHelperTests(unittest.TestCase):
 
 
 
+
+    def test_tunnel_generation_history_returns_only_sanitized_metadata_and_diffs(self) -> None:
+        current_id = "00000000-0000-4000-8000-000000000001"
+        snapshot_id = "00000000-0000-4000-8000-000000000002"
+        old_payload = json.dumps({
+            "name": "old-secret-config",
+            "password": "do-not-export",
+            "nodes": [{"type": "TcpListener", "settings": {} }],
+        }).encode("utf-8")
+        current_payload = json.dumps({
+            "name": "current-secret-config",
+            "private_key": "do-not-export-either",
+            "nodes": [{"type": "TcpListener", "settings": {} }],
+        }).encode("utf-8")
+        pointer = {"snapshot_id": snapshot_id, "descriptor_sha256": "a" * 64}
+        descriptor = {
+            "schema_version": 1,
+            "snapshot_id": snapshot_id,
+            "install_id": "fixture-install",
+            "mode": "single",
+            "created_at": 100,
+            "marker": {
+                "config_id": current_id,
+                "config_role": "client",
+            },
+            "files": [{
+                "path": "nodes.json",
+                "sha256": helper._sha256(old_payload),
+            }],
+        }
+        marker = {
+            "install_id": "fixture-install",
+            "config_id": current_id,
+            "config_role": "server",
+            "nodes_sha256": helper._sha256(current_payload),
+            "tunnel_generation_history": [pointer],
+            "previous_tunnel_generation": pointer,
+        }
+        current_tunnels = [{
+            "tunnel_id": current_id,
+            "name": "Current staging tunnel",
+            "role": "server",
+            "node_count": 1,
+            "status": "registered-legacy",
+        }]
+
+        with (
+            patch.object(helper, "_private_regular_file", return_value=current_payload),
+            patch.object(
+                helper,
+                "_read_tunnel_generation_snapshot",
+                return_value=(descriptor, {"nodes.json": old_payload}),
+            ),
+        ):
+            report = helper._tunnel_generation_history_summary(
+                marker,
+                current_mode="single",
+                current_tunnels=current_tunnels,
+                current_generation_id=current_id,
+                current_created_at=200,
+            )
+
+        self.assertEqual(len(report), 2)
+        self.assertTrue(report[0]["current"])
+        self.assertEqual(report[0]["created_at"], 200)
+        self.assertEqual(report[0]["diff_from_previous"]["changed_count"], 1)
+        self.assertFalse(report[1]["current"])
+        self.assertEqual(report[1]["tunnels"][0]["role"], "client")
+        serialized = json.dumps(report, sort_keys=True)
+        for forbidden in (
+            "do-not-export",
+            "old-secret-config",
+            "current-secret-config",
+            "private_key",
+            "_content_fingerprint",
+            "sha256",
+            "nodes.json",
+        ):
+            self.assertNotIn(forbidden, serialized)
+
+    def test_tunnel_generation_diff_detects_name_changes_without_config_changes(self) -> None:
+        tunnel_id = "00000000-0000-4000-8000-000000000001"
+        newer = {
+            "tunnels": [{
+                "tunnel_id": tunnel_id,
+                "name": "Renamed tunnel",
+                "role": "server",
+                "node_count": 2,
+                "_content_fingerprint": "a" * 64,
+            }],
+        }
+        older = {
+            "tunnels": [{
+                "tunnel_id": tunnel_id,
+                "name": "Original tunnel",
+                "role": "server",
+                "node_count": 2,
+                "_content_fingerprint": "a" * 64,
+            }],
+        }
+
+        diff = helper._tunnel_history_diff(newer, older)
+
+        self.assertEqual(diff["changed_tunnel_ids"], [tunnel_id])
+        self.assertEqual(diff["changed_count"], 1)
+
+    def test_tunnel_generation_history_rejects_more_than_bounded_snapshots(self) -> None:
+        pointers = [
+            {
+                "snapshot_id": f"00000000-0000-4000-8000-{index:012x}",
+                "descriptor_sha256": "a" * 64,
+            }
+            for index in range(helper.MAX_TUNNEL_HISTORY_GENERATIONS + 1)
+        ]
+        marker = {
+            "install_id": "fixture-install",
+            "tunnel_generation_history": pointers,
+            "previous_tunnel_generation": pointers[-1],
+        }
+        with self.assertRaises(helper.HelperError) as raised:
+            helper._tunnel_generation_history_summary(
+                marker,
+                current_mode="empty",
+                current_tunnels=[],
+                current_generation_id=None,
+                current_created_at=None,
+            )
+        self.assertEqual(raised.exception.code, "history_unavailable")
+
+
 if __name__ == "__main__":
     unittest.main()

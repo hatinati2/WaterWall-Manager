@@ -406,6 +406,7 @@ def test_systemd_service_diagnostics_projects_safe_dependencies_and_exit_state()
             "RestartUSec": "250ms",
             "Result": "exit-code",
             "ExecMainStatus": "23",
+            "NRestarts": "12",
             "ExecStart": "--password=never-return-this",
         }
     )
@@ -420,6 +421,7 @@ def test_systemd_service_diagnostics_projects_safe_dependencies_and_exit_state()
     }
     assert result["restart_policy"] == {"mode": "always", "delay": "250ms"}
     assert result["last_exit"] == {"result": "exit-code", "status": 23}
+    assert result["restart_count"] == 12
     assert "never-return-this" not in str(result)
     assert "bad;unit.service" not in str(result)
 
@@ -436,6 +438,7 @@ def test_systemd_service_diagnostics_fails_closed_for_unknown_and_malformed_valu
             "RestartUSec": "250ms;unexpected",
             "Result": "password=secret",
             "ExecMainStatus": "7;secret",
+            "NRestarts": "7;secret",
         }
     )
 
@@ -444,6 +447,7 @@ def test_systemd_service_diagnostics_fails_closed_for_unknown_and_malformed_valu
     assert result["dependencies"]["wants"] == []
     assert result["restart_policy"] == {"mode": None, "delay": None}
     assert result["last_exit"] == {"result": None, "status": None}
+    assert result["restart_count"] is None
     assert "secret" not in str(result)
 
 

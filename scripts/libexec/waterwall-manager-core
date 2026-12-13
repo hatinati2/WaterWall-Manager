@@ -2821,6 +2821,253 @@ def _rollback_multi_tunnel_deployment(
     }
 
 
+
+
+def _history_tunnel_summaries(
+    mode: str,
+    generation_marker: dict[str, Any],
+    payloads: dict[str, bytes],
+    descriptor: dict[str, Any] | None = None,
+) -> tuple[str | None, list[dict[str, Any]]]:
+    """Project only identifiers and graph counts from a hash-verified generation."""
+    if mode == "empty":
+        return None, []
+    if not isinstance(generation_marker, dict):
+        raise HelperError("A tunnel history owner record is invalid.", 409, "history_unavailable")
+
+    if mode == "multi":
+        manifest_payload = payloads.get("tunnels/manifest.json")
+        if manifest_payload is None or len(manifest_payload) > MAX_MULTI_TUNNEL_CANDIDATE_BYTES:
+            raise HelperError("A tunnel history manifest is unavailable.", 409, "history_unavailable")
+        try:
+            manifest = json.loads(manifest_payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise HelperError("A tunnel history manifest is corrupt.", 409, "history_unavailable") from None
+        if (
+            not isinstance(manifest, dict)
+            or set(manifest) != {"schema_version", "install_id", "generation_id", "created_at", "tunnels"}
+            or type(manifest.get("schema_version")) is not int
+            or manifest.get("schema_version") != 1
+            or manifest.get("install_id") != generation_marker.get("install_id")
+            or type(manifest.get("created_at")) is not int
+            or manifest.get("created_at") < 0
+            or not isinstance(manifest.get("generation_id"), str)
+            or not isinstance(manifest.get("tunnels"), list)
+            or not 1 <= len(manifest["tunnels"]) <= MAX_ACTIVE_TUNNELS
+        ):
+            raise HelperError("A tunnel history manifest failed validation.", 409, "history_unavailable")
+        generation_id = _canonical_tunnel_id(manifest["generation_id"])
+        if descriptor is not None:
+            descriptor_marker = descriptor.get("marker")
+            if (
+                not isinstance(descriptor_marker, dict)
+                or descriptor_marker.get("tunnel_generation_id") != generation_id
+            ):
+                raise HelperError("A tunnel history generation does not match its owner record.", 409, "history_unavailable")
+            file_records = descriptor.get("files")
+            if not isinstance(file_records, list):
+                raise HelperError("A tunnel history file manifest is invalid.", 409, "history_unavailable")
+            file_hashes = {
+                item.get("path"): item.get("sha256")
+                for item in file_records
+                if isinstance(item, dict) and set(item) == {"path", "sha256"}
+            }
+        else:
+            file_hashes = {
+                f"tunnels/{_tunnel_file_name(item['tunnel_id'])}": item["sha256"]
+                for item in _load_multi_tunnel_state(generation_marker)["entries"]
+            }
+        result: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in manifest["tunnels"]:
+            if not isinstance(item, dict) or set(item) != {
+                "tunnel_id", "name", "role", "file", "sha256", "node_count"
+            }:
+                raise HelperError("A tunnel history entry is malformed.", 409, "history_unavailable")
+            tunnel_id = _canonical_tunnel_id(item.get("tunnel_id"))
+            name = _validate_tunnel_name(item.get("name"))
+            role = item.get("role")
+            relative = item.get("file")
+            digest = item.get("sha256")
+            node_count = item.get("node_count")
+            expected_relative = f"tunnels/{_tunnel_file_name(tunnel_id)}"
+            if (
+                tunnel_id in seen
+                or role not in {"client", "server"}
+                or relative != expected_relative
+                or not isinstance(digest, str)
+                or SHA256_PATTERN.fullmatch(digest) is None
+                or file_hashes.get(relative) != digest
+                or type(node_count) is not int
+                or not 1 <= node_count <= MAX_TUNNEL_GRAPH_NODES
+            ):
+                raise HelperError("A tunnel history entry failed integrity checks.", 409, "history_unavailable")
+            seen.add(tunnel_id)
+            graph_payload = payloads.get(relative)
+            if graph_payload is None or len(graph_payload) > MAX_TUNNEL_CONFIG_BYTES:
+                raise HelperError("A tunnel history graph is unavailable.", 409, "history_unavailable")
+            try:
+                graph = json.loads(graph_payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise HelperError("A tunnel history graph is corrupt.", 409, "history_unavailable") from None
+            _, observed_count = _validate_manager_tunnel_graph(graph, role)
+            if observed_count != node_count:
+                raise HelperError("A tunnel history node count does not match its graph.", 409, "history_unavailable")
+            result.append({
+                "tunnel_id": tunnel_id,
+                "name": name,
+                "role": role,
+                "node_count": node_count,
+                "_content_fingerprint": digest,
+            })
+        return generation_id, sorted(result, key=lambda value: value["tunnel_id"])
+
+    if mode == "single":
+        role = generation_marker.get("config_role")
+        config_id = generation_marker.get("config_id")
+        if role not in {"client", "server"} or not isinstance(config_id, str):
+            raise HelperError("A legacy tunnel history identity is invalid.", 409, "history_unavailable")
+        try:
+            canonical_id = _canonical_tunnel_id(config_id)
+            payload = payloads["nodes.json"]
+            if len(payload) > MAX_TUNNEL_CONFIG_BYTES:
+                raise ValueError
+            graph = json.loads(payload.decode("utf-8"))
+            nodes = graph.get("nodes") if isinstance(graph, dict) else None
+            if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_TUNNEL_GRAPH_NODES:
+                raise ValueError
+        except (KeyError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            raise HelperError("A legacy tunnel history graph is invalid.", 409, "history_unavailable") from None
+        return canonical_id, [{
+            "tunnel_id": canonical_id,
+            "name": "Migrated existing tunnel",
+            "role": role,
+            "node_count": len(nodes),
+            "_content_fingerprint": _sha256(payload),
+        }]
+    raise HelperError("A tunnel history generation mode is unsupported.", 409, "history_unavailable")
+
+
+def _tunnel_history_diff(newer: dict[str, Any], older: dict[str, Any] | None) -> dict[str, Any] | None:
+    if older is None:
+        return None
+    newer_items = {item["tunnel_id"]: item for item in newer["tunnels"]}
+    older_items = {item["tunnel_id"]: item for item in older["tunnels"]}
+    added = sorted(set(newer_items) - set(older_items))
+    removed = sorted(set(older_items) - set(newer_items))
+    changed = sorted(
+        tunnel_id
+        for tunnel_id in set(newer_items) & set(older_items)
+        if newer_items[tunnel_id]["_content_fingerprint"] != older_items[tunnel_id]["_content_fingerprint"]
+        or newer_items[tunnel_id]["role"] != older_items[tunnel_id]["role"]
+        or newer_items[tunnel_id]["name"] != older_items[tunnel_id]["name"]
+    )
+    return {
+        "added_tunnel_ids": added,
+        "removed_tunnel_ids": removed,
+        "changed_tunnel_ids": changed,
+        "added_count": len(added),
+        "removed_count": len(removed),
+        "changed_count": len(changed),
+    }
+
+
+def _tunnel_generation_history_summary(
+    marker: dict[str, Any],
+    *,
+    current_mode: str,
+    current_tunnels: list[dict[str, Any]],
+    current_generation_id: str | None,
+    current_created_at: int | None,
+) -> list[dict[str, Any]]:
+    """Return bounded generation metadata and diffs; never return configuration contents or hashes."""
+    generations: list[dict[str, Any]] = []
+    if current_mode != "empty":
+        current_fingerprints: list[dict[str, Any]] = []
+        if current_mode == "multi":
+            state = _load_multi_tunnel_state(marker)
+            for item in state["entries"]:
+                current_fingerprints.append({
+                    "tunnel_id": item["tunnel_id"],
+                    "name": item["name"],
+                    "role": item["role"],
+                    "node_count": item["node_count"],
+                    "_content_fingerprint": item["sha256"],
+                })
+        else:
+            graph_payload = _private_regular_file(NODES_FILE, marker.get("nodes_sha256"))
+            current_fingerprints = [{
+                **current_tunnels[0],
+                "_content_fingerprint": _sha256(graph_payload),
+            }]
+        generations.append({
+            "generation_id": current_generation_id,
+            "mode": current_mode,
+            "created_at": current_created_at if type(current_created_at) is int and current_created_at >= 0 else None,
+            "current": True,
+            "tunnels": current_fingerprints,
+        })
+
+    history = marker.get("tunnel_generation_history", [])
+    if not isinstance(history, list) or len(history) > MAX_TUNNEL_HISTORY_GENERATIONS:
+        raise HelperError("The Manager tunnel-generation history is invalid.", 409, "history_unavailable")
+    pointers = list(history)
+    previous = marker.get("previous_tunnel_generation")
+    if previous is not None and previous not in pointers:
+        pointers.append(previous)
+    if len(pointers) > MAX_TUNNEL_HISTORY_GENERATIONS + 1:
+        raise HelperError("The Manager tunnel-generation history exceeds its bound.", 409, "history_unavailable")
+
+    seen_snapshots: set[str] = set()
+    for pointer in pointers:
+        if not isinstance(pointer, dict) or not isinstance(pointer.get("snapshot_id"), str):
+            raise HelperError("A tunnel-generation history pointer is invalid.", 409, "history_unavailable")
+        snapshot_id = _canonical_tunnel_id(pointer["snapshot_id"])
+        if snapshot_id in seen_snapshots:
+            continue
+        seen_snapshots.add(snapshot_id)
+        descriptor, payloads = _read_tunnel_generation_snapshot(marker, pointer)
+        mode = descriptor["mode"]
+        generation_marker = descriptor["marker"]
+        generation_id, tunnels = _history_tunnel_summaries(
+            mode,
+            {**generation_marker, "install_id": descriptor["install_id"]},
+            payloads,
+            descriptor,
+        )
+        created_at = descriptor["created_at"]
+        generations.append({
+            "generation_id": generation_id,
+            "mode": mode,
+            "created_at": created_at,
+            "current": False,
+            "tunnels": tunnels,
+        })
+
+    generations.sort(
+        key=lambda item: (
+            item["created_at"] if item["created_at"] is not None else -1,
+            1 if item["current"] else 0,
+        ),
+        reverse=True,
+    )
+    for index, generation in enumerate(generations):
+        older = generations[index + 1] if index + 1 < len(generations) else None
+        generation["diff_from_previous"] = _tunnel_history_diff(generation, older)
+
+        public_tunnels = [
+            {
+                key: item[key]
+                for key in ("tunnel_id", "name", "role", "node_count")
+            }
+            for item in generation["tunnels"]
+        ]
+        generation["tunnels"] = public_tunnels
+        generation["tunnel_count"] = len(public_tunnels)
+        generation["node_count"] = sum(item["node_count"] for item in public_tunnels)
+    return generations
+
+
 def _list_multi_tunnel_configs() -> dict[str, Any]:
     marker = _load_owner()
     if marker is None:
@@ -2831,41 +3078,66 @@ def _list_multi_tunnel_configs() -> dict[str, Any]:
         else:
             previous_available = _history_available(marker)
         if not _config_is_manager_owned(marker):
-            return {"mode": "empty", "items": [], "total": 0, "previous_generation_available": previous_available}
+            history = _tunnel_generation_history_summary(
+                marker,
+                current_mode="empty",
+                current_tunnels=[],
+                current_generation_id=None,
+                current_created_at=None,
+            )
+            return {"mode": "empty", "items": [], "total": 0, "previous_generation_available": previous_available, "history": history}
         try:
             graph = json.loads(_private_regular_file(NODES_FILE, marker.get("nodes_sha256")).decode("utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             raise HelperError("The existing Manager-owned tunnel config is unavailable.", 409, "ownership_conflict") from None
+        current_items = [{
+            "tunnel_id": marker.get("config_id"),
+            "name": "Migrated existing tunnel",
+            "role": marker.get("config_role"),
+            "node_count": len(graph.get("nodes", [])) if isinstance(graph.get("nodes"), list) else 0,
+            "status": "registered-legacy",
+        }]
+        history = _tunnel_generation_history_summary(
+            marker,
+            current_mode="single",
+            current_tunnels=current_items,
+            current_generation_id=marker.get("config_id"),
+            current_created_at=marker.get("config_registered_at"),
+        )
         return {
             "mode": "single",
             "generation_id": marker.get("config_id"),
-            "items": [{
-                "tunnel_id": marker.get("config_id"),
-                "name": "Migrated existing tunnel",
-                "role": marker.get("config_role"),
-                "node_count": len(graph.get("nodes", [])) if isinstance(graph, dict) and isinstance(graph.get("nodes"), list) else 0,
-                "status": "registered-legacy",
-            }],
+            "items": current_items,
             "total": 1,
             "previous_generation_available": previous_available,
+            "history": history,
         }
     _verify_layout(marker)
     state = _load_multi_tunnel_state(marker)
+    current_items = [
+        {
+            "tunnel_id": item["tunnel_id"],
+            "name": item["name"],
+            "role": item["role"],
+            "node_count": item["node_count"],
+            "status": "registered",
+        }
+        for item in state["entries"]
+    ]
+    history = _tunnel_generation_history_summary(
+        marker,
+        current_mode="multi",
+        current_tunnels=current_items,
+        current_generation_id=state["manifest"]["generation_id"],
+        current_created_at=state["manifest"]["created_at"],
+    )
     return {
         "mode": "multi",
         "generation_id": state["manifest"]["generation_id"],
-        "items": [
-            {
-                "tunnel_id": item["tunnel_id"],
-                "name": item["name"],
-                "role": item["role"],
-                "node_count": item["node_count"],
-                "status": "registered",
-            }
-            for item in state["entries"]
-        ],
+        "items": current_items,
         "total": len(state["entries"]),
         "previous_generation_available": _tunnel_generation_history_available(marker),
+        "history": history,
     }
 
 
