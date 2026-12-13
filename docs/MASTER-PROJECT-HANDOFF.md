@@ -4,7 +4,7 @@
 **Repository:** https://github.com/hatinati2/WaterWall-Manager  
 **Official WaterWall Core:** https://github.com/radkesvat/WaterWall  
 **Primary branch:** `main`  
-**Current verified main commit:** `fa1c900603bbeb0de5b9a2374528ef214a19820a`
+**Live main branch:** [`main`](https://github.com/hatinati2/WaterWall-Manager/tree/main). Resolve its current tip from GitHub before acting; the test-matrix baseline for this update is recorded separately in `PRODUCT-TEST-MATRIX.md`.
 
 This document consolidates project context, product purpose, technical boundaries, non-negotiable safety rules, current status, and continuation instructions. An assistant receiving it must treat these rules as established context. Do not ask the owner to repeat the background. If a new request conflicts with a red line below, preserve the red line and explain the conflict.
 
@@ -320,7 +320,7 @@ These are implementation categories, not a blanket claim that every end-to-end o
 Repository: `hatinati2/WaterWall-Manager`
 
 - PR #224 (master handoff/security status) and PR #225 (deferral of branch-policy hardening) were merged successfully into `main`.
-- Current verified `main` SHA: `fa1c900603bbeb0de5b9a2374528ef214a19820a`.
+- Live `main` tip: resolve from the [main branch page](https://github.com/hatinati2/WaterWall-Manager/tree/main). The product-test matrix records the exact pre-PR baseline SHA used for its evidence so that a later documentation merge does not make this handoff's live-tip claim stale.
 - Post-merge CI run [49177226840](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49177226840) completed successfully for `backend`, `frontend`, `shell`, and `uninstall-integration`.
 - Post-merge CodeQL run [49177226798](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49177226798) completed successfully for `Analyze (python)`, `Analyze (javascript-typescript)`, and `Analyze (actions)`.
 - Dependency Review also completed successfully on PR #225 (run [49176828497](https://github.com/hatinati2/WaterWall-Manager/actions/runs/49176828497)).
