@@ -120,3 +120,22 @@ def test_operations_history_api_lists_persisted_samples(tmp_path, monkeypatch) -
     assert listed.status_code == 200
     assert listed.json()["sample_count"] == 1
     assert listed.json()["items"][0]["host_memory_used_percent"] == 15
+
+
+
+def test_operations_sample_api_rejects_oversized_numeric_value_safely(tmp_path, monkeypatch) -> None:
+    tmp_path.chmod(0o700)
+    database = tmp_path / "operations.sqlite3"
+    _authenticated_api(monkeypatch, database)
+    monkeypatch.setattr(
+        manager_main,
+        "collect_host_metrics",
+        lambda: {"host": {"uptime_seconds": 1000, "memory_used_percent": 10**10000}},
+    )
+    monkeypatch.setattr(manager_main, "discover_manager_core_service", lambda: {"services": []})
+
+    response = client.post("/api/runtime/operations/sample")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Operational history sample is invalid."
+    assert not database.exists()
