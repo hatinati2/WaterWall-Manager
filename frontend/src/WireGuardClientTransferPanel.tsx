@@ -142,13 +142,18 @@ function encodeClientCode(config: WireGuardClientConfig): string {
   return CODE_PREFIX + base64url;
 }
 
+function isJsonWhitespace(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return character === " " || code === 9 || code === 10 || code === 13;
+}
+
 function hasDuplicateJsonObjectKeys(json: string): boolean {
   const stack: Array<{ type: "object" | "array"; keys?: Set<string> }> = [];
   let index = 0;
 
   while (index < json.length) {
     const character = json[index];
-    if (character === " " || character === "\\n" || character === "\\r" || character === "\\t") {
+    if (isJsonWhitespace(character)) {
       index += 1;
       continue;
     }
@@ -194,7 +199,7 @@ function hasDuplicateJsonObjectKeys(json: string): boolean {
       return false;
     }
     let lookahead = index;
-    while (lookahead < json.length && (json[lookahead] === " " || json[lookahead] === "\\n" || json[lookahead] === "\\r" || json[lookahead] === "\\t")) lookahead += 1;
+    while (lookahead < json.length && isJsonWhitespace(json[lookahead])) lookahead += 1;
     const current = stack[stack.length - 1];
     if (typeof decoded === "string" && current?.type === "object" && json[lookahead] === ":") {
       const keys = current.keys;
