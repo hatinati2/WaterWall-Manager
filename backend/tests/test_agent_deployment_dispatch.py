@@ -465,7 +465,9 @@ def test_multi_tunnel_v2_cancel_checks_exact_generation_before_discard(monkeypat
         "generation_sha256": request.request.generation_sha256,
     }
     monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
-        "staged_multi_tunnel_candidate": candidate_status,
+        "installed": True,
+        "ownership": "manager_owned",
+        "service": {"staged_multi_tunnel_candidate": candidate_status},
     })
     calls = []
     monkeypatch.setattr(
@@ -517,7 +519,9 @@ def test_multi_tunnel_v2_cancel_rejects_mismatched_generation_without_discard(mo
         "generation_sha256": "f" * 64,
     }
     monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
-        "staged_multi_tunnel_candidate": candidate_status,
+        "installed": True,
+        "ownership": "manager_owned",
+        "service": {"staged_multi_tunnel_candidate": candidate_status},
     })
     monkeypatch.setattr(
         core_lifecycle,
@@ -540,16 +544,20 @@ def test_multi_tunnel_v2_cancel_retries_exact_tombstone_after_response_loss(monk
     monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
     request = _multi_authenticated(operation="waterwall.multi_tunnel.prepare.cancel")
     monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
-        "staged_multi_tunnel_candidate": {
-            "available": False,
-            "expired": False,
-            "cleanup_pending": False,
-            "candidate_id": None,
-            "deployment_id": None,
-            "generation_id": None,
-            "local_role": None,
-            "manifest_sha256": None,
-            "generation_sha256": None,
+        "installed": True,
+        "ownership": "manager_owned",
+        "service": {
+            "staged_multi_tunnel_candidate": {
+                "available": False,
+                "expired": False,
+                "cleanup_pending": False,
+                "candidate_id": None,
+                "deployment_id": None,
+                "generation_id": None,
+                "local_role": None,
+                "manifest_sha256": None,
+                "generation_sha256": None,
+            },
         },
     })
     calls = []
