@@ -1247,7 +1247,7 @@ def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity
         profile_id="d73e8b02-7a17-4dc8-8ea9-04b4ab676a13",
         remote_manager_id=old_profile.remote_manager_id,
         remote_agent_id=old_profile.remote_agent_id,
-        local_role="server",
+        local_role="client",
         host=old_profile.host,
         port=old_profile.port,
         server_hostname=old_profile.server_hostname,
