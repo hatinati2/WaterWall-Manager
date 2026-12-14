@@ -386,6 +386,51 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "ownership_conflict")
             self.assertEqual(core_path.read_text(encoding="utf-8"), "existing")
 
+    def test_single_tunnel_manager_ownership_rejects_mismatched_config_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_path = root / "core.json"
+            nodes_path = root / "nodes.json"
+            config_path.write_bytes(b'{"configs":["nodes.json"]}\\n')
+            nodes_path.write_bytes(b'{"name":"owned-client","nodes":[]}\\n')
+            config_path.chmod(0o600)
+            nodes_path.chmod(0o600)
+
+            marker = helper._new_installation_marker()
+            marker.update({
+                "config_sha256": helper._sha256(config_path.read_bytes()),
+                "nodes_sha256": helper._sha256(nodes_path.read_bytes()),
+                "config_id": "d85f5a46-f4e2-42d2-8d85-5f5c2a665c44",
+                "config_role": "client",
+                "config_source": "manager_topology_builder",
+                "config_registered_at": 1_800_000_000,
+            })
+            original_lstat = Path.lstat
+
+            def root_owned_lstat(path: Path):
+                info = original_lstat(path)
+                return type("OwnedStat", (), {
+                    "st_mode": info.st_mode,
+                    "st_uid": 0,
+                })()
+
+            with (
+                patch.object(helper, "CONFIG_FILE", config_path),
+                patch.object(helper, "NODES_FILE", nodes_path),
+                patch.object(Path, "lstat", autospec=True, side_effect=root_owned_lstat),
+            ):
+                self.assertTrue(helper._config_is_manager_owned(marker))
+
+                original_nodes = nodes_path.read_bytes()
+                nodes_path.write_bytes(original_nodes + b" ")
+                self.assertFalse(helper._config_is_manager_owned(marker))
+
+                nodes_path.write_bytes(original_nodes)
+                original_config = config_path.read_bytes()
+                config_path.write_bytes(original_config + b" ")
+                self.assertFalse(helper._config_is_manager_owned(marker))
+
+
     def test_register_config_rejects_graph_not_created_by_manager_topology_builder(self) -> None:
         with self.assertRaises(helper.HelperError) as raised:
             helper._validate_manager_generated_graph(
