@@ -142,6 +142,70 @@ function encodeClientCode(config: WireGuardClientConfig): string {
   return CODE_PREFIX + base64url;
 }
 
+function hasDuplicateJsonObjectKeys(json: string): boolean {
+  const stack: Array<{ type: "object" | "array"; keys?: Set<string> }> = [];
+  let index = 0;
+
+  while (index < json.length) {
+    const character = json[index];
+    if (/\\s/.test(character)) {
+      index += 1;
+      continue;
+    }
+    if (character === "{") {
+      stack.push({ type: "object", keys: new Set<string>() });
+      index += 1;
+      continue;
+    }
+    if (character === "[") {
+      stack.push({ type: "array" });
+      index += 1;
+      continue;
+    }
+    if (character === "}" || character === "]") {
+      const expected = character === "}" ? "object" : "array";
+      if (stack[stack.length - 1]?.type === expected) stack.pop();
+      index += 1;
+      continue;
+    }
+    if (character !== '"') {
+      index += 1;
+      continue;
+    }
+
+    const start = index;
+    index += 1;
+    while (index < json.length) {
+      if (json[index] === "\\") {
+        index += 2;
+      } else if (json[index] === '"') {
+        index += 1;
+        break;
+      } else {
+        index += 1;
+      }
+    }
+
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(json.slice(start, index)) as unknown;
+    } catch {
+      // The full JSON.parse below reports malformed strings consistently.
+      return false;
+    }
+    let lookahead = index;
+    while (lookahead < json.length && /\\s/.test(json[lookahead])) lookahead += 1;
+    const current = stack[stack.length - 1];
+    if (typeof decoded === "string" && current?.type === "object" && json[lookahead] === ":") {
+      const keys = current.keys;
+      if (!keys) return true;
+      if (keys.has(decoded)) return true;
+      keys.add(decoded);
+    }
+  }
+  return false;
+}
+
 function decodeClientCode(value: string): WireGuardClientConfig {
   const code = value.trim();
   if (!code.startsWith(CODE_PREFIX) || code.length > MAX_CODE_LENGTH) {
@@ -163,9 +227,18 @@ function decodeClientCode(value: string): WireGuardClientConfig {
     throw new Error("The WireGuard Client handoff code is not canonical Base64URL.");
   }
   const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  let jsonText: string;
+  try {
+    jsonText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("The WireGuard Client handoff payload is not valid UTF-8 JSON.");
+  }
+  if (hasDuplicateJsonObjectKeys(jsonText)) {
+    throw new Error("The WireGuard Client handoff payload contains duplicate JSON object keys.");
+  }
   let envelope: unknown;
   try {
-    envelope = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    envelope = JSON.parse(jsonText) as unknown;
   } catch {
     throw new Error("The WireGuard Client handoff payload is not valid UTF-8 JSON.");
   }
