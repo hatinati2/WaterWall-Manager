@@ -372,3 +372,36 @@ def test_deployment_permission_is_peer_scoped_and_invalid_ids_fail_closed(tmp_pa
     assert has_agent_deployment_permission(database, first.agent_id, "server") is False
     assert has_agent_deployment_permission(database, second.agent_id, "client") is False
     assert has_agent_deployment_permission(database, "not-a-uuid", "client") is False
+
+
+def test_regranting_agent_deployment_permission_replaces_only_that_peers_role(tmp_path) -> None:
+    from waterwall_manager.agents.registry import (
+        has_agent_deployment_permission,
+        set_agent_deployment_permission,
+    )
+
+    database = database_path(tmp_path)
+    _, _, first = enrol_one(database, name="first")
+    _, _, second = enrol_one(database, name="second", now=NOW + 10)
+    approve_agent(database, first.agent_id, now_epoch=NOW + 20)
+    approve_agent(database, second.agent_id, now_epoch=NOW + 21)
+
+    set_agent_deployment_permission(
+        database, first.agent_id, enabled=True, local_role="server", now_epoch=NOW + 22
+    )
+    set_agent_deployment_permission(
+        database, second.agent_id, enabled=True, local_role="server", now_epoch=NOW + 23
+    )
+
+    assert has_agent_deployment_permission(database, first.agent_id, "server") is True
+    assert has_agent_deployment_permission(database, first.agent_id, "client") is False
+    assert has_agent_deployment_permission(database, second.agent_id, "server") is True
+
+    set_agent_deployment_permission(
+        database, first.agent_id, enabled=True, local_role="client", now_epoch=NOW + 24
+    )
+
+    assert has_agent_deployment_permission(database, first.agent_id, "client") is True
+    assert has_agent_deployment_permission(database, first.agent_id, "server") is False
+    assert has_agent_deployment_permission(database, second.agent_id, "server") is True
+
