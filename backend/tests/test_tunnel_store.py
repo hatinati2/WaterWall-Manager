@@ -457,3 +457,45 @@ def test_concurrent_imports_consume_template_code_exactly_once(tmp_path):
     assert sum(result is not None for result in results) == 1
     assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
 
+
+def test_failed_endpoint_draft_insert_does_not_consume_template_code(tmp_path):
+    import sqlite3
+
+    from waterwall_manager.tunnel_store import create_imported_endpoint_draft
+
+    database = private_database(tmp_path)
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 0
+    arguments = {
+        "name": "Atomic retry",
+        "config": endpoint_config(),
+        "nonce": "G" * 32,
+        "code_sha256": "a" * 64,
+        "expires_at": 2000,
+        "now_epoch": 1500,
+    }
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            CREATE TRIGGER reject_endpoint_draft
+            BEFORE INSERT ON tunnel_endpoint_drafts
+            BEGIN
+                SELECT RAISE(ABORT, 'forced draft insertion failure');
+            END;
+            """
+        )
+
+    with pytest.raises(tunnel_store.TunnelStoreUnavailable):
+        create_imported_endpoint_draft(database, **arguments)
+
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 0
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP TRIGGER reject_endpoint_draft")
+
+    # The nonce insert and the endpoint draft insert share one transaction:
+    # after the failed draft write, the same code must remain redeemable.
+    saved = create_imported_endpoint_draft(database, **arguments)
+    assert saved["local_role"] == "client"
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
+
