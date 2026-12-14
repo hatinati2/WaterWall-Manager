@@ -437,6 +437,71 @@ def _multi_authenticated(
     return AuthenticatedAgentMultiTunnelDeploymentRequest(peer=_peer(), request=request)
 
 
+
+def test_multi_tunnel_dispatch_rechecks_live_role_grant_after_transport_authentication(
+    monkeypatch, tmp_path
+):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.transport import AuthenticatedAgentMultiTunnelDeploymentRequest
+
+    database = tmp_path / "agents.sqlite3"
+    invitation = registry.issue_pairing_invitation(database, now_epoch=NOW)
+    keys = registry.generate_agent_keypair()
+    signature = registry.sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = registry.complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="multi-dispatch-revocation-peer",
+        public_key=keys.public_key,
+        proof_signature=signature,
+        now_epoch=NOW + 1,
+    )
+    approved = registry.approve_agent(database, pending.agent_id, now_epoch=NOW + 2)
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=True,
+        local_role="server",
+        now_epoch=NOW + 3,
+    )
+
+    # The authenticated request represents an mTLS session accepted while
+    # the exact role grant was active. Revoke that grant before dispatch.
+    parsed = _multi_authenticated(local_role="server")
+    authenticated = AuthenticatedAgentMultiTunnelDeploymentRequest(
+        peer=approved,
+        request=parsed.request,
+    )
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=False,
+        local_role="server",
+        now_epoch=NOW + 4,
+    ) is False
+
+    prepare_calls = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_tunnels_prepare",
+        lambda payload: prepare_calls.append(payload) or {"prepared": True},
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            authenticated, database_path=str(database)
+        )
+
+    assert prepare_calls == []
+
+
+
 def _multi_candidate_receipt():
     return {
         "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
