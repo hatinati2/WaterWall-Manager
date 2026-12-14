@@ -221,11 +221,11 @@ def _handshake(server_context: ssl.SSLContext, client_context: ssl.SSLContext) -
     return certificate
 
 
-def _request() -> bytes:
+def _request(*, request_id: str = REQUEST_ID) -> bytes:
     return json.dumps(
         {
             "protocol_version": 1,
-            "request_id": REQUEST_ID,
+            "request_id": request_id,
             "issued_at": NOW,
             "expires_at": NOW + 30,
             "operation": "agent.ping",
@@ -306,7 +306,7 @@ def test_agent_certificate_uri_must_match_the_approved_registry_peer(tmp_path):
         authenticate_agent_certificate(database, certificate)
 
 
-def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path):
+def test_authenticated_agent_request_rejects_case_insensitive_replay(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
     paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
@@ -331,13 +331,14 @@ def test_authenticated_agent_request_is_durable_and_replay_is_rejected(tmp_path)
     assert authenticated.peer.agent_id == approved.agent_id
     assert authenticated.request.operation == "agent.ping"
 
-    with pytest.raises(AgentTransportError, match="replay"):
-        authenticate_agent_request(
-            database,
-            peer_certificate_der=certificate,
-            raw_message=_request(),
-            now_epoch=NOW,
-        )
+    for replay_id in (REQUEST_ID, REQUEST_ID.upper()):
+        with pytest.raises(AgentTransportError, match="replay"):
+            authenticate_agent_request(
+                database,
+                peer_certificate_der=certificate,
+                raw_message=_request(request_id=replay_id),
+                now_epoch=NOW,
+            )
 
 
 def test_pending_agent_certificate_is_not_authorized_for_transport(tmp_path):
