@@ -91,6 +91,13 @@ def test_advanced_bundle_rejects_tampering_and_future_timestamp() -> None:
         parse_advanced_tunnel_bundle(code, now=1_700_000_000)
 
 
+def test_advanced_bundle_rejects_truncated_payload() -> None:
+    code = create_advanced_tunnel_bundle(sample_design(), created_at=1_800_000_000)["code"]
+
+    with pytest.raises(AdvancedTunnelBundleError):
+        parse_advanced_tunnel_bundle(code[:-12], now=1_800_000_001)
+
+
 def test_advanced_bundle_rejects_duplicate_json_keys() -> None:
     raw = b'{"format":"waterwall-manager-advanced-tunnel","format":"duplicate"}'
     code = ADVANCED_BUNDLE_PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
