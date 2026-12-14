@@ -695,6 +695,11 @@ def dispatch_authenticated_agent_tunnel_transfer_request(
         if not isinstance(port_report, dict) or port_report.get("status") != "clear":
             raise AgentDispatchError("The selected local Client listener could not be confirmed conflict-free; no tunnel was registered.")
 
+        # Validation and port preflight can take time. Recheck the revocable
+        # role grant immediately before the only registration side effect.
+        if not has_agent_deployment_permission(database_path, peer.agent_id, "client"):
+            raise AgentDispatchError("The peer has no permission to register a local Client endpoint.")
+
         registration = register_core_tunnel(
             request.transfer_id,
             request.name,
