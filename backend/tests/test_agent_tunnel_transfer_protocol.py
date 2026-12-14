@@ -103,7 +103,7 @@ def test_rejects_truncated_json_and_invalid_utf8() -> None:
         parse_transfer_client_tunnel_request(valid[:-1], now_epoch=NOW)
 
     with pytest.raises(TunnelTransferProtocolError, match="UTF-8"):
-        parse_transfer_client_tunnel_request(b"\\xff", now_epoch=NOW)
+        parse_transfer_client_tunnel_request(b"\xff", now_epoch=NOW)
 
 
 def test_rejects_duplicate_json_keys_and_oversized_messages() -> None:
