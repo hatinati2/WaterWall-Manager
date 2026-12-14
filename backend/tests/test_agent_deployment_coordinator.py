@@ -1997,6 +1997,83 @@ def test_multi_tunnel_two_host_commit_failure_rolls_back_both_exact_generations(
     assert "prepare_token" not in json.dumps(result)
 
 
+def test_multi_tunnel_two_host_lost_remote_commit_response_rolls_back_exact_generations_and_recovers(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+
+    events = []
+    remote_commit_applied = False
+    remote_rollback_attempts = 0
+
+    async def lose_remote_commit_response(state_root, record, peer, action, *, timeout_seconds):
+        nonlocal remote_commit_applied, remote_rollback_attempts
+        del state_root, record, timeout_seconds
+        event = (peer["peer_type"], action, peer["local_role"])
+        events.append(event)
+        if event == ("remote", "commit", "server"):
+            # The remote Manager applies Commit, but the acknowledgement is lost.
+            remote_commit_applied = True
+            raise AgentPeerConnectionError("simulated lost response after remote commit")
+        if event == ("remote", "rollback", "server"):
+            remote_rollback_attempts += 1
+            if remote_rollback_attempts == 1:
+                raise AgentPeerConnectionError("simulated remote rollback outage")
+        return _multi_lifecycle_fake_result(peer, action)
+
+    async def lose_remote_cancel_response(*_args, **_kwargs):
+        raise AgentPeerConnectionError("simulated remote cancellation outage")
+
+    monkeypatch.setattr(
+        coordinator, "_apply_multi_tunnel_deployment_peer_action", lose_remote_commit_response
+    )
+    monkeypatch.setattr(
+        coordinator, "_cancel_remote_multi_tunnel_candidate", lose_remote_cancel_response
+    )
+
+    failed = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert remote_commit_applied is True
+    assert failed["state"] == "rollback_required"
+    assert failed["failure_phase"] == "commit"
+    assert failed["rollback_complete"] is False
+    local_peer = next(peer for peer in failed["peers"] if peer["peer_type"] == "local")
+    remote_peer = next(peer for peer in failed["peers"] if peer["peer_type"] == "remote")
+    assert local_peer["rollback_state"] == "rolled_back"
+    assert remote_peer["rollback_state"] == "rollback_required"
+    assert events.count(("local", "rollback", "client")) == 1
+    assert events.count(("remote", "rollback", "server")) == 1
+    assert "prepare_token" not in json.dumps(failed)
+
+    async def recover_remote_rollback(state_root, record, peer, action, *, timeout_seconds):
+        del state_root, record, timeout_seconds
+        events.append((peer["peer_type"], action, peer["local_role"]))
+        return _multi_lifecycle_fake_result(peer, action)
+
+    monkeypatch.setattr(
+        coordinator, "_apply_multi_tunnel_deployment_peer_action", recover_remote_rollback
+    )
+    recovered = asyncio.run(
+        rollback_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert recovered["state"] == "rolled_back"
+    assert recovered["rollback_complete"] is True
+    assert {peer["state"] for peer in recovered["peers"]} == {"rolled_back"}
+    assert events.count(("local", "rollback", "client")) == 1
+    assert events.count(("remote", "rollback", "server")) == 2
+    assert events.count(("remote", "commit", "server")) == 1
+    assert "prepare_token" not in json.dumps(recovered)
+
+
 def test_multi_tunnel_two_host_rollback_required_can_be_retried_without_reverting_completed_peer(
     tmp_path, monkeypatch
 ):
