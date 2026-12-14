@@ -1041,3 +1041,78 @@ def test_cancel_dispatch_keeps_token_bound_tombstone_retry_compatible(monkeypatc
     assert discard_calls == [(candidate_id, DEPLOYMENT_ID, "D" * 43)]
     assert response["operation"] == "waterwall.config.prepare.cancelled"
     assert response["cancelled"] is True
+
+
+
+@pytest.mark.parametrize(
+    ("operation", "function_name"),
+    [
+        ("waterwall.multi_tunnel.commit", "commit_prepared_core_multi_tunnel_candidate"),
+        ("waterwall.multi_tunnel.verify", "verify_core_multi_tunnel_deployment"),
+        ("waterwall.multi_tunnel.activate", "activate_core_multi_tunnel_deployment"),
+        ("waterwall.multi_tunnel.health", "probe_core_multi_tunnel_deployment_health"),
+        ("waterwall.multi_tunnel.rollback", "rollback_core_multi_tunnel_deployment"),
+    ],
+)
+def test_multi_tunnel_v2_apply_dispatch_rechecks_revoked_live_role_grant_before_core_operation(
+    monkeypatch, tmp_path, operation, function_name
+):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.transport import AuthenticatedAgentMultiTunnelDeploymentRequest
+
+    database = tmp_path / "agents.sqlite3"
+    invitation = registry.issue_pairing_invitation(database, now_epoch=NOW)
+    keys = registry.generate_agent_keypair()
+    signature = registry.sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = registry.complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="revoked-multi-apply-peer",
+        public_key=keys.public_key,
+        proof_signature=signature,
+        now_epoch=NOW + 1,
+    )
+    approved = registry.approve_agent(database, pending.agent_id, now_epoch=NOW + 2)
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=True,
+        local_role="server",
+        now_epoch=NOW + 3,
+    )
+
+    # Model an mTLS-authenticated request, then revoke its exact role grant
+    # before the Multi-Tunnel lifecycle dispatch boundary.
+    parsed = _multi_authenticated(operation=operation, local_role="server")
+    authenticated = AuthenticatedAgentMultiTunnelDeploymentRequest(
+        peer=approved,
+        request=parsed.request,
+    )
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=False,
+        local_role="server",
+        now_epoch=NOW + 4,
+    ) is False
+
+    core_calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        function_name,
+        lambda *args: core_calls.append((function_name, args)),
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_multi_tunnel_deployment_request(
+            authenticated,
+            database_path=str(database),
+        )
+
+    assert core_calls == []
