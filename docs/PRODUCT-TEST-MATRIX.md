@@ -153,10 +153,10 @@ New regression tests:
 
 | Test | Safety / correctness property | Status |
 |---|---|---|
-| `test_history_rejects_numeric_values_too_large_for_float_conversion` | Extremely large numeric input is rejected as a controlled OperationsHistoryInvalid error; no database is created. | Awaiting CI |
-| `test_history_rejects_timestamp_outside_sqlite_integer_range` | Out-of-range timestamps are rejected before SQLite is opened. | Awaiting CI |
-| `test_network_metrics_rejects_timestamp_outside_sqlite_integer_range_before_sampling` | Out-of-range nanosecond clocks are rejected before procfs is read or history is written. | Awaiting CI |
-| `test_operations_sample_api_rejects_oversized_numeric_value_safely` | API returns a sanitized 400 response instead of an unhandled server error; no history DB is created. | Awaiting CI |
+| `test_history_rejects_numeric_values_too_large_for_float_conversion` | Extremely large numeric input is rejected as a controlled OperationsHistoryInvalid error; no database is created. | Automated — CI (PR #232) |
+| `test_history_rejects_timestamp_outside_sqlite_integer_range` | Out-of-range timestamps are rejected before SQLite is opened. | Automated — CI (PR #232) |
+| `test_network_metrics_rejects_timestamp_outside_sqlite_integer_range_before_sampling` | Out-of-range nanosecond clocks are rejected before procfs is read or history is written. | Automated — CI (PR #232) |
+| `test_operations_sample_api_rejects_oversized_numeric_value_safely` | API returns a sanitized 400 response instead of an unhandled server error; no history DB is created. | Automated — CI (PR #232) |
 
 All tests use temporary directories and mocked host metric sources. They do not inspect or modify a real host, network interface, cgroup, service, or database.
 
@@ -189,7 +189,7 @@ For each family record: canonical Client/Server graph, node schemas, pair constr
 
 ### P2 — recovery and observability regression
 
-Backup/restore now has 32 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshots, partial-swap rollback, restore lock integrity/concurrency, and exact rollback. PR #231 adds three more archive-verifier test functions (with four parametrized variants) for linked paths, duplicate members, and non-regular TAR entries. Diagnostics now has 7 endpoint/module tests in PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and unavailable-state reporting for failed history reads. Operations History has 9 existing unit cases and 3 API tests; Network Metrics has 12 parser/store cases and 4 API tests. PR #232 adds four numeric overflow and SQLite clock-boundary cases across these paths. Run CI for the new cases, then inspect remaining monitoring-history corruption and recovery gaps. Do not infer service-level correctness from API-level tests.
+Backup/restore now has 32 named CLI tests covering archive integrity, path traversal, permissions, stopped-service checks, pre-restore snapshots, partial-swap rollback, restore lock integrity/concurrency, and exact rollback. PR #231 adds three more archive-verifier test functions (with four parametrized variants) for linked paths, duplicate members, and non-regular TAR entries. Diagnostics now has 7 endpoint/module tests in PR #229, covering secret-free output, unowned/foreign-service exclusion, malformed Audit/numeric values, bounded projection, and unavailable-state reporting for failed history reads. Operations History has 9 existing unit cases and 3 API tests; Network Metrics has 12 parser/store cases and 4 API tests. PR #232 adds four numeric overflow and SQLite clock-boundary cases across these paths; CI passed with 1,391 backend tests and 72 Playwright tests. Next inspect remaining monitoring-history corruption and recovery gaps. Do not infer service-level correctness from API-level tests.
 
 ### P3 — separately authorized non-production operational acceptance
 
