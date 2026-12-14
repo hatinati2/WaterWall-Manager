@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -251,3 +252,30 @@ def test_network_metrics_rejects_timestamp_outside_sqlite_integer_range_before_s
         collect_network_metrics(database, now_epoch_ns=2**63)
 
     assert not database.exists()
+
+
+
+def test_network_metrics_fails_closed_when_persisted_timestamp_is_invalid(tmp_path: Path) -> None:
+    database = private_database(tmp_path)
+    proc_file = tmp_path / "net-dev"
+    write_proc_net_dev(proc_file, ("eth0", 1000, 2000))
+    collect_network_metrics(
+        database,
+        proc_net_dev_path=proc_file,
+        now_epoch_ns=100_000_000_000,
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE network_samples SET observed_at_ns = ?",
+            ("private-timestamp-sentinel",),
+        )
+
+    write_proc_net_dev(proc_file, ("eth0", 1500, 2700))
+    with pytest.raises(NetworkMetricsUnavailable, match="Stored network metrics history is invalid") as unavailable:
+        collect_network_metrics(
+            database,
+            proc_net_dev_path=proc_file,
+            now_epoch_ns=110_000_000_000,
+        )
+
+    assert "private-timestamp-sentinel" not in str(unavailable.value)
