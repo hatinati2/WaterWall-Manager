@@ -28,6 +28,7 @@ _ALLOWED_ACTIVE_STATES = frozenset({
     "active", "activating", "deactivating", "failed", "inactive",
     "reloading", "unknown",
 })
+_ALLOWED_SEVERITIES = frozenset({"info", "warning", "critical"})
 _EVENT_TEXT = {
     "core_state_changed": "The Manager-owned Core service state changed.",
     "core_restart_observed": "A Core service restart was observed between monitoring samples.",
@@ -315,28 +316,73 @@ def _sync_alerts(connection: sqlite3.Connection, now: int, sample: dict[str, Any
                 _append_event(connection, now=now, code="alert_raised", severity=severity, numeric_value=numeric_value)
 
 
+def _stored_integer(
+    value: object,
+    *,
+    minimum: int = 0,
+    maximum: int = MAX_COUNTER,
+) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not minimum <= value <= maximum
+    ):
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    return value
+
+
+def _stored_number(
+    value: object,
+    *,
+    minimum: float,
+    maximum: float,
+) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    try:
+        parsed = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data") from None
+    if not math.isfinite(parsed) or not minimum <= parsed <= maximum:
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    return parsed
+
+
 def _alert_payload(row: sqlite3.Row) -> dict[str, Any]:
-    code = str(row["alert_code"])
+    code = row["alert_code"]
+    severity = row["severity"]
+    if not isinstance(code, str) or code not in _ALERT_TEXT:
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    if not isinstance(severity, str) or severity not in _ALLOWED_SEVERITIES:
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    active = _stored_integer(row["active"], minimum=0, maximum=1)
     return {
         "code": code,
-        "severity": str(row["severity"]),
+        "severity": severity,
         "message": _ALERT_TEXT[code],
-        "first_seen": int(row["first_seen"]),
-        "last_seen": int(row["last_seen"]),
-        "active": bool(row["active"]),
-        "numeric_value": float(row["numeric_value"]) if row["numeric_value"] is not None else None,
+        "first_seen": _stored_integer(row["first_seen"], minimum=1),
+        "last_seen": _stored_integer(row["last_seen"], minimum=1),
+        "active": bool(active),
+        "numeric_value": _stored_number(row["numeric_value"], minimum=0, maximum=MAX_COUNTER),
     }
 
 
 def _event_payload(row: sqlite3.Row) -> dict[str, Any]:
-    code = str(row["event_code"])
+    code = row["event_code"]
+    severity = row["severity"]
+    if not isinstance(code, str) or code not in _EVENT_TEXT:
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
+    if not isinstance(severity, str) or severity not in _ALLOWED_SEVERITIES:
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
     return {
-        "event_id": int(row["event_id"]),
-        "occurred_at": int(row["occurred_at"]),
+        "event_id": _stored_integer(row["event_id"], minimum=1),
+        "occurred_at": _stored_integer(row["occurred_at"], minimum=1),
         "code": code,
-        "severity": str(row["severity"]),
+        "severity": severity,
         "message": _EVENT_TEXT[code],
-        "numeric_value": float(row["numeric_value"]) if row["numeric_value"] is not None else None,
+        "numeric_value": _stored_number(row["numeric_value"], minimum=0, maximum=MAX_COUNTER),
     }
 
 
@@ -346,86 +392,112 @@ def _sample_payload(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
     previous: sqlite3.Row | None = None
     derived: dict[int, tuple[float | None, float | None]] = {}
     for row in chronological:
+        current_sampled_at = _stored_integer(row["sampled_at"], minimum=1)
+        sample_id = _stored_integer(row["sample_id"], minimum=1)
+        current_cpu = _stored_integer(row["core_cpu_usage_usec"]) if row["core_cpu_usage_usec"] is not None else None
+        current_quota = _stored_number(
+            row["core_cpu_quota_cores"],
+            minimum=0.000001,
+            maximum=4096,
+        )
         cores_used: float | None = None
         quota_percent: float | None = None
         if previous is not None:
-            elapsed = int(row["sampled_at"]) - int(previous["sampled_at"])
-            current_cpu = row["core_cpu_usage_usec"]
-            previous_cpu = previous["core_cpu_usage_usec"]
+            elapsed = current_sampled_at - _stored_integer(previous["sampled_at"], minimum=1)
+            previous_cpu = (
+                _stored_integer(previous["core_cpu_usage_usec"])
+                if previous["core_cpu_usage_usec"] is not None else None
+            )
             if (
                 elapsed > 0 and elapsed <= 300
                 and current_cpu is not None and previous_cpu is not None
-                and int(current_cpu) >= int(previous_cpu)
+                and current_cpu >= previous_cpu
             ):
-                cores_used = round((int(current_cpu) - int(previous_cpu)) / (elapsed * 1_000_000), 4)
-                quota = row["core_cpu_quota_cores"]
-                if quota is not None and float(quota) > 0:
-                    quota_percent = round(cores_used * 100.0 / float(quota), 1)
-        derived[int(row["sample_id"])] = (cores_used, quota_percent)
+                cores_used = round((current_cpu - previous_cpu) / (elapsed * 1_000_000), 4)
+                if current_quota is not None:
+                    quota_percent = round(cores_used * 100.0 / current_quota, 1)
+        derived[sample_id] = (cores_used, quota_percent)
         previous = row
 
     for row in rows:
-        cores_used, quota_percent = derived[int(row["sample_id"])]
+        sample_id = _stored_integer(row["sample_id"], minimum=1)
+        cores_used, quota_percent = derived[sample_id]
+        active_state = row["core_active_state"]
+        if active_state is not None and (
+            not isinstance(active_state, str) or active_state not in _ALLOWED_ACTIVE_STATES
+        ):
+            raise OperationsHistoryUnavailable("Persistent operational history contains invalid data")
         items.append({
-            "sampled_at": int(row["sampled_at"]),
-            "host_uptime_seconds": float(row["host_uptime_seconds"]) if row["host_uptime_seconds"] is not None else None,
-            "host_memory_used_percent": float(row["host_memory_used_percent"]) if row["host_memory_used_percent"] is not None else None,
-            "core_active_state": row["core_active_state"],
-            "core_restart_count": int(row["core_restart_count"]) if row["core_restart_count"] is not None else None,
+            "sampled_at": _stored_integer(row["sampled_at"], minimum=1),
+            "host_uptime_seconds": _stored_number(row["host_uptime_seconds"], minimum=0, maximum=10**12),
+            "host_memory_used_percent": _stored_number(row["host_memory_used_percent"], minimum=0, maximum=100),
+            "core_active_state": active_state,
+            "core_restart_count": (
+                _stored_integer(row["core_restart_count"])
+                if row["core_restart_count"] is not None else None
+            ),
             "core_cpu_cores_used": cores_used,
             "core_cpu_quota_percent": quota_percent,
-            "core_memory_usage_percent": float(row["core_memory_usage_percent"]) if row["core_memory_usage_percent"] is not None else None,
-            "core_memory_current_bytes": int(row["core_memory_current_bytes"]) if row["core_memory_current_bytes"] is not None else None,
+            "core_memory_usage_percent": _stored_number(row["core_memory_usage_percent"], minimum=0, maximum=100),
+            "core_memory_current_bytes": (
+                _stored_integer(row["core_memory_current_bytes"])
+                if row["core_memory_current_bytes"] is not None else None
+            ),
         })
     return items
 
 
 def _report(connection: sqlite3.Connection, *, limit: int) -> dict[str, Any]:
-    sample_rows = connection.execute(
-        """
-        SELECT * FROM operations_samples
-        ORDER BY sampled_at DESC, sample_id DESC
-        LIMIT ?
-        """,
-        (limit + 1,),
-    ).fetchall()
-    points = _sample_payload(list(sample_rows))
-    visible_points = points[:limit]
-    latest_time = visible_points[0]["sampled_at"] if visible_points else None
-    previous_time = visible_points[1]["sampled_at"] if len(visible_points) > 1 else None
-    events = connection.execute(
-        """
-        SELECT event_id, occurred_at, event_code, severity, numeric_value
-        FROM operations_events
-        ORDER BY occurred_at DESC, event_id DESC
-        LIMIT 100
-        """
-    ).fetchall()
-    alerts = connection.execute(
-        """
-        SELECT alert_code, severity, first_seen, last_seen, active, numeric_value
-        FROM operations_alerts
-        WHERE active = 1
-        ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, alert_code
-        """
-    ).fetchall()
-    total = connection.execute("SELECT COUNT(*) AS total FROM operations_samples").fetchone()
-    return {
-        "status": "available" if visible_points else "empty",
-        "sample_count": int(total["total"]),
-        "sample_limit": limit,
-        "retention_days": HISTORY_RETENTION_SECONDS // 86400,
-        "items": visible_points,
-        "events": [_event_payload(row) for row in events],
-        "alerts": [_alert_payload(row) for row in alerts],
-        "latest_sample_at": latest_time,
-        "previous_sample_at": previous_time,
-        "cpu_metric_note": (
-            "CPU cores used is derived from consecutive Manager-owned Core cgroup CPU counters. "
-            "One fully used CPU core is 1.0; it is not host CPU percentage. Quota percentage is shown only when a valid cgroup quota exists."
-        ),
-        "sampling_note": "History records only while the authenticated Monitoring & Logs page requests a sample. Gaps over five minutes are not interpolated.",
-    }
+    try:
+        sample_rows = connection.execute(
+            """
+            SELECT * FROM operations_samples
+            ORDER BY sampled_at DESC, sample_id DESC
+            LIMIT ?
+            """,
+            (limit + 1,),
+        ).fetchall()
+        points = _sample_payload(list(sample_rows))
+        visible_points = points[:limit]
+        latest_time = visible_points[0]["sampled_at"] if visible_points else None
+        previous_time = visible_points[1]["sampled_at"] if len(visible_points) > 1 else None
+        events = connection.execute(
+            """
+            SELECT event_id, occurred_at, event_code, severity, numeric_value
+            FROM operations_events
+            ORDER BY occurred_at DESC, event_id DESC
+            LIMIT 100
+            """
+        ).fetchall()
+        alerts = connection.execute(
+            """
+            SELECT alert_code, severity, first_seen, last_seen, active, numeric_value
+            FROM operations_alerts
+            WHERE active = 1
+            ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, alert_code
+            """
+        ).fetchall()
+        total = connection.execute("SELECT COUNT(*) AS total FROM operations_samples").fetchone()
+        return {
+            "status": "available" if visible_points else "empty",
+            "sample_count": _stored_integer(total["total"]),
+            "sample_limit": limit,
+            "retention_days": HISTORY_RETENTION_SECONDS // 86400,
+            "items": visible_points,
+            "events": [_event_payload(row) for row in events],
+            "alerts": [_alert_payload(row) for row in alerts],
+            "latest_sample_at": latest_time,
+            "previous_sample_at": previous_time,
+            "cpu_metric_note": (
+                "CPU cores used is derived from consecutive Manager-owned Core cgroup CPU counters. "
+                "One fully used CPU core is 1.0; it is not host CPU percentage. Quota percentage is shown only when a valid cgroup quota exists."
+            ),
+            "sampling_note": "History records only while the authenticated Monitoring & Logs page requests a sample. Gaps over five minutes are not interpolated.",
+        }
+    except OperationsHistoryUnavailable:
+        raise
+    except (KeyError, OverflowError, TypeError, ValueError):
+        raise OperationsHistoryUnavailable("Persistent operational history contains invalid data") from None
 
 
 def record_operations_sample(
@@ -441,6 +513,8 @@ def record_operations_sample(
     normalized = _normalize_sample(sample)
     now = _now_epoch(now_epoch)
     with _connection(database_path) as connection, _transaction(connection):
+        # Validate existing persistent state before deriving or mutating from it.
+        _report(connection, limit=limit)
         previous = connection.execute(
             "SELECT * FROM operations_samples ORDER BY sampled_at DESC, sample_id DESC LIMIT 1"
         ).fetchone()
