@@ -380,6 +380,8 @@ def test_registers_generated_vless_remote_exit_client_without_server_private_dat
 
 
 def test_client_transfer_rechecks_role_grant_before_registration(monkeypatch) -> None:
+    import pytest
+
     _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle, graph_validator
 
