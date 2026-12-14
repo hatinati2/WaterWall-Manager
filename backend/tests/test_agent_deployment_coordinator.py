@@ -2281,3 +2281,43 @@ def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
     assert lock_files
     assert len(lock_files) <= coordinator._DEPLOYMENT_LOCK_SLOTS
     assert len({path.name for path in lock_files}) == len(lock_files)
+
+
+
+
+def test_multi_tunnel_two_host_verify_failure_rolls_back_both_exact_generations(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+    events = _install_multi_lifecycle_fakes(
+        monkeypatch, fail_at=("remote", "verify", "server")
+    )
+
+    result = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert result["state"] == "rolled_back"
+    assert result["failure_phase"] == "verify"
+    assert result["commit_performed"] is True
+    assert result["rollback_complete"] is True
+    assert {peer["state"] for peer in result["peers"]} == {"rolled_back"}
+    assert events == [
+        ("local", "commit", "client"),
+        ("remote", "commit", "server"),
+        ("local", "verify", "client"),
+        ("remote", "verify", "server"),
+        ("local", "rollback", "client"),
+        ("remote", "rollback", "server"),
+    ]
+    assert all(
+        peer["lifecycle"]["rollback"]["rolled_back"] is True
+        for peer in result["peers"]
+    )
+    assert "prepare_token" not in json.dumps(result)
