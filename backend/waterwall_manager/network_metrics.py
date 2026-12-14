@@ -290,6 +290,16 @@ def _decode_snapshot(payload: str) -> dict[str, dict[str, int]]:
         raise NetworkMetricsUnavailable("Stored network metrics history is invalid") from None
 
 
+def _stored_timestamp_ns(value: object) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 0 < value <= MAX_SQLITE_INTEGER
+    ):
+        raise NetworkMetricsUnavailable("Stored network metrics history is invalid")
+    return value
+
+
 def _interface_rates(
     current: dict[str, dict[str, int]],
     previous: dict[str, dict[str, int]] | None,
@@ -380,7 +390,7 @@ def collect_network_metrics(
         interval_seconds: float | None = None
         previous_at_ns: int | None = None
         if previous_row is not None:
-            previous_at_ns = int(previous_row["observed_at_ns"])
+            previous_at_ns = _stored_timestamp_ns(previous_row["observed_at_ns"])
             interval_seconds = (now - previous_at_ns) / 1_000_000_000
             previous = _decode_snapshot(previous_row["counters_json"])
 
@@ -420,7 +430,7 @@ def collect_network_metrics(
     for row in reversed(rows):
         counters = _decode_snapshot(row["counters_json"])
         history_items.append({
-            "sampled_at": int(row["observed_at_ns"]) / 1_000_000_000,
+            "sampled_at": _stored_timestamp_ns(row["observed_at_ns"]) / 1_000_000_000,
             "interfaces": [
                 {"name": name, **values}
                 for name, values in sorted(counters.items())
