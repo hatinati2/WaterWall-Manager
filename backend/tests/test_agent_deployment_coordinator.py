@@ -2204,3 +2204,53 @@ def test_unknown_status_requests_use_a_bounded_deployment_lock_table(tmp_path):
     assert lock_files
     assert len(lock_files) <= coordinator._DEPLOYMENT_LOCK_SLOTS
     assert len({path.name for path in lock_files}) == len(lock_files)
+
+
+def test_multi_tunnel_two_host_commit_response_loss_rolls_back_both_exact_generations(
+    tmp_path, monkeypatch
+):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+
+    events = []
+    remote_commit_applied = False
+
+    async def apply(state_root, record, peer, action, *, timeout_seconds):
+        nonlocal remote_commit_applied
+        del state_root, record, timeout_seconds
+        key = (peer["peer_type"], action, peer["local_role"])
+        events.append(key)
+        if key == ("remote", "commit", "server"):
+            # The remote Manager committed the exact generation, but its
+            # response was lost before the initiating Manager could record it.
+            remote_commit_applied = True
+            raise AgentPeerConnectionError("simulated lost Commit response")
+        return _multi_lifecycle_fake_result(peer, action)
+
+    monkeypatch.setattr(coordinator, "_apply_multi_tunnel_deployment_peer_action", apply)
+
+    result = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert remote_commit_applied is True
+    assert result["state"] == "rolled_back"
+    assert result["failure_phase"] == "commit"
+    assert result["rollback_complete"] is True
+    assert {peer["rollback_state"] for peer in result["peers"]} == {"rolled_back"}
+    assert events == [
+        ("local", "commit", "client"),
+        ("remote", "commit", "server"),
+        ("local", "rollback", "client"),
+        ("remote", "rollback", "server"),
+    ]
+    assert all(
+        peer["lifecycle"]["rollback"]["rolled_back"] is True
+        for peer in result["peers"]
+    )
+    assert "prepare_token" not in json.dumps(result)
