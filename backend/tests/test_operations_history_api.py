@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 from fastapi.testclient import TestClient
 
 from waterwall_manager import main as manager_main
@@ -139,3 +141,33 @@ def test_operations_sample_api_rejects_oversized_numeric_value_safely(tmp_path, 
     assert response.status_code == 400
     assert response.json()["detail"] == "Operational history sample is invalid."
     assert not database.exists()
+
+
+
+def test_operations_history_api_returns_sanitized_unavailable_for_corrupt_database(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    tmp_path.chmod(0o700)
+    database = tmp_path / "operations.sqlite3"
+    _authenticated_api(monkeypatch, database)
+    monkeypatch.setattr(
+        manager_main,
+        "collect_host_metrics",
+        lambda: {"host": {"uptime_seconds": 10, "memory_used_percent": 15}},
+    )
+    monkeypatch.setattr(manager_main, "discover_manager_core_service", lambda: {"services": []})
+
+    sampled = client.post("/api/runtime/operations/sample")
+    assert sampled.status_code == 200
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE operations_samples SET host_memory_used_percent = ?",
+            ("private-api-history-sentinel",),
+        )
+
+    response = client.get("/api/runtime/operations/history")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Private operational history is unavailable."
+    assert "private-api-history-sentinel" not in response.text
