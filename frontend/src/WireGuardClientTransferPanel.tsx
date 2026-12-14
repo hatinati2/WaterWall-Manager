@@ -148,7 +148,7 @@ function hasDuplicateJsonObjectKeys(json: string): boolean {
 
   while (index < json.length) {
     const character = json[index];
-    if (/\\s/.test(character)) {
+    if (character === " " || character === "\\n" || character === "\\r" || character === "\\t") {
       index += 1;
       continue;
     }
@@ -194,7 +194,7 @@ function hasDuplicateJsonObjectKeys(json: string): boolean {
       return false;
     }
     let lookahead = index;
-    while (lookahead < json.length && /\\s/.test(json[lookahead])) lookahead += 1;
+    while (lookahead < json.length && (json[lookahead] === " " || json[lookahead] === "\\n" || json[lookahead] === "\\r" || json[lookahead] === "\\t")) lookahead += 1;
     const current = stack[stack.length - 1];
     if (typeof decoded === "string" && current?.type === "object" && json[lookahead] === ":") {
       const keys = current.keys;
