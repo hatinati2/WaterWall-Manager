@@ -162,7 +162,28 @@ def test_cancel_dispatch_uses_only_candidate_id_and_one_time_token(monkeypatch, 
     }
     request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
     authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    from waterwall_manager import core_lifecycle
+
     monkeypatch.setattr(registry, "has_agent_deployment_permission", lambda *_: True)
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "service": {
+                "staged_candidate": {
+                    "available": True,
+                    "expired": False,
+                    "candidate_id": candidate_id,
+                    "deployment_id": DEPLOYMENT_ID,
+                    "local_role": "server",
+                    "prepared_at": NOW,
+                    "expires_at": NOW + 300,
+                },
+            },
+        },
+    )
     calls = []
     monkeypatch.setattr(
         "waterwall_manager.core_lifecycle.discard_prepared_core_config",
@@ -679,3 +700,132 @@ def test_multi_tunnel_v2_apply_dispatch_rejects_receipt_for_different_generation
             request,
             database_path=str(tmp_path / "agents.sqlite3"),
         )
+
+
+def test_cancel_dispatch_requires_grant_for_the_actual_staged_role(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "d41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare.cancel",
+        "candidate_id": candidate_id,
+        "prepare_token": "B" * 43,
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    monkeypatch.setattr(
+        registry,
+        "has_agent_deployment_permission",
+        lambda _database, _agent, role: role == "client",
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "service": {
+                "staged_candidate": {
+                    "available": True,
+                    "expired": False,
+                    "candidate_id": candidate_id,
+                    "deployment_id": DEPLOYMENT_ID,
+                    "local_role": "server",
+                    "prepared_at": NOW,
+                    "expires_at": NOW + 300,
+                },
+            },
+        },
+    )
+    discard_calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_config",
+        lambda *args: discard_calls.append(args)
+        or {"candidate_id": candidate_id, "deployment_id": DEPLOYMENT_ID, "discarded": True},
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            authenticated,
+            database_path=str(tmp_path / "agents.sqlite3"),
+        )
+
+    assert discard_calls == []
+
+
+def test_cancel_dispatch_keeps_token_bound_tombstone_retry_compatible(monkeypatch, tmp_path):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+    from waterwall_manager.agents.deployment_protocol import parse_prepare_deployment_request
+    from waterwall_manager.agents.transport import AuthenticatedAgentDeploymentRequest
+
+    candidate_id = "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    newer_candidate_id = "f73e8b02-7a17-4dc8-8ea9-04b4ab676a12"
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "e41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": "waterwall.config.prepare.cancel",
+        "candidate_id": candidate_id,
+        "prepare_token": "D" * 43,
+    }
+    request = parse_prepare_deployment_request(json.dumps(payload).encode(), now_epoch=NOW)
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=_peer(), request=request)
+    checked_roles = []
+    monkeypatch.setattr(
+        registry,
+        "has_agent_deployment_permission",
+        lambda _database, _agent, role: checked_roles.append(role) or role == "client",
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "service": {
+                "staged_candidate": {
+                    "available": True,
+                    "expired": False,
+                    "candidate_id": newer_candidate_id,
+                    "deployment_id": "c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+                    "local_role": "server",
+                    "prepared_at": NOW + 1,
+                    "expires_at": NOW + 301,
+                },
+            },
+        },
+    )
+    discard_calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        "discard_prepared_core_config",
+        lambda candidate, deployment, token: discard_calls.append((candidate, deployment, token))
+        or {
+            "candidate_id": candidate,
+            "deployment_id": deployment,
+            "discarded": True,
+            "already_discarded": True,
+        },
+    )
+
+    response = dispatch_authenticated_agent_deployment_request(
+        authenticated,
+        database_path=str(tmp_path / "agents.sqlite3"),
+    )
+
+    assert checked_roles == ["client"]
+    assert discard_calls == [(candidate_id, DEPLOYMENT_ID, "D" * 43)]
+    assert response["operation"] == "waterwall.config.prepare.cancelled"
+    assert response["cancelled"] is True

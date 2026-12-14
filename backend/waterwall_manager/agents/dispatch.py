@@ -171,25 +171,67 @@ def dispatch_authenticated_agent_deployment_request(
         has_agent_deployment_permission,
     )
 
+    request = authenticated.request
     try:
         manager_id = get_or_create_manager_id(database_path)
-        if isinstance(authenticated.request, (PrepareDeploymentRequest, ApplyPreparedDeploymentRequest)):
+        if isinstance(request, (PrepareDeploymentRequest, ApplyPreparedDeploymentRequest)):
             permitted = has_agent_deployment_permission(
                 database_path,
                 authenticated.peer.agent_id,
-                authenticated.request.local_role,
+                request.local_role,
             )
+        elif isinstance(request, CancelPreparedDeploymentRequest):
+            from waterwall_manager.core_lifecycle import (
+                CoreLifecycleError,
+                get_core_status,
+            )
+
+            try:
+                status = get_core_status()
+            except CoreLifecycleError:
+                raise AgentDispatchError(
+                    "The local candidate ownership status is unavailable."
+                ) from None
+            service = status.get("service") if isinstance(status, dict) else None
+            staged = service.get("staged_candidate") if isinstance(service, dict) else None
+            if not isinstance(staged, dict) or "candidate_id" not in staged:
+                raise AgentDispatchError("The local candidate ownership status is unavailable.")
+
+            staged_candidate_id = staged.get("candidate_id")
+            if staged_candidate_id is not None and not isinstance(staged_candidate_id, str):
+                raise AgentDispatchError("The local candidate ownership status is invalid.")
+            if staged_candidate_id == request.candidate_id:
+                if staged.get("deployment_id") != request.deployment_id:
+                    raise AgentDispatchError(
+                        "The cancellation request does not match the staged candidate."
+                    )
+                local_role = staged.get("local_role")
+                if local_role not in {"client", "server"}:
+                    raise AgentDispatchError("The staged candidate endpoint role is unavailable.")
+                permitted = has_agent_deployment_permission(
+                    database_path,
+                    authenticated.peer.agent_id,
+                    local_role,
+                )
+            else:
+                # A different (or no) active candidate can mean this is a retry
+                # of a previously cancelled tombstone. The root helper still
+                # verifies the exact candidate, deployment and one-time token;
+                # this path can only finish cleanup of that invalidated candidate.
+                permitted = (
+                    has_agent_deployment_permission(
+                        database_path, authenticated.peer.agent_id, "client"
+                    )
+                    or has_agent_deployment_permission(
+                        database_path, authenticated.peer.agent_id, "server"
+                    )
+                )
         else:
-            permitted = (
-                has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "client")
-                or has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "server")
-            )
+            permitted = False
     except AgentRegistryError:
         raise AgentDispatchError("Agent deployment authorization is unavailable.") from None
     if not permitted:
         raise AgentDispatchError("This Agent is not explicitly authorized for this local endpoint role.")
-
-    request = authenticated.request
     if isinstance(request, PrepareDeploymentRequest):
         from fastapi import HTTPException
 
