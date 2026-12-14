@@ -152,6 +152,45 @@ def test_rejects_client_transfer_without_exact_local_role_grant(monkeypatch) -> 
         raise AssertionError("A peer without the Client grant must be rejected")
 
 
+def test_rejects_invalid_client_graph_without_registration_or_secret_disclosure(monkeypatch) -> None:
+    _patch_transfer_lock(monkeypatch)
+    from waterwall_manager import core_lifecycle, graph_validator
+
+    monkeypatch.setattr(dispatch, "has_agent_deployment_permission", lambda *args: args[-1] == "client")
+    monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
+    monkeypatch.setattr(
+        core_lifecycle,
+        "list_core_tunnels",
+        lambda: {"mode": "empty", "items": [], "total": 0},
+    )
+    monkeypatch.setattr(
+        graph_validator,
+        "validate_config_graph",
+        lambda _config: {"valid": False, "errors": [{"message": "invalid graph"}]},
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "check_core_config_ports",
+        lambda *_: (_ for _ in ()).throw(AssertionError("Port preflight must not run for an invalid graph")),
+    )
+    monkeypatch.setattr(
+        core_lifecycle,
+        "register_core_tunnel",
+        lambda *_: (_ for _ in ()).throw(AssertionError("An invalid graph must never be registered")),
+    )
+
+    try:
+        dispatch.dispatch_authenticated_agent_tunnel_transfer_request(
+            _authenticated(),
+            database_path="/unused/agents.sqlite3",
+        )
+    except dispatch.AgentDispatchError as exc:
+        assert "graph failed" in str(exc)
+        assert "0123456789abcdef0123456789abcdef" not in str(exc)
+    else:
+        raise AssertionError("A Client graph that fails local validation must be rejected")
+
+
 def test_registers_only_loopback_client_tunnel_and_returns_no_secret(monkeypatch) -> None:
     _patch_transfer_lock(monkeypatch)
     from waterwall_manager import core_lifecycle, graph_validator
