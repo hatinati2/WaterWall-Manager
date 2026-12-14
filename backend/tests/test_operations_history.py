@@ -196,3 +196,23 @@ def test_history_is_bounded_by_retention_and_response_limit(tmp_path: Path, monk
     assert report["sample_count"] == 3
     assert len(report["items"]) == 2
     assert report["sample_limit"] == 2
+
+
+
+def test_history_rejects_numeric_values_too_large_for_float_conversion(tmp_path: Path) -> None:
+    database = private_directory(tmp_path) / "operations.sqlite3"
+    invalid = sample(host_memory=10**10000)
+
+    with pytest.raises(OperationsHistoryInvalid, match="host memory percentage"):
+        record_operations_sample(database, invalid, now_epoch=1000)
+
+    assert not database.exists()
+
+
+def test_history_rejects_timestamp_outside_sqlite_integer_range(tmp_path: Path) -> None:
+    database = private_directory(tmp_path) / "operations.sqlite3"
+
+    with pytest.raises(OperationsHistoryInvalid, match="clock value"):
+        record_operations_sample(database, sample(), now_epoch=2**63)
+
+    assert not database.exists()

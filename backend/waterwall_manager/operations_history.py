@@ -92,7 +92,11 @@ class OperationsHistoryUnavailable(OperationsHistoryError):
 
 def _now_epoch(value: int | None) -> int:
     result = int(time.time()) if value is None else value
-    if isinstance(result, bool) or not isinstance(result, int) or result <= 0:
+    if (
+        isinstance(result, bool)
+        or not isinstance(result, int)
+        or not 0 < result <= MAX_COUNTER
+    ):
         raise OperationsHistoryInvalid("Invalid operational history clock value")
     return result
 
@@ -190,7 +194,10 @@ def _number(value: object, field: str, *, minimum: float, maximum: float) -> flo
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise OperationsHistoryInvalid(f"Operational sample contains an invalid {field}")
-    parsed = float(value)
+    try:
+        parsed = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise OperationsHistoryInvalid(f"Operational sample contains an invalid {field}") from None
     if not math.isfinite(parsed) or not minimum <= parsed <= maximum:
         raise OperationsHistoryInvalid(f"Operational sample contains an invalid {field}")
     return parsed

@@ -231,3 +231,23 @@ def test_interface_limit_is_bounded_and_reported_as_partial(monkeypatch) -> None
     assert result["interface_count"] == 1
     assert list(result["counters"]) == ["eth0"]
     assert result["warnings"]
+
+
+
+def test_network_metrics_rejects_timestamp_outside_sqlite_integer_range_before_sampling(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    database = private_database(tmp_path)
+    monkeypatch.setattr(
+        network_metrics,
+        "read_proc_net_dev",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("procfs must not be read for an invalid sample clock")
+        ),
+    )
+
+    with pytest.raises(NetworkMetricsInvalid, match="sample clock"):
+        collect_network_metrics(database, now_epoch_ns=2**63)
+
+    assert not database.exists()
