@@ -335,6 +335,68 @@ def test_apply_dispatch_requires_role_specific_grant(monkeypatch, tmp_path):
     assert calls == ["server"]
 
 
+
+def test_dispatch_rechecks_live_role_grant_after_transport_authentication(
+    monkeypatch, tmp_path
+):
+    from waterwall_manager import main
+    from waterwall_manager.agents import registry
+
+    database = tmp_path / "agents.sqlite3"
+    invitation = registry.issue_pairing_invitation(database, now_epoch=NOW)
+    keys = registry.generate_agent_keypair()
+    signature = registry.sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = registry.complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="dispatch-revocation-peer",
+        public_key=keys.public_key,
+        proof_signature=signature,
+        now_epoch=NOW + 1,
+    )
+    approved = registry.approve_agent(database, pending.agent_id, now_epoch=NOW + 2)
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=True,
+        local_role="server",
+        now_epoch=NOW + 3,
+    )
+
+    # Model a request that completed mTLS authentication while the grant
+    # was active, then lost that grant before the dispatch boundary.
+    authenticated = AuthenticatedAgentDeploymentRequest(
+        peer=approved,
+        request=_authenticated().request,
+    )
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=False,
+        local_role="server",
+        now_epoch=NOW + 4,
+    ) is False
+
+    prepare_calls = []
+    monkeypatch.setattr(
+        main,
+        "manager_core_prepare_config",
+        lambda payload: prepare_calls.append(payload) or {"prepared": True},
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            authenticated, database_path=str(database)
+        )
+
+    assert prepare_calls == []
+
+
 def _multi_authenticated(
     *,
     operation: str = "waterwall.multi_tunnel.prepare",
