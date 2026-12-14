@@ -286,3 +286,66 @@ def test_transfer_rejects_profile_without_remote_client_role(monkeypatch) -> Non
         assert "remote Client endpoint" in str(exc)
     else:
         raise AssertionError("A peer profile without the Client role must be rejected")
+
+
+
+def test_transfer_rejects_success_receipt_from_another_manager(monkeypatch) -> None:
+    profile = _PeerProfile(
+        profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_manager_id=REMOTE_MANAGER_ID,
+        remote_agent_id=REMOTE_AGENT_ID,
+        local_role="client",
+    )
+    client_graph = _client_graph()
+    monkeypatch.setattr(tunnel_transfer, "load_outbound_agent_peer_profile", lambda *_: profile)
+    monkeypatch.setattr(tunnel_transfer, "get_or_create_manager_id", lambda *_: LOCAL_MANAGER_ID)
+    monkeypatch.setattr(tunnel_transfer, "get_tunnel_design", lambda *_: _draft())
+    monkeypatch.setattr(tunnel_transfer, "validate_tunnel_design", lambda design: design)
+    monkeypatch.setattr(
+        tunnel_transfer,
+        "compile_config_pair",
+        lambda _design: {
+            "compiled": True,
+            "artifacts": {
+                "client": {"config": client_graph},
+                "server": {"config": {"nodes": []}},
+            },
+        },
+    )
+
+    async def exchange(_profile, payload, *, timeout_seconds):
+        return {
+            "tunnel_transfer_protocol_version": 1,
+            "manager_id": LOCAL_MANAGER_ID,
+            "request_id": payload["request_id"],
+            "transfer_id": payload["transfer_id"],
+            "operation": "waterwall.tunnel.client.transferred",
+            "local_role": "client",
+            "registered": True,
+            "service_state": "stopped",
+            "core_service_changed": False,
+            "active_tunnel_count": 1,
+            "tunnel": {
+                "tunnel_id": payload["transfer_id"],
+                "name": payload["name"],
+                "role": "client",
+            },
+        }
+
+    monkeypatch.setattr(tunnel_transfer, "exchange_deployment_request", exchange)
+
+    try:
+        asyncio.run(
+            tunnel_transfer.transfer_saved_client_tunnel(
+                "/state",
+                "/state/tunnels.sqlite3",
+                draft_id=DRAFT_ID,
+                remote_profile_id=profile.profile_id,
+                listen_address="127.0.0.1",
+                listen_port=7589,
+            )
+        )
+    except tunnel_transfer.AgentTunnelTransferError as exc:
+        assert "matching safe registration receipt" in str(exc)
+    else:
+        raise AssertionError("A receipt from a different Manager must not confirm transfer")
