@@ -377,3 +377,46 @@ def test_registers_generated_vless_remote_exit_client_without_server_private_dat
     assert "client_config" not in response
     assert "192.0.2.99" not in str(response)
     assert "f1a9f624-3b4c-4c0a-aeef-6a5a5a0e113a" not in str(response)
+
+
+def test_client_transfer_rechecks_role_grant_before_registration(monkeypatch) -> None:
+    import pytest
+
+    _patch_transfer_lock(monkeypatch)
+    from waterwall_manager import core_lifecycle, graph_validator
+
+    permission = {"enabled": True}
+    permission_checks: list[str] = []
+
+    def has_permission(_database, _agent, role):
+        permission_checks.append(role)
+        return permission["enabled"] and role == "client"
+
+    monkeypatch.setattr(dispatch, "has_agent_deployment_permission", has_permission)
+    monkeypatch.setattr(dispatch, "get_or_create_manager_id", lambda *_: MANAGER_ID)
+    monkeypatch.setattr(graph_validator, "validate_config_graph", lambda _config: {"valid": True})
+    monkeypatch.setattr(
+        core_lifecycle,
+        "list_core_tunnels",
+        lambda: {"mode": "empty", "items": [], "total": 0},
+    )
+
+    def revoke_during_port_preflight(_config, _role):
+        permission["enabled"] = False
+        return {"status": "clear", "conflicts": []}
+
+    monkeypatch.setattr(core_lifecycle, "check_core_config_ports", revoke_during_port_preflight)
+    monkeypatch.setattr(
+        core_lifecycle,
+        "register_core_tunnel",
+        lambda *_: (_ for _ in ()).throw(AssertionError("Revoked transfer must not be registered")),
+    )
+
+    with pytest.raises(dispatch.AgentDispatchError, match="no permission"):
+        dispatch.dispatch_authenticated_agent_tunnel_transfer_request(
+            _authenticated(),
+            database_path="/unused/agents.sqlite3",
+        )
+
+    assert permission_checks == ["client", "client"]
+
