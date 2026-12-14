@@ -2363,3 +2363,113 @@ def test_multi_tunnel_two_host_health_failure_rolls_back_both_exact_generations(
         for peer in result["peers"]
     )
     assert "prepare_token" not in json.dumps(result)
+
+
+def test_multi_tunnel_unknown_remote_rollback_receipt_stays_retryable(tmp_path, monkeypatch):
+    local_state = _state_directory(tmp_path, "local-manager-state")
+    remote_state = _state_directory(tmp_path, "remote-manager-state")
+    get_or_create_manager_id(local_state / "agents.sqlite3")
+    _make_remote_profile(local_state, remote_state, local_role="client")
+    _multi_local_prepare_stub(monkeypatch)
+    _fake_multi_tunnel_transport(monkeypatch)
+    _run_multi_prepare(local_state)
+
+    events = []
+    invalid_remote_rollback = True
+
+    def apply_local(receipt, deployment_id, role, action):
+        del deployment_id, role
+        events.append(("local", action))
+        if action == "health":
+            raise AgentDeploymentCoordinatorError("simulated local health failure")
+        return _multi_lifecycle_fake_result({"receipt": receipt}, action)
+
+    async def exchange_remote(profile, payload, *, timeout_seconds):
+        del timeout_seconds
+        action = next(
+            name
+            for name, (request_operation, _response_operation)
+            in coordinator._MULTI_TUNNEL_APPLY_OPERATIONS.items()
+            if request_operation == payload["operation"]
+        )
+        events.append(("remote", action))
+        response_receipt = {
+            key: payload[key]
+            for key in (
+                "candidate_id",
+                "deployment_id",
+                "generation_id",
+                "local_role",
+                "manifest_sha256",
+                "generation_sha256",
+                "core_config_sha256",
+            )
+        }
+        if action == "commit":
+            response_receipt.update(committed=True, service_active=False)
+        elif action == "verify":
+            response_receipt.update(verified=True, phase="committed", service_active=False)
+        elif action == "activate":
+            response_receipt.update(activated=True, service_active=True)
+        elif action == "health":
+            response_receipt.update(
+                healthy=True,
+                checks={
+                    "manager_core_service": "active",
+                    "tcp_listeners": [{"status": "accepting"}],
+                    "tcp_connectors": [{"status": "reachable"}],
+                },
+            )
+        elif action == "rollback":
+            response_receipt.update(
+                rolled_back=True, service_active=False, service_state="stopped"
+            )
+            if invalid_remote_rollback:
+                response_receipt["generation_id"] = "00000000-0000-4000-8000-000000000001"
+
+        return {
+            "deployment_protocol_version": 2,
+            "manager_id": profile.remote_manager_id,
+            "request_id": payload["request_id"],
+            "operation": coordinator._MULTI_TUNNEL_APPLY_OPERATIONS[action][1],
+            "receipt": response_receipt,
+        }
+
+    async def fail_remote_cancel(*_args, **_kwargs):
+        raise AgentPeerConnectionError("simulated ambiguous committed candidate")
+
+    monkeypatch.setattr(
+        coordinator, "_apply_local_multi_tunnel_deployment_action", apply_local
+    )
+    monkeypatch.setattr(coordinator, "exchange_deployment_request", exchange_remote)
+    monkeypatch.setattr(
+        coordinator, "_cancel_remote_multi_tunnel_candidate", fail_remote_cancel
+    )
+
+    failed = asyncio.run(
+        deploy_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert failed["state"] == "rollback_required"
+    assert failed["failure_phase"] == "health"
+    assert failed["rollback_complete"] is False
+    local_peer = next(peer for peer in failed["peers"] if peer["peer_type"] == "local")
+    remote_peer = next(peer for peer in failed["peers"] if peer["peer_type"] == "remote")
+    assert local_peer["rollback_state"] == "rolled_back"
+    assert remote_peer["rollback_state"] == "rollback_required"
+    assert ("remote", "rollback") in events
+    assert "prepare_token" not in json.dumps(failed)
+
+    invalid_remote_rollback = False
+    recovered = asyncio.run(
+        rollback_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    )
+
+    assert recovered["state"] == "rolled_back"
+    assert recovered["rollback_complete"] is True
+    assert [
+        peer["rollback_state"] for peer in recovered["peers"]
+    ] == ["rolled_back", "rolled_back"]
+    assert events.count(("local", "rollback")) == 1
+    assert events.count(("remote", "rollback")) == 2
+    assert "prepare_token" not in json.dumps(recovered)
