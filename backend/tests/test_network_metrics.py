@@ -279,3 +279,81 @@ def test_network_metrics_fails_closed_when_persisted_timestamp_is_invalid(tmp_pa
         )
 
     assert "private-timestamp-sentinel" not in str(unavailable.value)
+
+
+def test_network_metrics_rolls_back_new_sample_when_older_history_snapshot_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    database = private_database(tmp_path)
+    proc_file = tmp_path / "net-dev"
+    write_proc_net_dev(proc_file, ("eth0", 1000, 2000))
+    collect_network_metrics(database, proc_net_dev_path=proc_file, now_epoch_ns=100_000_000_000)
+    write_proc_net_dev(proc_file, ("eth0", 1500, 2700))
+    collect_network_metrics(database, proc_net_dev_path=proc_file, now_epoch_ns=110_000_000_000)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            UPDATE network_samples
+            SET counters_json = ?
+            WHERE sample_id = (SELECT MIN(sample_id) FROM network_samples)
+            """,
+            ("private-snapshot-sentinel",),
+        )
+
+    write_proc_net_dev(proc_file, ("eth0", 2000, 3000))
+    with pytest.raises(NetworkMetricsUnavailable) as unavailable:
+        collect_network_metrics(
+            database,
+            proc_net_dev_path=proc_file,
+            now_epoch_ns=120_000_000_000,
+        )
+
+    assert "private-snapshot-sentinel" not in str(unavailable.value)
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM network_samples").fetchone()[0] == 2
+
+
+def test_network_metrics_rejects_oversized_persisted_snapshot(tmp_path: Path) -> None:
+    database = private_database(tmp_path)
+    proc_file = tmp_path / "net-dev"
+    write_proc_net_dev(proc_file, ("eth0", 1000, 2000))
+    collect_network_metrics(database, proc_net_dev_path=proc_file, now_epoch_ns=100_000_000_000)
+
+    oversized_valid_json = '{"eth0":{"rx_bytes":1,"tx_bytes":2}}' + (
+        " " * network_metrics.MAX_NETWORK_SNAPSHOT_BYTES
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE network_samples SET counters_json = ?",
+            (oversized_valid_json,),
+        )
+
+    with pytest.raises(NetworkMetricsUnavailable, match="Stored network metrics history is invalid"):
+        collect_network_metrics(
+            database,
+            proc_net_dev_path=proc_file,
+            now_epoch_ns=110_000_000_000,
+        )
+
+
+def test_network_metrics_rejects_deeply_nested_persisted_snapshot(tmp_path: Path) -> None:
+    database = private_database(tmp_path)
+    proc_file = tmp_path / "net-dev"
+    write_proc_net_dev(proc_file, ("eth0", 1000, 2000))
+    collect_network_metrics(database, proc_net_dev_path=proc_file, now_epoch_ns=100_000_000_000)
+
+    deeply_nested_json = "[" * 2_000 + "0" + "]" * 2_000
+    assert len(deeply_nested_json) < network_metrics.MAX_NETWORK_SNAPSHOT_BYTES
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE network_samples SET counters_json = ?",
+            (deeply_nested_json,),
+        )
+
+    with pytest.raises(NetworkMetricsUnavailable, match="Stored network metrics history is invalid"):
+        collect_network_metrics(
+            database,
+            proc_net_dev_path=proc_file,
+            now_epoch_ns=110_000_000_000,
+        )

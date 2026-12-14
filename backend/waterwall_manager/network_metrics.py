@@ -27,6 +27,7 @@ NETWORK_HISTORY_RETENTION_SECONDS = 24 * 60 * 60
 NETWORK_RATE_MAX_INTERVAL_SECONDS = 300
 MAX_COUNTER_VALUE = 2**64 - 1
 MAX_SQLITE_INTEGER = 2**63 - 1
+MAX_NETWORK_SNAPSHOT_BYTES = 16 * 1024
 
 _INTERFACE_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 
@@ -279,10 +280,16 @@ def _transaction(connection: sqlite3.Connection) -> Iterator[None]:
         raise
 
 
-def _decode_snapshot(payload: str) -> dict[str, dict[str, int]]:
+def _decode_snapshot(payload: object) -> dict[str, dict[str, int]]:
+    if (
+        not isinstance(payload, str)
+        or not payload.isascii()
+        or len(payload) > MAX_NETWORK_SNAPSHOT_BYTES
+    ):
+        raise NetworkMetricsUnavailable("Stored network metrics history is invalid")
     try:
         value = json.loads(payload)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise NetworkMetricsUnavailable("Stored network metrics history is invalid") from None
     try:
         return _normalize_counters(value)
@@ -423,19 +430,18 @@ def collect_network_metrics(
             """,
             (history_limit,),
         ).fetchall()
+        history_items: list[dict[str, Any]] = []
+        for row in reversed(rows):
+            counters = _decode_snapshot(row["counters_json"])
+            history_items.append({
+                "sampled_at": _stored_timestamp_ns(row["observed_at_ns"]) / 1_000_000_000,
+                "interfaces": [
+                    {"name": name, **values}
+                    for name, values in sorted(counters.items())
+                ],
+            })
         total_row = connection.execute("SELECT COUNT(*) AS sample_count FROM network_samples").fetchone()
         history_count = int(total_row["sample_count"])
-
-    history_items: list[dict[str, Any]] = []
-    for row in reversed(rows):
-        counters = _decode_snapshot(row["counters_json"])
-        history_items.append({
-            "sampled_at": _stored_timestamp_ns(row["observed_at_ns"]) / 1_000_000_000,
-            "interfaces": [
-                {"name": name, **values}
-                for name, values in sorted(counters.items())
-            ],
-        })
 
     warnings = list(observed["warnings"])
     warnings.extend([
