@@ -125,6 +125,13 @@ def test_bundle_rejects_wrong_prefix_and_oversized_input() -> None:
         parse_client_tunnel_bundle(BUNDLE_PREFIX + ("-" * 120_000), now=1_800_000_001)
 
 
+def test_bundle_rejects_truncated_payload() -> None:
+    code = create_client_tunnel_bundle(encrypted_client_config(), created_at=1_800_000_000)["code"]
+
+    with pytest.raises(TunnelBundleError):
+        parse_client_tunnel_bundle(code[:-12], now=1_800_000_001)
+
+
 def test_bundle_rejects_tampering() -> None:
     code = create_client_tunnel_bundle(encrypted_client_config(), created_at=1_800_000_000)["code"]
     replacement = "A" if code[-1] != "A" else "B"
