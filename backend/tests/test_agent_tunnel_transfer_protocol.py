@@ -106,6 +106,28 @@ def test_rejects_truncated_json_and_invalid_utf8() -> None:
         parse_transfer_client_tunnel_request(b"\xff", now_epoch=NOW)
 
 
+def test_rejects_mismatched_request_and_transfer_ids() -> None:
+    value_payload = payload()
+    value_payload["transfer_id"] = "b51dd212-2d0b-4a77-8b53-4ef44b5a1cde"
+
+    with pytest.raises(TunnelTransferProtocolError):
+        parse_transfer_client_tunnel_request(encode(value_payload), now_epoch=NOW)
+
+
+def test_enforces_agent_transfer_future_clock_skew_boundary() -> None:
+    value_payload = payload()
+    value_payload["issued_at"] = NOW + 30
+    value_payload["expires_at"] = NOW + 60
+    accepted = parse_transfer_client_tunnel_request(encode(value_payload), now_epoch=NOW)
+    assert accepted.issued_at == NOW + 30
+
+    value_payload = payload()
+    value_payload["issued_at"] = NOW + 31
+    value_payload["expires_at"] = NOW + 61
+    with pytest.raises(TunnelTransferProtocolError, match="future"):
+        parse_transfer_client_tunnel_request(encode(value_payload), now_epoch=NOW)
+
+
 def test_rejects_duplicate_json_keys_and_oversized_messages() -> None:
     duplicate = (
         b'{"tunnel_transfer_protocol_version":1,"request_id":"' + REQUEST_ID.encode()
