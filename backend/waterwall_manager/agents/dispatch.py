@@ -181,12 +181,17 @@ def dispatch_authenticated_agent_deployment_request(
                 request.local_role,
             )
         elif isinstance(request, CancelPreparedDeploymentRequest):
-            from waterwall_manager.core_lifecycle import CoreLifecycleError, get_core_status
+            from waterwall_manager.core_lifecycle import (
+                CoreLifecycleError,
+                get_core_status,
+            )
 
             try:
                 status = get_core_status()
             except CoreLifecycleError:
-                raise AgentDispatchError("The local candidate ownership status is unavailable.") from None
+                raise AgentDispatchError(
+                    "The local candidate ownership status is unavailable."
+                ) from None
             service = status.get("service") if isinstance(status, dict) else None
             staged = service.get("staged_candidate") if isinstance(service, dict) else None
             if not isinstance(staged, dict) or "candidate_id" not in staged:
@@ -197,7 +202,9 @@ def dispatch_authenticated_agent_deployment_request(
                 raise AgentDispatchError("The local candidate ownership status is invalid.")
             if staged_candidate_id == request.candidate_id:
                 if staged.get("deployment_id") != request.deployment_id:
-                    raise AgentDispatchError("The cancellation request does not match the staged candidate.")
+                    raise AgentDispatchError(
+                        "The cancellation request does not match the staged candidate."
+                    )
                 local_role = staged.get("local_role")
                 if local_role not in {"client", "server"}:
                     raise AgentDispatchError("The staged candidate endpoint role is unavailable.")
@@ -212,8 +219,12 @@ def dispatch_authenticated_agent_deployment_request(
                 # verifies the exact candidate, deployment and one-time token;
                 # this path can only finish cleanup of that invalidated candidate.
                 permitted = (
-                    has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "client")
-                    or has_agent_deployment_permission(database_path, authenticated.peer.agent_id, "server")
+                    has_agent_deployment_permission(
+                        database_path, authenticated.peer.agent_id, "client"
+                    )
+                    or has_agent_deployment_permission(
+                        database_path, authenticated.peer.agent_id, "server"
+                    )
                 )
         else:
             permitted = False
