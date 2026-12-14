@@ -2373,6 +2373,10 @@ def test_multi_tunnel_unknown_remote_rollback_receipt_stays_retryable(tmp_path, 
     _multi_local_prepare_stub(monkeypatch)
     _fake_multi_tunnel_transport(monkeypatch)
     _run_multi_prepare(local_state)
+    prepared = get_multi_tunnel_two_host_deployment(local_state, MULTI_DEPLOYMENT_ID)
+    remote_receipt = next(
+        peer["receipt"] for peer in prepared["peers"] if peer["peer_type"] == "remote"
+    )
 
     events = []
     invalid_remote_rollback = True
@@ -2394,7 +2398,7 @@ def test_multi_tunnel_unknown_remote_rollback_receipt_stays_retryable(tmp_path, 
         )
         events.append(("remote", action))
         response_receipt = {
-            key: payload[key]
+            key: remote_receipt[key]
             for key in (
                 "candidate_id",
                 "deployment_id",
