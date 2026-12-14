@@ -921,6 +921,28 @@ def test_real_mtls_outbound_prepare_and_token_bound_remote_cancel(tmp_path, monk
     )
     prepare_calls = _local_prepare_stub(monkeypatch)
     local_cancel_calls = _install_local_cancel(monkeypatch)
+    from waterwall_manager import core_lifecycle
+
+    # The remote Manager's prepared candidate is a Manager-owned Server role.
+    monkeypatch.setattr(
+        core_lifecycle,
+        "get_core_status",
+        lambda: {
+            "installed": True,
+            "ownership": "manager_owned",
+            "service": {
+                "staged_candidate": {
+                    "available": True,
+                    "expired": False,
+                    "candidate_id": REMOTE_CANDIDATE_ID,
+                    "deployment_id": DEPLOYMENT_ID,
+                    "local_role": "server",
+                    "prepared_at": NOW,
+                    "expires_at": NOW + 300,
+                },
+            },
+        },
+    )
 
     async def run_with_listener():
         listener = await start_agent_listener(
