@@ -26,6 +26,7 @@ DEFAULT_NETWORK_HISTORY_RESPONSE = 60
 NETWORK_HISTORY_RETENTION_SECONDS = 24 * 60 * 60
 NETWORK_RATE_MAX_INTERVAL_SECONDS = 300
 MAX_COUNTER_VALUE = 2**64 - 1
+MAX_SQLITE_INTEGER = 2**63 - 1
 
 _INTERFACE_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 
@@ -54,7 +55,11 @@ class NetworkMetricsUnavailable(NetworkMetricsError):
 
 def _now_ns(value: int | None) -> int:
     result = time.time_ns() if value is None else value
-    if isinstance(result, bool) or not isinstance(result, int) or result <= 0:
+    if (
+        isinstance(result, bool)
+        or not isinstance(result, int)
+        or not 0 < result <= MAX_SQLITE_INTEGER
+    ):
         raise NetworkMetricsInvalid("Invalid network metrics sample clock")
     return result
 
