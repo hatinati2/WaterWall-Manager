@@ -1731,6 +1731,118 @@ class CoreLifecycleHelperTests(unittest.TestCase):
         with self.assertRaises(helper.HelperError):
             helper._validate_manager_tunnel_graph(graph, "server")
 
+    def test_multi_tunnel_state_rejects_tampered_owned_generation_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime_root = root / "runtime"
+            config_root = root / "config"
+            tunnels_root = runtime_root / "tunnels"
+            runtime_root.mkdir()
+            config_root.mkdir()
+            tunnels_root.mkdir(mode=0o700)
+            tunnels_root.chmod(0o700)
+
+            generation_id = "00000000-0000-4000-8000-000000000101"
+            tunnel_id = "00000000-0000-4000-8000-000000000102"
+            graph = {
+                "name": "owned-client",
+                "author": "waterwall-manager",
+                "config-version": 1,
+                "core-minimum-version": 0,
+                "nodes": [{
+                    "name": "local-listener",
+                    "type": "TcpListener",
+                    "settings": {"address": "127.0.0.1", "port": 14031},
+                }],
+            }
+            graph_payload, node_count = helper._validate_manager_tunnel_graph(graph, "client")
+            graph_path = tunnels_root / helper._tunnel_file_name(tunnel_id)
+            graph_path.write_bytes(graph_payload)
+            graph_path.chmod(0o600)
+
+            entry = {
+                "tunnel_id": tunnel_id,
+                "name": "Owned client",
+                "role": "client",
+                "file": f"tunnels/{helper._tunnel_file_name(tunnel_id)}",
+                "sha256": helper._sha256(graph_payload),
+                "node_count": node_count,
+            }
+            marker = helper._new_installation_marker()
+            manifest = {
+                "schema_version": 1,
+                "install_id": marker["install_id"],
+                "generation_id": generation_id,
+                "created_at": 1_800_000_000,
+                "tunnels": [entry],
+            }
+            manifest_payload = json.dumps(
+                manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            ).encode("utf-8") + b"\n"
+            manifest_path = tunnels_root / "manifest.json"
+            manifest_path.write_bytes(manifest_payload)
+            manifest_path.chmod(0o600)
+
+            core_path = config_root / "core.json"
+            core_payload = helper._multi_core_payload_from_entries([entry])
+            core_path.write_bytes(core_payload)
+            core_path.chmod(0o600)
+            marker.update({
+                "config_mode": "multi",
+                "tunnel_generation_id": generation_id,
+                "tunnel_manifest_sha256": helper._sha256(manifest_payload),
+                "nodes_sha256": helper._sha256(manifest_payload),
+                "config_sha256": helper._sha256(core_payload),
+                "config_id": generation_id,
+                "config_role": "multi",
+                "config_source": "manager_multi_tunnel",
+                "config_registered_at": 1_800_000_000,
+            })
+
+            original_lstat = Path.lstat
+
+            def root_owned_lstat(path: Path):
+                info = original_lstat(path)
+                return type("OwnedStat", (), {
+                    "st_mode": info.st_mode,
+                    "st_uid": 0,
+                    "st_nlink": info.st_nlink,
+                })()
+
+            with (
+                patch.object(helper, "RUNTIME_ROOT", runtime_root),
+                patch.object(helper, "TUNNELS_ROOT", tunnels_root),
+                patch.object(helper, "TUNNEL_MANIFEST_FILE", manifest_path),
+                patch.object(helper, "CONFIG_FILE", core_path),
+                patch.object(helper, "NODES_FILE", runtime_root / "nodes.json"),
+                patch.object(Path, "lstat", autospec=True, side_effect=root_owned_lstat),
+            ):
+                verified = helper._load_multi_tunnel_state(marker)
+                self.assertEqual(verified["entries"], [entry])
+                self.assertEqual(verified["graphs"], [graph])
+                self.assertEqual(verified["manifest_sha256"], helper._sha256(manifest_payload))
+
+                for target, label in (
+                    (graph_path, "tunnel config"),
+                    (manifest_path, "manifest"),
+                    (core_path, "Core config"),
+                ):
+                    with self.subTest(file=label):
+                        original_payload = target.read_bytes()
+                        target.write_bytes(original_payload + b" ")
+                        with self.assertRaises(helper.HelperError) as raised:
+                            helper._load_multi_tunnel_state(marker)
+                        self.assertEqual(raised.exception.code, "ownership_conflict")
+                        target.write_bytes(original_payload)
+
+                unexpected = tunnels_root / "unregistered.json"
+                unexpected.write_bytes(b"not-manager-owned")
+                unexpected.chmod(0o600)
+                with self.assertRaises(helper.HelperError) as raised:
+                    helper._load_multi_tunnel_state(marker)
+                self.assertEqual(raised.exception.code, "ownership_conflict")
+
+
     def test_multi_tunnel_add_remove_and_generation_rollback_preserve_other_tunnels(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
