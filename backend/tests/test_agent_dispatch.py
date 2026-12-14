@@ -233,7 +233,7 @@ def test_rejects_non_approved_peer() -> None:
 def test_multi_tunnel_cancel_checks_nested_manager_owned_role_before_discard(
     monkeypatch,
 ) -> None:
-    import waterwall_manager.agents.registry as registry
+    from waterwall_manager.agents import registry
     from waterwall_manager import core_lifecycle
     from waterwall_manager.agents.deployment_protocol import parse_multi_tunnel_deployment_request
     from waterwall_manager.agents.transport import AuthenticatedAgentMultiTunnelDeploymentRequest
