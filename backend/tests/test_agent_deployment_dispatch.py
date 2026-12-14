@@ -397,6 +397,91 @@ def test_dispatch_rechecks_live_role_grant_after_transport_authentication(
     assert prepare_calls == []
 
 
+
+@pytest.mark.parametrize(
+    ("operation", "function_name"),
+    [
+        ("waterwall.config.commit", "commit_prepared_core_config"),
+        ("waterwall.config.verify", "verify_core_config_deployment"),
+        ("waterwall.config.activate", "activate_core_config_deployment"),
+        ("waterwall.config.health", "probe_core_config_deployment_health"),
+        ("waterwall.config.rollback", "rollback_core_config_deployment"),
+    ],
+)
+def test_apply_dispatch_rechecks_revoked_live_role_grant_before_core_operation(
+    monkeypatch, tmp_path, operation, function_name
+):
+    from waterwall_manager import core_lifecycle
+    from waterwall_manager.agents import registry
+
+    database = tmp_path / "agents.sqlite3"
+    invitation = registry.issue_pairing_invitation(database, now_epoch=NOW)
+    keys = registry.generate_agent_keypair()
+    signature = registry.sign_enrollment_proof(
+        keys.private_key_raw,
+        invitation.manager_id,
+        invitation.token,
+        keys.public_key,
+    )
+    pending = registry.complete_pairing(
+        database,
+        token=invitation.token,
+        display_name="revoked-apply-peer",
+        public_key=keys.public_key,
+        proof_signature=signature,
+        now_epoch=NOW + 1,
+    )
+    approved = registry.approve_agent(database, pending.agent_id, now_epoch=NOW + 2)
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=True,
+        local_role="server",
+        now_epoch=NOW + 3,
+    )
+
+    payload = {
+        "deployment_protocol_version": 1,
+        "request_id": "d41cc101-1c9a-4f66-9a42-3de33af5a0bc",
+        "deployment_id": DEPLOYMENT_ID,
+        "issued_at": NOW,
+        "expires_at": NOW + 30,
+        "operation": operation,
+        "candidate_id": "e73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        "local_role": "server",
+        "prepare_token": "A" * 43,
+    }
+    request = parse_prepare_deployment_request(
+        json.dumps(payload).encode(),
+        now_epoch=NOW,
+    )
+    authenticated = AuthenticatedAgentDeploymentRequest(peer=approved, request=request)
+
+    # Revoke the grant after authentication but before the lifecycle dispatch.
+    assert registry.set_agent_deployment_permission(
+        database,
+        approved.agent_id,
+        enabled=False,
+        local_role="server",
+        now_epoch=NOW + 4,
+    ) is False
+
+    core_calls = []
+    monkeypatch.setattr(
+        core_lifecycle,
+        function_name,
+        lambda *args: core_calls.append((function_name, args)),
+    )
+
+    with pytest.raises(AgentDispatchError, match="not explicitly authorized"):
+        dispatch_authenticated_agent_deployment_request(
+            authenticated,
+            database_path=str(database),
+        )
+
+    assert core_calls == []
+
+
 def _multi_authenticated(
     *,
     operation: str = "waterwall.multi_tunnel.prepare",
