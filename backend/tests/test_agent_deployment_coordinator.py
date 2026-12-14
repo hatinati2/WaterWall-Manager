@@ -1214,6 +1214,58 @@ def test_recovery_rebind_accepts_renewed_cert_and_ca_only_for_same_peer_identity
             wrong_endpoint.profile_id,
         )
 
+    # Rebinding must not move a pending cleanup token to a different Manager
+    # identity, even when the Agent certificate and enrolled key are unchanged.
+    wrong_manager = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="c73e8b02-7a17-4dc8-8ea9-04b4ab676a13",
+        remote_manager_id="a73e8b02-7a17-4dc8-8ea9-04b4ab676a12",
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role=old_profile.local_role,
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_manager.profile_id,
+        )
+
+    # Likewise, the opposite endpoint role cannot inherit the original
+    # Manager's outstanding candidate cancellation capability.
+    wrong_role = configure_outbound_agent_peer_profile(
+        local_state,
+        profile_id="d73e8b02-7a17-4dc8-8ea9-04b4ab676a13",
+        remote_manager_id=old_profile.remote_manager_id,
+        remote_agent_id=old_profile.remote_agent_id,
+        local_role="server",
+        host=old_profile.host,
+        port=old_profile.port,
+        server_hostname=old_profile.server_hostname,
+        client_certificate_pem=renewed_certificate,
+        client_private_key_pem=identity["agent_private_key"].private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ),
+        server_ca_pem=replacement_ca_pem,
+    )
+    with pytest.raises(AgentDeploymentCoordinatorError, match="preserve the exact"):
+        rebind_two_host_deployment_profile(
+            local_state,
+            DEPLOYMENT_ID,
+            wrong_role.profile_id,
+        )
+
     rebound = rebind_two_host_deployment_profile(
         local_state,
         DEPLOYMENT_ID,
