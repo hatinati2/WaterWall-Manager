@@ -719,17 +719,21 @@ def test_mtls_listener_routes_v2_multi_tunnel_prepare_and_token_bound_cancel(tmp
         lambda body: prepare_calls.append(body) or {"prepared": True, "candidate": candidate},
     )
     monkeypatch.setattr(core_lifecycle, "get_core_status", lambda: {
-        "staged_multi_tunnel_candidate": {
-            "available": True,
-            "expired": False,
-            "cleanup_pending": False,
-            "candidate_id": candidate_id,
-            "deployment_id": deployment_id,
-            "generation_id": generation_id,
-            "local_role": "server",
-            "tunnel_count": 2,
-            "manifest_sha256": manifest_sha256,
-            "generation_sha256": generation_sha256,
+        "installed": True,
+        "ownership": "manager_owned",
+        "service": {
+            "staged_multi_tunnel_candidate": {
+                "available": True,
+                "expired": False,
+                "cleanup_pending": False,
+                "candidate_id": candidate_id,
+                "deployment_id": deployment_id,
+                "generation_id": generation_id,
+                "local_role": "server",
+                "tunnel_count": 2,
+                "manifest_sha256": manifest_sha256,
+                "generation_sha256": generation_sha256,
+            },
         },
     })
     discard_calls = []
