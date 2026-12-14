@@ -96,6 +96,16 @@ def test_rejects_expired_or_overlong_transfer_window() -> None:
         parse_transfer_client_tunnel_request(encode(value_payload), now_epoch=NOW)
 
 
+def test_rejects_truncated_json_and_invalid_utf8() -> None:
+    valid = encode()
+
+    with pytest.raises(TunnelTransferProtocolError, match="strict JSON"):
+        parse_transfer_client_tunnel_request(valid[:-1], now_epoch=NOW)
+
+    with pytest.raises(TunnelTransferProtocolError, match="UTF-8"):
+        parse_transfer_client_tunnel_request(b"\\xff", now_epoch=NOW)
+
+
 def test_rejects_duplicate_json_keys_and_oversized_messages() -> None:
     duplicate = (
         b'{"tunnel_transfer_protocol_version":1,"request_id":"' + REQUEST_ID.encode()
