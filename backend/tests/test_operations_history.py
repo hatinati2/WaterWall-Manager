@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -216,3 +217,50 @@ def test_history_rejects_timestamp_outside_sqlite_integer_range(tmp_path: Path) 
         record_operations_sample(database, sample(), now_epoch=2**63)
 
     assert not database.exists()
+
+
+
+def test_history_fails_closed_when_persisted_sample_has_invalid_numeric_data(tmp_path: Path) -> None:
+    database = private_directory(tmp_path) / "operations.sqlite3"
+    record_operations_sample(database, sample(), now_epoch=1000)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE operations_samples SET host_memory_used_percent = ?",
+            ("private-sample-sentinel",),
+        )
+
+    with pytest.raises(OperationsHistoryUnavailable) as unavailable:
+        list_operations_history(database, now_epoch=1001)
+
+    assert "private-sample-sentinel" not in str(unavailable.value)
+
+
+def test_history_fails_closed_on_unknown_persisted_event_code(tmp_path: Path) -> None:
+    database = private_directory(tmp_path) / "operations.sqlite3"
+    record_operations_sample(database, sample(restarts=0), now_epoch=1000)
+    record_operations_sample(database, sample(restarts=1), now_epoch=1010)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE operations_events SET event_code = ? WHERE event_code = ?",
+            ("private-event-sentinel", "core_restart_observed"),
+        )
+
+    with pytest.raises(OperationsHistoryUnavailable) as unavailable:
+        list_operations_history(database, now_epoch=1011)
+
+    assert "private-event-sentinel" not in str(unavailable.value)
+
+
+def test_history_fails_closed_on_unknown_persisted_alert_code(tmp_path: Path) -> None:
+    database = private_directory(tmp_path) / "operations.sqlite3"
+    record_operations_sample(database, sample(state="failed"), now_epoch=1000)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE operations_alerts SET alert_code = ? WHERE alert_code = ?",
+            ("private-alert-sentinel", "core_service_failed"),
+        )
+
+    with pytest.raises(OperationsHistoryUnavailable) as unavailable:
+        list_operations_history(database, now_epoch=1001)
+
+    assert "private-alert-sentinel" not in str(unavailable.value)
