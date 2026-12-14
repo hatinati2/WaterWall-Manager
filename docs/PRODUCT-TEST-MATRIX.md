@@ -89,9 +89,10 @@ Additional negative browser checks have now been added for:
 - Invalid Client graph node count and malformed WireGuard private key.
 - Non-canonical Base64URL, valid Base64URL containing invalid JSON, and invalid UTF-8.
 - Oversized code input.
+- Duplicate JSON object keys in both the top-level envelope and a nested Client graph object; reject before any validation API request.
 - No validation API request and no API mutation for any of the rejected inputs.
 
-**Status:** Automated — CI on PR #228. The Frontend job completed **72 Playwright tests successfully**, including these malformed-input checks; Backend completed 1,373 tests, Shell completed 73 helper tests, Uninstall Integration passed, all three CodeQL analyses passed, and Dependency Review passed. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
+**Status:** Existing round-trip and malformed-input cases are Automated — CI on PR #228. Duplicate-key rejection is pending CI on PR #257. The Frontend job completed **72 Playwright tests successfully**, including these malformed-input checks; Backend completed 1,373 tests, Shell completed 73 helper tests, Uninstall Integration passed, all three CodeQL analyses passed, and Dependency Review passed. Do not claim sender authenticity, confidentiality, expiry, replay prevention, or tamper-proof integrity for this format. Its safety boundary is strict supported-graph validation plus browser-only secret handling and an explicit trusted-channel warning.
 
 ### 2.4 Diagnostics bundle projection and failure handling
 

@@ -4678,7 +4678,13 @@ test("network family provides a browser-only WireGuard Client handoff without se
   const invalidWireGuardNode = invalidKeyEnvelope.client_config.nodes.find((node) => node.type === "WireGuardClient");
   if (!invalidWireGuardNode?.settings) throw new Error("Generated WireGuard Client node is missing settings.");
   invalidWireGuardNode.settings.privatekey = "not-a-valid-WireGuard-key";
+  const duplicateKeyJson = `{"format":"WWM-WGCLIENT1","version":1,"version":1,"client_config":${JSON.stringify(envelope.client_config)}}`;
+  const duplicateKeyCode = `WWM-WGCLIENT1:${Buffer.from(duplicateKeyJson, "utf8").toString("base64url")}`;
+  const duplicateNestedKeyJson = `{"format":"WWM-WGCLIENT1","version":1,"client_config":{"name":"wireguard-packet-client","name":"wireguard-packet-client","nodes":${JSON.stringify(envelope.client_config.nodes)}}}`;
+  const duplicateNestedKeyCode = `WWM-WGCLIENT1:${Buffer.from(duplicateNestedKeyJson, "utf8").toString("base64url")}`;
   const malformedCodes = [
+    duplicateKeyCode,
+    duplicateNestedKeyCode,
     encodeTestEnvelope(unsupportedVersion),
     encodeTestEnvelope(unexpectedEnvelopeField),
     encodeTestEnvelope(invalidGraphEnvelope),
