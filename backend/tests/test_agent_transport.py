@@ -497,6 +497,43 @@ def test_revoked_agent_certificate_is_rejected_on_next_request(tmp_path):
 
 
 
+def test_agent_revocation_between_certificate_check_and_replay_acceptance_is_rechecked(
+    tmp_path, monkeypatch
+):
+    from waterwall_manager.agents import transport
+
+    database = tmp_path / "agents.sqlite3"
+    keys, approved = _approved_agent(database)
+    paths = _tls_material(tmp_path, keys.private_key_raw, agent_id=approved.agent_id)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+    client_context = build_client_tls_context(
+        certificate_path=paths["agent_cert"],
+        private_key_path=paths["agent_key"],
+        server_ca_path=paths["ca"],
+    )
+    certificate = _handshake(server_context, client_context)
+    original_parse = transport.parse_agent_request
+
+    def parse_then_revoke(raw_message, *, now_epoch=None):
+        request = original_parse(raw_message, now_epoch=now_epoch)
+        revoke_agent(database, approved.agent_id, now_epoch=NOW + 3)
+        return request
+
+    monkeypatch.setattr(transport, "parse_agent_request", parse_then_revoke)
+
+    with pytest.raises(AgentTransportError, match="identity or replay"):
+        authenticate_agent_request(
+            database,
+            peer_certificate_der=certificate,
+            raw_message=_request(),
+            now_epoch=NOW + 4,
+        )
+
+
 def test_authenticated_mtls_multi_tunnel_v2_request_is_replay_checked(tmp_path):
     database = tmp_path / "agents.sqlite3"
     keys, approved = _approved_agent(database)
