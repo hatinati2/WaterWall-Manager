@@ -420,3 +420,40 @@ def test_delete_imported_endpoint_removes_only_selected_draft(tmp_path):
         get_endpoint_draft(database, first["endpoint_id"])
     assert get_endpoint_draft(database, second["endpoint_id"])["name"] == "Second"
     assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
+
+
+def test_concurrent_imports_consume_template_code_exactly_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from waterwall_manager.tunnel_store import (
+        TemplateCodeAlreadyUsed,
+        create_imported_endpoint_draft,
+    )
+
+    database = private_database(tmp_path)
+    # Initialize the private schema before starting the competing imports.
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 0
+    arguments = {
+        "name": "Concurrent one use",
+        "config": endpoint_config(),
+        "nonce": "F" * 32,
+        "code_sha256": "e" * 64,
+        "expires_at": 2000,
+        "now_epoch": 1500,
+    }
+    start = Barrier(2)
+
+    def import_code():
+        start.wait(timeout=5)
+        try:
+            return create_imported_endpoint_draft(database, **arguments)
+        except TemplateCodeAlreadyUsed:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _index: import_code(), range(2)))
+
+    assert sum(result is not None for result in results) == 1
+    assert tunnel_store.list_endpoint_drafts(database)["total"] == 1
+
