@@ -56,6 +56,13 @@ usage() {
   cat <<'EOF'
 Safely remove the WaterWall Manager application. Default operation is a read-only dry run.
 
+Interactive menu (terminal only):
+  sudo bash scripts/uninstall.sh --interactive
+
+The interactive menu offers full removal with backup (recommended), full
+removal without backup, panel-only removal preserving Manager data/Core, or
+cancel. The default Enter choice is full removal with backup.
+
 Dry run:
   sudo bash scripts/uninstall.sh
   sudo bash scripts/uninstall.sh --dry-run --remove-all
@@ -109,6 +116,7 @@ PURGE_BACKUPS=0
 CONFIRM_PURGE_BACKUPS=0
 NO_BACKUP=0
 CONFIRM_NO_BACKUP=0
+INTERACTIVE=0
 DRY_RUN_REQUESTED=0
 RECOVER_PARTIAL_INSTALL=0
 STATE_DIR_MODE_CHANGED=0
@@ -144,11 +152,73 @@ while [[ "$#" -gt 0 ]]; do
     --confirm-purge-backups) CONFIRM_PURGE_BACKUPS=1 ;;
     --no-backup) NO_BACKUP=1 ;;
     --confirm-no-backup) CONFIRM_NO_BACKUP=1 ;;
+    --interactive) INTERACTIVE=1 ;;
     *) die "Unexpected argument: $1" ;;
   esac
   shift
 done
 
+if (( INTERACTIVE == 1 )); then
+  (( APPLY == 0 && MODE_SELECTED == 0 && CONFIRM_MANAGER == 0
+     && CONFIRM_REMOVE_STATE == 0 && CONFIRM_REMOVE_ALL == 0
+     && PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0
+     && NO_BACKUP == 0 && CONFIRM_NO_BACKUP == 0
+     && DRY_RUN_REQUESTED == 0 && RECOVER_PARTIAL_INSTALL == 0 ))
+    || die "--interactive cannot be combined with explicit uninstall mode/confirmation flags."
+  [[ -t 0 && -t 1 ]] || die "--interactive requires an interactive terminal; use the documented explicit flags for automation."
+
+  printf '\nWaterWall Manager uninstall\n'
+  printf '%s\n' "Choose what to remove:"
+  printf '%s\n' "  1) Full uninstall + verified backup (recommended) / حذف کامل همراه با پشتیبان"
+  printf '%s\n' "  2) Full uninstall without a new backup / حذف کامل بدون پشتیبان"
+  printf '%s\n' "  3) Remove panel only; keep Manager data and Core / حذف پنل و حفظ اطلاعات و Core"
+  printf '%s\n' "  4) Cancel / انصراف"
+  read -r -p "Choice [1]: " interactive_choice || die "Could not read the uninstall choice."
+  interactive_choice="${interactive_choice:-1}"
+  case "$interactive_choice" in
+    1)
+      MODE="full"
+      MODE_SELECTED=1
+      APPLY=1
+      CONFIRM_MANAGER=1
+      CONFIRM_REMOVE_ALL=1
+      printf '%s\n' "Full uninstall removes Manager data, Agent identity and only a Core runtime whose Manager ownership verifies."
+      printf '%s\n' "Any running tunnels in that Manager-owned Core will stop. The verified archives are not encrypted and may contain private keys/configs."
+      read -r -p "Type DELETE to confirm full removal with backup: " interactive_confirm || die "Could not read the confirmation."
+      [[ "$interactive_confirm" == "DELETE" ]] || die "Confirmation did not match; nothing was removed."
+      ;;
+    2)
+      MODE="full"
+      MODE_SELECTED=1
+      APPLY=1
+      CONFIRM_MANAGER=1
+      CONFIRM_REMOVE_ALL=1
+      NO_BACKUP=1
+      CONFIRM_NO_BACKUP=1
+      printf '%s\n' "Full uninstall permanently removes Manager data and the verified Manager-owned Core runtime."
+      printf '%s\n' "No new recovery archive will be created. Any pre-existing archives are left untouched."
+      read -r -p "Type DELETE WITHOUT BACKUP to confirm: " interactive_confirm || die "Could not read the confirmation."
+      [[ "$interactive_confirm" == "DELETE WITHOUT BACKUP" ]] || die "Confirmation did not match; nothing was removed."
+      ;;
+    3)
+      MODE="keep"
+      MODE_SELECTED=1
+      APPLY=1
+      CONFIRM_MANAGER=1
+      printf '%s\n' "Only the Manager panel application and its service are removed."
+      printf '%s\n' "Manager settings/state, account, Agent identity, backups and any Manager-owned Core runtime are preserved."
+      read -r -p "Type REMOVE PANEL to confirm: " interactive_confirm || die "Could not read the confirmation."
+      [[ "$interactive_confirm" == "REMOVE PANEL" ]] || die "Confirmation did not match; nothing was removed."
+      ;;
+    4)
+      log "Uninstall cancelled. No files or services were changed."
+      exit 0
+      ;;
+    *)
+      die "Invalid choice; nothing was removed. Run --interactive and choose 1, 2, 3 or 4."
+      ;;
+  esac
+fi
 if (( RECOVER_PARTIAL_INSTALL == 1 )) && [[ "$MODE" == "full" ]]; then
   die "--recover-partial-install handles the panel only; it never removes a Core runtime."
 fi
