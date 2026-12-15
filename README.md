@@ -129,6 +129,42 @@ preserving Manager data and Core, or cancellation. Every removal choice
 requires a separate typed confirmation. Running the script without arguments
 remains a read-only dry run; automation continues to use explicit flags.
 
+#### Refresh an older Core helper before uninstall
+
+Downloading a new `uninstall.sh` does not replace the separately installed root Core helper. If an older helper rejects known date-rotated Core logs, refresh only that helper before retrying Uninstall. This path updates the helper executable and its SHA-256 ownership stamp only; it does not stop or start Core, change Core configuration, touch tunnel state, or modify systemd units/sockets:
+
+```bash
+refresh_manager_core_helper() {
+  local tmp_dir status
+  tmp_dir="$(mktemp -d)" || return
+  mkdir -p "$tmp_dir/scripts/lib" "$tmp_dir/scripts/libexec" || {
+    status=$?
+    rm -rf "$tmp_dir"
+    return "$status"
+  }
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/lib/install-core-helper.sh -o "$tmp_dir/scripts/lib/install-core-helper.sh" || {
+    status=$?
+    rm -rf "$tmp_dir"
+    return "$status"
+  }
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/libexec/waterwall-manager-core -o "$tmp_dir/scripts/libexec/waterwall-manager-core" || {
+    status=$?
+    rm -rf "$tmp_dir"
+    return "$status"
+  }
+  if sudo bash "$tmp_dir/scripts/lib/install-core-helper.sh" --helper-only; then
+    status=0
+  else
+    status=$?
+  fi
+  rm -rf "$tmp_dir"
+  return "$status"
+}
+refresh_manager_core_helper
+```
+
+If the helper refresh succeeds, run the interactive Uninstall command again. If it still refuses ownership verification, stop and inspect the new exact error; do not delete files manually.
+
 #### What full uninstall removes
 
 Choosing either full-removal option performs the removal in one run on the

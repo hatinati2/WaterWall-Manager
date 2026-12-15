@@ -350,6 +350,20 @@ def test_socket_and_root_service_are_private_and_confined() -> None:
     assert "ExecStart=/usr/local/libexec/waterwall-manager-core-bridge" in service_unit
 
 
+
+def test_helper_installer_supports_helper_only_refresh_without_systemd_mutations() -> None:
+    script = INSTALL_HELPER.read_text(encoding="utf-8")
+    subprocess.run(["bash", "-n", str(INSTALL_HELPER)], check=True, timeout=5)
+    assert '"$1" == "--helper-only"' in script
+    assert 'source_files=("$HELPER_SOURCE")' in script
+    helper_install = script.index('install_verified_executable "$HELPER_SOURCE"')
+    helper_only_guard = script.index("if (( HELPER_ONLY == 1 )); then", helper_install)
+    helper_only_exit = script.index("exit 0", helper_only_guard)
+    bridge_install = script.index('install_verified_executable "$BRIDGE_SOURCE"', helper_only_exit)
+    socket_enable = script.index('systemctl enable --now "$SOCKET_NAME"', bridge_install)
+    assert helper_install < helper_only_guard < helper_only_exit < bridge_install < socket_enable
+    assert "no Core service, systemd unit, socket, bridge or sudoers rule was changed" in script
+
 def test_helper_installer_does_not_grant_panel_direct_sudo_access() -> None:
     script = INSTALL_HELPER.read_text(encoding="utf-8")
     subprocess.run(["bash", "-n", str(INSTALL_HELPER)], check=True, timeout=5)
@@ -448,5 +462,6 @@ if __name__ == "__main__":
     test_bridge_verifies_root_owned_helper_and_integrity_stamp()
     test_bridge_runs_only_the_root_owned_helper_without_a_shell()
     test_socket_and_root_service_are_private_and_confined()
+    test_helper_installer_supports_helper_only_refresh_without_systemd_mutations()
     test_helper_installer_does_not_grant_panel_direct_sudo_access()
     print("Core lifecycle bridge tests passed.")

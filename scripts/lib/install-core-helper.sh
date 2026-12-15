@@ -25,12 +25,28 @@ readonly LEGACY_SUDOERS_RULE="waterwall-manager ALL=(root) NOPASSWD: /usr/local/
 
 die() { printf '[WaterWall Manager Core helper] ERROR: %s\n' "$*" >&2; exit 1; }
 
+HELPER_ONLY=0
+if [[ "$#" -eq 1 && "$1" == "--helper-only" ]]; then
+  HELPER_ONLY=1
+elif [[ "$#" -ne 0 ]]; then
+  die "Unexpected argument. Use --helper-only to refresh only the restricted Core helper."
+fi
+
 [[ "$(id -u)" -eq 0 ]] || die "Run as root."
 getent passwd waterwall-manager >/dev/null 2>&1 || die "The Manager service account does not exist."
-for command_name in install visudo systemctl stat sha256sum cmp mktemp getent; do
+for command_name in install stat sha256sum mktemp getent; do
   command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
 done
-for source_file in "$HELPER_SOURCE" "$BRIDGE_SOURCE" "$SOCKET_UNIT_SOURCE" "$SERVICE_UNIT_SOURCE"; do
+if (( HELPER_ONLY == 0 )); then
+  for command_name in visudo systemctl cmp; do
+    command -v "$command_name" >/dev/null 2>&1 || die "$command_name is required."
+  done
+fi
+source_files=("$HELPER_SOURCE")
+if (( HELPER_ONLY == 0 )); then
+  source_files+=("$BRIDGE_SOURCE" "$SOCKET_UNIT_SOURCE" "$SERVICE_UNIT_SOURCE")
+fi
+for source_file in "${source_files[@]}"; do
   [[ -f "$source_file" && ! -L "$source_file" ]] || die "A Core helper source or unit file is missing or unsafe: $source_file"
 done
 assert_root_directory() {
@@ -43,7 +59,9 @@ assert_root_directory() {
 }
 
 assert_root_directory /usr/local
-assert_root_directory /etc/systemd/system
+if (( HELPER_ONLY == 0 )); then
+  assert_root_directory /etc/systemd/system
+fi
 
 if [[ -e /usr/local/libexec || -L /usr/local/libexec ]]; then
   assert_root_directory /usr/local/libexec
@@ -121,8 +139,15 @@ install_verified_unit() {
   mv -f -- "$stamp_temporary" "$stamp"
 }
 
-printf '[WaterWall Manager Core helper] Installing the verified root-owned helper and bridge.\n'
+printf '[WaterWall Manager Core helper] Installing the verified root-owned helper.\n'
 install_verified_executable "$HELPER_SOURCE" "$HELPER_PATH" "$HELPER_STAMP"
+
+if (( HELPER_ONLY == 1 )); then
+  printf '[WaterWall Manager Core helper] Helper-only refresh completed; no Core service, systemd unit, socket, bridge or sudoers rule was changed.\n'
+  exit 0
+fi
+
+printf '[WaterWall Manager Core helper] Installing the peer-checked bridge and systemd units.\n'
 install_verified_executable "$BRIDGE_SOURCE" "$BRIDGE_PATH" "$BRIDGE_STAMP"
 install_verified_unit "$SOCKET_UNIT_SOURCE" "$SOCKET_UNIT" "$SOCKET_UNIT_STAMP"
 install_verified_unit "$SERVICE_UNIT_SOURCE" "$SERVICE_UNIT" "$SERVICE_UNIT_STAMP"

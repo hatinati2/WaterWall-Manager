@@ -33,6 +33,12 @@ Running the uninstaller with no arguments remains a read-only dry run.
 Scripted/non-interactive use continues to use the explicit flags documented
 in the sections below.
 
+## Refreshing an older Core helper
+
+The Core helper is installed separately from the Manager panel. Downloading a newer `uninstall.sh` alone does not update it. When a known daily-rotated Core log is rejected by an older installed helper, use the README's **Refresh an older Core helper before uninstall** command. The `--helper-only` mode verifies the existing helper against its installed SHA-256 ownership stamp, then replaces only the helper executable and matching stamp. It does not operate the Core service or touch systemd units, sockets, bridge files, sudoers rules, tunnel configs or tunnel state.
+
+If the helper still rejects ownership after refresh, stop and investigate the exact new error rather than deleting files manually.
+
 ## Scope and ownership boundary
 
 The uninstaller has three explicit modes. Running it without arguments is a read-only dry run.
