@@ -159,12 +159,13 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 if (( INTERACTIVE == 1 )); then
-  (( APPLY == 0 && MODE_SELECTED == 0 && CONFIRM_MANAGER == 0
-     && CONFIRM_REMOVE_STATE == 0 && CONFIRM_REMOVE_ALL == 0
-     && PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0
-     && NO_BACKUP == 0 && CONFIRM_NO_BACKUP == 0
-     && DRY_RUN_REQUESTED == 0 && RECOVER_PARTIAL_INSTALL == 0 ))
-    || die "--interactive cannot be combined with explicit uninstall mode/confirmation flags."
+  if (( APPLY != 0 || MODE_SELECTED != 0 || CONFIRM_MANAGER != 0
+        || CONFIRM_REMOVE_STATE != 0 || CONFIRM_REMOVE_ALL != 0
+        || PURGE_BACKUPS != 0 || CONFIRM_PURGE_BACKUPS != 0
+        || NO_BACKUP != 0 || CONFIRM_NO_BACKUP != 0
+        || DRY_RUN_REQUESTED != 0 || RECOVER_PARTIAL_INSTALL != 0 )); then
+    die "--interactive cannot be combined with explicit uninstall mode/confirmation flags."
+  fi
   [[ "$(id -u)" -eq 0 ]] || die "Run the interactive uninstall as root (for example, with sudo)."
   [[ -t 0 && -t 1 ]] || die "--interactive requires an interactive terminal; use the documented explicit flags for automation."
 
