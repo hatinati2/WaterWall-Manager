@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import pty
+import select
 import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -512,6 +515,55 @@ esac
         # BASH_ENV defines systemctl as a function before the real script starts.
         return run(["bash", str(UNINSTALL), *args], env=env)
 
+
+    def uninstall_interactive(self, *answers: str, **overrides: str) -> subprocess.CompletedProcess[str]:
+        env = self.env(**overrides)
+        env["WM_SYSTEMCTL_BINARY"] = str(self.mock_bin / "systemctl")
+        env["BASH_ENV"] = str(self.temp_root / "bash-env")
+        probe = run(
+            ["bash", "-c", 'type systemctl >/dev/null && systemctl __wm-test-probe'],
+            env=env,
+        )
+        require(
+            probe.returncode == 0 and probe.stdout.strip() == "fixture-systemctl-shim",
+            "Disposable systemctl shim is not active; refusing interactive uninstall.",
+        )
+        master_fd, slave_fd = pty.openpty()
+        command = ["bash", str(UNINSTALL), "--interactive"]
+        process = subprocess.Popen(
+            command, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
+            env=env, close_fds=True,
+        )
+        os.close(slave_fd)
+        output = bytearray()
+        try:
+            for answer in answers:
+                os.write(master_fd, answer.encode("utf-8") + b"\n")
+            deadline = time.monotonic() + 40
+            while True:
+                readable, _, _ = select.select([master_fd], [], [], 0.1)
+                if readable:
+                    try:
+                        chunk = os.read(master_fd, 65536)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                elif process.poll() is not None:
+                    break
+                if time.monotonic() >= deadline:
+                    process.kill()
+                    raise AssertionError("Interactive uninstall did not finish within the test timeout.")
+            return_code = process.wait(timeout=5)
+        finally:
+            os.close(master_fd)
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        return subprocess.CompletedProcess(
+            command, return_code, output.decode("utf-8", errors="replace"), "",
+        )
     def systemctl_log(self) -> str:
         return (self.test_state / "systemctl.log").read_text(encoding="utf-8")
 
@@ -922,6 +974,68 @@ def test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed() -> Non
         fixture.assert_unmanaged_untouched()
 
 
+def test_interactive_uninstall_choices_apply_expected_scope() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall_interactive("1", "DELETE")
+        require(result.returncode == 0,
+                f"Interactive full uninstall with backup failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
+                and not SERVICE_FILE.exists() and not CORE_RUNTIME_UNIT.exists(),
+                "Interactive full uninstall with backup left Manager/Core application files.")
+        archives = list(BACKUP_ROOT.glob("*.tar.gz"))
+        require(len(archives) == 2,
+                "Interactive default choice did not retain both Manager and Core archives.")
+        fixture.assert_unmanaged_untouched()
+
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall_interactive("2", "DELETE WITHOUT BACKUP")
+        require(result.returncode == 0,
+                f"Interactive full uninstall without backup failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
+                and not SERVICE_FILE.exists() and not CORE_RUNTIME_UNIT.exists(),
+                "Interactive no-backup choice left Manager/Core application files.")
+        require(not BACKUP_ROOT.exists(),
+                "Interactive no-backup choice created an uninstall archive.")
+        fixture.assert_unmanaged_untouched()
+
+    with HostFixture(with_core_runtime=True, with_agent_listener=True) as fixture:
+        result = fixture.uninstall_interactive("3", "REMOVE PANEL")
+        require(result.returncode == 0,
+                f"Interactive panel-only removal failed:\n{result.stdout}\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists(),
+                "Interactive panel-only choice left the application or panel unit.")
+        require(ENV_DIR.is_dir() and ENV_FILE.is_file() and STATE_DIR.is_dir()
+                and BACKUP_STATE_DIR.is_dir() and account_exists() and group_exists(),
+                "Interactive panel-only choice did not preserve Manager settings/state/account.")
+        require(CORE_INSTALL_ROOT.is_dir() and CORE_CONFIG_ROOT.is_dir()
+                and CORE_RUNTIME_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file(),
+                "Interactive panel-only choice changed the Manager-owned Core runtime.")
+        require(not AGENT_SERVICE_FILE.exists() and not AGENT_SERVICE_STAMP.exists(),
+                "Interactive panel-only choice left the Agent listener systemd unit.")
+        fixture.assert_unmanaged_untouched()
+
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall_interactive("4")
+        require(result.returncode == 0 and "Uninstall cancelled" in result.stdout,
+                f"Interactive cancel did not exit cleanly:\n{result.stdout}\n{result.stderr}")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir()
+                and CORE_INSTALL_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file(),
+                "Interactive cancel changed Manager/Core resources.")
+        require("stop waterwall-manager.service" not in fixture.systemctl_log()
+                and "disable waterwall-manager.service" not in fixture.systemctl_log(),
+                "Interactive cancel stopped or disabled the Manager service.")
+        fixture.assert_unmanaged_untouched()
+
+
+def test_interactive_uninstall_requires_a_terminal() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall("--interactive")
+        require(result.returncode != 0 and "requires an interactive terminal" in result.stderr,
+                "Interactive mode did not fail closed without a terminal.")
+        require(INSTALL_ROOT.is_dir() and SERVICE_FILE.is_file() and STATE_DIR.is_dir()
+                and CORE_INSTALL_ROOT.is_dir() and CORE_RUNTIME_UNIT.is_file(),
+                "Non-terminal interactive invocation changed Manager/Core resources.")
+        fixture.assert_unmanaged_untouched()
 def test_full_uninstall_core_preflight_failure_is_non_destructive() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
         result = fixture.uninstall("--dry-run", "--remove-all", WM_CORE_PREFLIGHT_FAIL="1")
@@ -1208,6 +1322,12 @@ def main() -> None:
          test_unexpected_install_content_fails_closed),
         ("full uninstall removes only verified Manager-owned Core",
          test_full_uninstall_removes_only_verified_manager_owned_core),
+        ("full uninstall can skip new archives when explicitly confirmed",
+         test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed),
+        ("interactive uninstall choices apply the expected scope",
+         test_interactive_uninstall_choices_apply_expected_scope),
+        ("interactive uninstall requires a terminal",
+         test_interactive_uninstall_requires_a_terminal),
         ("full uninstall fails closed on Core ownership preflight errors",
          test_full_uninstall_core_preflight_failure_is_non_destructive),
         ("full uninstall restores Manager application when Core removal fails",
