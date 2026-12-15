@@ -906,7 +906,7 @@ def test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed() -> Non
             "--no-backup", "--confirm-no-backup",
         )
         require(result.returncode == 0,
-                f"Full no-backup uninstall failed:\\n{result.stdout}\\n{result.stderr}")
+                f"Full no-backup uninstall failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
                 and not ENV_DIR.exists() and not STATE_DIR.exists() and not BACKUP_STATE_DIR.exists(),
                 "No-backup full uninstall left active Manager application/state paths.")
@@ -920,6 +920,7 @@ def test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed() -> Non
         require("uninstall --no-backup" in helper_calls,
                 "No-backup full uninstall did not pass the explicit opt-out to the Core helper.")
         fixture.assert_unmanaged_untouched()
+
 
 def test_full_uninstall_core_preflight_failure_is_non_destructive() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
