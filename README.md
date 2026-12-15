@@ -41,12 +41,22 @@ A per-server, self-hosted management panel for the [WaterWall networking core](h
 - [Safe Manager uninstall](docs/UNINSTALL.md)
 - [Agent pairing and identity](docs/AGENT-PAIRING.md)
 - [Two-server tunnel quickstart (Persian)](docs/TWO-SERVER-QUICKSTART.md)
+- [Peer pairing and TCP service forwarding walkthrough (Persian)](docs/PEER-AND-TCP-SERVICE-FORWARDING.md)
 - [Guided WireGuard packet tunnel template](docs/WIREGUARD-TUNNEL-TEMPLATE.md)
 - [Guided WireGuard account-backed connection mode](docs/WIREGUARD-CONNECTION-MODE-TEMPLATE.md)
 - [Browser-only WireGuard Client handoff](docs/WIREGUARD-CLIENT-TRANSFER.md)
 - [Short-lived Client endpoint transfer codes](docs/SHORT-LIVED-CLIENT-ENDPOINT-CODES.md)
 - [Guided Client endpoint transfer in paired templates](docs/GUIDED-TEMPLATE-ENDPOINT-TRANSFER.md)
 - [Guided TUN / RawSocket packet gateway and Router](docs/PACKET-ADAPTER-ROUTER-TEMPLATE.md)
+
+
+## Peer pairing and TCP service forwarding (Persian)
+
+برای راه‌اندازی دو سرور، ابتدا در صفحهٔ **Servers** روی Manager آلمان یک کد یک‌بارمصرف با نقش **Server** بسازید؛ سپس آن را در Manager ایران با **Connect securely** وارد کنید. پس از Pairing، روی Manager آلمان مجوز **Server endpoint** را برای Agent ایران فعال کنید.
+
+سپس از **Tunnel Builder → TCP service forwarding** طرح Client/Server را بسازید. برای استقرار Peer-based، همان فایل طراحی را روی هر دو Manager بارگذاری و با نام یکسان به‌صورت Draft ذخیره کنید؛ روی ایران نقش **CLIENT** و روی آلمان نقش **SERVER** را انتخاب کنید. از بخش **Multi-Tunnel Deployment** ابتدا **Validate local selection** و **Prepare both endpoints** را اجرا کنید و فقط پس از آماده‌شدن هر دو سمت، در زمان نگهداری مناسب **Confirm live Deploy** را بزنید.
+
+**توجه:** کد Peer با پیشوند `WWM1.` فقط دو Manager را جفت می‌کند؛ کد Quick TCP tunnel با پیشوند `WWM1:` یک انتقال جداگانه است و برای تونل تک‌مسیره به Pairing نیاز ندارد. راهنمای کامل، پورت‌ها، مقادیر نمونه و روش سریع در [راهنمای فارسی Peer و TCP Service Forwarding](docs/PEER-AND-TCP-SERVICE-FORWARDING.md) آمده است.
 
 ## Repository layout
 
