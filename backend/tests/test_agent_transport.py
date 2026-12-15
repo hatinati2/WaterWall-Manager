@@ -1191,6 +1191,7 @@ def test_mtls_listener_dispatches_scoped_client_tunnel_transfer(tmp_path, monkey
     assert "client_config" not in response
     assert "server_config" not in response
 
+
 def test_agent_listener_rejects_noise_pairing_when_bootstrap_is_not_enabled(tmp_path):
     state_directory = tmp_path / "manager-state"
     state_directory.mkdir(mode=0o700)
