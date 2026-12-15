@@ -107,12 +107,20 @@ older installation, download the latest script first so the menu is available;
 the temporary file keeps the terminal attached for the interactive prompts:
 
 ```bash
-tmp_script="$(mktemp)"
-curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/uninstall.sh -o "$tmp_script" || { rm -f "$tmp_script"; exit 1; }
-sudo bash "$tmp_script" --interactive
-status=$?
-rm -f "$tmp_script"
-exit "$status"
+run_manager_uninstall() {
+  local tmp_script status
+  tmp_script="$(mktemp)" || return
+  curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/uninstall.sh -o "$tmp_script" || {
+    status=$?
+    rm -f "$tmp_script"
+    return "$status"
+  }
+  sudo bash "$tmp_script" --interactive
+  status=$?
+  rm -f "$tmp_script"
+  return "$status"
+}
+run_manager_uninstall
 ```
 
 The default is full removal with verified Manager/Core backups. The menu also
