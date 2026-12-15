@@ -1,5 +1,38 @@
 # WaterWall Manager uninstall
 
+## Interactive uninstall
+
+For a guided terminal menu, run:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --interactive
+```
+
+Choose one of the following:
+
+1. **Full uninstall with verified backups (default).** Removes the Manager
+   application, settings/state, Agent identity and only a Core runtime whose
+   Manager ownership verifies. It creates private Manager and Core recovery
+   archives. The archives are not encrypted and may contain private keys,
+   credentials and tunnel configs.
+2. **Full uninstall without creating new backups.** Performs the same full
+   removal, but creates no new recovery archives. Any older archives already
+   under `/var/backups/waterwall-manager` are left untouched.
+3. **Remove the panel only.** Removes the application and panel service while
+   preserving Manager settings/state, account, Agent private state, existing
+   panel backups and any Manager-owned Core runtime.
+4. **Cancel.** Makes no changes.
+
+Pressing Enter selects option 1. Every removal option asks for a separate
+confirmation phrase; the no-backup option requires the exact phrase
+`DELETE WITHOUT BACKUP`. The menu is available only in a real terminal and
+requires root. It does not open firewall ports or touch unmanaged WaterWall
+services, tunnels, configs or unrelated units.
+
+Running the uninstaller with no arguments remains a read-only dry run.
+Scripted/non-interactive use continues to use the explicit flags documented
+in the sections below.
+
 ## Scope and ownership boundary
 
 The uninstaller has three explicit modes. Running it without arguments is a read-only dry run.
