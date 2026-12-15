@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from waterwall_manager.agents.listener import start_agent_listener
+from waterwall_manager.agents.noise_pairing import NOISE_PREFACE
 from waterwall_manager.agents.registry import (
     approve_agent,
     complete_pairing,
@@ -1189,3 +1190,39 @@ def test_mtls_listener_dispatches_scoped_client_tunnel_transfer(tmp_path, monkey
     assert response["core_service_changed"] is False
     assert "client_config" not in response
     assert "server_config" not in response
+
+
+def test_agent_listener_rejects_noise_pairing_when_bootstrap_is_not_enabled(tmp_path):
+    state_directory = tmp_path / "manager-state"
+    state_directory.mkdir(mode=0o700)
+    state_directory.chmod(0o700)
+    keys = generate_agent_keypair()
+    paths = _tls_material(tmp_path, keys.private_key_raw)
+    server_context = build_server_tls_context(
+        certificate_path=paths["server_cert"],
+        private_key_path=paths["server_key"],
+        client_ca_path=paths["ca"],
+    )
+
+    async def exercise() -> None:
+        server = await start_agent_listener(
+            state_directory,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            tls_context=server_context,
+        )
+        try:
+            port = server.sockets[0].getsockname()[1]
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(NOISE_PREFACE + bytes(range(32)))
+            await writer.drain()
+            assert await asyncio.wait_for(reader.read(), timeout=5) == b""
+            writer.close()
+            await writer.wait_closed()
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    asyncio.run(exercise())
+    assert not (state_directory / "agents.sqlite3").exists()
+
