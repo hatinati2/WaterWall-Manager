@@ -191,7 +191,6 @@ A focused review of the invitation-bound Noise-PSK server path found that the po
 Both tests use temporary private state directories and in-memory frame callbacks. They do not open a listener, perform network I/O, start Core, or touch a VPS.
 
 
-
 ### 2.10 Agent listener — pairing bootstrap remains opt-in
 
 A review of the public Agent listener front door confirmed that Noise pairing is disabled by default and is enabled only through the explicit `allow_pairing_bootstrap` option. The regression case below exercises the actual TCP front door with the default policy, sends the Noise preface, and verifies that the connection is closed before the Agent registry is created.
