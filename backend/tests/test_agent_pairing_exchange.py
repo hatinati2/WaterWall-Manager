@@ -380,4 +380,3 @@ def test_noise_pairing_rejects_unauthenticated_request_before_bootstrap(
     # response. Invalid ciphertext must fail before any pairing state is created.
     assert len(sent) == 1
     assert list_agents(state / "agents.sqlite3") == ()
-\n
