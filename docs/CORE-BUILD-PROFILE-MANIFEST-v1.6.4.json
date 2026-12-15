@@ -8,7 +8,7 @@
   "release_artifacts": [
     {
       "architecture": "amd64",
-      "archive_sha256": "5a75f4c002b98b72e75f0cfcdf",
+      "archive_sha256": "5a75f4c002b98b72e75f0c6ca15d8c1847799b3d8633d30b8e97fb5580a369fd",
       "asset": "Waterwall-linux-clang-x64.zip",
       "configure_preset": "linux-clang-x64",
       "manager_selection": "preferred",
