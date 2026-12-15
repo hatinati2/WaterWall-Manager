@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
 
@@ -201,4 +202,52 @@ def test_pending_agent_cannot_trigger_ca_provisioning(tmp_path):
             now_epoch=NOW + 2,
         )
 
+    assert not (state_directory / "manager-ca").exists()
+
+
+def test_manager_ca_rejects_permissive_lock_file_without_repairing_it(tmp_path):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+    lock_path = state_directory / ".manager-ca.lock"
+    lock_path.write_text("", encoding="utf-8")
+    lock_path.chmod(0o644)
+
+    with pytest.raises(ManagerCAStoreError, match="unsafe ownership or permissions"):
+        provision_manager_ca(state_directory, now_epoch=NOW)
+
+    assert stat.S_IMODE(lock_path.stat().st_mode) == 0o644
+    assert not (state_directory / "manager-ca").exists()
+
+
+def test_manager_ca_rejects_hardlinked_lock_file(tmp_path):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+    lock_path = state_directory / ".manager-ca.lock"
+    alias_path = state_directory / "manager-ca-lock-alias"
+    lock_path.write_text("", encoding="utf-8")
+    lock_path.chmod(0o600)
+    os.link(lock_path, alias_path)
+
+    with pytest.raises(ManagerCAStoreError, match="unsafe ownership or permissions"):
+        provision_manager_ca(state_directory, now_epoch=NOW)
+
+    assert lock_path.stat().st_nlink == 2
+    assert alias_path.read_text(encoding="utf-8") == ""
+    assert not (state_directory / "manager-ca").exists()
+
+
+def test_manager_ca_rejects_symlink_lock_without_touching_target(tmp_path):
+    state_directory = tmp_path / "state"
+    _private_state_directory(state_directory)
+    lock_path = state_directory / ".manager-ca.lock"
+    target = tmp_path / "external-lock-target"
+    target.write_text("sentinel", encoding="utf-8")
+    target.chmod(0o600)
+    lock_path.symlink_to(target)
+
+    with pytest.raises(ManagerCAStoreError, match="lock file is unavailable"):
+        provision_manager_ca(state_directory, now_epoch=NOW)
+
+    assert lock_path.is_symlink()
+    assert target.read_text(encoding="utf-8") == "sentinel"
     assert not (state_directory / "manager-ca").exists()
