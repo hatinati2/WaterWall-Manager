@@ -126,6 +126,9 @@ run_manager_uninstall
 The default is full removal with verified Manager/Core backups. The menu also
 offers full removal without creating a new backup, panel-only removal while
 preserving Manager data and Core, or cancellation. Every removal choice
+requires a separate typed confirmation. Running the script without arguments
+remains a read-only dry run; automation continues to use explicit flags.
+
 #### Refresh an older Core helper before uninstall
 
 Downloading a new `uninstall.sh` does not replace the separately installed root Core helper. If an older helper rejects known date-rotated Core logs, refresh only that helper before retrying Uninstall. This path updates the helper executable and its SHA-256 ownership stamp only; it does not stop or start Core, change Core configuration, touch tunnel state, or modify systemd units/sockets:
