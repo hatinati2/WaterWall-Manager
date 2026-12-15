@@ -40,6 +40,31 @@ def make_archive(entries: dict[str, bytes]) -> bytes:
 
 
 class CoreLifecycleHelperTests(unittest.TestCase):
+    def test_manager_core_log_names_accept_daily_rotation_but_reject_unknown_entries(self) -> None:
+        for name in (
+            "core.log",
+            "network.log",
+            "dns.log",
+            "internal.log",
+            "core.20261211.log",
+            "internal.20261215.log",
+            "network.20261215.log",
+            "dns.20260101.log",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(helper._is_manager_core_log_name(name))
+
+        for name in (
+            "manual.log",
+            "core.20261340.log",
+            "core.2026121.log",
+            "other.20261215.log",
+            "core.20261215.log.gz",
+            "../core.log",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(helper._is_manager_core_log_name(name))
+
     def test_supported_machine_aliases(self) -> None:
         for machine, expected in (
             ("x86_64", "amd64"),
