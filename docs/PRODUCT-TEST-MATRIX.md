@@ -185,7 +185,7 @@ A focused review of the invitation-bound Noise-PSK server path found that the po
 
 | Test | Safety property | Status |
 |---|---|---|
-| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown/expired invitation IDs are rejected before reading or writing any Noise frame. | Pending CI |
+| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown invitation IDs are rejected before reading or writing any Noise frame. | Pending CI |
 | `test_noise_pairing_rejects_unauthenticated_request_before_bootstrap` | Invalid encrypted request data is rejected before the pairing bootstrap dispatcher runs or creates a peer. | Pending CI |
 
 Both tests use temporary private state directories and in-memory frame callbacks. They do not open a listener, perform network I/O, start Core, or touch a VPS.
