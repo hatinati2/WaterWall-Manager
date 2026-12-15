@@ -24,6 +24,35 @@ The new panel flow does not require SSH/SCP or manual certificate bundles. The p
 
 The systemd unit declares StateDirectory=waterwall-manager with mode 0700 and configures WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager. The API also verifies that the configured directory is canonical, service-owned, and private before opening the registry. This affects future installations/updates only; no running panel or VPS was modified here.
 
+## Recovering after an accidental revoke
+
+Revocation is intentionally irreversible: revoked Agent rows remain in the
+receiving Manager's registry for auditability, and an Agent fingerprint cannot
+be enrolled again on that Manager. Creating another invitation while the
+joining Manager still uses the same local Agent key will therefore not restore
+the connection.
+
+To pair again, rotate the **local Agent identity on the Manager that will enter
+the new connection code**. Run this as the dedicated Manager account:
+
+```bash
+sudo -u waterwall-manager env WATERWALL_MANAGER_STATE_DIR=/var/lib/waterwall-manager \
+  /opt/waterwall-manager/venv/bin/waterwall-manager-agent-enroll identity rotate --confirm
+```
+
+The command creates a new Ed25519 Agent key and atomically replaces only
+`agent-identity/agent-key.pem`. The previous private key is preserved in the
+private `agent-identity/retired/` directory, with owner-only permissions. It
+does not delete revoked registry rows, change the Manager UUID or Agent CA,
+remove outbound peer profiles, restart Core, change tunnels, or modify firewall
+rules. Existing outbound profiles keep their own credentials; the new pairing
+creates a separate profile ID.
+
+After rotation, create a **fresh** one-time invitation on the receiving Manager
+and connect from the Manager whose identity was rotated. Do not retry a code
+or signed pairing attempt created before rotation. For a reverse-direction
+pairing, rotate the local Agent identity on that other initiating Manager too.
+
 ## One-time connection-code flow
 
 1. An authenticated administrator on the receiving Manager creates an invitation from **Servers → Create a code**. The panel defaults to a five-minute lifetime and creates the existing Manager-owned Agent listener on the explicitly selected TCP endpoint.
