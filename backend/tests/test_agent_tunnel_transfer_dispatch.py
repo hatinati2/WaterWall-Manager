@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import os
+import stat
+
+import pytest
+
 from waterwall_manager.agents import dispatch
 from waterwall_manager.agents.registry import AgentPeer
 from waterwall_manager.agents.transport import AuthenticatedAgentTunnelTransferRequest
@@ -459,3 +464,69 @@ def test_client_transfer_rechecks_role_grant_before_registration(monkeypatch) ->
 
     assert permission_checks == ["client", "client"]
 
+
+
+
+def test_client_tunnel_transfer_lock_excludes_concurrent_transfer_and_releases(tmp_path) -> None:
+    database_path = str(tmp_path / "agents.sqlite3")
+    first = dispatch._acquire_client_tunnel_transfer_lock(database_path)
+    try:
+        with pytest.raises(dispatch.AgentDispatchError, match="currently being processed"):
+            dispatch._acquire_client_tunnel_transfer_lock(database_path)
+    finally:
+        dispatch._release_client_tunnel_transfer_lock(first)
+
+    second = dispatch._acquire_client_tunnel_transfer_lock(database_path)
+    dispatch._release_client_tunnel_transfer_lock(second)
+
+
+def test_client_tunnel_transfer_lock_rejects_non_private_state_directory(tmp_path) -> None:
+    database_path = str(tmp_path / "agents.sqlite3")
+    tmp_path.chmod(0o755)
+    try:
+        with pytest.raises(dispatch.AgentDispatchError, match="lock directory is unsafe"):
+            dispatch._acquire_client_tunnel_transfer_lock(database_path)
+    finally:
+        tmp_path.chmod(0o700)
+
+
+def test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it(tmp_path) -> None:
+    database_path = str(tmp_path / "agents.sqlite3")
+    lock_path = tmp_path / ".agent-client-tunnel-transfer.lock"
+    lock_path.write_text("", encoding="utf-8")
+    lock_path.chmod(0o644)
+
+    with pytest.raises(dispatch.AgentDispatchError, match="lock file is unsafe"):
+        dispatch._acquire_client_tunnel_transfer_lock(database_path)
+
+    assert stat.S_IMODE(lock_path.stat().st_mode) == 0o644
+
+
+def test_client_tunnel_transfer_lock_rejects_hardlinked_lock_file(tmp_path) -> None:
+    database_path = str(tmp_path / "agents.sqlite3")
+    lock_path = tmp_path / ".agent-client-tunnel-transfer.lock"
+    second_link = tmp_path / "lock-alias"
+    lock_path.write_text("", encoding="utf-8")
+    lock_path.chmod(0o600)
+    os.link(lock_path, second_link)
+
+    with pytest.raises(dispatch.AgentDispatchError, match="lock file is unsafe"):
+        dispatch._acquire_client_tunnel_transfer_lock(database_path)
+
+    assert lock_path.stat().st_nlink == 2
+    assert second_link.read_text(encoding="utf-8") == ""
+
+
+def test_client_tunnel_transfer_lock_rejects_symlink_without_touching_target(tmp_path) -> None:
+    database_path = str(tmp_path / "agents.sqlite3")
+    lock_path = tmp_path / ".agent-client-tunnel-transfer.lock"
+    target = tmp_path / "lock-target"
+    target.write_text("sentinel", encoding="utf-8")
+    target.chmod(0o600)
+    lock_path.symlink_to(target)
+
+    with pytest.raises(dispatch.AgentDispatchError, match="lock is unavailable"):
+        dispatch._acquire_client_tunnel_transfer_lock(database_path)
+
+    assert lock_path.is_symlink()
+    assert target.read_text(encoding="utf-8") == "sentinel"
