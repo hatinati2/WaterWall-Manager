@@ -165,6 +165,7 @@ if (( INTERACTIVE == 1 )); then
      && NO_BACKUP == 0 && CONFIRM_NO_BACKUP == 0
      && DRY_RUN_REQUESTED == 0 && RECOVER_PARTIAL_INSTALL == 0 ))
     || die "--interactive cannot be combined with explicit uninstall mode/confirmation flags."
+  [[ "$(id -u)" -eq 0 ]] || die "Run the interactive uninstall as root (for example, with sudo)."
   [[ -t 0 && -t 1 ]] || die "--interactive requires an interactive terminal; use the documented explicit flags for automation."
 
   printf '\nWaterWall Manager uninstall\n'
