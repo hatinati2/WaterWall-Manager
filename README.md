@@ -102,18 +102,59 @@ The uninstaller has three explicit modes. Running it without `--apply` is read-o
 
 ### Interactive uninstall
 
-Run the uninstaller with `--interactive` for a terminal menu that asks whether
-to keep a recovery backup:
+Run the current uninstaller with `--interactive` for a terminal menu. On an
+older installation, download the latest script first so the menu is available;
+the temporary file keeps the terminal attached for the interactive prompts:
 
 ```bash
-sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --interactive
+tmp_script="$(mktemp)"
+curl -fsSL https://raw.githubusercontent.com/hatinati2/WaterWall-Manager/main/scripts/uninstall.sh -o "$tmp_script" || { rm -f "$tmp_script"; exit 1; }
+sudo bash "$tmp_script" --interactive
+status=$?
+rm -f "$tmp_script"
+exit "$status"
 ```
 
 The default is full removal with verified Manager/Core backups. The menu also
-offers full removal without new backups, panel-only removal while preserving
-Manager data and Core, or cancellation. Every removal choice requires a
-separate typed confirmation. Running the script without arguments remains a
-read-only dry run; automation continues to use explicit flags.
+offers full removal without creating a new backup, panel-only removal while
+preserving Manager data and Core, or cancellation. Every removal choice
+requires a separate typed confirmation. Running the script without arguments
+remains a read-only dry run; automation continues to use explicit flags.
+
+#### What full uninstall removes
+
+Choosing either full-removal option performs the removal in one run on the
+current VPS; a second cleanup command is not normally required. On success it
+removes the Manager application and Python environment
+(`/opt/waterwall-manager`), panel settings and active state
+(`/etc/waterwall-manager` and `/var/lib/waterwall-manager`), the private
+panel backup store (`/var/lib/waterwall-manager-backups`), the dedicated
+`waterwall-manager` account/group, the Manager panel service, and the
+optional Manager-owned Agent listener service. It also removes the
+Manager-specific Core helper/bridge, integrity stamps, helper units and
+sudoers permission. If—and only if—the ownership record, hashes, fixed
+systemd unit and expected directory contents verify, it removes the
+Manager-owned Core service, binaries, configuration, state and logs.
+
+The operation is local to the VPS where it runs. It does not remove a separate
+manually installed or third-party WaterWall service, resources on another VPS,
+shared operating-system packages, unrelated systemd services, or firewall
+rules. If Manager ownership of a Core resource cannot be proven, that resource
+is deliberately left untouched and the uninstall stops rather than guessing.
+Review any reported refusal or rollback warning; do not use manual deletion
+commands to bypass the ownership checks.
+
+#### Backup files and retained items
+
+The backup choice is separate from removal of the active installation.
+**Full removal with backup** creates verified recovery archive(s) under
+`/var/backups/waterwall-manager`; those archives intentionally remain after
+uninstall and are not encrypted. **Full removal without backup** creates no
+new archives, but any archives already in that directory are intentionally
+left untouched. Thus the no-backup choice removes the live Manager
+installation, but does not erase historical recovery archives. The existing
+backup-purge flags are documented in [Safe Manager uninstall](docs/UNINSTALL.md).
+
 ### Uninstall test coverage
 
 The destructive acceptance suite runs on a disposable GitHub-hosted Ubuntu runner. It checks full-removal orchestration, Core ownership-preflight failures, rollback behavior, backup retention/purge and sentinels for unrelated resources. Core helper unit tests also cover the helper's uninstall/rollback paths. Any additional live-host acceptance is deferred to final project review and is not required to merge or install the current Manager release.
