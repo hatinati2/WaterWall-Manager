@@ -227,6 +227,114 @@ def _identity_create(state_directory: Path) -> int:
     }, sort_keys=True))
     return 0
 
+def _identity_rotate(state_directory: Path, *, confirm: bool) -> int:
+    """Replace this Manager's local pairing identity without deleting its prior key."""
+    if not confirm:
+        raise AgentEnrollmentCLIError(
+            "Identity rotation changes this host's identity for future pairings. "
+            "Pass --confirm to proceed."
+        )
+
+    key_path, current_key = _identity_private_key(state_directory)
+    current_pem = _read_private_file(key_path, max_bytes=64 * 1024)
+    current_public_raw = current_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    current_fingerprint = "sha256:" + hashlib.sha256(current_public_raw).hexdigest()
+
+    identity_directory = _ensure_private_directory(state_directory / _IDENTITY_DIRECTORY)
+    retired_directory = _ensure_private_directory(identity_directory / "retired")
+    retired_filename = f"agent-key-{current_fingerprint.removeprefix('sha256:')}.pem"
+    retired_path = retired_directory / retired_filename
+
+    # Preserve the old private key under a private, fingerprint-addressed name.
+    # A retry may reuse an identical archive left by an interrupted prior run,
+    # but it must never overwrite a different file.
+    if os.path.lexists(retired_path):
+        archived_pem = _read_private_file(retired_path, max_bytes=64 * 1024)
+        if archived_pem != current_pem:
+            raise AgentEnrollmentCLIError(
+                "The retired-key archive path is occupied by different content; "
+                "no identity was changed."
+            )
+    else:
+        _write_new_private_file(retired_path, current_pem)
+
+    key_pair = generate_agent_keypair()
+    replacement_key = Ed25519PrivateKey.from_private_bytes(key_pair.private_key_raw)
+    replacement_pem = replacement_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    replacement_public_raw = replacement_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    replacement_fingerprint = "sha256:" + hashlib.sha256(replacement_public_raw).hexdigest()
+    staged_path = identity_directory / f".agent-key-{uuid.uuid4()}.pending"
+
+    try:
+        _write_new_private_file(staged_path, replacement_pem)
+        os.replace(staged_path, key_path)
+        directory_fd = os.open(
+            identity_directory,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except (OSError, AgentEnrollmentCLIError):
+        try:
+            if os.path.lexists(staged_path):
+                staged_path.unlink()
+        except OSError:
+            pass
+
+        # If the atomic replacement happened but its durability check failed,
+        # restore the previous key from the verified private archive.
+        restored = True
+        try:
+            installed_pem = _read_private_file(key_path, max_bytes=64 * 1024)
+            if installed_pem == replacement_pem:
+                restore_path = identity_directory / f".agent-key-{uuid.uuid4()}.restore"
+                _write_new_private_file(restore_path, current_pem)
+                os.replace(restore_path, key_path)
+                directory_fd = os.open(
+                    identity_directory,
+                    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                )
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        except (OSError, AgentEnrollmentCLIError):
+            restored = False
+
+        if not restored:
+            raise AgentEnrollmentCLIError(
+                "Identity rotation could not be confirmed or automatically restored. "
+                "The previous private key is preserved at "
+                f"{retired_path}; do not retry pairing yet."
+            ) from None
+        raise AgentEnrollmentCLIError(
+            "Identity rotation failed safely; the previous identity remains active and its "
+            "private-key "
+            f"archive is preserved at {retired_path}."
+        ) from None
+
+    print(json.dumps({
+        "status": "rotated",
+        "previous_fingerprint": current_fingerprint,
+        "fingerprint": replacement_fingerprint,
+        "private_key_path": str(key_path),
+        "previous_private_key_archive": str(retired_path),
+        "private_key_exported": False,
+    }, sort_keys=True))
+    return 0
+
 
 def _prepare_request(
     state_directory: Path,
@@ -413,6 +521,19 @@ def _parser() -> argparse.ArgumentParser:
         "--state-dir",
         default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"),
     )
+    identity_rotate = identity_commands.add_parser(
+        "rotate",
+        help="replace the local Ed25519 identity while preserving the previous private key",
+    )
+    identity_rotate.add_argument(
+        "--state-dir",
+        default=os.environ.get("WATERWALL_MANAGER_STATE_DIR"),
+    )
+    identity_rotate.add_argument(
+        "--confirm",
+        action="store_true",
+        help="confirm that future pairings on this host will use a new Agent identity",
+    )
 
     prepare = subparsers.add_parser(
         "prepare",
@@ -469,6 +590,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "identity" and args.identity_command == "create":
             return _identity_create(_state_directory(args.state_dir))
+        if args.command == "identity" and args.identity_command == "rotate":
+            return _identity_rotate(
+                _state_directory(args.state_dir),
+                confirm=args.confirm,
+            )
         state_directory = _state_directory(args.state_dir)
         if args.command == "prepare":
             return _prepare_request(
