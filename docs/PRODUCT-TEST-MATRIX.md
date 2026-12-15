@@ -1,7 +1,7 @@
 # WaterWall Manager — Structured Product Test Matrix
 
-**Inventory date:** 14 December 2026  
-**Inventory baseline:** `main` at `fa1c900603bbeb0de5b9a2374528ef214a19820a`  
+**Inventory date:** 15 December 2026  
+**Inventory baseline:** `main` at `2f2fd6d52608e7672151e46a969a8e0d073b1941`
 **Purpose:** map implemented product areas to the automated test inventory and identify what evidence is still missing before product acceptance.
 
 > **Evidence rule:** a test file existing, a CI job passing, or static validation succeeding does not prove a live WaterWall tunnel works. Keep source/schema validation, exact installed-build capability, Core configuration acceptance, service startup, protocol handshake, application traffic, health, rollback, and performance as separate evidence levels.
@@ -160,6 +160,24 @@ New regression tests:
 | `test_operations_sample_api_rejects_oversized_numeric_value_safely` | API returns a sanitized 400 response instead of an unhandled server error; no history DB is created. | Automated — CI (PR #232) |
 
 All tests use temporary directories and mocked host metric sources. They do not inspect or modify a real host, network interface, cgroup, service, or database.
+
+
+### 2.8 Agent Client-transfer lock — direct file-lock regression coverage
+
+A source/test comparison of `backend/waterwall_manager/agents/dispatch.py::_acquire_client_tunnel_transfer_lock` found that all existing Client-transfer dispatcher tests replaced the real lock acquire/release functions with a no-op fixture (`_patch_transfer_lock`). The dispatcher behavior had tests, but the lock's own filesystem and concurrency contract had no direct test.
+
+Five focused tests have been added to `backend/tests/test_agent_tunnel_transfer_dispatch.py`:
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_client_tunnel_transfer_lock_excludes_concurrent_transfer_and_releases` | A second independent open cannot enter while the first transfer holds the lock; a new transfer can acquire after release. | Pending CI |
+| `test_client_tunnel_transfer_lock_rejects_non_private_state_directory` | A state directory with group/other permissions is rejected. | Pending CI |
+| `test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it` | A pre-existing permissive lock is rejected and not silently chmodded. | Pending CI |
+| `test_client_tunnel_transfer_lock_rejects_hardlinked_lock_file` | A lock with more than one hard link is rejected. | Pending CI |
+| `test_client_tunnel_transfer_lock_rejects_symlink_without_touching_target` | A symlink lock is rejected without following or changing its target. | Pending CI |
+
+All cases use pytest temporary directories, local file descriptors and the host file-lock primitive only. They do not create Manager state, register a tunnel, call systemd, start/stop Core, inspect a production VPS, or change firewall/network settings. Keep the existing no-op lock fixture for tests that are specifically testing dispatcher policy; these new tests exercise the real lock implementation directly.
+
 
 ## 3. Evidence that is explicitly not yet available
 
