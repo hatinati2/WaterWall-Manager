@@ -179,6 +179,18 @@ Five focused tests have been added to `backend/tests/test_agent_tunnel_transfer_
 All cases use pytest temporary directories, local file descriptors and the host file-lock primitive only. They do not create Manager state, register a tunnel, call systemd, start/stop Core, inspect a production VPS, or change firewall/network settings. Keep the existing no-op lock fixture for tests that are specifically testing dispatcher policy; these new tests exercise the real lock implementation directly.
 
 
+### 2.9 Noise pairing transport — unauthenticated session rejection
+
+A focused review of the invitation-bound Noise-PSK server path found that the positive direct-TCP and WebSocket pairing flows were covered, but two pre-bootstrap rejection boundaries had no direct regression assertions:
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown invitation IDs are rejected before reading or writing any Noise frame. | Pending CI |
+| `test_noise_pairing_rejects_unauthenticated_request_before_bootstrap` | Invalid encrypted request data is rejected before the pairing bootstrap dispatcher runs or creates a peer. | Pending CI |
+
+Both tests use temporary private state directories and in-memory frame callbacks. They do not open a listener, perform network I/O, start Core, or touch a VPS.
+
+
 ## 3. Evidence that is explicitly not yet available
 
 The following are not marked complete by the passing CI/CodeQL runs:

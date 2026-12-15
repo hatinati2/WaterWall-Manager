@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 from pathlib import Path
 
@@ -25,10 +26,16 @@ from waterwall_manager.agents.manager_tls import build_manager_mtls_server_conte
 from waterwall_manager.agents.noise_pairing import (
     NOISE_ID_BYTES,
     NOISE_PREFACE,
+    NoisePairingError,
+    build_noise_connection,
     serve_noise_pairing_session,
 )
 from waterwall_manager.agents.peer_profiles import list_outbound_agent_peer_profiles
-from waterwall_manager.agents.registry import has_agent_deployment_permission, list_agents
+from waterwall_manager.agents.registry import (
+    derive_pairing_noise_psk,
+    has_agent_deployment_permission,
+    list_agents,
+)
 
 
 def _private_state(path: Path) -> Path:
@@ -298,3 +305,89 @@ def test_noise_pairing_uses_panel_websocket_when_direct_tcp_is_unavailable(tmp_p
             assert imported["status"] == "connected"
 
     asyncio.run(run_exchange())
+
+
+def test_noise_pairing_rejects_unknown_invitation_before_protocol_io(tmp_path):
+    state = _private_state(tmp_path / "noise-unknown-invite")
+    protocol_io: list[str] = []
+
+    async def receive_frame() -> bytes:
+        protocol_io.append("receive")
+        return b"unexpected"
+
+    async def send_frame(_message: bytes) -> None:
+        protocol_io.append("send")
+
+    async def run_exchange() -> None:
+        with pytest.raises(NoisePairingError, match="invitation is unavailable"):
+            await serve_noise_pairing_session(
+                state,
+                b"\xA5" * NOISE_ID_BYTES,
+                receive_frame=receive_frame,
+                send_frame=send_frame,
+            )
+
+    asyncio.run(run_exchange())
+    assert protocol_io == []
+
+
+def test_noise_pairing_rejects_unauthenticated_request_before_bootstrap(
+    tmp_path,
+    monkeypatch,
+):
+    state = _private_state(tmp_path / "noise-invalid-payload")
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing._invoke",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
+    )
+    bootstrap_calls: list[bool] = []
+
+    def unexpected_bootstrap(*_args, **_kwargs):
+        bootstrap_calls.append(True)
+        raise AssertionError("Unauthenticated Noise payload reached the bootstrap dispatcher")
+
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing_exchange.dispatch_pairing_bootstrap",
+        unexpected_bootstrap,
+    )
+    invitation = create_invitation_bundle(
+        state,
+        ttl_seconds=300,
+        listen_host="127.0.0.1",
+        listen_port=24786,
+        advertised_host="127.0.0.1",
+        endpoint_role="server",
+    )
+    invitation_id = hashlib.sha256(invitation["token"].encode("ascii")).digest()
+    client = build_noise_connection(
+        initiator=True,
+        psk=derive_pairing_noise_psk(invitation["token"]),
+        manager_id=invitation["manager_id"],
+        invitation_id=invitation_id,
+    )
+    incoming = [bytes(client.write_message()), b"tampered-ciphertext"]
+    sent: list[bytes] = []
+
+    async def receive_frame() -> bytes:
+        assert incoming, "Noise server requested more frames than the protocol allows"
+        return incoming.pop(0)
+
+    async def send_frame(message: bytes) -> None:
+        sent.append(message)
+
+    async def run_exchange() -> None:
+        with pytest.raises(NoisePairingError, match="could not be authenticated"):
+            await serve_noise_pairing_session(
+                state,
+                invitation_id,
+                receive_frame=receive_frame,
+                send_frame=send_frame,
+            )
+
+    asyncio.run(run_exchange())
+
+    # The server may send the Noise handshake response, but never a bootstrap
+    # response. Invalid ciphertext must fail before any pairing state is created.
+    assert len(sent) == 1
+    assert bootstrap_calls == []
+    assert list_agents(state / "agents.sqlite3") == ()
