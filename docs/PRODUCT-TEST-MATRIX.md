@@ -238,3 +238,14 @@ Use only these evidence labels:
 - **Unknown:** evidence is unavailable or inconclusive.
 
 Do not convert a test-file inventory into a coverage percentage without a real coverage report and an agreed measurement scope.
+
+### 2.9 Noise pairing transport — unauthenticated session rejection
+
+A focused review of the invitation-bound Noise-PSK server path found that the positive direct-TCP and WebSocket pairing flows were covered, but two pre-bootstrap rejection boundaries had no direct regression assertions:
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown/expired invitation IDs are rejected before reading or writing any Noise frame. | Pending CI |
+| `test_noise_pairing_rejects_unauthenticated_request_before_bootstrap` | Invalid encrypted request data is rejected before the pairing bootstrap dispatcher runs or creates a peer. | Pending CI |
+
+Both tests use temporary private state directories and in-memory frame callbacks. They do not open a listener, perform network I/O, start Core, or touch a VPS.
