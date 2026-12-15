@@ -204,6 +204,7 @@ def test_pending_agent_cannot_trigger_ca_provisioning(tmp_path):
 
     assert not (state_directory / "manager-ca").exists()
 
+
 def test_manager_ca_rejects_permissive_lock_file_without_repairing_it(tmp_path):
     state_directory = tmp_path / "state"
     _private_state_directory(state_directory)
@@ -250,4 +251,3 @@ def test_manager_ca_rejects_symlink_lock_without_touching_target(tmp_path):
     assert lock_path.is_symlink()
     assert target.read_text(encoding="utf-8") == "sentinel"
     assert not (state_directory / "manager-ca").exists()
-
