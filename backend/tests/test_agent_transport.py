@@ -1214,7 +1214,7 @@ def test_agent_listener_rejects_noise_pairing_when_bootstrap_is_not_enabled(tmp_
         try:
             port = server.sockets[0].getsockname()[1]
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
-            writer.write(NOISE_PREFACE + b"\\xA5" * 32)
+            writer.write(NOISE_PREFACE + bytes(range(32)))
             await writer.drain()
             assert await asyncio.wait_for(reader.read(), timeout=5) == b""
             writer.close()
