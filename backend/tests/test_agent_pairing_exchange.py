@@ -340,6 +340,16 @@ def test_noise_pairing_rejects_unauthenticated_request_before_bootstrap(
         "waterwall_manager.agent_pairing._invoke",
         lambda *_args, **_kwargs: {"ok": True, "result": {"action": "enable-start"}},
     )
+    bootstrap_calls: list[bool] = []
+
+    def unexpected_bootstrap(*_args, **_kwargs):
+        bootstrap_calls.append(True)
+        raise AssertionError("Unauthenticated Noise payload reached the bootstrap dispatcher")
+
+    monkeypatch.setattr(
+        "waterwall_manager.agent_pairing_exchange.dispatch_pairing_bootstrap",
+        unexpected_bootstrap,
+    )
     invitation = create_invitation_bundle(
         state,
         ttl_seconds=300,
@@ -379,4 +389,5 @@ def test_noise_pairing_rejects_unauthenticated_request_before_bootstrap(
     # The server may send the Noise handshake response, but never a bootstrap
     # response. Invalid ciphertext must fail before any pairing state is created.
     assert len(sent) == 1
+    assert bootstrap_calls == []
     assert list_agents(state / "agents.sqlite3") == ()
