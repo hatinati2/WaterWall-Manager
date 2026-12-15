@@ -149,8 +149,11 @@ refresh_manager_core_helper() {
     rm -rf "$tmp_dir"
     return "$status"
   }
-  sudo bash "$tmp_dir/scripts/lib/install-core-helper.sh" --helper-only
-  status=$?
+  if sudo bash "$tmp_dir/scripts/lib/install-core-helper.sh" --helper-only; then
+    status=0
+  else
+    status=$?
+  fi
   rm -rf "$tmp_dir"
   return "$status"
 }
