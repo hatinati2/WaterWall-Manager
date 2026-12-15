@@ -977,7 +977,7 @@ def test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed() -> Non
 
 def test_interactive_uninstall_choices_apply_expected_scope() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
-        result = fixture.uninstall_interactive("1", "DELETE")
+        result = fixture.uninstall_interactive("", "DELETE")
         require(result.returncode == 0,
                 f"Interactive full uninstall with backup failed:\n{result.stdout}\n{result.stderr}")
         require(not INSTALL_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
