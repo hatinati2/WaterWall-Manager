@@ -999,6 +999,110 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 manifest_sha256,
             )
 
+    def test_v164_profile_manifest_digest_and_artifact_matrix_match_runtime_profiles(self) -> None:
+        manifest_path = Path(__file__).parents[2] / "docs" / "CORE-BUILD-PROFILE-MANIFEST-v1.6.4.json"
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        self.assertEqual(
+            manifest_sha256,
+            "968336ef27d7e3a4dc266f4ffc42b01cadfce8001606d6adce56e7b0804f823c",
+        )
+
+        expected = {}
+        for artifact in manifest["release_artifacts"]:
+            key = (
+                manifest["release_tag"],
+                artifact["architecture"],
+                artifact["asset"],
+                artifact["archive_sha256"],
+            )
+            expected[key] = artifact["configure_preset"]
+        actual = {
+            key: profile["configure_preset"]
+            for key, profile in helper.AUDITED_CORE_BUILD_PROFILES.items()
+            if key[0] == manifest["release_tag"]
+        }
+        self.assertEqual(actual, expected)
+        for key in expected:
+            self.assertEqual(
+                helper.AUDITED_CORE_BUILD_PROFILES[key]["build_recipe_sha256"],
+                manifest_sha256,
+            )
+
+    def test_audited_v164_profile_supports_only_the_reviewed_tcp_encryption_nodes(self) -> None:
+        marker = {
+            "current_version": "v1.6.4",
+            "versions": {
+                "v1.6.4": {
+                    "asset": "Waterwall-linux-clang-x64.zip",
+                    "archive_sha256": "5a75f4c002b98b72e75f0c6ca15d8c1847799b3d8633d30b8e97fb5580a369fd",
+                    "binary_sha256": "b" * 64,
+                }
+            },
+        }
+        with (
+            patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+            patch.object(helper, "_arch", return_value="amd64"),
+        ):
+            report = helper._core_build_capability_report_from_node_types(
+                marker,
+                [
+                    "DomainResolver",
+                    "EncryptionClient",
+                    "EncryptionServer",
+                    "TcpConnector",
+                    "TcpListener",
+                ],
+            )
+            unknown = helper._core_build_capability_report_from_node_types(marker, ["VlessServer"])
+
+        self.assertEqual(report["status"], "supported")
+        self.assertEqual(report["profile_id"], "waterwall-v1.6.4-linux-clang-x64")
+        self.assertEqual(report["source_commit"], "4f9b32653b1aaa7630e86bcb542a2c06dc71e4a4")
+        self.assertEqual(
+            report["build_recipe_sha256"],
+            "968336ef27d7e3a4dc266f4ffc42b01cadfce8001606d6adce56e7b0804f823c",
+        )
+        self.assertEqual(
+            report["supported_node_types"],
+            ["DomainResolver", "EncryptionClient", "EncryptionServer", "TcpConnector", "TcpListener"],
+        )
+        self.assertEqual(report["unsupported_node_types"], [])
+        self.assertEqual(report["unknown_node_types"], [])
+        self.assertEqual(unknown["status"], "unknown")
+        self.assertEqual(unknown["unknown_node_types"], ["VlessServer"])
+
+    def test_audited_v164_profile_rejects_an_archive_digest_or_asset_mismatch(self) -> None:
+        for asset, digest in (
+            (
+                "Waterwall-linux-clang-x64.zip",
+                "f" * 64,
+            ),
+            (
+                "Waterwall-linux-gcc-x64.zip",
+                "5a75f4c002b98b72e75f0c6ca15d8c1847799b3d8633d30b8e97fb5580a369fd",
+            ),
+        ):
+            marker = {
+                "current_version": "v1.6.4",
+                "versions": {
+                    "v1.6.4": {
+                        "asset": asset,
+                        "archive_sha256": digest,
+                        "binary_sha256": "b" * 64,
+                    }
+                },
+            }
+            with (
+                self.subTest(asset=asset, digest=digest),
+                patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
+                patch.object(helper, "_arch", return_value="amd64"),
+            ):
+                report = helper._core_build_capability_report_from_node_types(marker, ["TcpListener"])
+            self.assertEqual(report["status"], "unknown")
+            self.assertEqual(report["reason"], "no_exact_audited_build_profile")
+
     def test_audited_v163_profile_blocks_disabled_removed_and_placeholder_nodes(self) -> None:
         marker = {
             "current_version": "v1.6.3",

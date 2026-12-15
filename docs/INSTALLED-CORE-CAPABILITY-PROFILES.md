@@ -91,6 +91,39 @@ Generic graph/pair validation APIs attach this compile-time report for a graph t
 
 The Advanced Graph Editor and guided builders show this capability evidence. It is not a probe of the executable and does not send graph settings to the privileged helper. HTTP panel traffic remains unencrypted as documented elsewhere, so use only a trusted/private network path.
 
+## Audited release: v1.6.4 (narrow TCP-encryption profile)
+
+- Repository: https://github.com/radkesvat/WaterWall
+- Release: https://github.com/radkesvat/WaterWall/releases/tag/v1.6.4
+- Published: 2026-12-15
+- Release source commit: 4f9b32653b1aaa7630e86bcb542a2c06dc71e4a4
+- CMake source blob: 34c3cd0f3646adc80fc7e0693b1b57bc8ff95f49
+- Top-level CMakePresets blob: 557e371d369aa61e9d85b97cf35eb2afcff2fda7
+- Linux preset blob: c9d9d1747d47f447c276aef02ff4bee53993f96f
+- Base preset blob: 55624722f3a7a65185a8e8b0ddaad4a8116b4371
+- Release CI workflow blob: 8a00fd94a12285072be92eb7149bcbb683eb5b15
+- Canonical build-recipe manifest SHA-256: 968336ef27d7e3a4dc266f4ffc42b01cadfce8001606d6adce56e7b0804f823c
+
+### Exact artifact covered
+
+| Manager architecture | Release asset | Official archive SHA-256 | Release configure preset | Release packaging |
+|---|---|---|---|---|
+| amd64 | Waterwall-linux-clang-x64.zip | 5a75f4c002b98b72e75f0c6ca15d8c1847799b3d8633d30b8e97fb5580a369fd | linux-clang-x64 | WW_PACK_RUNTIME=ON |
+
+This is the exact preferred artifact selected by the Manager for the reported amd64 installation. No v1.6.4 GCC fallback, AVX-512 artifact, other architecture, or different archive digest is covered by this profile. The canonical inputs are pinned in [CORE-BUILD-PROFILE-MANIFEST-v1.6.4.json](CORE-BUILD-PROFILE-MANIFEST-v1.6.4.json).
+
+### Narrow node audit
+
+The v1.6.4 official Linux release workflow configures the linux-clang-x64 preset, adds WW_PACK_RUNTIME=ON, BUILD_TESTING=ON, and WATERWALL_ENABLE_TUN_TCP_SPEEDTEST=OFF, and supplies no per-node INCLUDE_* overrides. The preset inherits the shared Linux, Clang, and default presets. In the exact v1.6.4 CMake source:
+
+- INCLUDE_ENCRYPTION_CLIENT, INCLUDE_ENCRYPTION_SERVER, INCLUDE_TCPCONNECTOR, and INCLUDE_TCP_LISTENER default to TRUE and each conditionally compiles and links its corresponding node.
+- The paired Encryption nodes include the shared EncryptionCommon implementation.
+- TcpConnector also forces DomainResolver on when needed and includes the shared TCP adapter code.
+
+The profile therefore classifies only DomainResolver, EncryptionClient, EncryptionServer, TcpConnector, and TcpListener as compiled into this exact artifact. All other node types remain unknown under this narrow v1.6.4 profile and continue to block activation until separately audited. This is intentionally narrower than the v1.6.3 profile.
+
+The profile is compile-time inclusion evidence only. It does not show that the specific tunnel configuration parses, that Core starts, that TCP is reachable, that the Encryption handshake succeeds, or that Telegram proxy traffic works.
+
 ## What this profile does not prove
 
 - It is evidence of compile-time node linkage from the official source, CMake options, release workflow and exact published archive identity.
