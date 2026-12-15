@@ -306,6 +306,7 @@ def test_noise_pairing_uses_panel_websocket_when_direct_tcp_is_unavailable(tmp_p
 
     asyncio.run(run_exchange())
 
+
 def test_noise_pairing_rejects_unknown_invitation_before_protocol_io(tmp_path):
     state = _private_state(tmp_path / "noise-unknown-invite")
     protocol_io: list[str] = []
