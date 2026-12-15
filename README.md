@@ -100,6 +100,20 @@ The uninstaller has three explicit modes. Running it without `--apply` is read-o
 
 **Full removal stops the Manager-owned Core service, so tunnels currently running in that Core instance will stop.** It does not remove a separate manually installed WaterWall service, any third-party/old tunnel, or anything on another VPS. If ownership cannot be proven, the Core resources are left untouched and the uninstall stops instead of guessing.
 
+### Interactive uninstall
+
+Run the uninstaller with `--interactive` for a terminal menu that asks whether
+to keep a recovery backup:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh --interactive
+```
+
+The default is full removal with verified Manager/Core backups. The menu also
+offers full removal without new backups, panel-only removal while preserving
+Manager data and Core, or cancellation. Every removal choice requires a
+separate typed confirmation. Running the script without arguments remains a
+read-only dry run; automation continues to use explicit flags.
 ### Uninstall test coverage
 
 The destructive acceptance suite runs on a disposable GitHub-hosted Ubuntu runner. It checks full-removal orchestration, Core ownership-preflight failures, rollback behavior, backup retention/purge and sentinels for unrelated resources. Core helper unit tests also cover the helper's uninstall/rollback paths. Any additional live-host acceptance is deferred to final project review and is not required to merge or install the current Manager release.
