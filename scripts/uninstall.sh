@@ -197,6 +197,7 @@ if (( INTERACTIVE == 1 )); then
       NO_BACKUP=1
       CONFIRM_NO_BACKUP=1
       printf '%s\n' "Full uninstall permanently removes Manager data and the verified Manager-owned Core runtime."
+      printf '%s\n' "Any running tunnels in that Manager-owned Core will stop."
       printf '%s\n' "No new recovery archive will be created. Any pre-existing archives are left untouched."
       read -r -p "Type DELETE WITHOUT BACKUP to confirm: " interactive_confirm || die "Could not read the confirmation."
       [[ "$interactive_confirm" == "DELETE WITHOUT BACKUP" ]] || die "Confirmation did not match; nothing was removed."
