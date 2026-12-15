@@ -334,6 +334,36 @@ AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
                 "WireGuardDevice": "legacy_node_replaced_by_wireguard_client_server"
         }
     },
+
+    (
+        "v1.6.4", "amd64", "Waterwall-linux-clang-x64.zip",
+        "5a75f4c002b98b72e75f0c6ca15d8c1847799b3d8633d30b8e97fb5580a369fd",
+    ): {
+        "profile_id": "waterwall-v1.6.4-linux-clang-x64",
+        "source_repository": "radkesvat/WaterWall",
+        "release_tag": "v1.6.4",
+        "source_commit": "4f9b32653b1aaa7630e86bcb542a2c06dc71e4a4",
+        "build_recipe_sha256": "968336ef27d7e3a4dc266f4ffc42b01cadfce8001606d6adce56e7b0804f823c",
+        "configure_preset": "linux-clang-x64",
+        "target_platform": "Linux",
+        "node_capability_basis": (
+            "Narrow v1.6.4 source audit: the official linux-clang-x64 release preset "
+            "has no per-node INCLUDE_* overrides; CMake defaults enable EncryptionClient, "
+            "EncryptionServer, TcpConnector and TcpListener. TcpConnector also forces "
+            "DomainResolver and links the shared TCP adapter; EncryptionClient/Server "
+            "links EncryptionCommon. Only these five node types are classified by this "
+            "profile; all other node types remain unknown."
+        ),
+        "supported_node_types": [
+            "DomainResolver",
+            "EncryptionClient",
+            "EncryptionServer",
+            "TcpConnector",
+            "TcpListener",
+        ],
+        "unsupported_node_types": [],
+        "unsupported_reasons": {},
+    },
 }
 
 # The Manager can reach these additional v1.6.3 assets through its deterministic
