@@ -188,6 +188,69 @@ def test_identity_creation_refuses_to_replace_existing_private_key(tmp_path, cap
     assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
 
 
+def test_identity_rotation_requires_explicit_confirmation(tmp_path, capsys):
+    state = _state_directory(tmp_path, "manager-state")
+    assert main(["identity", "create", "--state-dir", str(state)]) == 0
+    capsys.readouterr()
+    key_path = state / "agent-identity" / "agent-key.pem"
+    original = key_path.read_bytes()
+
+    result = main(["identity", "rotate", "--state-dir", str(state)])
+    captured = capsys.readouterr()
+
+    assert result == 2
+    assert "--confirm" in captured.err
+    assert key_path.read_bytes() == original
+    assert not (state / "agent-identity" / "retired").exists()
+
+
+def test_identity_rotation_archives_old_key_and_atomically_installs_new_key(tmp_path, capsys):
+    state = _state_directory(tmp_path, "manager-state")
+    created = _run_cli(["identity", "create", "--state-dir", str(state)], capsys)
+    key_path = state / "agent-identity" / "agent-key.pem"
+    original = key_path.read_bytes()
+
+    rotated = _run_cli(
+        ["identity", "rotate", "--state-dir", str(state), "--confirm"],
+        capsys,
+    )
+
+    archive_path = Path(str(rotated["previous_private_key_archive"]))
+    replacement = key_path.read_bytes()
+    assert rotated["status"] == "rotated"
+    assert rotated["previous_fingerprint"] == created["fingerprint"]
+    assert rotated["fingerprint"] != created["fingerprint"]
+    assert archive_path.read_bytes() == original
+    assert replacement != original
+    assert replacement.startswith(b"-----BEGIN PRIVATE KEY-----")
+    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(archive_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(archive_path.parent.stat().st_mode) == 0o700
+    assert rotated["private_key_exported"] is False
+    assert "PRIVATE KEY" not in json.dumps(rotated)
+
+
+def test_identity_rotation_refuses_a_conflicting_retired_key_archive(tmp_path, capsys):
+    state = _state_directory(tmp_path, "manager-state")
+    created = _run_cli(["identity", "create", "--state-dir", str(state)], capsys)
+    key_path = state / "agent-identity" / "agent-key.pem"
+    original = key_path.read_bytes()
+    retired_directory = _private_directory(state / "agent-identity" / "retired")
+    fingerprint = str(created["fingerprint"]).removeprefix("sha256:")
+    conflict_path = retired_directory / f"agent-key-{fingerprint}.pem"
+    conflict_path.write_bytes(b"not-the-original-private-key")
+    conflict_path.chmod(0o600)
+
+    result = main(
+        ["identity", "rotate", "--state-dir", str(state), "--confirm"]
+    )
+    captured = capsys.readouterr()
+
+    assert result == 2
+    assert "occupied by different content" in captured.err.lower()
+    assert key_path.read_bytes() == original
+
+
 def test_accept_rejects_duplicate_json_keys_without_consuming_invitation(tmp_path, capsys):
     state = _state_directory(tmp_path, "manager-state")
     invitation = issue_pairing_invitation(state / "agents.sqlite3")
