@@ -466,7 +466,6 @@ def test_client_transfer_rechecks_role_grant_before_registration(monkeypatch) ->
 
 
 
-
 def test_client_tunnel_transfer_lock_excludes_concurrent_transfer_and_releases(tmp_path) -> None:
     database_path = str(tmp_path / "agents.sqlite3")
     first = dispatch._acquire_client_tunnel_transfer_lock(database_path)
@@ -490,7 +489,9 @@ def test_client_tunnel_transfer_lock_rejects_non_private_state_directory(tmp_pat
         tmp_path.chmod(0o700)
 
 
-def test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it(tmp_path) -> None:
+def test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it(
+    tmp_path,
+) -> None:
     database_path = str(tmp_path / "agents.sqlite3")
     lock_path = tmp_path / ".agent-client-tunnel-transfer.lock"
     lock_path.write_text("", encoding="utf-8")
