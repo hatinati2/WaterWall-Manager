@@ -5787,7 +5787,7 @@ def _is_manager_core_log_name(name: str) -> bool:
     """Accept current Core logs and its YYYYMMDD daily-rotation files only."""
     if name in {"core.log", "network.log", "dns.log", "internal.log"}:
         return True
-    match = re.fullmatch(r"(?:core|network|dns|internal)\\.(\\d{8})\\.log", name)
+    match = re.fullmatch(r"(?:core|network|dns|internal)\.(\d{8})\.log", name)
     if match is None:
         return False
     try:
