@@ -322,7 +322,7 @@ def test_noise_pairing_rejects_unknown_invitation_before_protocol_io(tmp_path):
         with pytest.raises(NoisePairingError, match="invitation is unavailable"):
             await serve_noise_pairing_session(
                 state,
-                b"\\xA5" * NOISE_ID_BYTES,
+                b"\xA5" * NOISE_ID_BYTES,
                 receive_frame=receive_frame,
                 send_frame=send_frame,
             )
