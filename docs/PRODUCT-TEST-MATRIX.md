@@ -1,7 +1,7 @@
 # WaterWall Manager — Structured Product Test Matrix
 
 **Inventory date:** 15 December 2026  
-**Inventory baseline:** `main` at `2f2fd6d52608e7672151e46a969a8e0d073b1941` at `fa1c900603bbeb0de5b9a2374528ef214a19820a`  
+**Inventory baseline:** `main` at `2f2fd6d52608e7672151e46a969a8e0d073b1941`
 **Purpose:** map implemented product areas to the automated test inventory and identify what evidence is still missing before product acceptance.
 
 > **Evidence rule:** a test file existing, a CI job passing, or static validation succeeding does not prove a live WaterWall tunnel works. Keep source/schema validation, exact installed-build capability, Core configuration acceptance, service startup, protocol handshake, application traffic, health, rollback, and performance as separate evidence levels.
