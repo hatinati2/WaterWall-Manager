@@ -408,8 +408,13 @@ case "$1" in
     ;;
   uninstall)
     [[ "$WM_CORE_UNINSTALL_FAIL" == 0 ]] || exit 45
-    tar -czf "$WM_CORE_BACKUP_FILE" -T /dev/null
-    chmod 0600 "$WM_CORE_BACKUP_FILE"
+    if [[ "${2:-}" == "--no-backup" ]]; then
+      [[ "$#" == 2 ]] || exit 47
+    else
+      [[ "$#" == 1 ]] || exit 47
+      tar -czf "$WM_CORE_BACKUP_FILE" -T /dev/null
+      chmod 0600 "$WM_CORE_BACKUP_FILE"
+    fi
     rm -rf -- /opt/waterwall-manager-core /etc/waterwall-manager-core
     rm -rf -- /var/lib/waterwall-manager-core /var/log/waterwall-manager-core
     rm -f -- /etc/systemd/system/waterwall-manager-core.service
@@ -893,6 +898,28 @@ def test_full_uninstall_removes_only_verified_manager_owned_core() -> None:
                 "Full uninstall did not run both Core preflight and uninstall actions.")
         fixture.assert_unmanaged_untouched()
 
+
+def test_full_uninstall_can_skip_new_archives_when_explicitly_confirmed() -> None:
+    with HostFixture(with_core_runtime=True) as fixture:
+        result = fixture.uninstall(
+            "--apply", "--remove-all", "--confirm-manager-only", "--confirm-remove-all",
+            "--no-backup", "--confirm-no-backup",
+        )
+        require(result.returncode == 0,
+                f"Full no-backup uninstall failed:\\n{result.stdout}\\n{result.stderr}")
+        require(not INSTALL_ROOT.exists() and not SERVICE_FILE.exists()
+                and not ENV_DIR.exists() and not STATE_DIR.exists() and not BACKUP_STATE_DIR.exists(),
+                "No-backup full uninstall left active Manager application/state paths.")
+        require(not CORE_RUNTIME_ROOT.exists() and not CORE_CONFIG_ROOT.exists()
+                and not CORE_LOG_ROOT.exists() and not CORE_INSTALL_ROOT.exists()
+                and not CORE_RUNTIME_UNIT.exists(),
+                "No-backup full uninstall left Manager-owned Core runtime paths.")
+        require(not BACKUP_ROOT.exists(),
+                "No-backup full uninstall created an uninstall archive directory.")
+        helper_calls = (fixture.test_state / "core-helper.log").read_text()
+        require("uninstall --no-backup" in helper_calls,
+                "No-backup full uninstall did not pass the explicit opt-out to the Core helper.")
+        fixture.assert_unmanaged_untouched()
 
 def test_full_uninstall_core_preflight_failure_is_non_destructive() -> None:
     with HostFixture(with_core_runtime=True) as fixture:
