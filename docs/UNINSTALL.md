@@ -148,7 +148,7 @@ untouched. The in-progress uninstall still uses temporary staging and rollback
 paths to recover automatically from an operation failure; once removal
 completes, there is no recovery archive. Use only when that is intentional.
 
-The operation:
+The default full-removal flow:
 
 1. Creates and verifies a private backup of Manager settings and state.
    The separate /var/lib/waterwall-manager-backups directory is also removed
@@ -157,6 +157,11 @@ The operation:
 2. Stops and removes only waterwall-manager.service and the optional stamped Manager-owned waterwall-manager-agent.service unit. It preserves unrelated/custom systemd units and never edits firewall rules.
 3. Asks the installed root helper to independently re-check the Core ownership marker, every recorded binary hash, the Manager-generated config hashes, the exact Core unit contents/path, and the expected directory entries.
 4. Creates a separate Core backup, stops/disables only waterwall-manager-core.service, removes its verified binary/config/state/log directories and exact systemd unit, then reloads systemd.
+
+When `--no-backup --confirm-no-backup` is explicitly selected, steps 1 and 4
+skip archive creation. The service stop/disable, ownership verification and
+fixed-path removal still occur; temporary transactional rollback staging is
+retained only until the operation completes.
 5. Removes the Manager application, active data/account, restricted helper, helper stamp and Manager-specific sudoers rule.
 
 The Core helper stages its fixed owned paths before final deletion and attempts to restore their previous state if the systemd reload fails. The outer uninstaller also attempts to restore the Manager application and service if the Core removal command fails before account removal.
