@@ -1,7 +1,7 @@
 # WaterWall Manager — Structured Product Test Matrix
 
 **Inventory date:** 15 December 2026  
-**Inventory baseline:** `main` at `45f778a35a6f2122e4781ba09c34205bc62ca55b`
+**Inventory baseline:** `main` at `3339ff11d4ad1bfef4813fe58fbad5842063eff0`
 **Purpose:** map implemented product areas to the automated test inventory and identify what evidence is still missing before product acceptance.
 
 > **Evidence rule:** a test file existing, a CI job passing, or static validation succeeding does not prove a live WaterWall tunnel works. Keep source/schema validation, exact installed-build capability, Core configuration acceptance, service startup, protocol handshake, application traffic, health, rollback, and performance as separate evidence levels.
@@ -185,11 +185,22 @@ A focused review of the invitation-bound Noise-PSK server path found that the po
 
 | Test | Safety property | Status |
 |---|---|---|
-| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown invitation IDs are rejected before reading or writing any Noise frame. | Pending CI |
-| `test_noise_pairing_rejects_unauthenticated_request_before_bootstrap` | Invalid encrypted request data is rejected before the pairing bootstrap dispatcher runs or creates a peer. | Pending CI |
+| `test_noise_pairing_rejects_unknown_invitation_before_protocol_io` | Unknown invitation IDs are rejected before reading or writing any Noise frame. | Automated — CI (PR #275) |
+| `test_noise_pairing_rejects_unauthenticated_request_before_bootstrap` | Invalid encrypted request data is rejected before the pairing bootstrap dispatcher runs or creates a peer. | Automated — CI (PR #275) |
 
 Both tests use temporary private state directories and in-memory frame callbacks. They do not open a listener, perform network I/O, start Core, or touch a VPS.
 
+
+
+### 2.10 Agent listener — pairing bootstrap remains opt-in
+
+A review of the public Agent listener front door confirmed that Noise pairing is disabled by default and is enabled only through the explicit `allow_pairing_bootstrap` option. The regression case below exercises the actual TCP front door with the default policy, sends the Noise preface, and verifies that the connection is closed before the Agent registry is created.
+
+| Test | Safety property | Status |
+|---|---|---|
+| `test_agent_listener_rejects_noise_pairing_when_bootstrap_is_not_enabled` | The default listener rejects the Noise pairing preface and creates no Agent registry when bootstrap is not explicitly enabled. | Pending CI |
+
+The test uses a local ephemeral TCP listener, TLS test certificates, and a private temporary directory only. It does not pair a peer, start Core, or touch a VPS.
 
 ## 3. Evidence that is explicitly not yet available
 
