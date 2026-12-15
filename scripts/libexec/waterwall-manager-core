@@ -347,19 +347,29 @@ AUDITED_CORE_BUILD_PROFILES: dict[tuple[str, str, str, str], dict[str, Any]] = {
         "configure_preset": "linux-clang-x64",
         "target_platform": "Linux",
         "node_capability_basis": (
-            "Narrow v1.6.4 source audit: the official linux-clang-x64 release preset "
-            "has no per-node INCLUDE_* overrides; CMake defaults enable EncryptionClient, "
-            "EncryptionServer, TcpConnector and TcpListener. TcpConnector also forces "
-            "DomainResolver and links the shared TCP adapter; EncryptionClient/Server "
-            "links EncryptionCommon. Only these five node types are classified by this "
-            "profile; all other node types remain unknown."
+            "Source-backed v1.6.4 compile-time audit for the exact official linux-clang-x64 "
+            "release artifact. The pinned release workflow and inherited configure presets "
+            "apply no per-node INCLUDE_* overrides. CMake defaults link HalfDuplexClient, "
+            "HalfDuplexServer, MuxClient, MuxServer, TlsClient, TlsServer, TcpConnector, "
+            "TcpListener, EncryptionClient and EncryptionServer. TlsClient forces "
+            "StreamFragmenter when needed; TcpConnector forces DomainResolver when needed "
+            "and links the shared TCP adapter; the Encryption pair links EncryptionCommon; "
+            "TlsServer makes the build require OpenSSL. Only these nodes and their audited "
+            "dependencies are classified; every other node type remains unknown."
         ),
         "supported_node_types": [
             "DomainResolver",
             "EncryptionClient",
             "EncryptionServer",
+            "HalfDuplexClient",
+            "HalfDuplexServer",
+            "MuxClient",
+            "MuxServer",
+            "StreamFragmenter",
             "TcpConnector",
             "TcpListener",
+            "TlsClient",
+            "TlsServer",
         ],
         "unsupported_node_types": [],
         "unsupported_reasons": {},
