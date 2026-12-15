@@ -1,7 +1,7 @@
 # WaterWall Manager — Structured Product Test Matrix
 
 **Inventory date:** 15 December 2026  
-**Inventory baseline:** `main` at `2f2fd6d52608e7672151e46a969a8e0d073b1941`
+**Inventory baseline:** `main` at `45f778a35a6f2122e4781ba09c34205bc62ca55b`
 **Purpose:** map implemented product areas to the automated test inventory and identify what evidence is still missing before product acceptance.
 
 > **Evidence rule:** a test file existing, a CI job passing, or static validation succeeding does not prove a live WaterWall tunnel works. Keep source/schema validation, exact installed-build capability, Core configuration acceptance, service startup, protocol handshake, application traffic, health, rollback, and performance as separate evidence levels.
@@ -102,11 +102,11 @@ Additional tests added:
 
 | Test | Safety / correctness property | Status |
 |---|---|---|
-| `test_diagnostics_bundle_skips_unhashable_audit_fields_and_oversized_timestamps` | Unhashable event/outcome values are ignored; oversized timestamps are omitted; valid allowlisted audit summaries remain. | Awaiting CI |
-| `test_diagnostics_bundle_sanitizes_huge_and_non_finite_numeric_inputs` | Huge integers, NaN and infinities become null rather than raising or leaking raw values. | Awaiting CI |
-| `test_diagnostics_bundle_bounds_history_events_and_alerts_and_drops_unknown_fields` | Tunnel history, alerts, events and audit aggregation remain bounded; unknown fields and secret sentinels are omitted. | Awaiting CI |
-| `test_empty_fallback_reports_are_marked_unavailable` | Empty fallback dictionaries are not misreported as successful Operations/Audit reads. | Awaiting CI |
-| `test_diagnostics_endpoint_degrades_safely_when_dependencies_fail_and_foreign_service_is_seen` | Core/history/audit read failures produce sanitized unavailable sections; foreign service paths and PIDs are never inspected. | Awaiting CI |
+| `test_diagnostics_bundle_skips_unhashable_audit_fields_and_oversized_timestamps` | Unhashable event/outcome values are ignored; oversized timestamps are omitted; valid allowlisted audit summaries remain. | Automated — CI (PR #229) |
+| `test_diagnostics_bundle_sanitizes_huge_and_non_finite_numeric_inputs` | Huge integers, NaN and infinities become null rather than raising or leaking raw values. | Automated — CI (PR #229) |
+| `test_diagnostics_bundle_bounds_history_events_and_alerts_and_drops_unknown_fields` | Tunnel history, alerts, events and audit aggregation remain bounded; unknown fields and secret sentinels are omitted. | Automated — CI (PR #229) |
+| `test_empty_fallback_reports_are_marked_unavailable` | Empty fallback dictionaries are not misreported as successful Operations/Audit reads. | Automated — CI (PR #229) |
+| `test_diagnostics_endpoint_degrades_safely_when_dependencies_fail_and_foreign_service_is_seen` | Core/history/audit read failures produce sanitized unavailable sections; foreign service paths and PIDs are never inspected. | Automated — CI (PR #229) |
 
 The existing endpoint tests continue to cover a successful secret-free ZIP for a verified Manager-owned Core and complete exclusion of unowned service/process inspection. All added fixtures are pure unit or monkeypatched API tests; they do not call systemd or inspect a real host.
 
@@ -123,10 +123,10 @@ Four regression tests have been added to `backend/tests/test_backup_cli.py`:
 
 | Test | Safety property | Status |
 |---|---|---|
-| `test_restore_lock_refuses_a_second_active_restore_and_releases_cleanly` | Exclusive non-blocking lock rejects a concurrent restore and is released after the owner exits. | Awaiting CI |
-| `test_restore_lock_rejects_a_permissive_preexisting_lock_file` | Existing lock permissions are verified; unsafe mode is not silently repaired or accepted. | Awaiting CI |
-| `test_restore_lock_rejects_a_hardlinked_lock_file` | Lock must have exactly one hard link. | Awaiting CI |
-| `test_restore_lock_rejects_a_symlink_without_touching_its_target` | `O_NOFOLLOW`/fail-closed behavior preserves the symlink target. | Awaiting CI |
+| `test_restore_lock_refuses_a_second_active_restore_and_releases_cleanly` | Exclusive non-blocking lock rejects a concurrent restore and is released after the owner exits. | Automated — CI (PR #230) |
+| `test_restore_lock_rejects_a_permissive_preexisting_lock_file` | Existing lock permissions are verified; unsafe mode is not silently repaired or accepted. | Automated — CI (PR #230) |
+| `test_restore_lock_rejects_a_hardlinked_lock_file` | Lock must have exactly one hard link. | Automated — CI (PR #230) |
+| `test_restore_lock_rejects_a_symlink_without_touching_its_target` | `O_NOFOLLOW`/fail-closed behavior preserves the symlink target. | Automated — CI (PR #230) |
 
 These are temporary-directory unit tests using the host's file-lock primitive. They do not stop services, write Manager state, or operate on a real host.
 
@@ -138,9 +138,9 @@ Additional tests added to `backend/tests/test_backup_cli.py`:
 
 | Test | Safety property | Status |
 |---|---|---|
-| `test_verify_rejects_symlink_or_hardlinked_archive_path` | Rejects an archive path that resolves through a symlink or has more than one hard link. | Awaiting CI |
-| `test_verify_rejects_duplicate_archive_members` | Rejects a repeated member name even when the member's content and manifest otherwise match. | Awaiting CI |
-| `test_verify_rejects_non_regular_archive_members` | Rejects both symbolic-link and hard-link TAR entries in place of a declared regular file. | Awaiting CI |
+| `test_verify_rejects_symlink_or_hardlinked_archive_path` | Rejects an archive path that resolves through a symlink or has more than one hard link. | Automated — CI (PR #231) |
+| `test_verify_rejects_duplicate_archive_members` | Rejects a repeated member name even when the member's content and manifest otherwise match. | Automated — CI (PR #231) |
+| `test_verify_rejects_non_regular_archive_members` | Rejects both symbolic-link and hard-link TAR entries in place of a declared regular file. | Automated — CI (PR #231) |
 
 The archive fixtures are created in a private temporary directory and are never extracted to a host path. No restore is performed by these tests.
 
@@ -170,11 +170,11 @@ Five focused tests have been added to `backend/tests/test_agent_tunnel_transfer_
 
 | Test | Safety property | Status |
 |---|---|---|
-| `test_client_tunnel_transfer_lock_excludes_concurrent_transfer_and_releases` | A second independent open cannot enter while the first transfer holds the lock; a new transfer can acquire after release. | Pending CI |
-| `test_client_tunnel_transfer_lock_rejects_non_private_state_directory` | A state directory with group/other permissions is rejected. | Pending CI |
-| `test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it` | A pre-existing permissive lock is rejected and not silently chmodded. | Pending CI |
-| `test_client_tunnel_transfer_lock_rejects_hardlinked_lock_file` | A lock with more than one hard link is rejected. | Pending CI |
-| `test_client_tunnel_transfer_lock_rejects_symlink_without_touching_target` | A symlink lock is rejected without following or changing its target. | Pending CI |
+| `test_client_tunnel_transfer_lock_excludes_concurrent_transfer_and_releases` | A second independent open cannot enter while the first transfer holds the lock; a new transfer can acquire after release. | Automated — CI (PR #273) |
+| `test_client_tunnel_transfer_lock_rejects_non_private_state_directory` | A state directory with group/other permissions is rejected. | Automated — CI (PR #273) |
+| `test_client_tunnel_transfer_lock_rejects_permissive_lock_file_without_repairing_it` | A pre-existing permissive lock is rejected and not silently chmodded. | Automated — CI (PR #273) |
+| `test_client_tunnel_transfer_lock_rejects_hardlinked_lock_file` | A lock with more than one hard link is rejected. | Automated — CI (PR #273) |
+| `test_client_tunnel_transfer_lock_rejects_symlink_without_touching_target` | A symlink lock is rejected without following or changing its target. | Automated — CI (PR #273) |
 
 All cases use pytest temporary directories, local file descriptors and the host file-lock primitive only. They do not create Manager state, register a tunnel, call systemd, start/stop Core, inspect a production VPS, or change firewall/network settings. Keep the existing no-op lock fixture for tests that are specifically testing dispatcher policy; these new tests exercise the real lock implementation directly.
 
