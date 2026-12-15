@@ -1587,12 +1587,12 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             unit_file = root / "etc" / "systemd" / "waterwall-manager-core.service"
             for directory in (core_root, config_root, state_root, logs_root):
                 directory.mkdir(parents=True)
-            (core_root / "marker").write_text("owned\\n", encoding="utf-8")
-            (config_root / "core.json").write_text("{}\\n", encoding="utf-8")
-            (state_root / "ownership.json").write_text("{}\\n", encoding="utf-8")
-            (logs_root / "core.log").write_text("log\\n", encoding="utf-8")
+            (core_root / "marker").write_text("owned\n", encoding="utf-8")
+            (config_root / "core.json").write_text("{}\n", encoding="utf-8")
+            (state_root / "ownership.json").write_text("{}\n", encoding="utf-8")
+            (logs_root / "core.log").write_text("log\n", encoding="utf-8")
             unit_file.parent.mkdir(parents=True)
-            unit_file.write_text("manager core unit\\n", encoding="utf-8")
+            unit_file.write_text("manager core unit\n", encoding="utf-8")
             calls: list[list[str]] = []
 
             def fake_systemctl(arguments, timeout=12):
@@ -1630,6 +1630,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertFalse(logs_root.exists())
             self.assertFalse(unit_file.exists())
             self.assertEqual(calls, [["daemon-reload"]])
+
     def test_manager_core_uninstall_restores_paths_when_systemd_reload_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
