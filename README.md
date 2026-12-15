@@ -121,15 +121,24 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
 
 The uninstaller creates and verifies a private Manager backup and a separate Core backup. Both are retained under `/var/backups/waterwall-manager` by default. These archives are **not encrypted** and may contain private keys, credentials and tunnel configs.
 
-For permanent removal of those backup archives too, add both explicit flags:
+For a disposable test VPS where no Manager or Manager-owned Core recovery
+archive is wanted, skip creating both archives with an additional explicit
+confirmation:
 
 ```bash
 sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --remove-all --confirm-manager-only --confirm-remove-all \
-  --purge-backups --confirm-purge-backups
+  --no-backup --confirm-no-backup
 ```
 
-That option deletes only root-owned private Manager archive files after a tar integrity check. Once purged, they cannot be used for recovery.
+This leaves any pre-existing archive files untouched and creates no new
+uninstall archives. Temporary rollback staging still protects the uninstall
+operation itself, but there is no post-removal recovery archive.
+
+For permanent removal of previously existing archives, use the separate
+`--purge-backups --confirm-purge-backups` flags. That option deletes only
+root-owned private Manager archive files after a tar integrity check. Once
+purged, they cannot be used for recovery.
 
 The uninstaller intentionally leaves shared operating-system packages, UFW/cloud firewall rules, unrelated services, binaries, configs, listeners, ports and files untouched. Older firewall rules have no durable ownership record and may be shared. Read [Safe Manager uninstall](docs/UNINSTALL.md) and [Core lifecycle](docs/CORE-LIFECYCLE.md) for all paths and boundaries.
 

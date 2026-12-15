@@ -6005,7 +6005,7 @@ def _preflight_manager_core_uninstall() -> tuple[dict[str, Any] | None, dict[str
         raise HelperError("The Core systemd state is unexpected; nothing was removed.", 409, "ownership_conflict")
     return marker, verified, properties
 
-def _uninstall_manager_owned_core() -> dict[str, Any]:
+def _uninstall_manager_owned_core(*, create_backup: bool = True) -> dict[str, Any]:
     marker, verified, properties = _preflight_manager_core_uninstall()
     if marker is None or verified is None:
         return {"removed": False, "reason": "not_installed", "backup": None}
@@ -6020,16 +6020,18 @@ def _uninstall_manager_owned_core() -> dict[str, Any]:
         if stop_result.returncode != 0:
             raise HelperError("The Manager-owned Core service could not be stopped; it was not removed.", 503, "core_stop_failed")
 
-    try:
-        backup_path = _create_manager_core_removal_backup(
-            Path("/var/backups/waterwall-manager"),
-            verified["install_id"],
-            verified["current_version"],
-        )
-    except Exception:
-        if was_active and _systemctl(["start", UNIT_NAME]).returncode != 0:
-            raise HelperError("Core backup failed and the previously active service could not be restarted; no Core files were removed.", 503, "core_restore_failed") from None
-        raise
+    backup_path: Path | None = None
+    if create_backup:
+        try:
+            backup_path = _create_manager_core_removal_backup(
+                Path("/var/backups/waterwall-manager"),
+                verified["install_id"],
+                verified["current_version"],
+            )
+        except Exception:
+            if was_active and _systemctl(["start", UNIT_NAME]).returncode != 0:
+                raise HelperError("Core backup failed and the previously active service could not be restarted; no Core files were removed.", 503, "core_restore_failed") from None
+            raise
 
     if was_enabled:
         disable_result = _systemctl(["disable", UNIT_NAME])
@@ -6108,7 +6110,7 @@ def _uninstall_manager_owned_core() -> dict[str, Any]:
         "removed": True,
         "service_was_active": was_active,
         "service_was_enabled": was_enabled,
-        "backup": backup_path.name,
+        "backup": backup_path.name if backup_path is not None else None,
     }
 
 def _redact_log_line(line: str) -> str:
@@ -6487,8 +6489,10 @@ def _run_cli_unlocked(arguments: list[str]) -> None:
                 "service_active": properties.get("ActiveState") == "active",
                 "service_enabled": properties.get("UnitFileState") == "enabled",
             }})
-        elif action == "uninstall" and len(arguments) == 1:
-            _ok({"uninstall": _uninstall_manager_owned_core()})
+        elif action == "uninstall" and (
+            len(arguments) == 1 or (len(arguments) == 2 and arguments[1] == "--no-backup")
+        ):
+            _ok({"uninstall": _uninstall_manager_owned_core(create_backup=len(arguments) == 1)})
         else:
             _fail("Unsupported Core lifecycle command or arguments.", 422, "invalid_action")
     except HelperError as exc:

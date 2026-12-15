@@ -133,7 +133,22 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --remove-all --confirm-manager-only --confirm-remove-all
 ```
 
-The operation:
+For a disposable test host where no recovery archive is wanted, explicitly skip
+both Manager and Manager-owned Core archives with the additional confirmations:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --apply --remove-all --confirm-manager-only --confirm-remove-all \
+  --no-backup --confirm-no-backup
+```
+
+This does not create either archive and does not create the uninstall backup
+directory solely for this operation. Any pre-existing archives are left
+untouched. The in-progress uninstall still uses temporary staging and rollback
+paths to recover automatically from an operation failure; once removal
+completes, there is no recovery archive. Use only when that is intentional.
+
+The default full-removal flow:
 
 1. Creates and verifies a private backup of Manager settings and state.
    The separate /var/lib/waterwall-manager-backups directory is also removed
@@ -142,6 +157,11 @@ The operation:
 2. Stops and removes only waterwall-manager.service and the optional stamped Manager-owned waterwall-manager-agent.service unit. It preserves unrelated/custom systemd units and never edits firewall rules.
 3. Asks the installed root helper to independently re-check the Core ownership marker, every recorded binary hash, the Manager-generated config hashes, the exact Core unit contents/path, and the expected directory entries.
 4. Creates a separate Core backup, stops/disables only waterwall-manager-core.service, removes its verified binary/config/state/log directories and exact systemd unit, then reloads systemd.
+
+When `--no-backup --confirm-no-backup` is explicitly selected, steps 1 and 4
+skip archive creation. The service stop/disable, ownership verification and
+fixed-path removal still occur; temporary transactional rollback staging is
+retained only until the operation completes.
 5. Removes the Manager application, active data/account, restricted helper, helper stamp and Manager-specific sudoers rule.
 
 The Core helper stages its fixed owned paths before final deletion and attempts to restore their previous state if the systemd reload fails. The outer uninstaller also attempts to restore the Manager application and service if the Core removal command fails before account removal.
@@ -170,7 +190,13 @@ Review firewall rules separately only after confirming they were created for thi
 
 ## Backup and rollback behavior
 
-Every apply operation creates and verifies a Manager-only archive before removing the application. Full removal also creates and verifies a separate archive of the Manager-owned Core paths after stopping the Core service. Both archives are root-owned/private under /var/backups/waterwall-manager.
+By default, every apply operation creates and verifies a Manager-only archive
+before removing the application. Full removal also creates and verifies a
+separate archive of the Manager-owned Core paths after stopping the Core
+service. Both archives are root-owned/private under
+/var/backups/waterwall-manager. The explicitly confirmed full-removal
+`--no-backup` mode skips both archives; temporary in-progress rollback staging
+is still used, but no post-removal recovery archive is retained.
 
 The uninstaller validates the Manager service identity, systemd unit contract, source Git origin, local source changes, expected installation layout and service account/group. It refuses to delete unexpected files. When a failure occurs before account removal, it attempts to restore the Manager directories and service state. Preserve any rollback path reported under /run if automatic rollback is incomplete.
 
@@ -180,6 +206,6 @@ Backup archives are **not encrypted**. They can contain the administrator passwo
 
 ## Validation boundary
 
-CI exercises shell syntax/CLI behavior, the Core lifecycle helper's ownership and uninstall routines, and destructive uninstaller scenarios on a disposable GitHub-hosted Ubuntu runner. The integration tests substitute the Manager systemd operations and Core helper to check the uninstaller's orchestration, retention modes, full removal, backup purge, failure handling and unrelated-resource sentinels. Core helper unit tests exercise its fixed paths, helper preflight, service rollback and ownership-check boundaries.
+CI exercises shell syntax/CLI behavior, the Core lifecycle helper's ownership and uninstall routines, and destructive uninstaller scenarios on a disposable GitHub-hosted Ubuntu runner. The integration tests substitute the Manager systemd operations and Core helper to check the uninstaller's orchestration, retention modes, full removal, explicit no-backup mode, backup purge, failure handling and unrelated-resource sentinels. Core helper unit tests exercise its fixed paths, helper preflight, service rollback and ownership-check boundaries.
 
 These tests do not constitute a real disposable VPS acceptance test. Do not test --apply on a production host just to validate the uninstaller.

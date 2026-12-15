@@ -1577,6 +1577,60 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             self.assertIn(["disable", helper.UNIT_NAME], calls)
             self.assertEqual(calls.count(["daemon-reload"]), 1)
 
+    def test_manager_core_uninstall_can_skip_backup_when_explicitly_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            core_root = root / "opt" / "waterwall-manager-core"
+            config_root = root / "etc" / "waterwall-manager-core"
+            state_root = root / "var" / "lib" / "waterwall-manager-core"
+            logs_root = root / "var" / "log" / "waterwall-manager-core"
+            unit_file = root / "etc" / "systemd" / "waterwall-manager-core.service"
+            for directory in (core_root, config_root, state_root, logs_root):
+                directory.mkdir(parents=True)
+            (core_root / "marker").write_text("owned\n", encoding="utf-8")
+            (config_root / "core.json").write_text("{}\n", encoding="utf-8")
+            (state_root / "ownership.json").write_text("{}\n", encoding="utf-8")
+            (logs_root / "core.log").write_text("log\n", encoding="utf-8")
+            unit_file.parent.mkdir(parents=True)
+            unit_file.write_text("manager core unit\n", encoding="utf-8")
+            calls: list[list[str]] = []
+
+            def fake_systemctl(arguments, timeout=12):
+                calls.append(arguments)
+                return subprocess.CompletedProcess(["systemctl", *arguments], 0, "", "")
+
+            with (
+                patch.object(helper, "CORE_ROOT", core_root),
+                patch.object(helper, "CONFIG_ROOT", config_root),
+                patch.object(helper, "STATE_ROOT", state_root),
+                patch.object(helper, "LOG_ROOT", logs_root),
+                patch.object(helper, "UNIT_FILE", unit_file),
+                patch.object(helper, "_load_owner", return_value={"install_id": "test-install-id"}),
+                patch.object(helper, "_verify_manager_core_removal", return_value={
+                    "install_id": "test-install-id", "current_version": "v1.2.3",
+                }),
+                patch.object(helper, "_systemd_properties", return_value={
+                    "LoadState": "loaded",
+                    "FragmentPath": str(unit_file),
+                    "DropInPaths": "",
+                    "ActiveState": "inactive",
+                    "UnitFileState": "disabled",
+                }),
+                patch.object(helper, "_create_manager_core_removal_backup",
+                            side_effect=AssertionError("backup creation must be skipped")),
+                patch.object(helper, "_systemctl", side_effect=fake_systemctl),
+            ):
+                result = helper._uninstall_manager_owned_core(create_backup=False)
+
+            self.assertTrue(result["removed"])
+            self.assertIsNone(result["backup"])
+            self.assertFalse(core_root.exists())
+            self.assertFalse(config_root.exists())
+            self.assertFalse(state_root.exists())
+            self.assertFalse(logs_root.exists())
+            self.assertFalse(unit_file.exists())
+            self.assertEqual(calls, [["daemon-reload"]])
+
     def test_manager_core_uninstall_restores_paths_when_systemd_reload_fails(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

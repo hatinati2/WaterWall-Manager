@@ -74,11 +74,18 @@ Remove all active Manager data and the Core runtime whose Manager ownership veri
 The private panel backup store at /var/lib/waterwall-manager-backups is removed
 by --remove-state and --remove-all, and preserved by --keep-state.
 
-To permanently delete all Manager backup archives too, add:
+To skip creating new archives on a disposable test host, full removal also
+supports this explicit opt-out:
+  --no-backup --confirm-no-backup
+
+This skips both the Manager-state archive and the Manager-owned Core archive.
+Any archives that already exist are left untouched. There is no post-removal
+recovery archive; use only when that is intentional.
+
+To permanently delete existing Manager backup archives too, add:
   --purge-backups --confirm-purge-backups
 
-Every apply creates a private verified Manager backup. Full removal also creates
-a separate verified backup of the Manager-owned Core runtime. Archives are NOT
+The default remains to create verified private archives. Archives are NOT
 encrypted and may contain configs, credentials and private keys.
 
 Removal disables only waterwall-manager.service, the optional stamped
@@ -100,6 +107,8 @@ CONFIRM_REMOVE_STATE=0
 CONFIRM_REMOVE_ALL=0
 PURGE_BACKUPS=0
 CONFIRM_PURGE_BACKUPS=0
+NO_BACKUP=0
+CONFIRM_NO_BACKUP=0
 DRY_RUN_REQUESTED=0
 RECOVER_PARTIAL_INSTALL=0
 STATE_DIR_MODE_CHANGED=0
@@ -133,6 +142,8 @@ while [[ "$#" -gt 0 ]]; do
     --confirm-remove-all) CONFIRM_REMOVE_ALL=1 ;;
     --purge-backups) PURGE_BACKUPS=1 ;;
     --confirm-purge-backups) CONFIRM_PURGE_BACKUPS=1 ;;
+    --no-backup) NO_BACKUP=1 ;;
+    --confirm-no-backup) CONFIRM_NO_BACKUP=1 ;;
     *) die "Unexpected argument: $1" ;;
   esac
   shift
@@ -160,9 +171,16 @@ if (( APPLY == 1 )); then
   elif (( CONFIRM_PURGE_BACKUPS == 1 )); then
     die "--confirm-purge-backups requires --purge-backups."
   fi
+  if (( NO_BACKUP == 1 )); then
+    [[ "$MODE" == "full" ]] || die "--no-backup is valid only with --remove-all."
+    (( CONFIRM_NO_BACKUP == 1 )) || die "Skipping uninstall backups requires --confirm-no-backup."
+    (( PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0 )) || die "--no-backup cannot be combined with backup purge."
+  elif (( CONFIRM_NO_BACKUP == 1 )); then
+    die "--confirm-no-backup requires --no-backup."
+  fi
 else
-  (( CONFIRM_MANAGER == 0 && CONFIRM_REMOVE_STATE == 0 && CONFIRM_REMOVE_ALL == 0 && PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0 )) \
-    || die "Confirmation and purge flags are valid only with --apply."
+  (( CONFIRM_MANAGER == 0 && CONFIRM_REMOVE_STATE == 0 && CONFIRM_REMOVE_ALL == 0 && PURGE_BACKUPS == 0 && CONFIRM_PURGE_BACKUPS == 0 && NO_BACKUP == 0 && CONFIRM_NO_BACKUP == 0 )) \
+    || die "Confirmation and backup-control flags are valid only with --apply."
 fi
 [[ "$(id -u)" -eq 0 ]] || die "Run this command as root."
 for name in systemctl git stat getent id flock cp mv rm install grep sed userdel groupdel awk cmp sha256sum tar; do
@@ -506,7 +524,9 @@ elif [[ "$MODE" == "full" ]]; then
 else
   log "  State action: none (read-only dry run; no state mode selected)."
 fi
-if (( PURGE_BACKUPS == 1 )); then
+if (( NO_BACKUP == 1 )); then
+  log "  Backups: create no Manager or Core archives; leave any existing archives untouched."
+elif (( PURGE_BACKUPS == 1 )); then
   log "  Backups: permanently delete private Manager archives after removal."
 else
   log "  Backups: retain verified archives under $BACKUP_ROOT."
@@ -686,28 +706,30 @@ trap cleanup EXIT
 
 [[ ! -e "$INSTALL_ROLLBACK" && ! -L "$INSTALL_ROLLBACK" && ! -e "$STATE_ROLLBACK" && ! -L "$STATE_ROLLBACK" && ! -e "$BACKUP_STATE_ROLLBACK" && ! -L "$BACKUP_STATE_ROLLBACK" && ! -e "$ENV_ROLLBACK" && ! -L "$ENV_ROLLBACK" ]] \
   || die "A previous uninstall rollback path exists; inspect it before continuing."
-[[ ! -L "$BACKUP_ROOT" ]] || die "The Manager backup directory must not be a symlink."
-if [[ ! -e "$BACKUP_ROOT" ]]; then
-  install -d -o root -g root -m 0700 "$BACKUP_ROOT"
+if (( NO_BACKUP == 0 )); then
+  [[ ! -L "$BACKUP_ROOT" ]] || die "The Manager backup directory must not be a symlink."
+  if [[ ! -e "$BACKUP_ROOT" ]]; then
+    install -d -o root -g root -m 0700 "$BACKUP_ROOT"
+  fi
+  [[ -d "$BACKUP_ROOT" && "$(stat -c '%u:%a' "$BACKUP_ROOT")" == "0:700" ]] \
+    || die "The Manager backup directory must be root-owned with mode 0700."
+  if (( PURGE_BACKUPS == 1 )); then
+    shopt -s nullglob dotglob
+    for archive in "$BACKUP_ROOT"/*; do
+      [[ -f "$archive" && ! -L "$archive" ]] || die "Unexpected backup entry; refusing backup purge."
+      case "$(basename "$archive")" in
+        pre-uninstall-*.tar.gz|pre-uninstall-core-*.tar.gz) ;;
+        *) die "Unexpected backup entry $(basename "$archive"); refusing backup purge." ;;
+      esac
+      read -r archive_owner archive_mode < <(stat -c '%u %a' "$archive")
+      [[ "$archive_owner" == "0" ]] || die "A backup archive is not root-owned; refusing backup purge."
+      (( (8#$archive_mode & 077) == 0 )) || die "A backup archive is not private; refusing backup purge."
+      tar -tzf "$archive" >/dev/null || die "A backup archive failed integrity listing; refusing backup purge."
+    done
+    shopt -u nullglob dotglob
+  fi
+  [[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
 fi
-[[ -d "$BACKUP_ROOT" && "$(stat -c '%u:%a' "$BACKUP_ROOT")" == "0:700" ]] \
-  || die "The Manager backup directory must be root-owned with mode 0700."
-if (( PURGE_BACKUPS == 1 )); then
-  shopt -s nullglob dotglob
-  for archive in "$BACKUP_ROOT"/*; do
-    [[ -f "$archive" && ! -L "$archive" ]] || die "Unexpected backup entry; refusing backup purge."
-    case "$(basename "$archive")" in
-      pre-uninstall-*.tar.gz|pre-uninstall-core-*.tar.gz) ;;
-      *) die "Unexpected backup entry $(basename "$archive"); refusing backup purge." ;;
-    esac
-    read -r archive_owner archive_mode < <(stat -c '%u %a' "$archive")
-    [[ "$archive_owner" == "0" ]] || die "A backup archive is not root-owned; refusing backup purge."
-    (( (8#$archive_mode & 077) == 0 )) || die "A backup archive is not private; refusing backup purge."
-    tar -tzf "$archive" >/dev/null || die "A backup archive failed integrity listing; refusing backup purge."
-  done
-  shopt -u nullglob dotglob
-fi
-[[ ! -e "$BACKUP_FILE" && ! -L "$BACKUP_FILE" ]] || die "The pre-uninstall backup path already exists."
 
 if (( PARTIAL_INSTALL == 0 )); then
   cp -a "$SERVICE_FILE" "$ROLLBACK_DIR/waterwall-manager.service"
@@ -774,17 +796,21 @@ if (( PARTIAL_INSTALL == 1 )); then
   done
 fi
 
-log "Creating and verifying the mandatory Manager-only backup."
-if ! "$VENV_DIR/bin/waterwall-manager-backup" create \
-  --output "$BACKUP_FILE" --state-dir "$STATE_DIR" --env-file "$ENV_FILE"; then
-  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
-  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
-  die "Pre-uninstall backup creation failed; the installation was not removed."
-fi
-if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
-  if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
-  if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
-  die "Pre-uninstall backup verification failed; the installation was not removed."
+if (( NO_BACKUP == 0 )); then
+  log "Creating and verifying the Manager-only backup."
+  if ! "$VENV_DIR/bin/waterwall-manager-backup" create \
+    --output "$BACKUP_FILE" --state-dir "$STATE_DIR" --env-file "$ENV_FILE"; then
+    if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    die "Pre-uninstall backup creation failed; the installation was not removed."
+  fi
+  if ! "$VENV_DIR/bin/waterwall-manager-backup" verify "$BACKUP_FILE"; then
+    if (( WAS_ACTIVE == 1 )); then systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    if (( AGENT_SERVICE_WAS_ACTIVE == 1 )); then systemctl start "$AGENT_SERVICE_NAME" >/dev/null 2>&1 || true; fi
+    die "Pre-uninstall backup verification failed; the installation was not removed."
+  fi
+else
+  log "Skipping Manager-state backup because --no-backup was explicitly confirmed."
 fi
 if (( PARTIAL_INSTALL == 1 )) && [[ "$MODE" == "keep" ]] \
   && (( STATE_DIR_MODE_CHANGED == 1 || ${#STATE_HOME_SKELETON_FILES_CHANGED[@]} > 0 )); then
@@ -843,8 +869,13 @@ systemctl daemon-reload
 
 if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
   log "Removing only the Core runtime verified by this Manager's ownership record."
-  "$CORE_HELPER" uninstall >/dev/null \
-    || die "Manager-owned Core removal failed safely; the Manager application rollback is retained."
+  if (( NO_BACKUP == 1 )); then
+    "$CORE_HELPER" uninstall --no-backup >/dev/null \
+      || die "Manager-owned Core removal failed safely; the Manager application rollback is retained."
+  else
+    "$CORE_HELPER" uninstall >/dev/null \
+      || die "Manager-owned Core removal failed safely; the Manager application rollback is retained."
+  fi
 fi
 
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
@@ -858,7 +889,7 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   fi
 fi
 
-# The verified pre-uninstall archive is intentionally retained.
+# The temporary in-progress rollback copy is no longer needed after removal succeeds.
 rm -rf -- "$INSTALL_ROLLBACK"
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
@@ -896,6 +927,8 @@ if (( PURGE_BACKUPS == 1 )); then
   rm -f -- "$BACKUP_ROOT"/*
   shopt -u nullglob dotglob
   rmdir -- "$BACKUP_ROOT"
+elif (( NO_BACKUP == 1 )); then
+  log "No Manager or Core uninstall archive was created; any pre-existing archive files were left untouched."
 else
   log "Verified pre-uninstall backup retained under: $BACKUP_ROOT"
   if [[ "$MODE" == "full" && "$CORE_RUNTIME_PRESENT" -eq 1 ]]; then
