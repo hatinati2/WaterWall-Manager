@@ -245,7 +245,8 @@ def _identity_rotate(state_directory: Path, *, confirm: bool) -> int:
 
     identity_directory = _ensure_private_directory(state_directory / _IDENTITY_DIRECTORY)
     retired_directory = _ensure_private_directory(identity_directory / "retired")
-    retired_path = retired_directory / f"agent-key-{current_fingerprint.removeprefix('sha256:')}.pem"
+    retired_filename = f"agent-key-{current_fingerprint.removeprefix('sha256:')}.pem"
+    retired_path = retired_directory / retired_filename
 
     # Preserve the old private key under a private, fingerprint-addressed name.
     # A retry may reuse an identical archive left by an interrupted prior run,
@@ -254,7 +255,8 @@ def _identity_rotate(state_directory: Path, *, confirm: bool) -> int:
         archived_pem = _read_private_file(retired_path, max_bytes=64 * 1024)
         if archived_pem != current_pem:
             raise AgentEnrollmentCLIError(
-                "The retired-key archive path is occupied by different content; no identity was changed."
+                "The retired-key archive path is occupied by different content; "
+                "no identity was changed."
             )
     else:
         _write_new_private_file(retired_path, current_pem)
@@ -314,10 +316,12 @@ def _identity_rotate(state_directory: Path, *, confirm: bool) -> int:
         if not restored:
             raise AgentEnrollmentCLIError(
                 "Identity rotation could not be confirmed or automatically restored. "
-                f"The previous private key is preserved at {retired_path}; do not retry pairing yet."
+                "The previous private key is preserved at "
+                f"{retired_path}; do not retry pairing yet."
             ) from None
         raise AgentEnrollmentCLIError(
-            "Identity rotation failed safely; the previous identity remains active and its private-key "
+            "Identity rotation failed safely; the previous identity remains active and its "
+            "private-key "
             f"archive is preserved at {retired_path}."
         ) from None
 
