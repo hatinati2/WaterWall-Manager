@@ -1030,7 +1030,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 manifest_sha256,
             )
 
-    def test_audited_v164_profile_supports_only_the_reviewed_tcp_encryption_nodes(self) -> None:
+    def test_audited_v164_profile_supports_reviewed_tcp_tls_mux_and_halfduplex_nodes(self) -> None:
         marker = {
             "current_version": "v1.6.4",
             "versions": {
@@ -1041,20 +1041,25 @@ class CoreLifecycleHelperTests(unittest.TestCase):
                 }
             },
         }
+        audited_nodes = [
+            "DomainResolver",
+            "EncryptionClient",
+            "EncryptionServer",
+            "HalfDuplexClient",
+            "HalfDuplexServer",
+            "MuxClient",
+            "MuxServer",
+            "StreamFragmenter",
+            "TcpConnector",
+            "TcpListener",
+            "TlsClient",
+            "TlsServer",
+        ]
         with (
             patch.object(helper, "_verified_current_core_binary_sha256", return_value="b" * 64),
             patch.object(helper, "_arch", return_value="amd64"),
         ):
-            report = helper._core_build_capability_report_from_node_types(
-                marker,
-                [
-                    "DomainResolver",
-                    "EncryptionClient",
-                    "EncryptionServer",
-                    "TcpConnector",
-                    "TcpListener",
-                ],
-            )
+            report = helper._core_build_capability_report_from_node_types(marker, audited_nodes)
             unknown = helper._core_build_capability_report_from_node_types(marker, ["VlessServer"])
 
         self.assertEqual(report["status"], "supported")
@@ -1064,10 +1069,7 @@ class CoreLifecycleHelperTests(unittest.TestCase):
             report["build_recipe_sha256"],
             "968336ef27d7e3a4dc266f4ffc42b01cadfce8001606d6adce56e7b0804f823c",
         )
-        self.assertEqual(
-            report["supported_node_types"],
-            ["DomainResolver", "EncryptionClient", "EncryptionServer", "TcpConnector", "TcpListener"],
-        )
+        self.assertEqual(report["supported_node_types"], audited_nodes)
         self.assertEqual(report["unsupported_node_types"], [])
         self.assertEqual(report["unknown_node_types"], [])
         self.assertEqual(unknown["status"], "unknown")
