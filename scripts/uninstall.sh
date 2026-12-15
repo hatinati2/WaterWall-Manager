@@ -889,7 +889,7 @@ if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   fi
 fi
 
-# The verified pre-uninstall archive is intentionally retained.
+# The temporary in-progress rollback copy is no longer needed after removal succeeds.
 rm -rf -- "$INSTALL_ROLLBACK"
 if [[ "$MODE" == "remove" || "$MODE" == "full" ]]; then
   rm -rf -- "$STATE_ROLLBACK" "$ENV_ROLLBACK"
