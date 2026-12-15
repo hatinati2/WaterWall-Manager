@@ -564,6 +564,7 @@ esac
         return subprocess.CompletedProcess(
             command, return_code, output.decode("utf-8", errors="replace"), "",
         )
+
     def systemctl_log(self) -> str:
         return (self.test_state / "systemctl.log").read_text(encoding="utf-8")
 
