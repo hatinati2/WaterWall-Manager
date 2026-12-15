@@ -112,17 +112,19 @@ The Advanced Graph Editor and guided builders show this capability evidence. It 
 
 This is the exact preferred artifact selected by the Manager for the reported amd64 installation. No v1.6.4 GCC fallback, AVX-512 artifact, other architecture, or different archive digest is covered by this profile. The canonical inputs are pinned in [CORE-BUILD-PROFILE-MANIFEST-v1.6.4.json](CORE-BUILD-PROFILE-MANIFEST-v1.6.4.json).
 
-### Narrow node audit
+### TCP, TLS, MUX and Half-Duplex node audit
 
-The v1.6.4 official Linux release workflow configures the linux-clang-x64 preset, adds WW_PACK_RUNTIME=ON, BUILD_TESTING=ON, and WATERWALL_ENABLE_TUN_TCP_SPEEDTEST=OFF, and supplies no per-node INCLUDE_* overrides. The preset inherits the shared Linux, Clang, and default presets. In the exact v1.6.4 CMake source:
+The v1.6.4 official Linux release workflow configures the linux-clang-x64 preset, adds WW_PACK_RUNTIME=ON, BUILD_TESTING=ON, and WATERWALL_ENABLE_TUN_TCP_SPEEDTEST=OFF, and supplies no per-node INCLUDE_* overrides. The preset inherits the shared Linux, Clang, and default presets. The exact v1.6.4 CMake source sets the following node-inclusion options to TRUE:
 
-- INCLUDE_ENCRYPTION_CLIENT, INCLUDE_ENCRYPTION_SERVER, INCLUDE_TCPCONNECTOR, and INCLUDE_TCP_LISTENER default to TRUE and each conditionally compiles and links its corresponding node.
-- The paired Encryption nodes include the shared EncryptionCommon implementation.
-- TcpConnector also forces DomainResolver on when needed and includes the shared TCP adapter code.
+- INCLUDE_ENCRYPTION_CLIENT and INCLUDE_ENCRYPTION_SERVER; their paired nodes link the shared EncryptionCommon implementation.
+- INCLUDE_HALFDUPLEX_CLIENT and INCLUDE_HALFDUPLEX_SERVER.
+- INCLUDE_MUX_CLIENT and INCLUDE_MUX_SERVER.
+- INCLUDE_TLS_CLIENT and INCLUDE_TLS_SERVER. TlsClient forces INCLUDE_STREAM_FRAGMENTER on when needed. TlsServer sets PROJECT_REQUIRES_OPENSSL, so the exact release build must satisfy its OpenSSL dependency.
+- INCLUDE_TCPCONNECTOR and INCLUDE_TCP_LISTENER. TcpConnector forces DomainResolver on when needed and links the shared TCP adapter code.
 
-The profile therefore classifies only DomainResolver, EncryptionClient, EncryptionServer, TcpConnector, and TcpListener as compiled into this exact artifact. All other node types remain unknown under this narrow v1.6.4 profile and continue to block activation until separately audited. This is intentionally narrower than the v1.6.3 profile.
+The profile therefore classifies only DomainResolver, EncryptionClient, EncryptionServer, HalfDuplexClient, HalfDuplexServer, MuxClient, MuxServer, StreamFragmenter, TcpConnector, TcpListener, TlsClient and TlsServer as compiled into this exact artifact. All other node types remain unknown under this v1.6.4 profile and continue to block activation until separately audited. This audit is limited to compile-time inclusion for the exact pinned artifact; it does not prove that a particular combined graph parses, starts, handshakes, reaches the peer, forwards application traffic or performs well.
 
-The profile is compile-time inclusion evidence only. It does not show that the specific tunnel configuration parses, that Core starts, that TCP is reachable, that the Encryption handshake succeeds, or that Telegram proxy traffic works.
+The profile does not by itself establish the specific Half-Duplex + TCP + MUX + TLS topology as runtime-tested or production-ready.
 
 ## What this profile does not prove
 
