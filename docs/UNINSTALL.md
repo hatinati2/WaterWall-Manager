@@ -133,6 +133,21 @@ sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
   --apply --remove-all --confirm-manager-only --confirm-remove-all
 ```
 
+For a disposable test host where no recovery archive is wanted, explicitly skip
+both Manager and Manager-owned Core archives with the additional confirmations:
+
+```bash
+sudo bash /opt/waterwall-manager/source/scripts/uninstall.sh \
+  --apply --remove-all --confirm-manager-only --confirm-remove-all \
+  --no-backup --confirm-no-backup
+```
+
+This does not create either archive and does not create the uninstall backup
+directory solely for this operation. Any pre-existing archives are left
+untouched. The in-progress uninstall still uses temporary staging and rollback
+paths to recover automatically from an operation failure; once removal
+completes, there is no recovery archive. Use only when that is intentional.
+
 The operation:
 
 1. Creates and verifies a private backup of Manager settings and state.
@@ -170,7 +185,13 @@ Review firewall rules separately only after confirming they were created for thi
 
 ## Backup and rollback behavior
 
-Every apply operation creates and verifies a Manager-only archive before removing the application. Full removal also creates and verifies a separate archive of the Manager-owned Core paths after stopping the Core service. Both archives are root-owned/private under /var/backups/waterwall-manager.
+By default, every apply operation creates and verifies a Manager-only archive
+before removing the application. Full removal also creates and verifies a
+separate archive of the Manager-owned Core paths after stopping the Core
+service. Both archives are root-owned/private under
+/var/backups/waterwall-manager. The explicitly confirmed full-removal
+`--no-backup` mode skips both archives; temporary in-progress rollback staging
+is still used, but no post-removal recovery archive is retained.
 
 The uninstaller validates the Manager service identity, systemd unit contract, source Git origin, local source changes, expected installation layout and service account/group. It refuses to delete unexpected files. When a failure occurs before account removal, it attempts to restore the Manager directories and service state. Preserve any rollback path reported under /run if automatic rollback is incomplete.
 
@@ -180,6 +201,6 @@ Backup archives are **not encrypted**. They can contain the administrator passwo
 
 ## Validation boundary
 
-CI exercises shell syntax/CLI behavior, the Core lifecycle helper's ownership and uninstall routines, and destructive uninstaller scenarios on a disposable GitHub-hosted Ubuntu runner. The integration tests substitute the Manager systemd operations and Core helper to check the uninstaller's orchestration, retention modes, full removal, backup purge, failure handling and unrelated-resource sentinels. Core helper unit tests exercise its fixed paths, helper preflight, service rollback and ownership-check boundaries.
+CI exercises shell syntax/CLI behavior, the Core lifecycle helper's ownership and uninstall routines, and destructive uninstaller scenarios on a disposable GitHub-hosted Ubuntu runner. The integration tests substitute the Manager systemd operations and Core helper to check the uninstaller's orchestration, retention modes, full removal, explicit no-backup mode, backup purge, failure handling and unrelated-resource sentinels. Core helper unit tests exercise its fixed paths, helper preflight, service rollback and ownership-check boundaries.
 
 These tests do not constitute a real disposable VPS acceptance test. Do not test --apply on a production host just to validate the uninstaller.
